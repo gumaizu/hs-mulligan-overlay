@@ -1,0 +1,9 @@
+node_modules/
+*.bak
+.DS_Store
+Thumbs.db
+
+# caches / temp
+data-cache/
+*.cache
+*.tmp

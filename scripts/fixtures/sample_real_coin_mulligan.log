@@ -1,0 +1,93 @@
+D 11:34:58.6917909 GameState.DebugPrintPowerList() - Count=128
+D 11:34:58.6917909 GameState.DebugPrintPower() - CREATE_GAME
+D 11:34:58.6917909 GameState.DebugPrintPower() -     GameEntity EntityID=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=GAME
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ENTITY_ID value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=0 lo=0]
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=PLAYER
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=PLAYER_ID value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=64
+D 11:34:58.6917909 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=PLAYER
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=PLAYER_ID value=2
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=66
+D 11:34:58.6917909 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=13 CardID=
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=33 CardID=
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=10 CardID=
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=17 CardID=
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=64 CardID=HERO_06z
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=ZONE value=PLAY
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CLASS value=DRUID
+D 11:34:58.6917909 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=66 CardID=HERO_08
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=ZONE value=PLAY
+D 11:34:58.6917909 GameState.DebugPrintPower() -     tag=CLASS value=MAGE
+D 11:34:58.6917909 GameState.DebugPrintPower() - TAG_CHANGE Entity=1 tag=STATE value=RUNNING 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=3 tag=FIRST_PLAYER value=1 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=13 CardID=BE_855
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=13 tag=ZONE_POSITION value=1 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=33 CardID=TIME_702
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=33 tag=ZONE_POSITION value=2 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=10 CardID=CATA_136
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=10 tag=ZONE_POSITION value=3 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=17 CardID=BE_208
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=17 tag=ZONE_POSITION value=4 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=68 CardID=DINO_COIN1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=5
+D 11:34:58.6917909 GameState.DebugPrintPower() -         tag=COIN_CARD value=1
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=1 tag=NEXT_STEP value=BEGIN_MULLIGAN 
+D 11:34:58.6917909 GameState.DebugPrintGame() - GameType=GT_VS_AI
+D 11:34:58.6917909 GameState.DebugPrintGame() - FormatType=FT_WILD
+D 11:34:58.6917909 GameState.DebugPrintGame() - PlayerID=1, PlayerName=PlayerOne#1234
+D 11:34:58.6917909 GameState.DebugPrintGame() - PlayerID=2, PlayerName=OpponentAI
+D 11:34:58.6917909 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=BEGIN_MULLIGAN 
+D 11:34:58.6917909 GameState.DebugPrintPower() -     TAG_CHANGE Entity=PlayerOne#1234 tag=MULLIGAN_STATE value=INPUT 
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() - id=1 Player=PlayerOne#1234 TaskList=5 ChoiceType=MULLIGAN CountMin=0 CountMax=5
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() -   Source=GameEntity
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=13 zone=DECK zonePos=0 cardId= player=1]
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=33 zone=DECK zonePos=0 cardId= player=1]
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=10 zone=DECK zonePos=0 cardId= player=1]
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() -   Entities[3]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=17 zone=DECK zonePos=0 cardId= player=1]
+D 11:34:58.6917909 GameState.DebugPrintEntityChoices() -   Entities[4]=[entityName=幸运币 id=68 zone=HAND zonePos=5 cardId=DINO_COIN1 player=1]
+D 11:34:58.7998983 GameState.DebugPrintPower() - TAG_CHANGE Entity=OpponentAI tag=MULLIGAN_STATE value=INPUT 
+D 11:34:58.8332519 GameState.DebugPrintEntityChoices() - id=2 Player=OpponentAI TaskList=6 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+D 11:34:58.8332519 GameState.DebugPrintEntityChoices() -   Source=GameEntity
+D 11:34:58.8332519 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=49 zone=DECK zonePos=0 cardId= player=2]
+D 11:34:58.8332519 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=43 zone=DECK zonePos=0 cardId= player=2]
+D 11:34:58.8332519 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=53 zone=DECK zonePos=0 cardId= player=2]
+D 11:34:58.9645823 GameState.DebugPrintEntitiesChosen() - id=2 Player=OpponentAI EntitiesCount=2
+D 11:34:58.9645823 GameState.DebugPrintEntitiesChosen() -   Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=53 zone=DECK zonePos=0 cardId= player=2]
+D 11:34:58.9645823 GameState.DebugPrintEntitiesChosen() -   Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=49 zone=DECK zonePos=0 cardId= player=2]
+D 11:35:10.1000000 GameState.SendChoices() - id=1 ChoiceType=MULLIGAN
+D 11:35:10.1001000 GameState.SendChoices() -   m_chosenEntities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=13 zone=HAND zonePos=1 cardId= player=1]
+D 11:35:10.5000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=PlayerOne#1234 tag=MULLIGAN_STATE value=WAITING 
+D 11:35:12.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY 

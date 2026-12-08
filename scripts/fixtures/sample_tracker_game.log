@@ -1,0 +1,146 @@
+D 11:45:53.5000000 GameState.DebugPrintPower() - CREATE_GAME
+D 11:45:53.5000000 GameState.DebugPrintPower() -     GameEntity EntityID=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=GAME
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+D 11:45:53.5000000 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=0 lo=0]
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=PLAYER
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=64
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=FIRST_PLAYER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=PLAYER
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=66
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=4 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=5 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=7 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=10 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=11 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=13 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=17 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=31 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=33 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=40 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=43 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=47 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=48 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=49 CardID=
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=DECK
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=64 CardID=HERO_06z
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=PLAY
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CLASS value=DRUID
+D 11:45:53.5000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=66 CardID=HERO_08
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=ZONE value=PLAY
+D 11:45:53.5000000 GameState.DebugPrintPower() -     tag=CLASS value=MAGE
+D 11:45:53.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=1 tag=TURN value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=13 CardID=BE_855
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=33 CardID=TIME_702
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=10 CardID=CATA_136
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=3
+D 11:45:53.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=40 zone=DECK zonePos=0 cardId= player=2] tag=ZONE value=HAND
+D 11:45:53.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=40 zone=HAND zonePos=1 cardId= player=2] tag=ZONE_POSITION value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=49 zone=DECK zonePos=0 cardId= player=2] tag=ZONE value=HAND
+D 11:45:53.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=49 zone=HAND zonePos=2 cardId= player=2] tag=ZONE_POSITION value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=68 CardID=GAME_005
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=3
+D 11:45:53.5000000 GameState.DebugPrintPower() -         tag=COIN_CARD value=1
+D 11:45:53.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=1 tag=NEXT_STEP value=BEGIN_MULLIGAN
+D 11:45:53.5000000 GameState.DebugPrintGame() - PlayerID=1, PlayerName=PlayerOne#1234
+D 11:45:53.5000000 GameState.DebugPrintGame() - PlayerID=2, PlayerName=OpponentAI
+D 11:45:53.5000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=BEGIN_MULLIGAN
+D 11:45:53.5000000 GameState.DebugPrintEntityChoices() - id=1 Player=PlayerOne#1234 TaskList=5 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+D 11:45:53.5000000 GameState.DebugPrintEntityChoices() -   Source=GameEntity
+D 11:45:53.5000000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=13 zone=DECK zonePos=0 cardId= player=1]
+D 11:45:53.5000000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=33 zone=DECK zonePos=0 cardId= player=1]
+D 11:45:53.5000000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=10 zone=DECK zonePos=0 cardId= player=1]
+D 11:45:58.0000000 GameState.SendChoices() - id=1 ChoiceType=MULLIGAN
+D 11:45:58.0000000 GameState.SendChoices() -   m_chosenEntities[0]=[entityName=潮起潮落 id=33 zone=HAND zonePos=2 cardId=TIME_702 player=1]
+D 11:45:58.0000000 GameState.SendChoices() -   m_chosenEntities[1]=[entityName=艾萨拉的胜利 id=10 zone=HAND zonePos=3 cardId=CATA_136 player=1]
+D 11:46:55.9632882 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=4 zone=DECK zonePos=0 cardId= player=1] CardID=TIME_701
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=1
+D 11:46:55.9632882 GameState.DebugPrintPower() -     HIDE_ENTITY - Entity=[entityName=始生怪熊 id=13 zone=HAND zonePos=1 cardId=BE_855 player=1] tag=ZONE value=DECK
+D 11:46:55.9632882 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=始生怪熊 id=13 zone=HAND zonePos=1 cardId=BE_855 player=1] tag=ZONE value=DECK
+D 11:46:55.9632882 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=40 zone=HAND zonePos=1 cardId= player=2] tag=ZONE value=DECK
+D 11:46:55.9632882 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=43 zone=DECK zonePos=0 cardId= player=2] tag=ZONE value=HAND
+D 11:46:55.9632882 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=43 zone=HAND zonePos=1 cardId= player=2] tag=ZONE_POSITION value=1
+D 11:46:55.9632882 GameState.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY
+D 11:46:55.9632882 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=7 zone=DECK zonePos=0 cardId= player=1] CardID=JAIL_860
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=ZONE value=DECK
+D 11:46:55.9632882 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=69 CardID=JAIL_860e
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=CARDTYPE value=ENCHANTMENT
+D 11:46:55.9632882 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+D 11:46:55.9632882 GameState.DebugPrintPower() -     HIDE_ENTITY - Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=7 zone=DECK zonePos=0 cardId= player=1] tag=ZONE value=DECK
+D 11:47:01.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=TURN value=1
+D 11:47:05.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=47 zone=DECK zonePos=0 cardId= player=2] tag=ZONE value=HAND
+D 11:47:05.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=47 zone=HAND zonePos=4 cardId= player=2] tag=ZONE_POSITION value=4
+D 11:47:06.0000000 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=49 zone=HAND zonePos=2 cardId= player=2] CardID=CORE_CS2_029
+D 11:47:06.0000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+D 11:47:06.0000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:47:06.0000000 GameState.DebugPrintPower() -         tag=ZONE value=PLAY
+D 11:47:06.5000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=火球术 id=49 zone=PLAY zonePos=0 cardId=CORE_CS2_029 player=2] tag=ZONE value=GRAVEYARD
+D 11:47:07.0000000 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=70 CardID=
+D 11:47:07.0000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=2
+D 11:47:07.0000000 GameState.DebugPrintPower() -         tag=ZONE value=HAND
+D 11:47:07.0000000 GameState.DebugPrintPower() -         tag=ZONE_POSITION value=5
+D 11:47:07.0000000 GameState.DebugPrintPower() -         tag=CREATOR value=49
+D 11:47:10.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=TURN value=2
+D 11:47:11.0000000 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=71 CardID=TTN_450t
+D 11:47:11.0000000 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 11:47:11.0000000 GameState.DebugPrintPower() -         tag=CARDTYPE value=SPELL
+D 11:47:11.0000000 GameState.DebugPrintPower() -         tag=ZONE value=DECK
+D 11:47:11.0000000 GameState.DebugPrintPower() -         tag=CREATOR value=49
+D 11:47:15.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=TURN value=3
+D 11:47:16.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=48 zone=DECK zonePos=0 cardId= player=2] tag=ZONE value=HAND
+D 11:47:16.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=48 zone=HAND zonePos=6 cardId= player=2] tag=ZONE_POSITION value=6
+D 11:48:00.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE

@@ -1,0 +1,19 @@
+D 21:30:01.1000000 GameState.DebugPrintPower() - CREATE_GAME
+D 21:30:01.1001000 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=144115193835963207 lo=111111]
+D 21:30:01.1002000 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=64
+D 21:30:01.1003000 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=0 lo=0]
+D 21:30:01.1004000 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=66
+D 21:30:01.1020000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=64 CardID=TB_BaconShop_HERO_PH
+D 21:30:01.1021000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 21:30:01.1022000 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 21:30:01.1023000 GameState.DebugPrintPower() -     tag=CLASS value=NEUTRAL
+D 21:30:01.1030000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=66 CardID=TB_BaconShopBob
+D 21:30:01.1031000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 21:30:01.1032000 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 21:30:01.1033000 GameState.DebugPrintPower() -     tag=CLASS value=NEUTRAL
+D 21:30:02.0000000 GameState.DebugPrintEntityChoices() - id=1 Player=LocalHero#5123 TaskList=1 ChoiceType=GENERAL CountMin=1 CountMax=1
+D 21:30:02.0001000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=HeroA id=101 zone=HAND zonePos=1 cardId=TB_BaconShop_HERO_01 player=1]
+D 21:30:03.0000000 GameState.DebugPrintEntityChoices() - id=2 Player=LocalHero#5123 TaskList=2 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+D 21:30:03.0001000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=BobCard id=102 zone=HAND zonePos=1 cardId=TB_BaconShop_8P_Reroll_Button player=1]
+D 21:30:03.0002000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=BobCard2 id=103 zone=HAND zonePos=2 cardId=TB_BaconShop_8P_Reroll_Button player=1]
+D 21:30:03.0003000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=BobCard3 id=104 zone=HAND zonePos=3 cardId=TB_BaconShop_8P_Reroll_Button player=1]

@@ -1,0 +1,36 @@
+D 21:03:10.1000000 GameState.DebugPrintPower() - CREATE_GAME
+D 21:03:10.1001000 GameState.DebugPrintPower() -     GameEntity EntityID=1
+D 21:03:10.1002000 GameState.DebugPrintPower() -         tag=CARDTYPE value=GAME
+D 21:03:10.1003000 GameState.DebugPrintPower() -         tag=STATE value=RUNNING
+D 21:03:10.1004000 GameState.DebugPrintPower() -     Player EntityID=2 PlayerID=1 GameAccountId=[hi=144115193835963207 lo=123456]
+D 21:03:10.1005000 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=64
+D 21:03:10.1006000 GameState.DebugPrintPower() -         tag=FIRST_PLAYER value=1
+D 21:03:10.1007000 GameState.DebugPrintPower() -     Player EntityID=3 PlayerID=2 GameAccountId=[hi=144115193835963207 lo=654321]
+D 21:03:10.1008000 GameState.DebugPrintPower() -         tag=HERO_ENTITY value=66
+D 21:03:10.1010000 GameState.DebugPrintGame() - PlayerID=1, PlayerName=LocalHero#5123
+D 21:03:10.1011000 GameState.DebugPrintGame() - PlayerID=2, PlayerName=ShamanOpp#9988
+D 21:03:10.1020000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=64 CardID=HERO_01a
+D 21:03:10.1021000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1
+D 21:03:10.1022000 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 21:03:10.1023000 GameState.DebugPrintPower() -     tag=ZONE value=PLAY
+D 21:03:10.1024000 GameState.DebugPrintPower() -     tag=CLASS value=WARRIOR
+D 21:03:10.1030000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=66 CardID=HERO_02b
+D 21:03:10.1031000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2
+D 21:03:10.1032000 GameState.DebugPrintPower() -     tag=CARDTYPE value=HERO
+D 21:03:10.1033000 GameState.DebugPrintPower() -     tag=ZONE value=PLAY
+D 21:03:10.1034000 GameState.DebugPrintPower() -     tag=CLASS value=SHAMAN
+D 21:03:10.2000000 PowerTaskList.DebugPrintPower() - CREATE_GAME
+D 21:03:10.2005000 PowerTaskList.DebugPrintPower() - FULL_ENTITY - Creating ID=66 CardID=HERO_02b
+D 21:03:11.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=BEGIN_MULLIGAN
+D 21:03:11.1000000 GameState.DebugPrintEntityChoices() - id=1 Player=LocalHero#5123 TaskList=1 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+D 21:03:11.1001000 GameState.DebugPrintEntityChoices() -   Source=[entityName=LocalHero#5123 id=2 zone=PLAY zonePos=0 cardId= player=1]
+D 21:03:11.1002000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=石头护手 id=14 zone=HAND zonePos=1 cardId=BE_558 player=1]
+D 21:03:11.1003000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=石头护手 id=15 zone=HAND zonePos=2 cardId=BE_558 player=1]
+D 21:03:11.1004000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=活体烈焰 id=22 zone=HAND zonePos=3 cardId=FIR_929 player=1]
+D 21:03:11.2000000 PowerTaskList.DebugPrintEntityChoices() - id=1 Player=LocalHero#5123 TaskList=1 ChoiceType=MULLIGAN CountMin=0 CountMax=3
+D 21:03:11.2001000 PowerTaskList.DebugPrintEntityChoices() -   Entities[0]=[entityName=石头护手 id=14 zone=HAND zonePos=1 cardId=BE_558 player=1]
+D 21:03:15.5000000 GameState.SendChoices() - id=1 ChoiceType=MULLIGAN
+D 21:03:15.5001000 GameState.SendChoices() -   m_chosenEntities[0]=[entityName=石头护手 id=14 zone=HAND zonePos=1 cardId=BE_558 player=1]
+D 21:03:15.5002000 GameState.SendChoices() -   m_chosenEntities[1]=[entityName=石头护手 id=15 zone=HAND zonePos=2 cardId=BE_558 player=1]
+D 21:03:16.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=LocalHero#5123 tag=MULLIGAN_STATE value=WAITING
+D 21:03:20.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY

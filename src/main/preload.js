@@ -1,0 +1,45 @@
+"use strict";
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("hsOverlay", {
+  getState: () => ipcRenderer.invoke("overlay:get-state"),
+  selectDeck: (deckCode) => ipcRenderer.invoke("overlay:select-deck", deckCode),
+  refreshData: () => ipcRenderer.invoke("overlay:refresh-data"),
+  inspectLogConfig: () => ipcRenderer.invoke("overlay:inspect-log-config"),
+  fixLogConfig: () => ipcRenderer.invoke("overlay:fix-log-config"),
+  chooseLogsDir: () => ipcRenderer.invoke("overlay:choose-logs-dir"),
+  setMode: (mode) => ipcRenderer.invoke("overlay:set-mode", mode),
+  togglePin: () => ipcRenderer.invoke("overlay:toggle-pin"),
+  setContentHeight: (height) => ipcRenderer.invoke("overlay:set-height", height),
+  hideWindow: () => ipcRenderer.invoke("overlay:hide"),
+  openExternal: (url) => ipcRenderer.invoke("overlay:open-external", url),
+  getMatchStats: () => ipcRenderer.invoke("stats:get"),
+  deleteMatch: (id) => ipcRenderer.invoke("stats:delete", id),
+  clearTodayMatches: () => ipcRenderer.invoke("stats:clear-today"),
+  clearAllMatches: () => ipcRenderer.invoke("stats:clear-all"),
+  getDeviationReport: () => ipcRenderer.invoke("deviation:get"),
+  clearDeviationLog: () => ipcRenderer.invoke("deviation:clear"),
+  onState: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("overlay:state", wrapped);
+    return () => ipcRenderer.removeListener("overlay:state", wrapped);
+  },
+  onTactical: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("overlay:tactical", wrapped);
+    return () => ipcRenderer.removeListener("overlay:tactical", wrapped);
+  },
+  getTrackerState: () => ipcRenderer.invoke("tracker:get-state"),
+  setTrackerHeight: (side, height) => ipcRenderer.invoke("tracker:set-height", { side, height }),
+  toggleTrackerLock: () => ipcRenderer.invoke("tracker:toggle-lock"),
+  hideTrackerSide: (side) => ipcRenderer.invoke("tracker:hide-side", side),
+  onTrackerState: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("tracker:state", wrapped);
+    return () => ipcRenderer.removeListener("tracker:state", wrapped);
+  },
+});

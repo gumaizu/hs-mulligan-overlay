@@ -1,0 +1,18 @@
+{
+  "name": "hs-mulligan-overlay",
+  "version": "0.1.0",
+  "description": "Standalone Hearthstone mulligan overlay consuming hs-mulligan.pages.dev live data",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "replay": "node scripts/replay.js",
+    "replay:test": "node scripts/replay.js --test",
+    "replay:stream": "node scripts/replay.js --stream",
+    "smoke": "electron . --smoke-test",
+    "check:size": "node scripts/check-file-size.mjs --all"
+  },
+  "private": true,
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

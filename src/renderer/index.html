@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; img-src 'self' https://hs-mulligan.pages.dev data:; style-src 'self' 'unsafe-inline'; script-src 'self';"
+  />
+  <title>炉石留牌悬浮窗</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Mini State Bar (collapsed mode) -->
+  <div id="miniBar" class="mini-bar">
+    <div class="mini-left">
+      <span id="miniStatusDot" class="status-dot warn" title="等待连接日志"></span>
+      <span id="miniClassDot" class="class-dot"></span>
+      <span id="miniDeckName" class="mini-deck-name">加载卡组中...</span>
+    </div>
+    <button id="miniTacticalBadge" class="mini-tactical-pill no-drag" title="当前回合场攻 / 斩杀计算" hidden></button>
+    <button id="miniStatsBtn" class="mini-stats-pill no-drag" title="查看个人战绩与今日胜率">今日 0场</button>
+    <div class="mini-actions no-drag">
+      <button id="miniExpandBtn" class="icon-btn" title="展开面板 (Alt+M)">展开</button>
+      <button id="miniSetupBtn" class="icon-btn" title="环境与日志自检">设置</button>
+      <button id="miniHideBtn" class="icon-btn" title="隐藏到托盘">×</button>
+    </div>
+  </div>
+
+  <!-- Expanded Mulligan Panel -->
+  <div id="expandedPanel" class="panel" hidden>
+    <header class="panel-header">
+      <div class="header-left no-drag">
+        <button id="deckPickerBtn" class="deck-pill" title="点击切换当前使用的卡组">
+          <span id="headerClassDot" class="class-dot"></span>
+          <span id="headerDeckName" class="deck-pill-name">选择卡组</span>
+          <span class="caret">▾</span>
+        </button>
+        <div id="matchupBadge" class="matchup-badge" hidden></div>
+        <div id="autoMatchBadge" class="auto-match-badge" hidden></div>
+      </div>
+      <div class="header-drag-spacer" title="按住拖动窗口位置"></div>
+      <div class="header-actions no-drag">
+        <button id="pinBtn" class="icon-btn" title="锁定展开（选完牌不自动收起）">置顶</button>
+        <button id="statsToggleBtn" class="icon-btn" title="个人战绩与今日胜率统计">战绩</button>
+        <button id="setupToggleBtn" class="icon-btn" title="环境自检与日志配置">设置</button>
+        <button id="collapseBtn" class="icon-btn" title="收起为迷你条">收起</button>
+      </div>
+    </header>
+
+    <!-- Tactical Lethal & Mill Warning Bar (My Turn Only) -->
+    <div id="tacticalBar" class="tactical-bar no-drag" hidden>
+      <div class="tactical-bar-main">
+        <span id="tacticalSummaryText" class="tactical-summary"></span>
+        <div id="tacticalWarnings" class="tactical-warnings"></div>
+      </div>
+      <button id="tacticalStepsToggle" class="tactical-steps-btn" hidden>斩杀步骤 ▾</button>
+    </div>
+    <div id="tacticalStepsBox" class="tactical-steps-box no-drag" hidden></div>
+
+    <!-- Class Mismatch Warning -->
+    <div id="mismatchBanner" class="mismatch-banner no-drag" hidden>
+      <span id="mismatchText"></span>
+      <button id="mismatchQuickSwitch" class="quick-btn">切换同职业热门卡组</button>
+    </div>
+
+    <!-- Searchable Deck Picker Drawer -->
+    <section id="deckPickerDrawer" class="drawer no-drag" hidden>
+      <div class="drawer-row">
+        <input
+          id="deckSearchInput"
+          type="text"
+          class="search-input"
+          placeholder="搜索职业或卡组原型（如：任务法、尤格战、萨满）..."
+          autocomplete="off"
+        />
+        <button id="refreshDataBtn" class="mini-action-btn" title="从 hs-mulligan.pages.dev 强制刷新">刷新</button>
+      </div>
+      <div id="deckListBox" class="deck-list"></div>
+    </section>
+
+    <!-- Environment & Log Self-Check Drawer -->
+    <section id="setupDrawer" class="drawer no-drag" hidden>
+      <div class="setup-grid">
+        <div class="setup-row">
+          <div class="setup-info">
+            <div class="setup-title">log.config 配置</div>
+            <div id="logConfigDetail" class="setup-desc">检测中...</div>
+          </div>
+          <button id="fixLogConfigBtn" class="primary-btn">一键写入配置</button>
+        </div>
+        <div class="setup-row">
+          <div class="setup-info">
+            <div class="setup-title">实时日志监听</div>
+            <div id="logWatchDetail" class="setup-desc">未定位 Logs 目录</div>
+          </div>
+          <button id="chooseLogsDirBtn" class="mini-action-btn">选择目录</button>
+        </div>
+        <div class="setup-tip">
+          首次写入 log.config 需重启炉石生效，显示模式请设为无边框窗口或窗口模式。
+        </div>
+      </div>
+    </section>
+
+    <!-- Personal Match Stats & Today Winrate Drawer -->
+    <section id="statsDrawer" class="drawer stats-drawer no-drag" hidden>
+      <div class="stats-head-bar">
+        <div class="stats-tabs">
+          <button id="statsTabOverview" class="stats-tab-btn active">胜率概览</button>
+          <button id="statsTabRecent" class="stats-tab-btn">最近对局 (0)</button>
+          <button id="statsTabDeviation" class="stats-tab-btn">偏差复盘</button>
+        </div>
+        <div class="stats-clear-actions">
+          <button id="clearTodayStatsBtn" class="mini-action-btn" title="仅清空今日战绩">清空今日</button>
+          <button id="clearAllStatsBtn" class="mini-action-btn danger" title="清空全部历史战绩">清空全部</button>
+        </div>
+      </div>
+      <div id="statsKpiGrid" class="stats-kpi-grid"></div>
+      <div id="statsOverviewBody" class="stats-scroll-body"></div>
+      <div id="statsRecentBody" class="stats-scroll-body" hidden></div>
+      <div id="statsDeviationBody" class="stats-scroll-body" hidden></div>
+    </section>
+
+    <!-- Main Body: Mulligan Cards OR Idle Deck Overview -->
+    <main class="panel-body">
+      <div id="mulliganGrid" class="card-grid" hidden></div>
+
+      <div id="idleView" class="idle-view">
+        <div class="idle-status-line">
+          <span id="idleStatusText">等待对局进入选牌阶段...</span>
+          <span id="idleDeckStats" class="idle-deck-stats"></span>
+        </div>
+        <div id="overviewColumns" class="overview-cols"></div>
+      </div>
+    </main>
+
+    <footer class="panel-footer">
+      <div class="footer-left">
+        <span id="footerStatusDot" class="status-dot"></span>
+        <span id="footerSyncText">线上数据加载中...</span>
+      </div>
+      <div class="footer-right no-drag">
+        <span id="footerHotkeyHint" class="hotkey-hint">Alt+M 切换</span>
+        <button id="openSiteBtn" class="link-btn">打开网页</button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

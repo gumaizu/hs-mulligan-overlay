@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; img-src 'self' https://hs-mulligan.pages.dev data:; style-src 'self' 'unsafe-inline'; script-src 'self';"
+  />
+  <title>记牌器侧栏</title>
+  <link rel="stylesheet" href="./tracker.css" />
+</head>
+<body>
+  <div id="trackerRoot" class="tracker-shell">
+    <header class="tracker-header">
+      <div class="tracker-title-wrap">
+        <span id="trackerClassDot" class="class-dot"></span>
+        <span id="trackerTitle" class="tracker-title">记牌器</span>
+        <span id="trackerDeckSub" class="tracker-sub"></span>
+      </div>
+      <div class="tracker-actions no-drag">
+        <button id="lockBtn" class="t-btn" title="锁定位置（鼠标穿透，解锁请用托盘菜单）">锁定</button>
+        <button id="hideBtn" class="t-btn" title="隐藏本侧栏 (Alt+D)">×</button>
+      </div>
+    </header>
+
+    <div id="trackerSummary" class="tracker-summary">等待对局开始...</div>
+
+    <div id="oppHandBar" class="opp-hand-bar" hidden></div>
+
+    <div id="oppPredictBar" class="opp-predict-bar" hidden></div>
+
+    <div id="trackerList" class="tracker-list"></div>
+
+    <section id="oppThreatsPanel" class="opp-threats-panel no-drag" hidden>
+      <button id="oppThreatsToggle" class="opp-threats-header" type="button">
+        <span id="oppThreatsTitle" class="opp-threats-title">防解牌 / 关键牌</span>
+        <span id="oppThreatsCaret" class="opp-threats-caret">▾</span>
+      </button>
+      <div id="oppThreatsBody" class="opp-threats-body"></div>
+    </section>
+
+    <footer class="tracker-footer">
+      <span id="trackerHotkeyText">Alt+D 切换显隐</span>
+      <span id="trackerModeTag"></span>
+    </footer>
+  </div>
+
+  <script src="./tracker.js"></script>
+</body>
+</html>

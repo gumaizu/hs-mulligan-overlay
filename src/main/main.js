@@ -1169,6 +1169,8 @@ function seedSmokeFixtureData() {
       "100014": ["CORE_CS2_032", "烈焰风暴", 7, "S", 0, 1, 0],
       "100015": ["CORE_CS2_024", "冰霜箭", 2, "S", 0, 1, 0],
       "100016": ["TLC_460", "禁忌序列", 1, "S", -1, 0, 0],
+      // 奥秘（smoke 用）：对手挂着时 cardId 为空，触发时靠 SHOW_ENTITY 才揭出这张。
+      "100017": ["CORE_LOOT_101", "爆炸符文", 3, "S", 0, 0, 0],
     },
   });
   state.selectedDeckFull = sampleDeck;
@@ -1347,6 +1349,67 @@ async function runSmokeTest() {
     const fireballThreat = oppDom.threatRows.find((r) => r.name === "火球术");
     if (!fireballThreat || fireballThreat.count !== "1") {
       throw new Error(`Expected remaining 火球术 count '1' in smoke test, got ${JSON.stringify(oppDom.threatRows)}`);
+    }
+
+    // 5b. 奥秘候选（D18/D21）：对手挂一个法师奥秘 → 出一行候选；触发后转「已触发」
+    const secretSmokeLines = [
+      "D 11:47:51.0000000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=777 CardID=",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=CONTROLLER value=2",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=CARDTYPE value=SPELL",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=CLASS value=MAGE",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=ZONE value=SECRET",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=COST value=3",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=TAG_LAST_KNOWN_COST_IN_HAND value=3",
+      "D 11:47:51.0000000 GameState.DebugPrintPower() -     tag=SECRET value=1",
+    ];
+    for (const line of secretSmokeLines) {
+      state.parser.feedLine(line);
+    }
+    flushTrackerPush();
+    await new Promise((r) => setTimeout(r, 200));
+
+    const secretDom = await oWin.webContents.executeJavaScript(`(() => ({
+      visible: !document.getElementById('oppSecretBar')?.hidden,
+      rows: document.querySelectorAll('#oppSecretBar .secret-row').length,
+      tags: Array.from(document.querySelectorAll('#oppSecretBar .secret-tag')).map(el => el.textContent.trim()),
+      cands: Array.from(document.querySelectorAll('#oppSecretBar .secret-cands')).map(el => el.textContent.trim()),
+      countPills: document.querySelectorAll('.hand-pill.secret-count').length,
+    }))()`);
+    // 候选名至少一个、超额的用「+N」收口；挂着时手牌条仍保留「奥秘 1」计数（D15）。
+    if (
+      !secretDom.visible ||
+      secretDom.rows !== 1 ||
+      secretDom.tags[0] !== "奥秘" ||
+      !secretDom.cands[0] ||
+      !/\+\d+$/.test(secretDom.cands[0]) ||
+      secretDom.countPills !== 1
+    ) {
+      throw new Error(`Secret candidate DOM mismatch: ${JSON.stringify(secretDom)}`);
+    }
+
+    state.parser.feedLine(
+      "D 11:47:52.0000000 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=777 zone=SECRET zonePos=1 cardId= player=2] CardID=CORE_LOOT_101"
+    );
+    state.parser.feedLine(
+      "D 11:47:52.0000000 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=777 zone=SECRET zonePos=1 cardId= player=2] tag=ZONE value=GRAVEYARD"
+    );
+    flushTrackerPush();
+    await new Promise((r) => setTimeout(r, 200));
+
+    const secretAfterDom = await oWin.webContents.executeJavaScript(`(() => ({
+      visible: !document.getElementById('oppSecretBar')?.hidden,
+      tags: Array.from(document.querySelectorAll('#oppSecretBar .secret-tag')).map(el => el.textContent.trim()),
+      text: document.getElementById('oppSecretBar')?.textContent?.trim() || '',
+      countPills: document.querySelectorAll('.hand-pill.secret-count').length,
+    }))()`);
+    // 触发后：候选行消失、只剩「已触发 爆炸符文」，手牌条的奥秘计数归零。
+    if (
+      !secretAfterDom.visible ||
+      !secretAfterDom.tags.includes("已触发") ||
+      !secretAfterDom.text.includes("爆炸符文") ||
+      secretAfterDom.countPills !== 0
+    ) {
+      throw new Error(`Triggered secret DOM mismatch: ${JSON.stringify(secretAfterDom)}`);
     }
 
     // Inject non-lethal my-turn state with playable Quest first to verify 💡 playSuggestion UI
@@ -1570,7 +1633,7 @@ async function runSmokeTest() {
     }
 
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN expanded (${domCheck.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN expanded (${domCheck.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {

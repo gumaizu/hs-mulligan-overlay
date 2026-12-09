@@ -70,6 +70,15 @@
 - 入口改为 `scripts/replay/index.js`，`npm run replay:test` / `replay` / `replay:stream` 三条命令同步更新；`scripts/replay.js` 已从 `check-file-size` 的 `LEGACY_OVERSIZE` 名单移除。
 - 新增用例请写进对应 `sections/NN-*.js`；跨节共用的工具函数放 `helpers.js`。
 
+**J. 奥秘辅助：从「只计数」到「给候选」（2026-12-10）**
+- 决策见 `docs/decisions-tracker.md` D17–D23。**先扫了本机 6 份 `Power.log`（24 局 / ~55MB）才动手**，这一步挖出两个隐藏 Bug，比功能本身值钱：① 旧的 `zone === "SECRET"` 把任务/支线也算成奥秘（2 个报成 4 个）；② 触发后的奥秘拿到真 `cardId` 再进 `GRAVEYARD`，落进普通「已出」分支，既污染列表又白扣牌库。
+- **实测事实**：对手挂奥秘时 `cardId` 是空的，只有 `CLASS` / `COST` / `TAG_LAST_KNOWN_COST_IN_HAND`；身份只在触发那一刻由 `SHOW_ENTITY` 揭出；任务/支线也占 `SECRET` 区，唯一可靠判据是 `tag=SECRET value=1`。
+- **解析器**：新增 `entity.isSecret` / `lastKnownCost` / `secretRevealed`，规矩只写一处。**`secretAdvisor.js`**：`collectSecrets` 整理快照，`applySecretCandidates` 填候选——必须放在 `predictOpponent` **之后**（不先定原型就不知道该收窄到哪套构筑）。
+- **候选顺序**：先看推测原型那套构筑里真带的奥秘 → 没有才退回该职业标准池（`secretSpec.js`，118 张印刷 → 31 张标准）。触发过的剔除；费用对不上时**放宽费用而不是清空**（空候选等于告诉玩家「不可能」）。「职业 + 费用」收不窄——同职业奥秘费用全一样（法师 3 / 猎人 2 / 潜行者 2 / 圣骑士 1）。
+- **界面**：`#oppSecretBar` 一行一个 `奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7`，最多 2 行挂着 + 1 行 `已触发 XXX`；手牌条的 `奥秘 N` 保留（D15 的锚点）；`syncHeight()` 加 `secretH`。
+- **生成器** `scripts/gen-secret-spec.js`：判据 `collectible && SPELL && mechanics 含 SECRET`；`STANDARD_SETS` 显式写在生成器里（含 `CORE_HIDDEN`，靠卡组码反推会漏）；`--review` 只核对不写盘。
+- 测试：第 13 节（生成器判据 + 双印刷 + 四职业池 + 候选集 6 分支）；smoke 新增挂奥秘→候选行、触发→`已触发` 两段 DOM 断言。
+
 ## 2. 未完成 / 待验证
 - **偏差模型 v3 的验收标准已改**。原「攒 5~10 局看留手胜率有无区分度」不可证伪：按 1/3 局的留手密度，10 局只有 3 个留手局，胜率差在抛硬币范围内。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类（候选：该解没解 / 该铺没铺）**；留手胜率只在两侧各 ≥5 局后才出数字。
 - 3 局全输 + 0 偏差说明这四类判据解释不了输法（抓不到曲线、节奏、留牌）。这是设计边界，不是 bug，别再去"修"它。
@@ -83,6 +92,9 @@
 - **两层证据的权重不能给反**。对位特化的样本通常 140~300 场，标准误 ±8pp 量级；基准样本 1000~2000 场。小样本可以「提示」，不能「改判」。任何新增的数据层都要先问：它有多少样本、够不够推翻上一层。
 - **节流推送 + 立刻结束 = 最后一帧丢失**。凡是"对局结束才用得上"的盘面数值，必须由结束事件自己带上（`endGame({finalBoard})`），不能依赖上一次 100ms 推送。任务法尤其容易踩：它靠时空扭曲在自己回合结束战斗，每次赢都走这条路。
 - **`dbf-map` 的 `isDamage` 不能用来判 AOE**：火球术、寒冰箭、炎爆术同样是 `true`。只有卡牌文本能分出单体 / 群体。
+- **对手挂奥秘时日志不泄露 `cardId`**：只有 `CLASS` / `COST` / `TAG_LAST_KNOWN_COST_IN_HAND`，身份要等触发时的 `SHOW_ENTITY`。任何「奥秘是什么」的结论都只能是**候选**，不能当结论写。
+- **`zone === "SECRET"` 不等于奥秘**：任务 / 支线同样占 SECRET 区，唯一可靠判据是 `tag=SECRET value=1`。这是旧代码把 2 个奥秘数成 4 个的原因。
+- **触发后的奥秘会拿到真 `cardId` 再进 `GRAVEYARD`**，不特判就会落进普通「已出」分支，既污染列表又白扣牌库。
 - **AOE 生成器依赖兄弟仓库 `.preview/cards.latest.json`**：那是临时目录，可能被清理。生成物已提交进本仓库，运行时零依赖；重生成前先确认源文件在。
 - 文本规则的五类措辞缺一类就漏一整批牌：`对所有…`、`消灭…所有…随从`（绝命乱斗是「消灭除了该随从外的所有其他随从」）、`随机分配到所有…`、`随机对两个…`、`将所有随从移回/变形`、`使每个随从随机攻击`。
 - 「随机对一个」是单体不是 AOE；「使你的所有随从变形」是自增益不是威胁。这两条判错会在牌桌上给错提醒。
@@ -95,8 +107,10 @@
 - 本机 smoke 需 `env -u ELECTRON_RUN_AS_NODE npm run smoke`（否则 `electron .` 退化为纯 Node，报 `app.setPath` undefined）。
 
 ## 4. 测试状态（全通过）
-- `npm run replay:test`：退出码 **0**，16 条 `[PASS]`，第 1~12 节全过（入口已改为 `scripts/replay/index.js`；拆分前后测试输出逐字节一致）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，输出 `[SMOKE] PASS ... Deviation review OK`。本机必须 `env -u ELECTRON_RUN_AS_NODE`。
+- `npm run replay:test`：退出码 **0**，17 条 `[PASS]`，第 1~13 节全过（入口已改为 `scripts/replay/index.js`；拆分前后测试输出逐字节一致）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，输出 `[SMOKE] PASS ... Secret candidates (爆炸符文 · 法术反制 · 复仇之像 +7) -> triggered (已触发爆炸符文) ... Deviation review OK`。本机必须 `env -u ELECTRON_RUN_AS_NODE`。
 - 真实 `userData` 未被测试污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：代码有（`deviationTracker.js:194` 写 / `:459` 输出），但那 7 局是没重启应用时旧进程写的。重启后新局才会带上，别把它当 bug 查。
 - **记牌器三态只验到 DOM 结构**：smoke 断言了「预测条含『推测』、已出列表默认折叠、折叠条可见」，但**右窗实际高度与长牌名截断没在真机上看过**，需要实局确认一次。
+- **奥秘候选区的真机观感没验过**：256px 下一行 `奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 是否截断、三个行同时出现时右窗高度是否仍可接受，需要一局真带奥秘的对局看一眼。
+- **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

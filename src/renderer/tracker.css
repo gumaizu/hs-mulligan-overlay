@@ -269,6 +269,71 @@ body {
   color: var(--text-muted);
 }
 
+/* 奥秘候选（D21）：一行一个奥秘，候选名用 · 分隔，窄窗里最多 3 个 +「+N」。
+   只在对手真的挂着/触发过奥秘时出现，平时不占任何垂直空间。 */
+.opp-secret-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(139, 92, 246, 0.07);
+  flex-shrink: 0;
+}
+
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.secret-tag {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: var(--radius-inner);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(139, 92, 246, 0.26);
+  color: #ddd6fe;
+}
+
+/* 已触发是既成事实，不是猜测，压成灰的，别再抢注意力 */
+.secret-tag.triggered {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-muted);
+}
+
+.secret-cost {
+  flex-shrink: 0;
+  min-width: 12px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--text-sub);
+}
+
+.secret-cands {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.secret-rest {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.secret-triggered .secret-cands {
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
 .opp-threats-panel {
   flex-shrink: 0;
   border-top: 1px solid var(--border-subtle);

@@ -3,7 +3,7 @@
 const { SITE_ORIGIN, isCoinCardId } = require("./constants");
 const { decodeDeckstring } = require("./deckDetector");
 const { buildWaitingPrediction, predictOpponent, isKeyThreatCard } = require("./opponentPredictor");
-const { collectSecrets } = require("./secretAdvisor");
+const { collectSecrets, applySecretCandidates } = require("./secretAdvisor");
 
 const NON_CARD_TYPES = new Set(["GAME", "PLAYER", "HERO_POWER", "ENCHANTMENT"]);
 
@@ -425,6 +425,13 @@ class TrackerEngine {
     });
     // 锁定状态由预测器判定（换不换原型是同一处规矩），这里只负责持久化。
     this.lockedArchetype = prediction.lockNext || null;
+
+    // 候选集要等原型定下来才知道该收窄到哪套构筑（D18），所以放在预测之后。
+    // 赛制暂时钉死标准（dataClient 没有模式字段），换狂野再说。
+    applySecretCandidates(secrets, {
+      deckCode: (prediction.best && prediction.best.deckCode) || "",
+      dbfIdIndex,
+    });
 
     // 命中构筑的触发奥秘并进「已出」（带 fromSecret 角标）：保证底部计数与威胁区扣减
     // 说的是同一件事。不并进去的话，威胁区少一行、底部计数却没变。

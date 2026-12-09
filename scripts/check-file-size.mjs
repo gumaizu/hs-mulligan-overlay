@@ -4,7 +4,12 @@ import { execFileSync } from "node:child_process";
 
 const MAX_BYTES = 20000; // ~5,000 tokens (bytes / 4)
 
-const EXACT_SKIP = new Set(["package-lock.json", "src/core/aoeSpec.js"]);
+const EXACT_SKIP = new Set([
+  "package-lock.json",
+  "src/core/aoeSpec.js",
+  // 生成物（scripts/gen-secret-spec.js），体积随卡池增长，不按手写文件算。
+  "src/core/secretSpec.js",
+]);
 const PREFIX_SKIP = ["node_modules/", ".git/", "scripts/fixtures/"];
 
 // Files that were already oversized when the hook was introduced (2026-12-08 baseline).

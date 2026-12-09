@@ -23,6 +23,7 @@ const SECTIONS = [
 ];
 const testLocalDataSource = require("./sections/11-local-data");
 const testAoeSpec = require("./sections/12-aoe");
+const testSecretSpec = require("./sections/13-secret-spec");
 
 async function runTests() {
   const ctx = {};
@@ -33,6 +34,8 @@ async function runTests() {
   // 11: 本地兄弟仓库数据源（双源自动选新 + 抓取完自动刷新）
   await testLocalDataSource();
   await testAoeSpec();
+  // 13: 奥秘规格表（生成物）+ 候选集排序
+  await testSecretSpec();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

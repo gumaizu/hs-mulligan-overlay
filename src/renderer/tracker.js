@@ -18,6 +18,7 @@
     summary: $("trackerSummary"),
     oppHandBar: $("oppHandBar"),
     oppPredictBar: $("oppPredictBar"),
+    oppSecretBar: $("oppSecretBar"),
     list: $("trackerList"),
     oppPlayedBar: $("oppPlayedBar"),
     oppPlayedTitle: $("oppPlayedTitle"),
@@ -125,6 +126,58 @@
       .join("");
   }
 
+  /**
+   * 奥秘候选（D18/D21）：一行一个奥秘，最多列 3 个候选名 +「+N」，
+   * 最多两行挂着 + 一行「已触发」。再多的收成一行计数，避免把窄窗撑高。
+   * 候选来源是构筑还是标准池只体现在 title 里——窄窗里不值得为它占字符。
+   */
+  function renderSecrets(secrets) {
+    const active = (secrets && secrets.active) || [];
+    const triggered = (secrets && secrets.triggered) || [];
+    if (active.length === 0 && triggered.length === 0) {
+      els.oppSecretBar.hidden = true;
+      els.oppSecretBar.innerHTML = "";
+      return;
+    }
+
+    const rows = [];
+    for (const s of active.slice(0, 2)) {
+      const cands = s.candidates || [];
+      const names = cands.map((c) => esc(c.name)).join(" · ");
+      const more = s.hiddenCount > 0 ? ` +${esc(s.hiddenCount)}` : "";
+      const sourceTip = s.source === "deck" ? "按推测构筑" : s.source === "pool" ? "标准奥秘池" : "无候选";
+      const tip = [
+        s.classZh ? `${s.classZh}奥秘` : "奥秘",
+        s.cost != null ? `${s.cost} 费` : "",
+        sourceTip,
+        cands.length > 0 ? `可能是 ${cands.map((c) => c.name).join(" / ")}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      rows.push(
+        `<div class="secret-row" title="${esc(tip)}">` +
+          `<span class="secret-tag">奥秘</span>` +
+          (s.cost != null ? `<span class="secret-cost">${esc(s.cost)}</span>` : "") +
+          `<span class="secret-cands">${names || "未知"}${more}</span>` +
+          `</div>`
+      );
+    }
+    if (active.length > 2) {
+      rows.push(`<div class="secret-row secret-rest">还有 ${esc(active.length - 2)} 个挂着</div>`);
+    }
+    for (const t of triggered.slice(0, 1)) {
+      rows.push(
+        `<div class="secret-row secret-triggered" title="已触发的奥秘，身份已确认">` +
+          `<span class="secret-tag triggered">已触发</span>` +
+          `<span class="secret-cands">${esc(t.name)}</span>` +
+          `</div>`
+      );
+    }
+
+    els.oppSecretBar.hidden = false;
+    els.oppSecretBar.innerHTML = rows.join("");
+  }
+
   function renderPrediction(prediction, opp) {
     const pool = opp && opp.unseenPool ? opp.unseenPool : null;
     const discard = opp && Number(opp.discardCount) > 0 ? Number(opp.discardCount) : 0;
@@ -189,12 +242,13 @@
       const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
       const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
       const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
+      const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
       const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
       const playedBarH = els.oppPlayedBar.hidden ? 0 : els.oppPlayedBar.offsetHeight || 0;
       const footerH = els.root.querySelector(".tracker-footer")?.offsetHeight || 22;
       const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
       const desired =
-        headerH + sumH + handH + predictH + threatsH + playedBarH + footerH + Math.min(listScrollH + 8, 900) + 4;
+        headerH + sumH + handH + predictH + secretH + threatsH + playedBarH + footerH + Math.min(listScrollH + 8, 900) + 4;
       api.setTrackerHeight(side, Math.max(200, desired));
     });
   }
@@ -219,6 +273,7 @@
       els.deckSub.textContent = p.deckName || clsZh || "";
       els.oppHandBar.hidden = true;
       els.oppPredictBar.hidden = true;
+      els.oppSecretBar.hidden = true;
       els.oppThreatsPanel.hidden = true;
       els.oppPlayedBar.hidden = true;
       els.list.hidden = false;
@@ -246,6 +301,7 @@
         els.summary.hidden = true;
         els.oppHandBar.hidden = true;
         els.oppPredictBar.hidden = true;
+        els.oppSecretBar.hidden = true;
         els.oppThreatsPanel.hidden = true;
         els.oppPlayedBar.hidden = true;
         els.list.hidden = false;
@@ -313,6 +369,7 @@
 
         els.list.innerHTML = renderCardRows(played, false);
         renderPrediction(o.prediction, o);
+        renderSecrets(o.secrets);
       }
     }
 

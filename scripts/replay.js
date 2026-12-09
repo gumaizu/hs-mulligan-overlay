@@ -2597,8 +2597,44 @@ function testAoeSpec() {
     "all_minions"
   );
 
+  // 12G: 三类「非清除型」群体效果 —— 改属性 / 链式扩散 / 复制对撞
+  //      它们都不是「对所有随从造成 N 点伤害」，旧规则全漏；判错会给错提醒
+  for (const [id, scope, kind, label, tag] of [
+    ["BOT_234", "all_minions", "stat", "全场 改属性", "萎缩射线（全场攻防变为1）"],
+    ["EX1_619", "all_minions", "stat", "全场 改属性", "生而平等（全场生命值变为1）"],
+    ["DRG_095", "enemy_minions", "stat", "群体 改属性", "维拉努斯（敌方生命值变为1）"],
+    ["MIS_027", "chain", "variable", "链式 变量", "多米诺效应（沿场面左右扩散）"],
+    ["BT_198", "enemy_minions", "copy", "群体 复制对撞", "灵魂之镜（复制敌方随从互撞）"],
+  ]) {
+    const spec = getAoeSpec(id);
+    assert.ok(spec, `${tag}（${id}）应被识别为群体效果`);
+    assert.strictEqual(spec.scope, scope, `${tag} 的范围应为 ${scope}`);
+    assert.strictEqual(spec.kind, kind, `${tag} 的类型应为 ${kind}`);
+    assert.strictEqual(describeAoe(spec), label, `${tag} 的标签应为「${label}」`);
+  }
+
+  // 12H: 非清除型群体的反例 —— 这些牌都不是「一次打到对面一片随从」，
+  //      进表就会在牌桌上多一条假提醒。全部取自真实卡牌文本。
+  for (const [id, label, why] of [
+    ["AT_016", "迷乱", "攻防互换不是清除，不改变随从存活结论"],
+    ["BOT_517", "引力翻转", "单体互换"],
+    ["CFM_063", "化学怪人", "单体互换"],
+    ["AV_256", "反射工程师", "打的是手牌不是场面"],
+    ["DMF_534", "混乱套牌", "打的是牌库不是场面"],
+    ["UNG_015", "守日者塔林姆", "「变为3」是增益，不是威胁"],
+  ]) {
+    assert.strictEqual(getAoeSpec(id), null, `${label}（${id}）不该进表：${why}`);
+  }
+
+  // 12I: 同一张牌多个分句命中时，威胁大的那个胜出
+  //      巴罗夫领主 = 生命值变为1（stat）+ 对所有随从1伤（damage），必须报后者
+  const barov = getAoeSpec("SCH_526");
+  assert.ok(barov, "巴罗夫领主应被识别为群体效果");
+  assert.strictEqual(barov.kind, "damage", "巴罗夫领主应报伤害而不是改属性");
+  assert.strictEqual(describeAoe(barov), "全场 1伤");
+
   console.log(
-    "  [PASS] AOE 规格表（10 类群体命中 + 4 类单体排除 + 版本变体覆盖 + 标签 + 6 条规则反例）"
+    "  [PASS] AOE 规格表（10 类群体命中 + 5 类非清除型 + 4 类单体排除 + 6 类反例 + 版本变体 + 标签）"
   );
 }
 

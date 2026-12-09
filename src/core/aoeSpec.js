@@ -5,7 +5,7 @@
  *
  * 由 `scripts/gen-aoe-spec.js` 从 HearthstoneJSON 卡牌 dump 生成。
  * 源文件：cards.latest.json（共 8342 张卡）
- * 生成时间：2026-12-08
+ * 生成时间：2026-12-09
  *
  * 为什么需要这个文件：站点自带的 dbf-map 只有 `isDamage`，它对「火球术」
  * 和「烈焰风暴」一视同仁，分不出单体还是群体。只有卡牌文本能分。
@@ -13,8 +13,9 @@
  * 每条记录是定长元组，顺序固定：
  *   [名称, 费用, 范围, 类型, 伤害, 段数, 触发方式]
  *
- *   范围 scope:   enemy_minions | all_minions | all_characters | random_enemy_minions
- *   类型 kind:    damage（固定伤害） | destroy（直接消灭） | variable（伤害随条件变化）
+ *   范围 scope:   enemy_minions | all_minions | all_characters | random_enemy_minions | chain
+ *   类型 kind:    damage（固定伤害） | destroy（直接消灭） | stat（改属性） | copy（复制对撞）
+ *                 | variable（伤害随条件变化）
  *   伤害 damage:  数字，variable/destroy 时为 null
  *   段数 hits:    打几次，默认 1
  *   触发 trigger: battlecry | deathrattle | end_of_turn | frenzy | spell | other
@@ -64,6 +65,7 @@ const RAW = {
   "BE_303": ["灼拳智者",5,"enemy_minions","damage",4,1,"battlecry"],
   "BOT_104": ["掷弹机器人",5,"all_minions","damage",5,1,"battlecry"],
   "BOT_107": ["飞弹机器人",6,"all_characters","damage",1,1,"end_of_turn"],
+  "BOT_234": ["萎缩射线",5,"all_minions","stat",null,1,"spell"],
   "BOT_246": ["瓶装闪电",0,"all_minions","damage",1,1,"spell"],
   "BOT_552": ["群星罗列者",7,"enemy_minions","damage",7,1,"battlecry"],
   "BRM_002": ["火妖",3,"enemy_minions","damage",2,1,"other"],
@@ -71,9 +73,11 @@ const RAW = {
   "BRM_008": ["黑铁潜藏者",4,"enemy_minions","damage",2,1,"battlecry"],
   "BRM_015": ["复仇打击",2,"all_minions","damage",1,1,"spell"],
   "BT_004": ["被禁锢的眼魔",3,"enemy_minions","damage",2,1,"other"],
+  "BT_011": ["正义圣契",5,"enemy_minions","stat",null,1,"spell"],
   "BT_114": ["破碎奔行者",5,"all_minions","damage",2,1,"battlecry"],
   "BT_117": ["剑刃风暴",2,"all_minions","damage",1,1,"spell"],
   "BT_196": ["击碎者克里丹",6,"all_minions","destroy",null,1,"battlecry"],
+  "BT_198": ["灵魂之镜",7,"enemy_minions","copy",null,1,"spell"],
   "BT_201": ["强能箭猪",3,"enemy_minions","variable",null,1,"deathrattle"],
   "BT_235": ["混乱新星",5,"all_minions","damage",4,1,"spell"],
   "BT_354": ["刃舞",2,"random_enemy_minions","variable",null,1,"spell"],
@@ -124,6 +128,7 @@ const RAW = {
   "CORE_CS2_064": ["恐惧地狱火",6,"all_characters","damage",1,1,"battlecry"],
   "CORE_CS2_093": ["奉献",3,"enemy_minions","damage",2,1,"spell"],
   "CORE_DMF_522": ["雷区挑战",2,"all_minions","damage",5,1,"spell"],
+  "CORE_DRG_095": ["维拉努斯",6,"enemy_minions","stat",null,1,"battlecry"],
   "CORE_EX1_082": ["疯狂投弹者",2,"all_characters","damage",3,1,"battlecry"],
   "CORE_EX1_129": ["刀扇",2,"enemy_minions","damage",1,1,"spell"],
   "CORE_EX1_197": ["暗言术：毁",4,"all_minions","destroy",null,1,"spell"],
@@ -133,6 +138,7 @@ const RAW = {
   "CORE_EX1_400": ["旋风斩",1,"all_minions","damage",1,1,"spell"],
   "CORE_EX1_407": ["绝命乱斗",5,"all_minions","destroy",null,1,"spell"],
   "CORE_EX1_610": ["爆炸陷阱",2,"enemy_minions","damage",2,1,"spell"],
+  "CORE_EX1_619": ["生而平等",2,"all_minions","stat",null,1,"spell"],
   "CORE_GIL_124": ["苔藓恐魔",6,"all_minions","destroy",null,1,"battlecry"],
   "CORE_GVG_008": ["圣光炸弹",6,"all_minions","variable",null,1,"spell"],
   "CORE_GVG_076": ["自爆绵羊",2,"all_minions","damage",2,1,"deathrattle"],
@@ -194,6 +200,7 @@ const RAW = {
   "DMF_700": ["异变轮转",1,"all_minions","variable",null,1,"spell"],
   "DMF_701": ["深水炸弹",4,"enemy_minions","damage",2,1,"spell"],
   "DRG_078": ["深潜炸弹",1,"all_minions","damage",5,1,"end_of_turn"],
+  "DRG_095": ["维拉努斯",6,"enemy_minions","stat",null,1,"battlecry"],
   "DRG_201": ["疯狂的灵翼龙",5,"all_characters","damage",3,1,"battlecry"],
   "DRG_206": ["火焰之雨",1,"all_characters","damage",1,1,"spell"],
   "DRG_213": ["双头暴虐龙",8,"random_enemy_minions","damage",4,1,"battlecry"],
@@ -207,6 +214,7 @@ const RAW = {
   "EDR_525": ["倒刺荆棘",3,"enemy_minions","damage",2,1,"deathrattle"],
   "EDR_570": ["凶险梦魇",1,"all_minions","damage",1,1,"spell"],
   "EDR_820": ["飞龙之眠",3,"all_minions","damage",2,1,"spell"],
+  "END_010": ["暮光时空撕裂者",6,"all_minions","stat",null,1,"other"],
   "END_028": ["力敌万世",4,"all_minions","destroy",null,1,"spell"],
   "ETC_034": ["歌剧独演者",5,"enemy_minions","damage",3,1,"battlecry"],
   "ETC_069": ["渐强声浪",2,"enemy_minions","variable",null,1,"spell"],
@@ -228,6 +236,7 @@ const RAW = {
   "EX1_400": ["旋风斩",1,"all_minions","damage",1,1,"spell"],
   "EX1_407": ["绝命乱斗",5,"all_minions","destroy",null,1,"spell"],
   "EX1_610": ["爆炸陷阱",2,"enemy_minions","damage",2,1,"spell"],
+  "EX1_619": ["生而平等",2,"all_minions","stat",null,1,"spell"],
   "FIR_778": ["毁灭化身",9,"enemy_minions","damage",9,1,"deathrattle"],
   "FIR_902": ["燃薪咒符",2,"enemy_minions","damage",6,1,"spell"],
   "FIR_904": ["邪火爆焰",2,"enemy_minions","damage",2,1,"other"],
@@ -289,6 +298,7 @@ const RAW = {
   "LOOT_364": ["鲁莽风暴",3,"all_minions","variable",null,1,"spell"],
   "LOOT_410": ["破晓之龙",4,"all_minions","damage",3,1,"battlecry"],
   "LOOT_417": ["大灾变",5,"all_minions","destroy",null,1,"spell"],
+  "MIS_027": ["多米诺效应",3,"chain","variable",null,1,"spell"],
   "MIS_107": ["玩具故障",2,"enemy_minions","damage",3,1,"spell"],
   "MIS_701": ["恋旧风潮",5,"all_minions","variable",null,1,"spell"],
   "NEW1_004": ["消失",6,"all_minions","variable",null,1,"spell"],
@@ -331,6 +341,7 @@ const RAW = {
   "RLK_815": ["暗言术：丧",5,"enemy_minions","damage",2,1,"spell"],
   "RLK_818": ["弹溅射击",1,"random_enemy_minions","damage",1,1,"spell"],
   "SCH_241": ["火印火妖",3,"enemy_minions","damage",4,1,"other"],
+  "SCH_250": ["倦怠光波",1,"enemy_minions","stat",null,1,"spell"],
   "SCH_253": ["仇恨之轮",7,"all_minions","damage",3,1,"spell"],
   "SCH_273": ["莱斯·霜语",5,"enemy_minions","damage",1,1,"end_of_turn"],
   "SCH_307": ["校园精魂",3,"all_minions","damage",2,1,"spell"],
@@ -363,6 +374,7 @@ const RAW = {
   "TLC_439": ["焦油狂潮",4,"enemy_minions","damage",2,1,"spell"],
   "TLC_447": ["烧蚀毒雾",4,"all_minions","damage",2,1,"spell"],
   "TLC_478": ["远祖之斧",3,"all_minions","damage",1,1,"other"],
+  "TLC_480": ["克罗格，环形山之王",9,"enemy_minions","stat",null,1,"end_of_turn"],
   "TLC_601": ["龟甲旋风",4,"all_minions","damage",1,1,"spell"],
   "TLC_EVENT_402": ["末日使者之杖",3,"all_minions","destroy",null,1,"deathrattle"],
   "TOY_100": ["侏儒飞行员诺莉亚",6,"enemy_minions","damage",2,1,"deathrattle"],
@@ -436,6 +448,7 @@ const RAW = {
   "VAN_EX1_400": ["旋风斩",1,"all_minions","damage",1,1,"spell"],
   "VAN_EX1_407": ["绝命乱斗",5,"all_minions","destroy",null,1,"spell"],
   "VAN_EX1_610": ["爆炸陷阱",2,"enemy_minions","damage",2,1,"spell"],
+  "VAN_EX1_619": ["生而平等",2,"all_minions","stat",null,1,"spell"],
   "VAN_NEW1_004": ["消失",6,"all_minions","variable",null,1,"spell"],
   "VAN_NEW1_007": ["星辰坠落",5,"enemy_minions","damage",2,1,"spell"],
   "VAN_NEW1_020": ["狂野炎术师",2,"all_minions","damage",1,1,"other"],
@@ -476,6 +489,7 @@ const SCOPE_LABEL = {
   all_minions: "全场",
   all_characters: "全场",
   random_enemy_minions: "随机群",
+  chain: "链式",
 };
 
 function decode(tuple) {
@@ -500,15 +514,23 @@ function describeAoe(spec) {
   if (!spec) return "";
   const scope = SCOPE_LABEL[spec.scope] || "";
   const amount =
-    spec.kind === "destroy" ? "消灭" : spec.kind === "damage" ? `${spec.damage}伤` : "变量";
+    spec.kind === "destroy"
+      ? "消灭"
+      : spec.kind === "damage"
+        ? `${spec.damage}伤`
+        : spec.kind === "stat"
+          ? "改属性"
+          : spec.kind === "copy"
+            ? "复制对撞"
+            : "变量";
   const times = spec.hits > 1 ? `×${spec.hits}` : "";
   return [scope, `${amount}${times}`].filter(Boolean).join(" ");
 }
 
 module.exports = {
-  GENERATED_AT: "2026-12-08",
+  GENERATED_AT: "2026-12-09",
   SOURCE: "cards.latest.json",
-  CARD_COUNT: 444,
+  CARD_COUNT: 456,
   getAoeSpec,
   isAoeCard,
   describeAoe,

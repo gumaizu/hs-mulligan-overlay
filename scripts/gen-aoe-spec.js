@@ -56,12 +56,15 @@ function classifyClause(clause) {
   if (/友方/.test(clause)) return null;
   if (/(你的|你控制)所有/.test(clause)) return null;
 
-  // 五种群体措辞。缺一类就会漏掉整批牌，所以每一类都要写清对应的真实牌名：
+  // 十种群体措辞。缺一类就会漏掉整批牌，所以每一类都要写清对应的真实牌名：
   //   massDirect      对所有随从/敌人/角色    —— 烈焰风暴、奉献
   //   massDestroy     消灭…所有…随从          —— 绝命乱斗（「消灭除了该随从外的所有其他随从」）
   //   massRandomSplit 随机分配到所有…         —— 掷弹机器人、邪恶入骨
   //   massRandomMulti 随机对两个/触发 N 次     —— 顺劈斩、星界坠雨
   //   massBounce/Transform/Attack             —— 消失、群体变形、群体狂乱
+  //   massStatOne     所有…的生命/攻击变为1    —— 生而平等、萎缩射线（改属性，不是清除）
+  //   massChain       向左侧或右侧重复此效果   —— 多米诺效应（单点起手、沿场面扩散）
+  //   massCopyFight   召唤所有敌方随从的复制   —— 灵魂之镜（复制我方随从再互撞）
   const massDirect = /对所有[^，。；]*(随从|角色|敌人|敌方)/.test(clause);
   const massDestroy = /消灭[^，。；]*所有[^，。；]*随从/.test(clause);
   const massRandomSplit = /随机分配到所有/.test(clause);
@@ -71,6 +74,12 @@ function classifyClause(clause) {
   const massBounce = /将所有[^，。；]*随从移回/.test(clause);
   const massTransform = /(将所有|使所有)[^，。；]*随从变形/.test(clause);
   const massAttack = /使每个随从随机攻击/.test(clause);
+  // 「变为1」必须带否定前瞻，否则「守日者塔林姆」的「变为3」（增益）会被当成威胁。
+  const massStatOne = /将所有[^，。；]*随从的[^，。；]*(生命值|攻击力)[^，。；]*变为\s*\$?1(?!\d)/.test(
+    clause
+  );
+  const massChain = /向左侧或右侧重复此效果/.test(clause);
+  const massCopyFight = /召唤所有敌方随从的复制/.test(clause);
 
   if (
     !massDirect &&
@@ -79,13 +88,19 @@ function classifyClause(clause) {
     !massRandomMulti &&
     !massBounce &&
     !massTransform &&
-    !massAttack
+    !massAttack &&
+    !massStatOne &&
+    !massChain &&
+    !massCopyFight
   ) {
     return null;
   }
 
   let scope;
-  if (massRandomMulti && /敌方|敌人/.test(clause)) {
+  if (massChain) {
+    // 多米诺效应只沿一条链扩散，报「全场」会把「打 3 个」说成「打全部」。
+    scope = "chain";
+  } else if (massRandomMulti && /敌方|敌人/.test(clause)) {
     scope = "random_enemy_minions";
   } else if (/角色/.test(clause) && !/随从/.test(clause)) {
     scope = "all_characters";
@@ -103,6 +118,10 @@ function classifyClause(clause) {
     damage = Number(dmg[1]);
   } else if (/消灭/.test(clause)) {
     kind = "destroy";
+  } else if (massStatOne) {
+    kind = "stat";
+  } else if (massCopyFight) {
+    kind = "copy";
   }
 
   let hits = 1;
@@ -151,9 +170,12 @@ function classifyCard(card) {
   };
 }
 
+// 同卡多分句命中时保留威胁最大的那个：有伤害 > 消灭 > 复制 > 变量 > 改属性。
+// 改属性排最后，「巴罗夫领主」的「对所有随从造成1点伤害」才不会被「生命值变为1」压掉。
+const KIND_RANK = { damage: 3, destroy: 2, copy: 1, variable: 1, stat: 0 };
+
 function rankOf(hit) {
-  const kindRank = hit.kind === "damage" ? 3 : hit.kind === "destroy" ? 2 : 1;
-  return kindRank * 100 + (hit.damage || 0);
+  return (KIND_RANK[hit.kind] ?? 0) * 100 + (hit.damage || 0);
 }
 
 function buildSpec(cards) {
@@ -177,7 +199,17 @@ const SCOPE_LABEL = {
   all_minions: "全场",
   all_characters: "全场",
   random_enemy_minions: "随机群",
+  chain: "链式",
 };
+
+/** 一句话的「效果量」措辞。生成器自检与生成物里的 describeAoe 必须保持一致。 */
+function amountLabel(kind, damage) {
+  if (kind === "destroy") return "消灭";
+  if (kind === "damage") return `${damage}伤`;
+  if (kind === "stat") return "改属性";
+  if (kind === "copy") return "复制对撞";
+  return "变量";
+}
 
 const TRIGGER_LABEL = {
   battlecry: "战吼",
@@ -190,8 +222,7 @@ const TRIGGER_LABEL = {
 
 function describeForReview(spec) {
   const scope = SCOPE_LABEL[spec.scope] || spec.scope;
-  const amount =
-    spec.kind === "destroy" ? "消灭" : spec.kind === "damage" ? `${spec.damage}伤` : "变量";
+  const amount = amountLabel(spec.kind, spec.damage);
   const times = spec.hits > 1 ? `×${spec.hits}` : "";
   return `${scope} ${amount}${times} [${TRIGGER_LABEL[spec.trigger] || spec.trigger}]`;
 }
@@ -221,8 +252,9 @@ function renderModule({ entries, sourcePath, totalCards, generatedAt }) {
  * 每条记录是定长元组，顺序固定：
  *   [名称, 费用, 范围, 类型, 伤害, 段数, 触发方式]
  *
- *   范围 scope:   enemy_minions | all_minions | all_characters | random_enemy_minions
- *   类型 kind:    damage（固定伤害） | destroy（直接消灭） | variable（伤害随条件变化）
+ *   范围 scope:   enemy_minions | all_minions | all_characters | random_enemy_minions | chain
+ *   类型 kind:    damage（固定伤害） | destroy（直接消灭） | stat（改属性） | copy（复制对撞）
+ *                 | variable（伤害随条件变化）
  *   伤害 damage:  数字，variable/destroy 时为 null
  *   段数 hits:    打几次，默认 1
  *   触发 trigger: battlecry | deathrattle | end_of_turn | frenzy | spell | other
@@ -241,6 +273,7 @@ const SCOPE_LABEL = {
   all_minions: "全场",
   all_characters: "全场",
   random_enemy_minions: "随机群",
+  chain: "链式",
 };
 
 function decode(tuple) {
@@ -265,7 +298,15 @@ function describeAoe(spec) {
   if (!spec) return "";
   const scope = SCOPE_LABEL[spec.scope] || "";
   const amount =
-    spec.kind === "destroy" ? "消灭" : spec.kind === "damage" ? \`\${spec.damage}伤\` : "变量";
+    spec.kind === "destroy"
+      ? "消灭"
+      : spec.kind === "damage"
+        ? \`\${spec.damage}伤\`
+        : spec.kind === "stat"
+          ? "改属性"
+          : spec.kind === "copy"
+            ? "复制对撞"
+            : "变量";
   const times = spec.hits > 1 ? \`×\${spec.hits}\` : "";
   return [scope, \`\${amount}\${times}\`].filter(Boolean).join(" ");
 }

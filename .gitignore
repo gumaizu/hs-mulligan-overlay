@@ -7,3 +7,6 @@ Thumbs.db
 data-cache/
 *.cache
 *.tmp
+
+# 本机 agent 工作日志，不进版本库
+.workbuddy-ai/

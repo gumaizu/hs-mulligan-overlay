@@ -2,11 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { SITE_ORIGIN, normalizeCardId } = require("./constants");
-const {
-  parseDiscoverGlobalJs,
-  buildDiscoverGlobalIndex,
-} = require("./discoverGlobal");
+const { SITE_ORIGIN } = require("./constants");
 const {
   parseMulliganDataJs,
   readLocalPayload,
@@ -138,11 +134,6 @@ class DataClient {
     this.loadedShards = new Set();
     this.cardIdIndex = new Map();
     this.dbfIdIndex = new Map();
-    // 全局发现兜底表（D28 第四轮）。拉取失败就留空 Map —— 查不到只是退回「无统计」，
-    // 绝不能让这个附加数据把主流程（索引 / dbf 映射 / 卡组详情）拖下水。
-    this.discoverGlobalIndex = new Map();
-    this.discoverGlobalCount = 0;
-    this.discoverGlobalError = null;
     this.syncedAt = null;
     this.dataUpdatedAt = null;
     // "local" | "remote" | "cache" — which source the current dataset came from.
@@ -424,43 +415,6 @@ class DataClient {
     return fullList;
   }
 
-  /**
-   * 全局发现兜底表（D28 第四轮）：`/output/discover_global.js`。
-   *
-   * 和索引/分片同一套 ETag + 磁盘缓存；**失败一律静默降级**——拿不到就留空 Map，
-   * 发现条退回「无统计」，不抛错、不重试到卡住主流程（调用方也不 await 它）。
-   */
-  async loadDiscoverGlobal({ force = false } = {}) {
-    try {
-      const { text, fromCache } = await this.fetchWithCache(
-        "/output/discover_global.js",
-        "discover_global",
-        { force }
-      );
-      const rows = parseDiscoverGlobalJs(text);
-      this.discoverGlobalIndex = buildDiscoverGlobalIndex(rows);
-      this.discoverGlobalCount = Array.isArray(rows) ? rows.length : 0;
-      this.discoverGlobalError = null;
-      return {
-        count: this.discoverGlobalCount,
-        size: this.discoverGlobalIndex.size,
-        fromCache,
-        index: this.discoverGlobalIndex,
-      };
-    } catch (err) {
-      // 保留上一次成功的索引（磁盘缓存命中时 fetchWithCache 自己就会返回旧 body，
-      // 走到这里说明连缓存都没有），只记录原因供排查。
-      this.discoverGlobalError = err && err.message ? err.message : String(err);
-      return {
-        count: this.discoverGlobalCount,
-        size: this.discoverGlobalIndex.size,
-        fromCache: false,
-        error: this.discoverGlobalError,
-        index: this.discoverGlobalIndex,
-      };
-    }
-  }
-
   async loadDbfMap({ force = false } = {}) {
     const { text, fromCache } = await this.fetchWithCache(
       "/api/dbf-map.json",
@@ -492,7 +446,7 @@ class DataClient {
     return deck;
   }
 
-  seedOfflineData({ indexPayload, shardDecks = [], rawDbfMap = null, discoverGlobalRows = null }) {
+  seedOfflineData({ indexPayload, shardDecks = [], rawDbfMap = null }) {
     if (indexPayload) {
       this.indexPayload = indexPayload;
       this.syncedAt = indexPayload["自动同步时间"] || null;
@@ -519,20 +473,12 @@ class DataClient {
       this.cardIdIndex = buildCardIdIndex(rawDbfMap);
       this.dbfIdIndex = buildDbfIdIndex(rawDbfMap);
     }
-    // 全局发现表：smoke 用合成数据注入，避免测试依赖网络。
-    if (Array.isArray(discoverGlobalRows)) {
-      this.discoverGlobalIndex = buildDiscoverGlobalIndex(discoverGlobalRows);
-      this.discoverGlobalCount = discoverGlobalRows.length;
-      this.discoverGlobalError = null;
-    }
   }
 }
 
 module.exports = {
   parseMulliganIndexJs,
   parseArchShardJs,
-  parseDiscoverGlobalJs,
-  buildDiscoverGlobalIndex,
   buildCardIdIndex,
   buildDbfIdIndex,
   DataClient,

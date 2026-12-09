@@ -77,3 +77,9 @@
 - **取数方式**：`dataClient.loadDiscoverGlobal()` 走既有的 ETag + 磁盘缓存（key `discover_global`），**调用方不 await**——它是附加数据，失败只让第二行退回 `无统计`，绝不拖住索引 / dbf 映射 / 卡组详情。晚到时补一次 `syncSlotStrip()`（自带签名比对，数据没变就什么都不做）。解析与归一化在 `src/core/discoverGlobal.js`（从 `dataClient.js` 拆出，后者已贴着 20KB 红线）。
 - **被否**：把全局值也显示增益（全局表没有该字段，硬算等于编）；全局值覆盖本套值（口径混用）；给全局命中加推荐结论（延续 D25）；只在条上写「全服」不加视觉区分（穿透窗口里一眼扫过，纯文字区分不够）。
 - **已知边界**：全局表是**跨卡组加权**的，同一张牌在任务法本套 48%、全局可能 55%——它是「这张牌在全环境的发现表现」，不是「在本卡组里该不该拿」。
+
+**D28 实施修正（2026-12-10 第五轮：撤除全局兜底，只看当前卡组口径）**
+
+- **实战反馈**：跨卡组的 `全服 XX%` 不是玩家想要的决策参考，且与「回溯刷新修复」同轮处理。
+- **最终口径**：删掉 `src/core/discoverGlobal.js`、`.disc-global` 样式及 `dataClient.loadDiscoverGlobal()` 请求，只查当前卡组的 `发现牌胜率`（`≥100` 显示 `发现 XX%`，`≥300` 附增益，查不到或 `<100` 直接显示 `无统计`）。
+- **同步修复（Rewind 回溯不刷新）**：真实日志（2026-12-10 02:39）确认「回溯」后客户端发 `RESET_GAME` 并复用原实体 ID，先用 `FULL_ENTITY - Updating ... CardID=NEW_ID` 改写实体，但紧接着发出的 `DebugPrintEntityChoices` / `TAG_CHANGE` 括号里仍是未回放完的旧名与旧 `cardId`。修复为：`powerParser.js` 解析 `FULL_ENTITY - Updating` 并防旧括号回灌旧牌名；`choiceParser.js` 优先取 `tracked.cardId` 并拦截冲突的旧行内牌名。

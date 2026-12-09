@@ -8,18 +8,17 @@
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..15`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..16`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 - 历史细节查 `docs/decisions-tracker.md`（D17–D28 + D1–D16 速查）、`decisions-tracker-archive.md`（D1–D16 全文）、`git log`；本文只留还在影响代码的东西。
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
 
-**发现条第二层兜底：全局发现表（2026-12-10，D28 第四轮）**
+**回溯（Rewind）刷新发现选牌 + 撤除「全服」兜底（2026-12-10，D28 第五轮）**
 
-- **数据源**：站点新增 `/output/discover_global.js`（`window.DISCOVER_GLOBAL = [...]`）——按 `卡牌ID` 跨全部卡组汇总，`发现次数 ≥ 100`，1167 条 / 125.6 KB / gzip 24.8 KB，字段 5 个（**无 `胜率增益(%)`**），ETag/304 正常。
-- **三层优先级**（`slotAdvisor.buildDiscoverSlots`）：① 本套 `发现牌胜率` `≥100` → `发现 56%`，`≥300` 附增益（规则未变）；② 本套查不到**或样本 <100** → 全局表 `全服 51%`，**不出增益**，门槛同样 100；③ 都没有 → 灰字 `无统计`。
-- **口径隔离**：全局值只补空缺、**绝不覆盖本套**（本套 56% vs 全服 58% 显示 56%）。视觉三重区分：换词（`全服`）+ 降饱和 `#a3b2c7` + 虚线下划线 `.disc-global`。
-- **取数**：`dataClient.loadDiscoverGlobal()` 走既有 ETag + 磁盘缓存（key `discover_global`），调用方**不 await**，失败静默降级；晚到时补一次 `syncSlotStrip()`。解析/归一化在 `src/core/discoverGlobal.js`（从 `dataClient.js` 拆出）。
-- **测试**：`16-discover-global.js`（三层优先级 + `CORE_` 归一化 + 双形态取大样本 + 全局表缺失时行为不变），smoke 里一次发现事件同时断言 `发现` / `全服` / `无统计` 三种同屏。
+- **回溯根因**：触发「回溯」后炉石发出 `RESET_GAME` 并复用原实体 ID（如 `121/122/123`），通过 `FULL_ENTITY - Updating [entityName=旧名 id=121 cardId=旧ID] CardID=新ID` 覆写实体；紧接着的 `DebugPrintEntityChoices` 和过渡 `TAG_CHANGE` 括号里仍带未回放完的旧名与旧 `cardId`。
+- **修复**：`powerParser.js` 新增 `RE_FULL_ENTITY_UPDATE`（跳过无 `id` 的玩家快照行，`isFullEntity: false` 防误标衍生，换 `cardId` 清空旧 `entityName` 且 `_resolveEntityFromToken` 校验 `cardId` 防回灌）；`choiceParser.js` 优先用 `(tracked && tracked.cardId) || inlineCardId`，且仅当两者一致时才采信行内名字。
+- **发现胜率口径**：撤掉 `/output/discover_global.js` 与 `全服 XX%` 兜底（删 `discoverGlobal.js`、`.disc-global` 与 `loadDiscoverGlobal()`），只查当前卡组 `发现牌胜率`（`≥100` 出 `发现 XX%`、`≥300` 附增益，查不到或 `<100` 直接显示 `无统计`）。
+- **测试**：`16-discover-rewind.js`（02:39 真实脱敏回溯日志 + 纯本卡组口径）替换原 `16-discover-global.js`。
 
 **贴牌条可读性 + 面板去重 + 发现牌胜率（2026-12-10，D26–D28）**
 
@@ -43,7 +42,7 @@
 ## 2. 真实未闭环待办
 
 - **贴牌条真机目视（放大后）**：会不会压横幅、`slotStripOffset` 补多少；1080p 17px 够不够；125%/150% 缩放时 `compact` 档是否真的切过去。
-- **发现牌胜率的覆盖上限（已知边界）**：本套表已放开到 300 条，跨职业/长尾靠全局表兜底（`全服 XX%`）；但全局值是**跨卡组加权**，不等于本套口径，真机上要确认玩家不会把两者读成同一个数。
+- **发现牌胜率的覆盖上限（已知边界）**：只查当前卡组 `发现牌胜率`（站点已放开到 300 条，已撤除跨卡组 `全服` 兜底）；查不到或样本 `<100` 直接显示 `无统计`。
 - **奥秘候选区真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 会不会截断、三行同现时右窗高度是否可接受（92px 截断 / 行内 `%` / 趋势 `3→4→5` 已确认）。
 - **偏差模型 v3 的验收标准**：「攒 5~10 局看留手胜率」不可证伪（1/3 留手密度下 10 局只有 3 个留手局）。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类**（候选：该解没解 / 该铺没铺）。
 - **C 档（威胁提示）押后**，等样本观测有结论再评估——现在做等于把判断提前，没有证据支撑。
@@ -64,6 +63,7 @@
 - **发现块后面没有 GameState 行**：`WaitThenShowChoices` / `EndCurrentTaskList` 之后要等玩家点完（实测 16 秒）。任何「等下一条 GameState 再定稿」都等于永不显示，必须靠非 GameState 行触发。
 - **带 `cardId` 的选牌块属于本地玩家**（客户端知道自己的选项，对手是 `UNKNOWN ENTITY`）；`DebugPrintGame` 的 `UNKNOWN HUMAN PLAYER` 反而是对手，容易看反——用 `SendChoices` 只出现在本地方确认。
 - **贴牌条槽位张数对不上就不贴**：坐标是量出来的固定位置，`layoutFor` 返回 `null` 时必须收起。
+- **回溯复用实体 ID 时选牌括号里是旧值**：`RESET_GAME` 后 `DebugPrintEntityChoices` / `TAG_CHANGE` 会带旧 `entityName` 与旧 `cardId`，必须先用 `FULL_ENTITY - Updating` 更新实体表并让 `tracked.cardId` 优先于行内 `cardId`。
 - **触发后的奥秘会拿到真 `cardId` 再进 `GRAVEYARD`**，不特判就会污染「已出」并白扣牌库。
 - **`dbf-map` 的 `isDamage` 不能判 AOE**：火球术、寒冰箭、炎爆术同样为真，只有卡牌文本能分单体/群体——「随机对一个」是单体，「使你的所有随从变形」是自增益。**迷乱（攻防互换）按设计不进表**。
 - **AOE 文本五类措辞缺一类就漏一批**：`对所有…`、`消灭…所有…随从`（绝命乱斗）、`随机分配到所有…`、`随机对两个…`、`将所有随从移回/变形`、`使每个随从随机攻击`；改规则后跑 `--review` 逐条核对。
@@ -79,8 +79,8 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，20 条 `[PASS]`（1~15 节）。
-- `npm run smoke`：退出码 **0**，关键串 `MULLIGAN panel stayed mini + strip 4 slots (panel deduped: 0 cards, hint=true, override -> 4 cards)`（不自动展开 + 面板去重 + 点按钮回 4 张）、`Discover strip (3 slots @ 1054x80)`（`发现 56% / +2.2% / 49%`、未命中 `无统计`、选完收起）、`Secret candidates (...) -> triggered`。
+- `npm run replay:test`：退出码 **0**，1~16 节全通过（含 `16-discover-rewind.js` 真实回溯刷新与纯本卡组口径断言）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，含贴牌条纯本卡组 `无统计` 与 `FULL_ENTITY - Updating` 回溯刷新验证。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

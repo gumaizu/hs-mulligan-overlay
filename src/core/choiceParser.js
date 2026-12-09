@@ -136,15 +136,17 @@ const choiceMethods = {
       pending.seenEntities += 1;
 
       const tracked = this.entities.get(entityId);
-      const resolvedCardId = inlineCardId || (tracked && tracked.cardId) || "";
+      const resolvedCardId = (tracked && tracked.cardId) || inlineCardId || "";
       const resolvedZonePos =
         zonePos > 0
           ? zonePos
           : tracked && tracked.zonePos > 0
             ? tracked.zonePos
             : choiceIndex + 1;
+      const inlineMatchesTracked =
+        !inlineCardId || !tracked || !tracked.cardId || inlineCardId === tracked.cardId;
       const resolvedName =
-        entityName && !entityName.startsWith("UNKNOWN ENTITY")
+        inlineMatchesTracked && entityName && !entityName.startsWith("UNKNOWN ENTITY")
           ? entityName
           : (tracked && tracked.entityName) || "";
       const isCoinEntity = Boolean(

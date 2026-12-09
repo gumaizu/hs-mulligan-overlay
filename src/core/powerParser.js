@@ -22,6 +22,10 @@ const RE_CREATE_GAME = /^\s*CREATE_GAME\b/;
 const RE_GAME_ENTITY = /^\s*GameEntity\s+EntityID=(\d+)\b/;
 const RE_PLAYER_BLOCK = /^\s*Player\s+EntityID=(\d+)\s+PlayerID=(\d+)\b/;
 const RE_FULL_ENTITY = /^\s*FULL_ENTITY\s+-\s+Creating\s+ID=(\d+)\s+CardID=(\S*)/;
+// 回溯（Rewind）会复用实体 ID 并用 `FULL_ENTITY - Updating [entityName=... id=121 ...] CardID=NEW_ID`
+// 覆写牌面；不含 id 的玩家快照行（`FULL_ENTITY - Updating <玩家名> CardID=`）故意不匹配。
+const RE_FULL_ENTITY_UPDATE =
+  /^\s*FULL_ENTITY\s+-\s+Updating\s+(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
 const RE_SHOW_ENTITY =
   /^\s*SHOW_ENTITY\s+-\s+Updating\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
 const RE_HIDE_ENTITY =
@@ -253,7 +257,12 @@ class PowerLogParser extends EventEmitter {
           e.cardId = cardId;
           if (isCoinCardId(cardId)) e.isCoinCard = true;
         }
-        if (entityName && !entityName.startsWith("UNKNOWN ENTITY") && !e.entityName) {
+        if (
+          entityName &&
+          !entityName.startsWith("UNKNOWN ENTITY") &&
+          !e.entityName &&
+          (!cardId || !e.cardId || cardId === e.cardId)
+        ) {
           e.entityName = entityName;
         }
         if (playerId && e.controller === null) {
@@ -391,6 +400,22 @@ class PowerLogParser extends EventEmitter {
         }
       }
       this._currentBlock = { type: "ENTITY", entityId, isFullEntity: true };
+      return;
+    }
+
+    m = body.match(RE_FULL_ENTITY_UPDATE);
+    if (m) {
+      const entityId = Number(m[1] || m[2]);
+      const cardId = (m[3] || "").trim();
+      const e = this._ensureEntity(entityId);
+      if (e && cardId) {
+        if (e.cardId && e.cardId !== cardId) {
+          e.entityName = "";
+        }
+        e.cardId = cardId;
+        e.isCoinCard = isCoinCardId(cardId);
+      }
+      this._currentBlock = { type: "ENTITY", entityId, isFullEntity: false };
       return;
     }
 

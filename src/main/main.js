@@ -1657,7 +1657,8 @@ async function runSmokeTest() {
       // 火球术只有 180 次样本：出胜率、不出增益（<300）
       !stripDom.text[1].includes("发现 49%") ||
       stripDom.text[1].includes("+") ||
-      // 寒冰箭不在表里：留空，不能编一个数出来
+      // 寒冰箭不在表里：明说「无统计」，不能留白也不能编一个数出来
+      !stripDom.text[2].includes("无统计") ||
       stripDom.text[2].includes("发现") ||
       stripBounds.width !== stripFrame.width ||
       stripBounds.height !== stripFrame.maxHeight ||

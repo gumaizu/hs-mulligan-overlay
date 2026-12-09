@@ -341,9 +341,42 @@ module.exports = async function () {
       deck,
     });
     assert.strictEqual(viaStrip.slots[0].discoverWinrate, "56%");
+
+    // CORE_ 前缀归一化：表和日志可能用不同的印刷版本（任务法实测 14/80 行有同名不同 id）
+    const coreDeck = {
+      发现牌胜率: [
+        { 卡牌ID: "CORE_CS2_032", 发现次数: 800, "发现胜率(%)": 52, "胜率增益(%)": 1.5 },
+      ],
+    };
+    // 表里带 CORE_、日志不带
+    const logPlain = buildDiscoverSlots([{ cardId: "CS2_032" }], { deck: coreDeck });
+    assert.strictEqual(logPlain[0].discoverWinrate, "52%", "表内 CORE_ 前缀要能匹配无前缀 id");
+    // 表里不带、日志带 CORE_
+    const logCore = buildDiscoverSlots([{ cardId: "CORE_CS2_029" }], {
+      deck: { 发现牌胜率: [{ 卡牌ID: "CS2_029", 发现次数: 500, "发现胜率(%)": 47, "胜率增益(%)": -1 }] },
+    });
+    assert.strictEqual(logCore[0].discoverWinrate, "47%", "日志 CORE_ 前缀要能匹配表内无前缀 id");
+
+    // 同一张牌两种前缀都在表里：取样本大的那条，不能被小样本先入为主盖掉
+    const bothForms = buildDiscoverSlots([{ cardId: "CS2_032" }], {
+      deck: {
+        发现牌胜率: [
+          { 卡牌ID: "CORE_CS2_032", 发现次数: 120, "发现胜率(%)": 30, "胜率增益(%)": -9 },
+          { 卡牌ID: "CS2_032", 发现次数: 900, "发现胜率(%)": 55, "胜率增益(%)": 3 },
+        ],
+      },
+    });
+    assert.strictEqual(bothForms[0].discoverGames, 900, "同牌双形态应取样本大的");
+    assert.strictEqual(bothForms[0].discoverWinrate, "55%");
+
+    // 归一化只剥 CORE_，不能把别的段也吃掉（否则 CS2_029 会误配 CS2_029t 之类）
+    const sibling = buildDiscoverSlots([{ cardId: "CS2_029t" }], {
+      deck: { 发现牌胜率: [{ 卡牌ID: "CS2_029", 发现次数: 900, "发现胜率(%)": 55, "胜率增益(%)": 3 }] },
+    });
+    assert.strictEqual(sibling[0].discoverWinrate, "", "不同 id 不能因为前缀相近就命中");
   }
 
   console.log(
-    "  [PASS] 发现选牌解析（真实日志 GENERAL 块 / 非 GameState 行即时定稿 / 二选一抉择与对手块不出条 / 块拆分续接 / SendChoices 收尾）+ 贴牌条数据（起手徽章与参考优先级 / 发现费用与标签与星标 / 发现牌胜率与样本门槛 / 张数不匹配不贴）"
+    "  [PASS] 发现选牌解析（真实日志 GENERAL 块 / 非 GameState 行即时定稿 / 二选一抉择与对手块不出条 / 块拆分续接 / SendChoices 收尾）+ 贴牌条数据（起手徽章与参考优先级 / 发现费用与标签与星标 / 发现牌胜率与样本门槛 / CORE_ 前缀归一化 / 张数不匹配不贴）"
   );
 };

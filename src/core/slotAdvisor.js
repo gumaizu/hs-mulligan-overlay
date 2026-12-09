@@ -12,6 +12,7 @@
 
 const { getAoeSpec, describeAoe } = require("./aoeSpec");
 const { isKeyThreatCard } = require("./opponentPredictor");
+const { normalizeCardId } = require("./constants");
 
 const DISCOVER_COUNT = 3;
 
@@ -63,18 +64,27 @@ function isNum(value) {
   return toNum(value) !== null;
 }
 
-/** 把卡组的 `发现牌胜率` 表整理成 cardId -> { games, winrate, impact }。 */
+/**
+ * 把卡组的 `发现牌胜率` 表整理成「归一化 cardId」-> { games, winrate, impact }。
+ *
+ * 表里和日志里的印刷版本可能不同（`CORE_CS2_029` vs `CS2_029`），所以两边都过
+ * `normalizeCardId`。同一张牌两种前缀都在表里时，取样本大的那一条——拼不了胜率，
+ * 但至少不会因为先遇到小样本那条就把大样本盖掉。
+ */
 function buildDiscoverStatsIndex(deck) {
   const list = (deck && deck["发现牌胜率"]) || [];
   const byId = new Map();
   for (const row of Array.isArray(list) ? list : []) {
-    const cardId = String(row["卡牌ID"] || "");
-    if (!cardId) continue;
-    byId.set(cardId, {
+    const key = normalizeCardId(row["卡牌ID"]);
+    if (!key) continue;
+    const next = {
       games: Number(row["发现次数"] || 0),
       winrate: toNum(row["发现胜率(%)"]),
       impact: toNum(row["胜率增益(%)"]),
-    });
+    };
+    const prev = byId.get(key);
+    if (prev && prev.games >= next.games) continue;
+    byId.set(key, next);
   }
   return byId;
 }
@@ -138,7 +148,7 @@ function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [], d
       focus.has(name) ||
       isKeyThreatCard({ cardId, name, cost: meta && isNum(meta.cost) ? meta.cost : "-" });
 
-    const stat = statsById.get(cardId) || null;
+    const stat = statsById.get(normalizeCardId(cardId)) || null;
     const games = stat ? stat.games : 0;
     const discoverWinrate =
       stat && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null

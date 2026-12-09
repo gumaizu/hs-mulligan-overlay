@@ -91,6 +91,17 @@ function isCoinCardId(cardId) {
   return /(?:^|_)COIN\d*[a-z]?$/i.test(id);
 }
 
+/**
+ * 同一张牌的 id 归一化：`CORE_CS2_029` 与 `CS2_029` 是同一张火球术。
+ *
+ * 站点统计表用哪种前缀取决于当时抓到的印刷版本，而日志里出现的可能是另一种——
+ * 用原始字符串直接匹配会在换版本时静默漏掉整批牌（实测任务法表里 14/80 行
+ * 存在同名不同 id）。匹配前两边都过一遍这个函数，只剥 `CORE_` 前缀，不动其它段。
+ */
+function normalizeCardId(cardId) {
+  return String(cardId || "").trim().replace(/^CORE_/i, "");
+}
+
 function resolveClassEnumFromCardId(cardId) {
   if (!cardId) return null;
   const upper = String(cardId).toUpperCase();
@@ -109,5 +120,6 @@ module.exports = {
   isCoinCardId,
   isSideQuestCardId,
   classifyQuestCard,
+  normalizeCardId,
   resolveClassEnumFromCardId,
 };

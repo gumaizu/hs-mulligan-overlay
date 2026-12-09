@@ -120,6 +120,12 @@ body {
   padding: 0 3px;
 }
 
+/* 查不到统计时的灰字：明确「没有数据」，比留白更少误解 */
+.row-none {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
 /* 发现：费用徽标 + 标签 */
 .cost {
   min-width: 20px;

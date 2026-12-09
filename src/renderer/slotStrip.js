@@ -52,11 +52,12 @@ function discoverRows(slot) {
       `<span class="delta ${esc(slot.discoverTone || "flat")}">${esc(slot.discoverImpact)}</span>`
     );
   }
+  const star = slot.key ? `<span class="row-key">★</span>` : "";
   if (stat.length) {
-    const star = slot.key ? `<span class="row-key">★</span>` : "";
     rows.push(`<div class="row row-ref">${star}${stat.join("")}</div>`);
-  } else if (slot.key) {
-    rows.push(`<div class="row row-key">★ 关键</div>`);
+  } else {
+    // 查不到 / 样本不足：明说「无统计」，别留白——留白会被当成条坏了。
+    rows.push(`<div class="row row-ref row-none">${star}<span>无统计</span></div>`);
   }
   return rows.join("");
 }

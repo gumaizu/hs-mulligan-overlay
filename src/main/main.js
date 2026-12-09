@@ -1311,9 +1311,13 @@ async function runSmokeTest() {
       predictVisible: !document.getElementById('oppPredictBar')?.hidden,
       predictText: document.getElementById('oppPredictBar')?.textContent?.trim() || '',
       threatsVisible: !document.getElementById('oppThreatsPanel')?.hidden,
+      playedBarVisible: !document.getElementById('oppPlayedBar')?.hidden,
+      playedBarText: document.getElementById('oppPlayedBar')?.textContent?.trim() || '',
+      listCollapsed: document.getElementById('trackerList')?.hidden === true,
       threatRows: Array.from(document.querySelectorAll('#oppThreatsBody .threat-row')).map(el => ({
         name: el.querySelector('.row-name')?.textContent?.trim() || '',
         count: el.querySelector('.row-count')?.textContent?.trim() || '',
+        state: el.className,
       })),
     }))()`);
 
@@ -1323,8 +1327,12 @@ async function runSmokeTest() {
       oppDom.rows < 1 ||
       !oppDom.predictVisible ||
       !oppDom.predictText.includes("星舰法") ||
+      !oppDom.predictText.includes("推测") ||
       !oppDom.threatsVisible ||
-      oppDom.threatRows.length < 3
+      oppDom.threatRows.length < 3 ||
+      !oppDom.playedBarVisible ||
+      !oppDom.playedBarText.includes("已出") ||
+      !oppDom.listCollapsed
     ) {
       throw new Error(
         `Tracker DOM mismatch: player=${JSON.stringify(playerDom)}, opp=${JSON.stringify(oppDom)}`

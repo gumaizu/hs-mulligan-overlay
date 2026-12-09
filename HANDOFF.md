@@ -1,4 +1,4 @@
-# HANDOFF.md (2026-12-09 18:20)
+# HANDOFF.md (2026-12-09 18:55)
 
 ## 1. 本轮完成
 
@@ -44,6 +44,16 @@
 - 测试：第 12 节新增 12G（5 张牌的范围/类型/标签）、12H（6 张反例：迷乱 / 引力翻转 / 化学怪人 / 反射工程师 / 混乱套牌 / 守日者塔林姆）、12I（巴罗夫领主威胁大的分句胜出）。
 - 顺手修 `KEY_CARD_NAMES` 里「灵魂镜」→「灵魂之镜」的笔误（规格表已优先命中，这行只作兜底）。
 
+**G. 记牌器：在手 / 未露面 / 已出 三态（2026-12-09 晚）**
+- 决策过程与所有被否选项在 `docs/decisions-tracker.md`（D1–D11）。核心取舍：**不做 20 行全景牌库**，只把「防解牌」从"还剩几张"升级成"在他手上还是在牌库里"。
+- 修了一个既有语义 bug：`remaining = initCount − 所有离开牌库的牌`（含明牌在手），导致**明牌在手的解牌被当成已出、remaining 归 0 后整行消失**。现在拆成 `consumed`（PLAY/GRAVEYARD/REMOVED）与 `knownHand`（HAND 且 cardId 已知），匹配原型时两者都算证据，显示时分开。
+- `powerParser` 新增 `oppDiscardCount`：对手 `HAND→GRAVEYARD` / `DECK→GRAVEYARD` 且 **cardId 为空**时才计数（身份已知的牌能被精确扣除，不需要保守措辞）。不触发 `card:played`。
+- `opponentPredictor` 输出 `state`（inHand/unseen/played）、`left`、`consumed`、`inHand`、`best.upperBound`、`best.lowConfidence`、`lockNext`、`hiddenCount`；排序改为「在手 → 未露面 → 已出」，同组按费用升序。
+- 原型锁定（D10）：`confidence !== low` 时建立锁定；换原型需新原型 `hits ≥ 3` 且至少高 2。锁定状态存在 `TrackerEngine.lockedArchetype`，`phase !== IN_GAME` 时清空。
+- 界面：预测条改「推测 · 按{原型}构筑」+ 汇总行 `未露面 X 张 = 手 Y · 库 Z`（爆牌时追加 `· 已弃/爆 N`）；威胁区三态标签；已出牌列表默认折叠成一行计数条；明牌 pill 直接显示牌名（限宽 92px 截断）。
+- 行数上限：活跃 ≤6 + 已出 ≤2 + `+N`。
+- 测试：第 5 节新增 5F（弃牌计数，含"身份已知不计数"反例）；第 6 节 6D 改为「归零沉底」；新增 6F（三态 / 上限降级 / 低置信 / 原型锁定）、6G（未露面池 / 衍生牌不扣减）；smoke 增 `listCollapsed` + `playedBarVisible` 断言。
+
 ## 2. 未完成 / 待验证
 - **偏差模型 v3 的验收标准已改**。原「攒 5~10 局看留手胜率有无区分度」不可证伪：按 1/3 局的留手密度，10 局只有 3 个留手局，胜率差在抛硬币范围内。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类（候选：该解没解 / 该铺没铺）**；留手胜率只在两侧各 ≥5 局后才出数字。
 - 3 局全输 + 0 偏差说明这四类判据解释不了输法（抓不到曲线、节奏、留牌）。这是设计边界，不是 bug，别再去"修"它。
@@ -69,7 +79,8 @@
 - 本机 smoke 需 `env -u ELECTRON_RUN_AS_NODE npm run smoke`（否则 `electron .` 退化为纯 Node，报 `app.setPath` undefined）。
 
 ## 4. 测试状态（全通过）
-- `npm run replay:test`：退出码 **0**，第 1~12 节全过（2026-12-09 复跑确认）。
+- `npm run replay:test`：退出码 **0**，第 1~12 节全过（2026-12-09 记牌器三态改造后复跑确认）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，输出 `[SMOKE] PASS ... Deviation review OK`。本机必须 `env -u ELECTRON_RUN_AS_NODE`。
 - 真实 `userData` 未被测试污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：代码有（`deviationTracker.js:194` 写 / `:459` 输出），但那 7 局是没重启应用时旧进程写的。重启后新局才会带上，别把它当 bug 查。
+- **记牌器三态只验到 DOM 结构**：smoke 断言了「预测条含『推测』、已出列表默认折叠、折叠条可见」，但**右窗实际高度与长牌名截断没在真机上看过**，需要实局确认一次。

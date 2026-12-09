@@ -58,6 +58,9 @@ class PowerLogParser extends EventEmitter {
     this.mainGameStarted = false;
     this.turn = 0;
     this.displayTurn = 0;
+    // 对手「身份未知的牌离开手牌/牌库进了墓地」的次数（弃牌 / 满手爆牌）。
+    // 这类牌看不到 cardId，扣不掉，所以「按构筑推测的剩余」只能当上限用。
+    this.oppDiscardCount = 0;
     this.gameSeed = null;
     this.gameStartTs = null;
     this.gameStartLogTime = null;
@@ -145,6 +148,19 @@ class PowerLogParser extends EventEmitter {
     if (!entity || !nextZone) return;
     const prevZone = entity.zone;
     entity.zone = nextZone;
+    // 弃牌 / 爆牌：HAND→GRAVE 与 DECK→GRAVE 都会让「构筑 30 张」多算一张。
+    // 只在身份未知（cardId 为空）时计入——身份已知的牌会被当作已消耗精确扣掉，
+    // 不需要因此把整张表降级成保守措辞。
+    if (
+      this.mainGameStarted &&
+      this.opponentPlayerId != null &&
+      entity.controller === this.opponentPlayerId &&
+      !entity.cardId &&
+      (prevZone === "HAND" || prevZone === "DECK") &&
+      nextZone === "GRAVEYARD"
+    ) {
+      this.oppDiscardCount += 1;
+    }
     if (nextZone === "HAND" && prevZone !== "HAND") {
       entity.drawnInMulligan = !this.mainGameStarted;
       entity.drawnTurn = this.mainGameStarted ? this.displayTurn : 0;
@@ -249,6 +265,7 @@ class PowerLogParser extends EventEmitter {
       friendlyClassZh: localClassEnum ? CLASS_ENUM_TO_ZH[localClassEnum] || null : null,
       opponentClassZh: oppClassEnum ? CLASS_ENUM_TO_ZH[oppClassEnum] || null : null,
       ignoredMode: this.ignoredMode,
+      oppDiscardCount: this.oppDiscardCount,
       players,
       entities,
     };

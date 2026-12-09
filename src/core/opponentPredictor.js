@@ -141,6 +141,11 @@ function predictOpponent({
   dbfIdIndex = null,
   origin = SITE_ORIGIN,
   maxKeyCards = 6,
+  maxPlayedCards = 2,
+  oppConsumedMap = null,
+  oppKnownHandMap = null,
+  discardCount = 0,
+  locked = null,
 } = {}) {
   if (!oppClassZh || !Array.isArray(oppPlayedCards) || oppPlayedCards.length === 0) {
     return buildWaitingPrediction();
@@ -223,28 +228,55 @@ function predictOpponent({
   });
 
   const top = scored[0];
+
+  // 原型抖动抑制（D10）：锁定后只有「新原型 hits ≥3 且至少高出 2」才换。
+  // 纯锁定会在第一次判错时永远错下去；纯重算会让表在 T3-T5 抖三次。
+  const lockedScore =
+    locked && locked.deckCode
+      ? scored.find((s) => s.deckCode === locked.deckCode) || null
+      : null;
+  let chosen = top;
+  let lockedHeld = false;
+  if (lockedScore && lockedScore.deckCode !== top.deckCode) {
+    if (top.hits >= 3 && top.hits - lockedScore.hits >= 2) {
+      chosen = top;
+    } else {
+      chosen = lockedScore;
+      lockedHeld = true;
+    }
+  }
+
   const confidence =
-    top.hits >= 3 && top.hitRate >= 0.75
+    chosen.hits >= 3 && chosen.hitRate >= 0.75
       ? "high"
-      : top.hits >= 2 || top.hitRate >= 0.5
+      : chosen.hits >= 2 || chosen.hitRate >= 0.5
         ? "medium"
         : "low";
 
   const best = {
-    archetype: top.archetype,
-    archetypeEn: top.archetypeEn,
-    deckCode: top.deckCode,
-    hits: top.hits,
+    archetype: chosen.archetype,
+    archetypeEn: chosen.archetypeEn,
+    deckCode: chosen.deckCode,
+    hits: chosen.hits,
     totalRevealed,
-    hitRate: Number(top.hitRate.toFixed(3)),
-    games: top.games,
+    hitRate: Number(chosen.hitRate.toFixed(3)),
+    games: chosen.games,
     confidence,
+    // 低置信度或观测到弃牌/爆牌时，剩余数只能当上限看（D9）。
+    lowConfidence: confidence === "low",
+    upperBound: confidence === "low" || Number(discardCount) > 0,
   };
 
+  // 锁定状态由这里判定，调用方只负责持久化（换不换原型的规矩只留一处）。
+  const lockNext =
+    lockedHeld || confidence !== "low"
+      ? { archetype: chosen.archetype, deckCode: chosen.deckCode, hits: chosen.hits }
+      : null;
+
   let secondary = null;
-  for (let i = 1; i < scored.length; i++) {
+  for (let i = 0; i < scored.length; i++) {
     const cand = scored[i];
-    if (cand.hits > 0 && cand.archetype !== top.archetype) {
+    if (cand.hits > 0 && cand.archetype !== best.archetype) {
       secondary = {
         archetype: cand.archetype,
         hits: cand.hits,
@@ -256,15 +288,26 @@ function predictOpponent({
   }
 
   const cleanOrigin = String(origin || SITE_ORIGIN).replace(/\/+$/, "");
+  const hasZoneData = Boolean(oppConsumedMap || oppKnownHandMap);
   const candidates = [];
   if (dbfIdIndex && typeof dbfIdIndex.get === "function") {
-    for (const [dbfId, initCount] of top.decoded.cards.entries()) {
+    for (const [dbfId, initCount] of chosen.decoded.cards.entries()) {
       const meta = dbfIdIndex.get(dbfId);
       if (!meta || !meta.cardId || meta.isQuest) continue;
 
-      const played = seenByDbfId.get(dbfId) || seenByCardId.get(meta.cardId) || 0;
-      const remaining = Math.max(0, initCount - played);
-      if (remaining <= 0) continue;
+      let consumed;
+      let inHand;
+      if (hasZoneData) {
+        // 「已消耗」与「明牌在手」分开算：明牌在手不是已出，扣错会让整行消失。
+        consumed = (oppConsumedMap && oppConsumedMap.get(meta.cardId)) || 0;
+        inHand = (oppKnownHandMap && oppKnownHandMap.get(meta.cardId)) || 0;
+      } else {
+        // 兼容只传 oppPlayedCards 的旧调用：全部按已消耗处理。
+        consumed = seenByDbfId.get(dbfId) || seenByCardId.get(meta.cardId) || 0;
+        inHand = 0;
+      }
+
+      const left = Math.max(0, initCount - consumed - inHand);
 
       const threat = scoreKeyThreat(meta, initCount);
       if (!threat) continue;
@@ -275,7 +318,11 @@ function predictOpponent({
         name: String(meta.name || meta.cardId),
         cost: meta.cost != null ? meta.cost : "-",
         numericCost: threat.numericCost,
-        remaining,
+        remaining: left,
+        left,
+        consumed,
+        inHand,
+        state: inHand > 0 ? "inHand" : left > 0 ? "unseen" : "played",
         initial: initCount,
         tag: threat.tag,
         threatScore: threat.threatScore,
@@ -286,18 +333,25 @@ function predictOpponent({
     }
   }
 
+  // 三态排序：在手 → 未露面 → 已出（沉底）。同组内按费用升序，保持「下回合能出什么」的直觉。
+  const STATE_ORDER = { inHand: 0, unseen: 1, played: 2 };
   candidates.sort((a, b) => {
-    if (b.threatScore !== a.threatScore) return b.threatScore - a.threatScore;
-    if (b.numericCost !== a.numericCost) return b.numericCost - a.numericCost;
-    return a.name.localeCompare(b.name, "zh-Hans-CN");
-  });
-
-  const limit = Math.max(1, Number(maxKeyCards || 6));
-  const selected = candidates.slice(0, limit).map(({ threatScore, ...rest }) => rest);
-  selected.sort((a, b) => {
+    const sa = STATE_ORDER[a.state] ?? 1;
+    const sb = STATE_ORDER[b.state] ?? 1;
+    if (sa !== sb) return sa - sb;
     if (a.numericCost !== b.numericCost) return a.numericCost - b.numericCost;
     return a.name.localeCompare(b.name, "zh-Hans-CN");
   });
+
+  // 行数上限（D11）：活跃 ≤6，已出 ≤2，其余收成「+N」。
+  const activeLimit = Math.max(1, Number(maxKeyCards || 6));
+  const playedLimit = Math.max(0, Number(maxPlayedCards || 2));
+  const active = candidates.filter((c) => c.state !== "played");
+  const played = candidates.filter((c) => c.state === "played");
+  const shown = [...active.slice(0, activeLimit), ...played.slice(0, playedLimit)];
+  const hiddenCount =
+    Math.max(0, active.length - activeLimit) + Math.max(0, played.length - playedLimit);
+  const selected = shown.map(({ threatScore, ...rest }) => rest);
 
   return {
     status: "matched",
@@ -305,6 +359,8 @@ function predictOpponent({
     best,
     secondary,
     keyCards: selected,
+    hiddenCount,
+    lockNext,
   };
 }
 

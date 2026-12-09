@@ -37,6 +37,8 @@ class TrackerEngine {
     this.initialDeckName = "";
     this.initialDeckCounts = new Map(); // cardId -> initial count
     this.hasInitialDeck = false;
+    // 原型锁定：防止 best 在 T3-T5 之间反复跳，见 docs/decisions-tracker.md D10。
+    this.lockedArchetype = null; // { archetype, deckCode, hits }
   }
 
   clearInitialDeck() {
@@ -86,6 +88,10 @@ class TrackerEngine {
   }
 
   buildSnapshot({ parserState, cardIdIndex = null, dbfIdIndex = null, decks = null, deckMeta = null } = {}) {
+    // 不在对局中（选牌前 / 已结束）就丢掉原型锁定，下一局重新开始判断。
+    if (!parserState || parserState.phase !== "IN_GAME") {
+      this.lockedArchetype = null;
+    }
     if (!parserState || parserState.phase === "IDLE" || parserState.ignoredMode) {
       return {
         active: false,
@@ -110,6 +116,10 @@ class TrackerEngine {
           hand: [],
           playedCards: [],
           prediction: buildWaitingPrediction(),
+          discardCount: 0,
+          knownHandCount: 0,
+          unknownHandCount: 0,
+          unseenPool: { total: 0, hand: 0, deck: 0 },
         },
       };
     }
@@ -131,6 +141,10 @@ class TrackerEngine {
     const seenLocalCards = new Map(); // degraded mode: cardId -> { totalSeen, inDeck, isCreated }
     const oppRevealedMap = new Map(); // key -> { cardId, count, isCreated, fallbackName }
     const oppHandEntities = [];
+    // 「已消耗」= 离开牌库且不在手牌（打出 / 死亡 / 弃掉）；「明牌在手」= 身份已知的手牌。
+    // 两者都算匹配证据，但显示时必须分开：明牌在手不是「已出」，扣错会让那行直接消失。
+    const oppConsumedMap = new Map(); // cardId -> count（非衍生）
+    const oppKnownHandMap = new Map(); // cardId -> count（非衍生）
 
     for (const e of parserState.entities.values()) {
       if (!e || NON_CARD_TYPES.has(e.cardType)) continue;
@@ -180,12 +194,20 @@ class TrackerEngine {
         const cur = oppRevealedMap.get(key) || {
           cardId: e.cardId,
           count: 0,
+          inHand: 0,
           isCreated: Boolean(e.isCreated),
           fallbackName: e.entityName || "",
         };
         cur.count += 1;
+        // 明牌在手只算「证据」，不算「已出」——否则底部列表会把还没打的牌列成打过的。
+        if (e.zone === "HAND") cur.inHand += 1;
         if (!cur.fallbackName && e.entityName) cur.fallbackName = e.entityName;
         oppRevealedMap.set(key, cur);
+
+        if (!e.isCreated) {
+          const zoneMap = e.zone === "HAND" ? oppKnownHandMap : oppConsumedMap;
+          zoneMap.set(e.cardId, (zoneMap.get(e.cardId) || 0) + 1);
+        }
       }
     }
 
@@ -253,15 +275,23 @@ class TrackerEngine {
     playerCards.sort(compareCardsByCost);
 
     // Build opponent revealed cards
-    const oppPlayedCards = [];
+    const oppPlayedCards = []; // 已出（底部列表 + 折叠条计数）：明牌在手不计入
+    const oppRevealedCards = []; // 全部已露面（含明牌在手）：只作原型匹配证据
     for (const item of oppRevealedMap.values()) {
       const meta = lookupCardMeta(item.cardId, cardIdIndex, item.fallbackName);
+      oppRevealedCards.push({
+        cardId: item.cardId,
+        count: item.count,
+        isCreated: item.isCreated,
+      });
+      const shown = item.count - item.inHand;
+      if (shown <= 0) continue;
       oppPlayedCards.push({
         cardId: item.cardId,
         name: meta.name,
         cost: meta.cost,
         numericCost: meta.numericCost,
-        count: item.count,
+        count: shown,
         isCreated: item.isCreated,
         artUrl: `${this.origin}/card-art/${encodeURIComponent(item.cardId)}.jpg`,
       });
@@ -299,12 +329,27 @@ class TrackerEngine {
 
     const prediction = predictOpponent({
       oppClassZh: parserState.opponentClassZh,
-      oppPlayedCards,
+      oppPlayedCards: oppRevealedCards,
       decks,
       cardIdIndex,
       dbfIdIndex,
       origin: this.origin,
+      oppConsumedMap,
+      oppKnownHandMap,
+      discardCount: Number(parserState.oppDiscardCount || 0),
+      locked: this.lockedArchetype,
     });
+    // 锁定状态由预测器判定（换不换原型是同一处规矩），这里只负责持久化。
+    this.lockedArchetype = prediction.lockNext || null;
+
+    // 未露面池 = 身份未知的手牌 + 牌库。它含所有牌（不只威胁牌），所以会大于威胁区行数之和。
+    let unknownHandCount = 0;
+    for (const e of oppHandEntities) {
+      if (!e.cardId && !e.isCoinCard) unknownHandCount += 1;
+    }
+    const knownHandCount = oppKnownHandMap.size
+      ? Array.from(oppKnownHandMap.values()).reduce((a, b) => a + b, 0)
+      : 0;
 
     return {
       active: true,
@@ -329,6 +374,14 @@ class TrackerEngine {
         hand: oppHand,
         playedCards: oppPlayedCards,
         prediction,
+        discardCount: Number(parserState.oppDiscardCount || 0),
+        knownHandCount,
+        unknownHandCount,
+        unseenPool: {
+          total: unknownHandCount + oppDeckCount,
+          hand: unknownHandCount,
+          deck: oppDeckCount,
+        },
       },
     };
   }

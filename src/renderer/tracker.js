@@ -19,6 +19,9 @@
     oppHandBar: $("oppHandBar"),
     oppPredictBar: $("oppPredictBar"),
     list: $("trackerList"),
+    oppPlayedBar: $("oppPlayedBar"),
+    oppPlayedTitle: $("oppPlayedTitle"),
+    oppPlayedCaret: $("oppPlayedCaret"),
     oppThreatsPanel: $("oppThreatsPanel"),
     oppThreatsToggle: $("oppThreatsToggle"),
     oppThreatsTitle: $("oppThreatsTitle"),
@@ -29,6 +32,7 @@
   };
 
   let threatsCollapsed = false;
+  let playedCollapsed = true;
 
   function esc(str) {
     return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
@@ -74,28 +78,62 @@
       .join("");
   }
 
-  function renderThreatRows(keyCards) {
+  function renderThreatRows(keyCards, upperBound) {
     return (keyCards || [])
       .map((c) => {
-        const cntLabel = c.remaining > 1 ? `×${c.remaining}` : `${c.remaining}`;
+        const state = c.state || "unseen";
         const tagHtml = c.tag ? `<span class="threat-tag">${esc(c.tag)}</span>` : "";
         // 群体解牌额外标出范围与伤害，让「还剩几张解牌」变成「还剩几张能清场的牌」
         const aoeHtml = c.aoeLabel
           ? `<span class="threat-tag threat-tag-aoe">${esc(c.aoeLabel)}</span>`
           : "";
-        return `<div class="tracker-card-row threat-row" title="${esc(c.name)} (${esc(c.cardId)}) · 剩余 ${esc(c.remaining)}/${esc(c.initial)}${c.aoeLabel ? ` · ${esc(c.aoeLabel)}` : ""}">
+        // 三态：在手（琥珀）/ 未露面（无标）/ 已出（灰、沉底）。见 decisions-tracker D7。
+        const stateTag =
+          state === "inHand"
+            ? `<span class="threat-tag threat-tag-hand">在手</span>`
+            : state === "played"
+              ? `<span class="threat-tag threat-tag-played">已出</span>`
+              : "";
+        const deckTag =
+          state === "inHand" && c.left > 0
+            ? `<span class="threat-tag threat-tag-deck">库${esc(c.left)}</span>`
+            : "";
+        const countLabel =
+          state === "inHand"
+            ? `${esc(c.inHand)}`
+            : state === "played"
+              ? `${esc(c.consumed)}/${esc(c.initial)}`
+              : `${upperBound ? "≤" : ""}${esc(c.left)}`;
+        const titleParts = [`${c.name} (${c.cardId})`];
+        if (state === "inHand") titleParts.push(`在手 ${c.inHand}`);
+        if (c.left > 0) titleParts.push(`未露面 ${c.left}`);
+        if (c.consumed > 0) titleParts.push(`已出 ${c.consumed}/${c.initial}`);
+        if (c.aoeLabel) titleParts.push(c.aoeLabel);
+
+        return `<div class="tracker-card-row threat-row state-${esc(state)}" title="${esc(titleParts.join(" · "))}">
           <img class="row-art" src="${esc(c.artUrl)}" alt="" loading="lazy" />
           <div class="row-shade"></div>
           <span class="row-cost">${esc(c.cost)}</span>
           <span class="row-name">${esc(c.name)}</span>
-          ${tagHtml}${aoeHtml}
-          <span class="row-count">${esc(cntLabel)}</span>
+          ${tagHtml}${aoeHtml}${stateTag}${deckTag}
+          <span class="row-count">${countLabel}</span>
         </div>`;
       })
       .join("");
   }
 
-  function renderPrediction(prediction) {
+  function renderPrediction(prediction, opp) {
+    const pool = opp && opp.unseenPool ? opp.unseenPool : null;
+    const discard = opp && Number(opp.discardCount) > 0 ? Number(opp.discardCount) : 0;
+    // 未露面池含所有牌（不只威胁牌），所以它会大于威胁区行数之和。
+    const poolHtml = pool
+      ? `<div class="predict-pool-row" title="未露面 = 身份未知的手牌 + 牌库；含所有牌，不只威胁牌">未露面 ${esc(
+          pool.total
+        )} 张 = 手 ${esc(pool.hand)} · 库 ${esc(pool.deck)}${
+          discard > 0 ? ` · 已弃/爆 ${esc(discard)}` : ""
+        }</div>`
+      : "";
+
     if (!prediction || prediction.status === "waiting") {
       els.oppPredictBar.hidden = false;
       els.oppPredictBar.innerHTML = `<div class="predict-wait">等待对手出牌识别形态...</div>`;
@@ -112,6 +150,8 @@
 
     const b = prediction.best;
     const confClass = b.confidence === "high" ? "high" : b.confidence === "medium" ? "medium" : "low";
+    const upperBound = Boolean(b.upperBound);
+    const lowTag = b.lowConfidence ? `<span class="predict-low">低置信</span>` : "";
     const secHtml = prediction.secondary
       ? `<div class="predict-sec-row">次选：${esc(prediction.secondary.archetype)} (${esc(prediction.secondary.hits)}/${esc(prediction.secondary.totalRevealed)})</div>`
       : "";
@@ -119,19 +159,22 @@
     els.oppPredictBar.hidden = false;
     els.oppPredictBar.innerHTML = `
       <div class="predict-main-row">
-        <span class="predict-label">预测：${esc(b.archetype)}</span>
+        <span class="predict-label">推测 · 按${esc(b.archetype)}构筑</span>
         <span class="predict-badge ${confClass}">${esc(b.hits)}/${esc(b.totalRevealed)}</span>
+        ${lowTag}
       </div>
       ${secHtml}
+      ${poolHtml}
     `;
 
     const keyCards = prediction.keyCards || [];
     if (keyCards.length > 0) {
       els.oppThreatsPanel.hidden = false;
-      els.oppThreatsTitle.textContent = `防解牌 / 关键牌 (${keyCards.length})`;
+      const hidden = Number(prediction.hiddenCount || 0);
+      els.oppThreatsTitle.textContent = `防解牌 / 关键牌 (${keyCards.length}${hidden > 0 ? `+${hidden}` : ""})`;
       els.oppThreatsCaret.textContent = threatsCollapsed ? "展开" : "收起";
       els.oppThreatsBody.hidden = threatsCollapsed;
-      els.oppThreatsBody.innerHTML = renderThreatRows(keyCards);
+      els.oppThreatsBody.innerHTML = renderThreatRows(keyCards, upperBound);
     } else {
       els.oppThreatsPanel.hidden = true;
     }
@@ -144,9 +187,11 @@
       const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
       const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
       const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
+      const playedBarH = els.oppPlayedBar.hidden ? 0 : els.oppPlayedBar.offsetHeight || 0;
       const footerH = els.root.querySelector(".tracker-footer")?.offsetHeight || 22;
-      const listScrollH = els.list.scrollHeight || 60;
-      const desired = headerH + sumH + handH + predictH + threatsH + footerH + Math.min(listScrollH + 8, 900) + 4;
+      const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
+      const desired =
+        headerH + sumH + handH + predictH + threatsH + playedBarH + footerH + Math.min(listScrollH + 8, 900) + 4;
       api.setTrackerHeight(side, Math.max(200, desired));
     });
   }
@@ -172,6 +217,8 @@
       els.oppHandBar.hidden = true;
       els.oppPredictBar.hidden = true;
       els.oppThreatsPanel.hidden = true;
+      els.oppPlayedBar.hidden = true;
+      els.list.hidden = false;
 
       if (!st.active) {
         els.summary.hidden = true;
@@ -197,6 +244,8 @@
         els.oppHandBar.hidden = true;
         els.oppPredictBar.hidden = true;
         els.oppThreatsPanel.hidden = true;
+        els.oppPlayedBar.hidden = true;
+        els.list.hidden = false;
         els.list.innerHTML = `<div class="tracker-empty">对局开始后展示对手记录</div>`;
         els.modeTag.textContent = "";
       } else {
@@ -218,19 +267,34 @@
                     : "";
               const label = h.isCoin
                 ? "币"
-                : h.isCreated
-                  ? `${h.turnLabel}·衍`
-                  : h.turnLabel;
+                : h.name
+                  ? h.name
+                  : h.isCreated
+                    ? `${h.turnLabel}·衍`
+                    : h.turnLabel;
               const title = h.name ? `${h.name} (${h.turnLabel})` : `${h.turnLabel}${h.isCreated ? " (衍生)" : ""}`;
-              return `<span class="hand-pill ${cls}" title="${esc(title)}">${esc(label)}</span>`;
+              return `<span class="hand-pill ${cls}" title="${esc(title)}"><span class="pill-text">${esc(label)}</span></span>`;
             })
             .join("");
         } else {
           els.oppHandBar.hidden = true;
         }
 
-        els.list.innerHTML = renderCardRows(o.playedCards || [], false);
-        renderPrediction(o.prediction);
+        const played = o.playedCards || [];
+        const playedTotal = played.reduce((sum, c) => sum + (Number(c.count) || 0), 0);
+        if (played.length > 0) {
+          els.oppPlayedBar.hidden = false;
+          els.oppPlayedTitle.textContent = `已出 ${played.length} 种 · ${playedTotal} 张`;
+          els.oppPlayedCaret.textContent = playedCollapsed ? "▸" : "▾";
+          els.oppPlayedBar.classList.toggle("expanded", !playedCollapsed);
+          els.list.hidden = playedCollapsed;
+        } else {
+          els.oppPlayedBar.hidden = true;
+          els.list.hidden = false;
+        }
+
+        els.list.innerHTML = renderCardRows(played, false);
+        renderPrediction(o.prediction, o);
       }
     }
 
@@ -248,6 +312,16 @@
       threatsCollapsed = !threatsCollapsed;
       els.oppThreatsBody.hidden = threatsCollapsed;
       els.oppThreatsCaret.textContent = threatsCollapsed ? "展开" : "收起";
+      syncHeight();
+    });
+  }
+
+  if (els.oppPlayedBar) {
+    els.oppPlayedBar.addEventListener("click", () => {
+      playedCollapsed = !playedCollapsed;
+      els.list.hidden = playedCollapsed;
+      els.oppPlayedCaret.textContent = playedCollapsed ? "▸" : "▾";
+      els.oppPlayedBar.classList.toggle("expanded", !playedCollapsed);
       syncHeight();
     });
   }

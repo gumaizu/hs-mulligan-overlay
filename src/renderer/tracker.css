@@ -156,6 +156,16 @@ body {
   font-weight: 600;
   background: var(--bg-card);
   color: var(--text-sub);
+  /* 明牌后 pill 直接显示牌名，窄窗必须截断，否则长牌名会把整行撑变形 */
+  max-width: 92px;
+}
+
+.pill-text {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .hand-pill.coin {
   background: rgba(245, 158, 11, 0.16);
@@ -299,6 +309,82 @@ body {
 .threat-tag-aoe {
   background: rgba(245, 158, 11, 0.2);
   color: #fde68a;
+}
+
+/* 三态：在手（琥珀）/ 已出（灰、沉底、划掉）。未露面不加色，保持安静。 */
+.threat-tag-hand {
+  background: rgba(245, 158, 11, 0.26);
+  color: #fcd34d;
+}
+
+.threat-tag-deck {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-sub);
+}
+
+.threat-tag-played {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-muted);
+}
+
+.threat-row.state-inHand {
+  border-color: rgba(245, 158, 11, 0.5);
+}
+
+.threat-row.state-played {
+  opacity: 0.45;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.threat-row.state-played .row-name {
+  text-decoration: line-through;
+}
+
+.predict-pool-row {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+  letter-spacing: 0.2px;
+}
+
+.predict-low {
+  margin-left: 4px;
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: var(--radius-inner);
+  background: rgba(148, 163, 184, 0.18);
+  color: var(--text-sub);
+}
+
+/* 已出牌折叠条：默认收起，把垂直空间让给威胁区 */
+.opp-played-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(100% - 12px);
+  margin: 2px 6px;
+  padding: 3px 6px;
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.opp-played-bar:hover,
+.opp-played-bar.expanded {
+  color: var(--text-sub);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.opp-played-title {
+  font-weight: 600;
+}
+
+.opp-played-caret {
+  font-size: 10px;
 }
 
 .tracker-list {

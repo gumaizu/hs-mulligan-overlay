@@ -24,6 +24,7 @@ const DISCOVER_COUNT = 3;
  * 所以胜率要 100 次、增益要 300 次才显示——300 与 matcher 的显著性门槛对齐。
  */
 const DISCOVER_WINRATE_MIN_N = 100;
+const DISCOVER_LOW_SAMPLE_MIN_N = 30;
 const DISCOVER_IMPACT_MIN_N = 300;
 
 const TYPE_TAG = {
@@ -128,9 +129,10 @@ function buildMulliganSlots(cards = []) {
  * 标签只取「本地能判定」的两种：AOE 规格表里有它 → 群体解牌描述；
  * 否则退回卡牌类型（法术/随从/武器…）。都不命中就留空。
  *
- * 发现胜率只查当前卡组的 `发现牌胜率`（D28 第五轮）：
+ * 发现胜率只查当前卡组的 `发现牌胜率`（D28 第六轮）：
  * ① 本套查到且样本 `≥100` → `发现 56%`，`≥300` 附增益；
- * ② 本套查不到或样本 `<100` → 留空，渲染层显示 `无统计`。
+ * ② 本套查到且样本 `30~99` → 小样本档 `发现 52%·38`，不出增益；
+ * ③ 本套查不到或样本 `<30` → 留空，渲染层显示 `无统计`。
  */
 function buildDiscoverSlots(
   cards = [],
@@ -155,12 +157,21 @@ function buildDiscoverSlots(
     const normId = normalizeCardId(cardId);
     const stat = statsById.get(normId) || null;
     const games = stat ? stat.games : 0;
-    const localOk = Boolean(stat) && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null;
+    const normalOk = Boolean(stat) && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null;
+    const lowSampleOk =
+      !normalOk && Boolean(stat) && games >= DISCOVER_LOW_SAMPLE_MIN_N && stat.winrate !== null;
 
-    const discoverSource = localOk ? "deck" : "";
-    const discoverWinrate = localOk ? `${Math.round(stat.winrate)}%` : "";
+    const discoverSource = normalOk ? "deck" : lowSampleOk ? "deck_low" : "";
+    const discoverLowSample = lowSampleOk;
+    const discoverWinrate =
+      normalOk || lowSampleOk ? `${Math.round(stat.winrate)}%` : "";
+    const discoverLabel = normalOk
+      ? `发现 ${discoverWinrate}`
+      : lowSampleOk
+        ? `发现 ${discoverWinrate}·${games}`
+        : "";
     const discoverImpact =
-      localOk && games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
+      normalOk && games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
 
     return {
       slot: index + 1,
@@ -172,7 +183,8 @@ function buildDiscoverSlots(
       aoe: Boolean(spec),
       key,
       discoverSource,
-      discoverLabel: discoverWinrate ? `发现 ${discoverWinrate}` : "",
+      discoverLowSample,
+      discoverLabel,
       discoverWinrate,
       discoverImpact,
       discoverTone: impactTone(discoverImpact ? stat.impact : null),
@@ -218,6 +230,7 @@ module.exports = {
   impactTone,
   DISCOVER_COUNT,
   DISCOVER_WINRATE_MIN_N,
+  DISCOVER_LOW_SAMPLE_MIN_N,
   DISCOVER_IMPACT_MIN_N,
   TYPE_TAG,
 };

@@ -101,6 +101,7 @@ module.exports = async function () {
     impactTone,
     DISCOVER_COUNT,
     DISCOVER_WINRATE_MIN_N,
+    DISCOVER_LOW_SAMPLE_MIN_N,
     DISCOVER_IMPACT_MIN_N,
   } = require("../../../src/core/slotAdvisor");
 
@@ -286,6 +287,7 @@ module.exports = async function () {
   // 15L: 发现牌胜率接入（D28）—— 数据来自卡组 shard 的 `发现牌胜率` 表，按样本门槛显示
   {
     assert.strictEqual(DISCOVER_WINRATE_MIN_N, 100);
+    assert.strictEqual(DISCOVER_LOW_SAMPLE_MIN_N, 30);
     assert.strictEqual(DISCOVER_IMPACT_MIN_N, 300);
 
     const cardIdIndex = buildCardIdIndex({
@@ -315,14 +317,14 @@ module.exports = async function () {
     assert.strictEqual(slots[2].discoverImpact, "");
     assert.strictEqual(slots[2].discoverGames, 0);
 
-    // 样本 <100 连胜率也不出（阈值以下一律当没有数据）
+    // 样本 <30 连胜率也不出；30~99 小样本边界详测见 16-discover-rewind.js
     const thin = buildDiscoverSlots([{ cardId: "CS2_032" }], {
       cardIdIndex,
-      deck: { 发现牌胜率: [{ 卡牌ID: "CS2_032", 发现次数: 99, "发现胜率(%)": 70, "胜率增益(%)": 9 }] },
+      deck: { 发现牌胜率: [{ 卡牌ID: "CS2_032", 发现次数: 29, "发现胜率(%)": 70, "胜率增益(%)": 9 }] },
     });
     assert.strictEqual(thin[0].discoverWinrate, "");
     assert.strictEqual(thin[0].discoverImpact, "");
-    assert.strictEqual(thin[0].discoverGames, 99, "样本量仍如实带上，便于排查");
+    assert.strictEqual(thin[0].discoverGames, 29, "样本量仍如实带上，便于排查");
 
     // 没有卡组 / 表里字段缺失：一律留空，不能编
     const noDeck = buildDiscoverSlots(DISCOVER_CARDS, { cardIdIndex });

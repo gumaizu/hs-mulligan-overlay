@@ -83,3 +83,10 @@
 - **实战反馈**：跨卡组的 `全服 XX%` 不是玩家想要的决策参考，且与「回溯刷新修复」同轮处理。
 - **最终口径**：删掉 `src/core/discoverGlobal.js`、`.disc-global` 样式及 `dataClient.loadDiscoverGlobal()` 请求，只查当前卡组的 `发现牌胜率`（`≥100` 显示 `发现 XX%`，`≥300` 附增益，查不到或 `<100` 直接显示 `无统计`）。
 - **同步修复（Rewind 回溯不刷新）**：真实日志（2026-12-10 02:39）确认「回溯」后客户端发 `RESET_GAME` 并复用原实体 ID，先用 `FULL_ENTITY - Updating ... CardID=NEW_ID` 改写实体，但紧接着发出的 `DebugPrintEntityChoices` / `TAG_CHANGE` 括号里仍是未回放完的旧名与旧 `cardId`。修复为：`powerParser.js` 解析 `FULL_ENTITY - Updating` 并防旧括号回灌旧牌名；`choiceParser.js` 优先取 `tracked.cardId` 并拦截冲突的旧行内牌名。
+
+**D28 实施修正（2026-12-10 第六轮：站点 A1 + 悬浮窗 30~99 小样本档）**
+
+- **联动方案**：站点 `updater-worker/worker.js` 扩至方案 A1（前 80 原样 + 第 81~600 名保留 `发现次数 ≥ 30`，`discover_sources.js` 沿用旧口径零膨胀）；悬浮窗同步在 `slotAdvisor.js` 增加 `DISCOVER_LOW_SAMPLE_MIN_N = 30`：
+  1. `≥100` 次：正常档 `发现 XX%`（`≥300` 附增益）；
+  2. `30~99` 次：小样本档 `发现 XX%·N`（如 `发现 52%·38`，`.disc-low` 次级色 + 虚底线，不出增益）；
+  3. `<30` 次或无记录：灰字 `无统计`。

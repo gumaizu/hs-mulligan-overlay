@@ -1246,6 +1246,14 @@ function seedSmokeFixtureData() {
         "发现胜率(%)": 48.6,
         "胜率增益(%)": -5.27,
       },
+      {
+        卡牌ID: "CS2_031",
+        卡牌名称: "暴风雪",
+        费用: 6,
+        发现次数: 38,
+        "发现胜率(%)": 52.4,
+        "胜率增益(%)": 1.8,
+      },
     ],
   };
 
@@ -1678,14 +1686,42 @@ async function runSmokeTest() {
       throw new Error("Slot strip should be hidden after discover ends");
     }
 
-    // 5d. 纯本卡组口径 + 回溯刷新：未进本套表的卡只出 `无统计`，回溯复用实体 ID 后贴牌条刷新
-    const fallbackSmokeLines = [
+    // 5d. 小样本档（30~99 次 → `发现 52%·38`）+ 回溯刷新（复用实体 ID 后刷新成火球术）
+    const lowSampleSmokeLines = [
       "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() - id=10 Player=PlayerOne#1234 TaskList= ChoiceType=GENERAL CountMin=1 CountMax=1",
       "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() - Source=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=68 zone=SETASIDE zonePos=0 cardId= player=1]",
       "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=烈焰风暴 id=801 zone=SETASIDE zonePos=1 cardId=CS2_032 player=1]",
       "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=暴风雪 id=804 zone=SETASIDE zonePos=2 cardId=CS2_031 player=1]",
       "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=寒冰箭 id=803 zone=SETASIDE zonePos=3 cardId=CS2_024 player=1]",
       "D 11:48:06.0000000 GameState.DebugPrintPower() -     tag=TURN value=7",
+    ];
+    for (const line of lowSampleSmokeLines) state.parser.feedLine(line);
+    await new Promise((r) => setTimeout(r, 200));
+
+    const lowSampleDom = await stripWin.webContents.executeJavaScript(`(() => {
+      const slots = Array.from(document.querySelectorAll('#strip .slot'));
+      return {
+        count: slots.length,
+        text: slots.map(s => s.textContent.trim()),
+        lowSpans: document.querySelectorAll('#strip .disc-low').length,
+      };
+    })()`);
+    if (
+      lowSampleDom.count !== 3 ||
+      !lowSampleDom.text[0].includes("发现 56%") ||
+      !lowSampleDom.text[0].includes("+2.2%") ||
+      // 暴风雪 38 次：小样本档 `发现 52%·38`，不出增益
+      !lowSampleDom.text[1].includes("发现 52%·38") ||
+      lowSampleDom.text[1].includes("+") ||
+      lowSampleDom.lowSpans !== 1 ||
+      // 寒冰箭无统计
+      !lowSampleDom.text[2].includes("无统计") ||
+      lowSampleDom.text.some((t) => t.includes("全服"))
+    ) {
+      throw new Error(`Discover low-sample mismatch: ${JSON.stringify(lowSampleDom)}`);
+    }
+
+    const rewindSmokeLines = [
       "D 11:48:07.0000000 GameState.SendChoices() - id=10 ChoiceType=GENERAL",
       "D 11:48:08.0000000 GameState.DebugPrintPower() - FULL_ENTITY - Updating [entityName=暴风雪 id=804 zone=HAND zonePos=4 cardId=CS2_031 player=1] CardID=CORE_CS2_029",
       "D 11:48:08.0000000 GameState.DebugPrintPower() -     tag=ZONE value=SETASIDE",
@@ -1695,7 +1731,7 @@ async function runSmokeTest() {
       "D 11:48:08.1000000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=寒冰箭 id=803 zone=SETASIDE zonePos=3 cardId=CS2_024 player=1]",
       "D 11:48:08.1000000 ChoiceCardMgr.WaitThenShowChoices() - id=10 WAIT for taskList 199",
     ];
-    for (const line of fallbackSmokeLines) state.parser.feedLine(line);
+    for (const line of rewindSmokeLines) state.parser.feedLine(line);
     await new Promise((r) => setTimeout(r, 250));
 
     const fallbackDom = await stripWin.webContents.executeJavaScript(`(() => {
@@ -1703,21 +1739,20 @@ async function runSmokeTest() {
       return {
         count: slots.length,
         text: slots.map(s => s.textContent.trim()),
+        lowSpans: document.querySelectorAll('#strip .disc-low').length,
       };
     })()`);
     if (
       fallbackDom.count !== 3 ||
       !fallbackDom.text[0].includes("发现 56%") ||
-      fallbackDom.text[0].includes("全服") ||
       !fallbackDom.text[0].includes("+2.2%") ||
-      // 回溯重写 id=804 为 火球术（本套 180 次 49%），不再停在暴风雪的无统计
+      // 回溯重写 id=804 为 火球术（本套 180 次 49%，正常档）
       !fallbackDom.text[1].includes("发现 49%") ||
-      fallbackDom.text[1].includes("全服") ||
-      // 不在本套表的卡只显示 `无统计`
+      fallbackDom.lowSpans !== 0 ||
       !fallbackDom.text[2].includes("无统计") ||
-      fallbackDom.text[2].includes("全服")
+      fallbackDom.text.some((t) => t.includes("全服"))
     ) {
-      throw new Error(`Discover deck-only / rewind mismatch: ${JSON.stringify(fallbackDom)}`);
+      throw new Error(`Discover rewind mismatch: ${JSON.stringify(fallbackDom)}`);
     }
     state.parser.feedLine("D 11:48:09.0000000 GameState.SendChoices() - id=10 ChoiceType=GENERAL");
     await new Promise((r) => setTimeout(r, 150));

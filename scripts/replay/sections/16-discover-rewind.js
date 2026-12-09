@@ -109,7 +109,8 @@ module.exports = async function () {
   const deck = {
     发现牌胜率: [
       { 卡牌ID: "BE_258", 卡牌名称: "星界坠雨", 费用: 4, 发现次数: 620, "发现胜率(%)": 58.2, "胜率增益(%)": 3.1 },
-      { 卡牌ID: "DINO_429", 卡牌名称: "绵羊面具", 费用: 4, 发现次数: 95, "发现胜率(%)": 61.0, "胜率增益(%)": 4.0 },
+      { 卡牌ID: "DINO_429", 卡牌名称: "绵羊面具", 费用: 4, 发现次数: 38, "发现胜率(%)": 52.4, "胜率增益(%)": 4.0 },
+      { 卡牌ID: "EDR_872", 卡牌名称: "生命火花", 费用: 1, 发现次数: 29, "发现胜率(%)": 65.0, "胜率增益(%)": 5.0 },
     ],
   };
 
@@ -118,15 +119,19 @@ module.exports = async function () {
   assert.strictEqual(slots[0].name, "星界坠雨");
   assert.strictEqual(slots[0].cost, "4");
   assert.strictEqual(slots[0].discoverSource, "deck");
+  assert.strictEqual(slots[0].discoverLowSample, false);
   assert.strictEqual(slots[0].discoverLabel, "发现 58%");
   assert.strictEqual(slots[0].discoverImpact, "+3.1%");
 
   assert.strictEqual(slots[1].name, "绵羊面具");
-  assert.strictEqual(slots[1].discoverSource, "", "样本 <100 不出胜率，也不再走全服兜底");
-  assert.strictEqual(slots[1].discoverLabel, "");
+  assert.strictEqual(slots[1].discoverSource, "deck_low", "30~99 次走本卡组小样本档");
+  assert.strictEqual(slots[1].discoverLowSample, true);
+  assert.strictEqual(slots[1].discoverLabel, "发现 52%·38");
+  assert.strictEqual(slots[1].discoverImpact, "", "小样本档不出增益");
 
   assert.strictEqual(slots[2].name, "生命火花");
-  assert.strictEqual(slots[2].discoverSource, "", "本卡组表里没有直接走无统计，不出全服");
+  assert.strictEqual(slots[2].discoverSource, "", "样本 <30 直接走无统计，不出全服");
+  assert.strictEqual(slots[2].discoverLowSample, false);
   assert.strictEqual(slots[2].discoverLabel, "");
 
   const strip = buildStripData({
@@ -136,10 +141,33 @@ module.exports = async function () {
     deck,
   });
   assert.strictEqual(strip.slots[0].name, "星界坠雨");
-  assert.strictEqual(strip.slots[1].discoverLabel, "");
+  assert.strictEqual(strip.slots[1].discoverLabel, "发现 52%·38");
   assert.strictEqual(strip.slots[2].discoverLabel, "");
 
+  // 16C: 严格边界校验（29 vs 30、99 vs 100）
+  const bDeck = (n) => ({
+    发现牌胜率: [{ 卡牌ID: "BE_258", 发现次数: n, "发现胜率(%)": 54.6, "胜率增益(%)": 3.5 }],
+  });
+  const b29 = buildDiscoverSlots([{ cardId: "BE_258" }], { cardIdIndex, deck: bDeck(29) })[0];
+  assert.strictEqual(b29.discoverLabel, "");
+  assert.strictEqual(b29.discoverLowSample, false);
+  const b30 = buildDiscoverSlots([{ cardId: "BE_258" }], { cardIdIndex, deck: bDeck(30) })[0];
+  assert.strictEqual(b30.discoverSource, "deck_low");
+  assert.strictEqual(b30.discoverLowSample, true);
+  assert.strictEqual(b30.discoverLabel, "发现 55%·30");
+  assert.strictEqual(b30.discoverImpact, "");
+  const b99 = buildDiscoverSlots([{ cardId: "BE_258" }], { cardIdIndex, deck: bDeck(99) })[0];
+  assert.strictEqual(b99.discoverSource, "deck_low");
+  assert.strictEqual(b99.discoverLowSample, true);
+  assert.strictEqual(b99.discoverLabel, "发现 55%·99");
+  assert.strictEqual(b99.discoverImpact, "");
+  const b100 = buildDiscoverSlots([{ cardId: "BE_258" }], { cardIdIndex, deck: bDeck(100) })[0];
+  assert.strictEqual(b100.discoverSource, "deck");
+  assert.strictEqual(b100.discoverLowSample, false);
+  assert.strictEqual(b100.discoverLabel, "发现 55%");
+  assert.strictEqual(b100.discoverImpact, "", "100 次未达 300 门槛，不出增益");
+
   console.log(
-    "  [PASS] 回溯刷新发现选牌（FULL_ENTITY - Updating 覆写复用 ID / 丢弃旧括号名与旧 cardId）+ 纯本卡组发现胜率（无全服兜底）"
+    "  [PASS] 回溯刷新发现选牌（FULL_ENTITY - Updating 覆写复用 ID / 丢弃旧括号名与旧 cardId）+ 纯本卡组发现胜率（≥100 正常 / 30~99 小样本档 / <30 无统计）"
   );
 };

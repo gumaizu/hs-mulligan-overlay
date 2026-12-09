@@ -40,8 +40,8 @@ function mulliganRows(slot) {
  * 第二行的 `发现` 二字不能省：这是「这张牌被发现自己选到时」的胜率（按卡组统计），
  * 和起手条的「抽到胜率」不是一回事，混在一起会被读成同一个数。不给推荐结论（D25）。
  *
- * 只看当前卡组自己的 `发现牌胜率`（D28 第五轮）：命中 → `发现 56%`（≥300 附增益）；
- * 本套查不到或样本 `<100` → `无统计`（不再跨卡组兜底）。
+ * 只看当前卡组自己的 `发现牌胜率`（D28 第六轮）：≥100 → `发现 56%`（≥300 附增益）；
+ * 30~99 → 小样本档 `发现 52%·38`（`.disc-low`，不出增益）；<30 或查不到 → `无统计`。
  */
 function discoverRows(slot) {
   const rows = [];
@@ -50,7 +50,8 @@ function discoverRows(slot) {
 
   const stat = [];
   if (slot.discoverLabel) {
-    stat.push(`<span class="disc-deck">${esc(slot.discoverLabel)}</span>`);
+    const cls = slot.discoverLowSample ? "disc-low" : "disc-deck";
+    stat.push(`<span class="${cls}">${esc(slot.discoverLabel)}</span>`);
   }
   if (slot.discoverImpact) {
     stat.push(

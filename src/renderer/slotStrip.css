@@ -126,6 +126,14 @@ body {
   font-weight: 400;
 }
 
+/* 30~99 次本卡组小样本档：柔和次级色 + 虚底线，与正常「发现 XX%」和灰字「无统计」拉开层次 */
+.disc-low {
+  color: #a9b7ca;
+  font-weight: 400;
+  border-bottom: 1px dotted rgba(169, 183, 202, 0.45);
+  padding-bottom: 1px;
+}
+
 /* 发现：费用徽标 + 标签 */
 .cost {
   min-width: 20px;
@@ -220,4 +228,9 @@ body {
 .compact .row-key {
   font-size: 10px;
   line-height: 13px;
+}
+
+.compact .disc-low {
+  padding-bottom: 0;
+  border-bottom-width: 1px;
 }

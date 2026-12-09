@@ -1,0 +1,247 @@
+"use strict";
+
+// tag 落库：把日志里的 tag=KEY value=X 写进玩家 / 实体字段。
+//
+// 从 `powerParser.js` 拆出（2026-12-10 纯结构重构，行为零变化）。方法通过原型装配回到
+// PowerLogParser，`this` 仍是解析器实例，函数体逐字保留。
+//
+// 分工：`_handleTagChange` 的三路分发留在 powerParser，本文件只负责「玩家」和「实体」两路；
+// 块内 tag（FULL_ENTITY 后的缩进 tag 行）走 `_applyBlockTag`，两条入口共用 `_applyEntityCombatTag`。
+
+const tagApplierMethods = {
+  _applyPlayerResourceTag(p, tag, value) {
+    if (!p) return false;
+    if (tag === "RESOURCES") {
+      p.resources = Number(value) || 0;
+      return true;
+    }
+    if (tag === "RESOURCES_USED") {
+      p.resourcesUsed = Number(value) || 0;
+      return true;
+    }
+    if (tag === "TEMP_RESOURCES") {
+      p.tempResources = Number(value) || 0;
+      return true;
+    }
+    if (tag === "OVERLOAD_LOCKED") {
+      p.overloadLocked = Number(value) || 0;
+      return true;
+    }
+    if (tag === "CURRENT_PLAYER") {
+      p.isCurrentPlayer = value === "1";
+      return true;
+    }
+    return false;
+  },
+
+  _applyEntityCombatTag(e, tag, value) {
+    if (!e) return;
+    const isOne = value === "1";
+    switch (tag) {
+      case "ATK":
+        e.atk = Number(value) || 0;
+        break;
+      case "HEALTH":
+        e.health = Number(value) || 0;
+        break;
+      case "DAMAGE":
+        e.damage = Number(value) || 0;
+        break;
+      case "ARMOR":
+        e.armor = Number(value) || 0;
+        break;
+      case "COST": {
+        const c = Number(value);
+        e.cost = Number.isFinite(c) ? c : null;
+        break;
+      }
+      case "TAG_LAST_KNOWN_COST_IN_HAND": {
+        const c = Number(value);
+        e.lastKnownCost = Number.isFinite(c) ? c : null;
+        break;
+      }
+      case "SECRET":
+        e.isSecret = isOne;
+        break;
+      case "QUEST":
+      case "QUESTLINE":
+        e.isQuest = isOne;
+        break;
+      case "SIDEQUEST":
+      case "SIDE_QUEST":
+        e.isSideQuest = isOne;
+        break;
+      case "SPELLPOWER":
+        e.spellPower = Number(value) || 0;
+        break;
+      case "WINDFURY":
+        e.windfury = Number(value) || 0;
+        break;
+      case "NUM_ATTACKS_THIS_TURN":
+        e.numAttacksThisTurn = Number(value) || 0;
+        break;
+      case "TAUNT":
+        e.taunt = isOne;
+        break;
+      case "DIVINE_SHIELD":
+        e.divineShield = isOne;
+        break;
+      case "MEGA_WINDFURY":
+        e.megaWindfury = isOne;
+        break;
+      case "FROZEN":
+        e.frozen = isOne;
+        break;
+      case "EXHAUSTED":
+        if (isOne && !e.exhausted) this._trackHeroPowerUse(e);
+        e.exhausted = isOne;
+        break;
+      case "JUST_PLAYED":
+        e.justPlayed = isOne;
+        break;
+      case "CHARGE":
+        e.charge = isOne;
+        break;
+      case "RUSH":
+        e.rush = isOne;
+        break;
+      case "CANT_ATTACK":
+        e.cantAttack = isOne;
+        break;
+      case "CANT_ATTACK_HEROES":
+        e.cantAttackHeroes = isOne;
+        break;
+      case "STEALTH":
+        e.stealth = isOne;
+        break;
+      case "IMMUNE":
+        e.immune = isOne;
+        break;
+      case "DORMANT":
+        e.dormant = isOne;
+        break;
+      default:
+        break;
+    }
+  },
+
+  _applyBlockTag(block, tag, value) {
+    if (block.type === "GAME") {
+      if (tag === "GAME_SEED") {
+        this.gameSeed = String(value).trim();
+      }
+      return;
+    }
+    if (block.type === "PLAYER") {
+      const p = this._ensurePlayer(block.playerId);
+      if (!p) return;
+      if (tag === "HERO_ENTITY") {
+        p.heroEntityId = Number(value);
+      } else if (tag === "FIRST_PLAYER" && value === "1") {
+        p.isFirstPlayer = true;
+        this.firstPlayerId = p.playerId;
+      } else if (tag === "PLAYSTATE") {
+        p.playState = value;
+      } else {
+        this._applyPlayerResourceTag(p, tag, value);
+      }
+    } else if (block.type === "ENTITY") {
+      const e = this._ensureEntity(block.entityId);
+      if (!e) return;
+      if (tag === "CONTROLLER") {
+        const ctrl = Number(value);
+        e.controller = ctrl;
+        if (e.initialController === null) e.initialController = ctrl;
+      } else if (tag === "CARDTYPE") {
+        e.cardType = value;
+      } else if (tag === "CLASS") {
+        e.classEnum = value;
+      } else if (tag === "ZONE") {
+        this._setEntityZone(e, value);
+        if (
+          block.isFullEntity &&
+          !this._initialSetupDone &&
+          value === "HAND" &&
+          e.zonePos === 5 &&
+          (this.firstPlayerId == null || e.controller !== this.firstPlayerId)
+        ) {
+          e.isCoinCard = true;
+        }
+      } else if (tag === "ZONE_POSITION") {
+        e.zonePos = Number(value) || 0;
+        if (
+          block.isFullEntity &&
+          !this._initialSetupDone &&
+          e.zone === "HAND" &&
+          e.zonePos === 5 &&
+          (this.firstPlayerId == null || e.controller !== this.firstPlayerId)
+        ) {
+          e.isCoinCard = true;
+        }
+      } else if (tag === "COIN_CARD" && value === "1") {
+        e.isCoinCard = true;
+        e.isCreated = false;
+      } else if (tag === "CREATOR") {
+        const cid = Number(value) || 0;
+        e.creator = cid;
+        if (cid > 1 && !e.isCoinCard) e.isCreated = true;
+      } else if (tag === "CREATOR_DBID") {
+        const dbid = Number(value) || 0;
+        e.creatorDbId = dbid;
+        if (dbid > 0 && !e.isCoinCard) e.isCreated = true;
+      } else {
+        this._applyEntityCombatTag(e, tag, value);
+      }
+    }
+  },
+
+  /** TAG_CHANGE 的「玩家」一路（token 先解析成 playerId）。 */
+  _applyPlayerTagChange(pid, tag, value) {
+    const p = this._ensurePlayer(pid);
+    if (tag === "FIRST_PLAYER" && value === "1") {
+      p.isFirstPlayer = true;
+      this.firstPlayerId = pid;
+    } else if (tag === "HERO_ENTITY") {
+      p.heroEntityId = Number(value);
+    } else if (tag === "PLAYSTATE") {
+      p.playState = value;
+    } else if (this._applyPlayerResourceTag(p, tag, value)) {
+      this.emit("tracker:update");
+    } else if (tag === "MULLIGAN_STATE") {
+      if (
+        (value === "WAITING" || value === "DONE") &&
+        this.phase === "MULLIGAN" &&
+        (this.localPlayerId === null || pid === this.localPlayerId)
+      ) {
+        this._exitMulligan(`MULLIGAN_STATE=${value}`);
+      }
+    }
+  },
+
+  /** TAG_CHANGE 的「实体」一路（token 已解析成实体）。 */
+  _applyEntityTagChange(e, tag, value) {
+    if (tag === "ZONE") this._setEntityZone(e, value);
+    else if (tag === "ZONE_POSITION") e.zonePos = Number(value) || 0;
+    else if (tag === "CLASS") e.classEnum = value;
+    else if (tag === "CARDTYPE") e.cardType = value;
+    else if (tag === "CONTROLLER") {
+      const ctrl = Number(value);
+      e.controller = ctrl;
+      if (e.initialController === null) e.initialController = ctrl;
+    } else if (tag === "COIN_CARD" && value === "1") e.isCoinCard = true;
+    else if (tag === "CREATOR") {
+      const cid = Number(value) || 0;
+      e.creator = cid;
+      if (cid > 1 && !e.isCoinCard) e.isCreated = true;
+    } else if (tag === "CREATOR_DBID") {
+      const dbid = Number(value) || 0;
+      e.creatorDbId = dbid;
+      if (dbid > 0 && !e.isCoinCard) e.isCreated = true;
+    } else {
+      this._applyEntityCombatTag(e, tag, value);
+    }
+    this.emit("tracker:update");
+  },
+};
+
+module.exports = { tagApplierMethods };

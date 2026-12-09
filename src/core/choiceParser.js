@@ -1,0 +1,309 @@
+"use strict";
+
+// 选牌状态机（起手 + 发现）：DebugPrintEntityChoices / SendChoices / DebugPrintEntitiesChosen。
+//
+// 从 `powerParser.js` 拆出（2026-12-10 纯结构重构，行为零变化）。方法通过原型装配回到
+// PowerLogParser，`this` 仍是解析器实例，函数体逐字保留。
+//
+// 两条定稿规矩只写在本文件：
+//   · 起手按 CountMax 收满即定稿；
+//   · 发现必须靠「非 GameState 行」或 SendChoices / EntitiesChosen 定稿，绝不在 flush 里无条件收尾。
+
+const { CLASS_ENUM_TO_ZH, isCoinCardId, classifyQuestCard } = require("./constants");
+
+const RE_CHOICES_HEADER =
+  /^id=(\d+)\s+Player=(.+?)\s+TaskList=\S*\s+ChoiceType=(\w+)\s+CountMin=(\d+)\s+CountMax=(\d+)/;
+const RE_CHOICES_SOURCE = /^\s*Source=(.*)$/;
+const RE_CHOICES_HIDE = /^\s*HideChosen=/;
+const RE_CHOICES_ENTITY =
+  /^\s*Entities\[(\d+)\]=\[entityName=(.*?)\s+id=(\d+)\s+zone=(\w+)\s+zonePos=(\d+)\s+cardId=([A-Za-z0-9_]*)\s+player=(\d+)\]/;
+const RE_SEND_CHOICES = /^id=(\d+)\s+ChoiceType=(\w+)\b/;
+const RE_ENTITIES_CHOSEN = /^id=(\d+)\s+Player=(.+?)\s+EntitiesCount=(\d+)/;
+
+/**
+ * 「发现」一次给几个选项（D25）。
+ *
+ * 只有三选一能对上固定槽位，其它数量（二选一抉择 / 四选一）没有量过坐标，
+ * 宁可不出条也不要贴错位。
+ */
+const DISCOVER_OPTION_COUNT = 3;
+
+const choiceMethods = {
+  flush() {
+    if (this._pendingChoice) {
+      this._finalizePendingChoice();
+    }
+    // 发现不在 flush 里无条件收尾：日志按块追加，可能正好断在 3 个选项中间。
+    // 只有已经攒够 3 个选项才定稿，否则留着等下一批（下一条非选项行也会收尾）。
+    if (this._pendingDiscover && this._pendingDiscover.cards.length >= DISCOVER_OPTION_COUNT) {
+      this._finalizePendingDiscover();
+    }
+  },
+
+  /**
+   * 非 GameState 行（PowerTaskList / PowerProcessor / ChoiceCardMgr…）意味着选牌块已经打完。
+   *
+   * 发现必须靠这一条收尾：块后面跟的全是非 GameState 行，而下一条 GameState 行要等玩家
+   * 点完才来——实测 00:19:37 的发现块之后，下一条 GameState 是 00:19:53 的 SendChoices，
+   * 隔了 16 秒。只认 GameState 行的话，条要等选完才闪一下，等于永远看不见。
+   */
+  _finalizeDiscoverOnNonGameStateLine() {
+    if (this._pendingDiscover) this._finalizePendingDiscover();
+  },
+
+  /** 新一条 GameState 行到来前，先把上一块选牌收尾（发现块本身不认 GameState 定稿）。 */
+  _finalizeChoicesBeforeGameState(method) {
+    if (method === "DebugPrintEntityChoices") return;
+    if (this._pendingChoice) this._finalizePendingChoice();
+    if (this._pendingDiscover) this._finalizePendingDiscover();
+  },
+
+  _handleEntityChoices(body) {
+    let m = body.match(RE_CHOICES_HEADER);
+    if (m) {
+      if (this._pendingChoice) {
+        this._finalizePendingChoice();
+      }
+      if (this._pendingDiscover) {
+        this._finalizePendingDiscover();
+      }
+      const choiceId = Number(m[1]);
+      const playerName = m[2].trim();
+      const choiceType = m[3].trim();
+      const countMin = Number(m[4]);
+      const countMax = Number(m[5]);
+
+      if (choiceType === "MULLIGAN" && !this._emittedMulliganForGame) {
+        this._pendingChoice = {
+          choiceId,
+          playerName,
+          countMax,
+          localPlayerId: this._resolvePlayerIdFromEntityToken(playerName),
+          cards: [],
+          seenEntities: 0,
+          hadCoinEntity: false,
+        };
+        return;
+      }
+
+      // 发现选牌（D25）：只认 GENERAL + 必选 1 张。真实日志里 ChoiceType 只有 GENERAL 和
+      // MULLIGAN 两种取值（「GENERIC」这个名字不存在，实测 36 次 GENERAL、0 次 GENERIC）。
+      // 收尾时还要正好 3 个选项且都带 cardId，所以「二选一」抉择和对手选牌都不会误触发。
+      if (choiceType === "GENERAL" && countMin === 1 && countMax === 1) {
+        this._pendingDiscover = { choiceId, cards: [], seenEntities: 0 };
+        return;
+      }
+
+      this._pendingChoice = null;
+      return;
+    }
+
+    if (!this._pendingChoice && !this._pendingDiscover) return;
+
+    // 起手和发现共用同一套 Entities[i]= 行格式，只有收尾条件不同，所以这里统一取 pending。
+    const pending = this._pendingChoice || this._pendingDiscover;
+
+    m = body.match(RE_CHOICES_SOURCE);
+    if (m) {
+      const srcVal = m[1].trim();
+      const playerMatch = srcVal.match(/player=(\d+)/);
+      if (playerMatch) {
+        const pid = Number(playerMatch[1]);
+        pending.localPlayerId = pid;
+        const p = this._ensurePlayer(pid);
+        if (p && pending.playerName && !p.name) {
+          p.name = pending.playerName;
+          this.playerNameToId.set(pending.playerName, pid);
+        }
+      }
+      return;
+    }
+
+    if (RE_CHOICES_HIDE.test(body)) {
+      return;
+    }
+
+    m = body.match(RE_CHOICES_ENTITY);
+    if (m) {
+      const choiceIndex = Number(m[1]);
+      const entityName = (m[2] || "").trim();
+      const entityId = Number(m[3]);
+      const zone = m[4];
+      const zonePos = Number(m[5]) || 0;
+      const inlineCardId = (m[6] || "").trim();
+      const playerId = Number(m[7]);
+
+      pending.seenEntities += 1;
+
+      const tracked = this.entities.get(entityId);
+      const resolvedCardId = inlineCardId || (tracked && tracked.cardId) || "";
+      const resolvedZonePos =
+        zonePos > 0
+          ? zonePos
+          : tracked && tracked.zonePos > 0
+            ? tracked.zonePos
+            : choiceIndex + 1;
+      const resolvedName =
+        entityName && !entityName.startsWith("UNKNOWN ENTITY")
+          ? entityName
+          : (tracked && tracked.entityName) || "";
+      const isCoinEntity = Boolean(
+        (tracked && tracked.isCoinCard) || isCoinCardId(resolvedCardId)
+      );
+
+      if (isCoinEntity) {
+        pending.hadCoinEntity = true;
+      } else if (resolvedCardId) {
+        if (playerId > 0) {
+          pending.localPlayerId = playerId;
+          const p = this._ensurePlayer(playerId);
+          if (p && pending.playerName && !p.name) {
+            p.name = pending.playerName;
+            this.playerNameToId.set(pending.playerName, playerId);
+          }
+        }
+
+        const { isMainQuest, isSideQuest } = classifyQuestCard(tracked, {
+          cardId: resolvedCardId,
+        });
+        pending.cards.push({
+          entityId,
+          zonePos: resolvedZonePos,
+          zone: (tracked && tracked.zone) || zone,
+          cardId: resolvedCardId,
+          entityName: resolvedName,
+          isQuest: isMainQuest,
+          isSideQuest,
+        });
+      }
+
+      // 起手的选项数就是 CountMax，收满即可定稿；发现不是（CountMax=1 但有 3 个选项），
+      // 所以只在起手这条路上按计数收尾，发现等块结束信号。
+      if (pending === this._pendingChoice && pending.seenEntities >= pending.countMax) {
+        this._finalizePendingChoice();
+      }
+      return;
+    }
+
+    // Any other DebugPrintEntityChoices line terminates the pending block
+    if (this._pendingChoice) this._finalizePendingChoice();
+    if (this._pendingDiscover) this._finalizePendingDiscover();
+  },
+
+  /**
+   * 定稿一次「发现」。
+   *
+   * 必须正好 3 个带 cardId 的选项——少了说明日志被截断（读到一半），多了说明不是三选一，
+   * 两种情况都不出条：贴错位比不贴更糟。
+   */
+  _finalizePendingDiscover() {
+    const pending = this._pendingDiscover;
+    this._pendingDiscover = null;
+    if (!pending) return;
+
+    const cards = pending.cards.filter((c) => c.cardId);
+    if (cards.length !== DISCOVER_OPTION_COUNT) return;
+
+    this.discoverCards = cards.slice(0, DISCOVER_OPTION_COUNT);
+    this.discoverChoiceId = pending.choiceId;
+    const state = this.getState();
+    this.emit("discover:start", state);
+    this.emit("state", state);
+  },
+
+  _exitDiscover(reason) {
+    if (!this.discoverCards.length) return;
+    this.discoverCards = [];
+    this.discoverChoiceId = null;
+    const state = this.getState();
+    this.emit("discover:end", { ...state, reason });
+    this.emit("state", state);
+  },
+
+  _finalizePendingChoice() {
+    const pending = this._pendingChoice;
+    this._pendingChoice = null;
+    if (!pending || pending.cards.length === 0) return;
+
+    const localId = pending.localPlayerId || 1;
+    const oppId = localId === 1 ? 2 : 1;
+
+    this.localPlayerId = localId;
+    this.opponentPlayerId = oppId;
+    this.mulliganChoiceId = pending.choiceId;
+
+    if (pending.hadCoinEntity) {
+      this.isCoin = true;
+    } else if (this.firstPlayerId != null) {
+      this.isCoin = this.firstPlayerId !== localId;
+    } else if (pending.cards.length >= 4 || pending.countMax >= 4) {
+      this.isCoin = true;
+    } else {
+      this.isCoin = false;
+    }
+
+    const oppClassEnum = this._resolvePlayerClassEnum(oppId);
+    if (!oppClassEnum || !CLASS_ENUM_TO_ZH[oppClassEnum]) {
+      // Non-standard mode (e.g. Battlegrounds NEUTRAL hero or Adventure boss): do not pop overlay
+      this.ignoredMode = true;
+      this.mulliganCards = [];
+      return;
+    }
+
+    this.ignoredMode = false;
+    this.mulliganCards = [...pending.cards].sort(
+      (a, b) => a.zonePos - b.zonePos || a.entityId - b.entityId
+    );
+    this.phase = "MULLIGAN";
+    this._emittedMulliganForGame = true;
+
+    const state = this.getState();
+    this.emit("mulligan:start", state);
+    this.emit("state", state);
+  },
+
+  _handleSendChoices(body) {
+    const m = body.match(RE_SEND_CHOICES);
+    if (!m) return;
+    const choiceId = Number(m[1]);
+    const choiceType = m[2].trim();
+    if (choiceType === "MULLIGAN" && this.phase === "MULLIGAN") {
+      this._exitMulligan("SendChoices");
+      return;
+    }
+    // 发现选牌：选完就会发一条 GENERAL 的 SendChoices，id 对得上才收（防串场）。
+    if (
+      choiceType === "GENERAL" &&
+      this.discoverCards.length &&
+      (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
+    ) {
+      this._exitDiscover("SendChoices");
+    }
+  },
+
+  _handleEntitiesChosen(body) {
+    const m = body.match(RE_ENTITIES_CHOSEN);
+    if (!m) return;
+    const choiceId = Number(m[1]);
+
+    // 发现选牌的另一个收尾信号，和起手互不影响。
+    if (
+      this.discoverCards.length &&
+      (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
+    ) {
+      this._exitDiscover("EntitiesChosen");
+    }
+
+    if (this.phase !== "MULLIGAN") return;
+    const playerName = m[2].trim();
+    const pid = this._resolvePlayerIdFromEntityToken(playerName);
+    const isLocalChoice =
+      (this.mulliganChoiceId != null && choiceId === this.mulliganChoiceId) ||
+      (pid !== null && this.localPlayerId !== null && pid === this.localPlayerId);
+    if (isLocalChoice) {
+      this._exitMulligan("EntitiesChosen");
+    }
+  },
+};
+
+module.exports = { choiceMethods };

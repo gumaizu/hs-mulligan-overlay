@@ -1,0 +1,228 @@
+"use strict";
+
+// 对外只读投影：把解析器内部的 players / entities 表整理成上层要用的结构。
+//
+// 从 `powerParser.js` 拆出（2026-12-10 纯结构重构，行为零变化）。方法通过原型装配回到
+// PowerLogParser，`this` 仍是解析器实例，函数体逐字保留。
+//
+// 本文件所有方法都是纯读取：不修改任何状态、不发事件，返回的是浅拷贝。
+
+const {
+  CLASS_ENUM_TO_ZH,
+  CLASS_ENUM_TO_EN,
+  classifyQuestCard,
+  resolveClassEnumFromCardId,
+} = require("./constants");
+
+const parserViewMethods = {
+  getTrackerInput() {
+    const players = new Map();
+    for (const [pid, p] of this.players.entries()) {
+      players.set(pid, { ...p });
+    }
+    const entities = new Map();
+    for (const [eid, e] of this.entities.entries()) {
+      entities.set(eid, { ...e });
+    }
+    const localClassEnum =
+      this.localPlayerId != null ? this._resolvePlayerClassEnum(this.localPlayerId) : null;
+    const oppClassEnum =
+      this.opponentPlayerId != null
+        ? this._resolvePlayerClassEnum(this.opponentPlayerId)
+        : null;
+    return {
+      phase: this.phase,
+      turn: this.turn,
+      displayTurn: this.displayTurn,
+      localPlayerId: this.localPlayerId,
+      opponentPlayerId: this.opponentPlayerId,
+      friendlyClassZh: localClassEnum ? CLASS_ENUM_TO_ZH[localClassEnum] || null : null,
+      opponentClassZh: oppClassEnum ? CLASS_ENUM_TO_ZH[oppClassEnum] || null : null,
+      ignoredMode: this.ignoredMode,
+      oppDiscardCount: this.oppDiscardCount,
+      players,
+      entities,
+    };
+  },
+
+  getBoardState() {
+    const active = this.phase === "IN_GAME" && !this.ignoredMode;
+    let localId = this.localPlayerId;
+    if (localId == null) {
+      for (const e of this.entities.values()) {
+        if (e.cardId && e.zone === "HAND" && this.players.has(e.controller)) {
+          localId = e.controller;
+          break;
+        }
+      }
+    }
+    const oppId =
+      this.opponentPlayerId != null
+        ? this.opponentPlayerId
+        : localId === 1
+          ? 2
+          : localId === 2
+            ? 1
+            : null;
+    const localPlayer = localId != null ? this.players.get(localId) || null : null;
+    const resources = localPlayer ? localPlayer.resources : 0;
+    const resourcesUsed = localPlayer ? localPlayer.resourcesUsed : 0;
+    const tempResources = localPlayer ? localPlayer.tempResources : 0;
+    const overloadLocked = localPlayer ? localPlayer.overloadLocked : 0;
+    const availableMana = localPlayer
+      ? Math.max(0, resources + tempResources - resourcesUsed - overloadLocked)
+      : 0;
+    const isMyTurn = Boolean(active && localPlayer && localPlayer.isCurrentPlayer);
+
+    const resolveHero = (pid) => {
+      if (pid == null) return null;
+      const p = this.players.get(pid);
+      if (p && p.heroEntityId) {
+        const h = this.entities.get(p.heroEntityId);
+        if (h) return { ...h };
+      }
+      for (const e of this.entities.values()) {
+        if (e.controller === pid && e.cardType === "HERO" && e.zone === "PLAY") {
+          return { ...e };
+        }
+      }
+      return null;
+    };
+
+    const resolveHeroPower = (pid) => {
+      if (pid == null) return null;
+      for (const e of this.entities.values()) {
+        if (e.controller === pid && e.cardType === "HERO_POWER" && e.zone === "PLAY") {
+          return { ...e };
+        }
+      }
+      return null;
+    };
+
+    const byPos = (a, b) => (a.zonePos || 0) - (b.zonePos || 0) || a.id - b.id;
+    const friendlyMinions = [];
+    const opponentMinions = [];
+    const friendlyHand = [];
+    let spellPower = 0;
+    let hasActiveQuest = false;
+    const activeQuestCardIdSet = new Set();
+
+    for (const e of this.entities.values()) {
+      if (e.controller === localId && e.zone === "PLAY") {
+        if (e.cardType === "MINION") {
+          friendlyMinions.push({ ...e });
+        }
+        if (
+          e.spellPower &&
+          (e.cardType === "MINION" || e.cardType === "HERO" || e.cardType === "WEAPON")
+        ) {
+          spellPower += e.spellPower;
+        }
+      } else if (e.controller === localId && e.zone === "SECRET") {
+        const { isMainQuest, isQuestLike } = classifyQuestCard(e);
+        if (isMainQuest) {
+          hasActiveQuest = true;
+        }
+        if (isQuestLike && e.cardId) {
+          activeQuestCardIdSet.add(String(e.cardId).trim());
+        }
+      } else if (e.controller === oppId && e.zone === "PLAY" && e.cardType === "MINION") {
+        opponentMinions.push({ ...e });
+      } else if (e.controller === localId && e.zone === "HAND") {
+        friendlyHand.push({ ...e });
+      }
+    }
+
+    friendlyMinions.sort(byPos);
+    opponentMinions.sort(byPos);
+    friendlyHand.sort(byPos);
+
+    return {
+      active,
+      phase: this.phase,
+      turn: this.turn,
+      displayTurn: this.displayTurn,
+      isMyTurn,
+      availableMana,
+      resources,
+      resourcesUsed,
+      tempResources,
+      overloadLocked,
+      spellPower,
+      friendlyHero: resolveHero(localId),
+      opponentHero: resolveHero(oppId),
+      friendlyHeroPower: resolveHeroPower(localId),
+      friendlyMinions,
+      opponentMinions,
+      friendlyHand,
+      handCount: friendlyHand.length,
+      hasActiveQuest,
+      activeQuestCardIds: [...activeQuestCardIdSet],
+    };
+  },
+
+  _resolvePlayerClassEnum(playerId) {
+    const p = this.players.get(playerId);
+    if (p && p.heroEntityId) {
+      const hero = this.entities.get(p.heroEntityId);
+      if (hero) {
+        if (hero.classEnum && CLASS_ENUM_TO_ZH[hero.classEnum]) {
+          return hero.classEnum;
+        }
+        const fromCard = resolveClassEnumFromCardId(hero.cardId);
+        if (fromCard) return fromCard;
+        if (hero.classEnum) return hero.classEnum;
+      }
+    }
+
+    // Fallback: look for a HERO entity currently in PLAY owned by this player
+    for (const e of this.entities.values()) {
+      if (e.controller === playerId && e.cardType === "HERO" && e.zone === "PLAY") {
+        if (e.classEnum && CLASS_ENUM_TO_ZH[e.classEnum]) return e.classEnum;
+        const fromCard = resolveClassEnumFromCardId(e.cardId);
+        if (fromCard) return fromCard;
+        if (e.classEnum) return e.classEnum;
+      }
+    }
+
+    // Fallback 2: any HERO entity owned by this player with HERO_XX cardId
+    for (const e of this.entities.values()) {
+      if (e.controller === playerId && e.cardType === "HERO") {
+        const fromCard = resolveClassEnumFromCardId(e.cardId);
+        if (fromCard) return fromCard;
+        if (e.classEnum) return e.classEnum;
+      }
+    }
+    return null;
+  },
+
+  getState() {
+    const localClassEnum =
+      this.localPlayerId != null ? this._resolvePlayerClassEnum(this.localPlayerId) : null;
+    const oppClassEnum =
+      this.opponentPlayerId != null
+        ? this._resolvePlayerClassEnum(this.opponentPlayerId)
+        : null;
+
+    return {
+      phase: this.phase,
+      localPlayerId: this.localPlayerId,
+      opponentPlayerId: this.opponentPlayerId,
+      firstPlayerId: this.firstPlayerId,
+      isCoin: this.isCoin,
+      sideLabel: this.isCoin === null ? null : this.isCoin ? "后手" : "先手",
+      friendlyClassEnum: localClassEnum,
+      friendlyClassZh: localClassEnum ? CLASS_ENUM_TO_ZH[localClassEnum] || null : null,
+      friendlyClassEn: localClassEnum ? CLASS_ENUM_TO_EN[localClassEnum] || null : null,
+      opponentClassEnum: oppClassEnum,
+      opponentClassZh: oppClassEnum ? CLASS_ENUM_TO_ZH[oppClassEnum] || null : null,
+      opponentClassEn: oppClassEnum ? CLASS_ENUM_TO_EN[oppClassEnum] || null : null,
+      mulliganCards: this.mulliganCards.map((c) => ({ ...c })),
+      discoverCards: this.discoverCards.map((c) => ({ ...c })),
+      discoverChoiceId: this.discoverChoiceId,
+      ignoredMode: this.ignoredMode,
+    };
+  },
+};
+
+module.exports = { parserViewMethods };

@@ -19,7 +19,6 @@ const LEGACY_OVERSIZE = new Set([
   "src/main/main.js",
   "src/renderer/app.js",
   "src/core/tacticalEngine.js",
-  "src/core/powerParser.js",
   "src/core/deviationTracker.js",
   "src/renderer/styles.css",
 ]);

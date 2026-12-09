@@ -24,6 +24,7 @@ const SECTIONS = [
 const testLocalDataSource = require("./sections/11-local-data");
 const testAoeSpec = require("./sections/12-aoe");
 const testSecretSpec = require("./sections/13-secret-spec");
+const testChoiceSlots = require("./sections/14-slots");
 
 async function runTests() {
   const ctx = {};
@@ -36,6 +37,8 @@ async function runTests() {
   await testAoeSpec();
   // 13: 奥秘规格表（生成物）+ 候选集排序
   await testSecretSpec();
+  // 14: 选牌贴牌条的槽位几何
+  await testChoiceSlots();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -1,0 +1,137 @@
+"use strict";
+
+/**
+ * 选牌贴牌条的槽位几何（D24/D25）。
+ *
+ * 全部按「占游戏客户区的比例」表达，不写绝对像素——炉石 UI 是定尺设计再整体缩放，
+ * 所以比例在 1080p / 1440p / 4K 下都成立；窗口尺寸用 DIP，跨 DPI 缩放也天然对齐。
+ *
+ * 比例来源：1920×1080 真实截图，解 PNG 后按卡牌绿边框做竖直边缘检测量出，
+ * 见 docs/decisions-tracker.md D24。**先手 3 张没有截图，是按「同卡尺寸同间距整体
+ * 居中」推导的**，打完一局先手后按实测微调 mulligan3 的三个中心即可。
+ */
+
+/** 贴牌条底边离卡牌顶部的间距（DIP）。 */
+const CARD_GAP = 6;
+/** 贴牌条最大高度（DIP）：3 行 12px 刚好，再高会碰上方横幅（D25）。 */
+const MAX_STRIP_HEIGHT = 80;
+/** 可用空间再小也要留出 2 行的高度，否则不如不显示。 */
+const MIN_STRIP_HEIGHT = 40;
+
+const LAYOUTS = {
+  // 后手起手：4 张，实测中心 30.18 / 43.68 / 56.88 / 70.12，间距 13.31%，卡宽 11.65%
+  mulligan4: {
+    id: "mulligan4",
+    label: "后手起手",
+    centers: [0.3018, 0.4368, 0.5688, 0.7012],
+    cardWidth: 0.1165,
+    cardTop: 0.322,
+    bannerBottom: 0.228,
+  },
+  // 先手起手：3 张，推导值（同尺寸同间距、整体居中）
+  mulligan3: {
+    id: "mulligan3",
+    label: "先手起手",
+    centers: [0.3669, 0.5, 0.6331],
+    cardWidth: 0.1165,
+    cardTop: 0.322,
+    bannerBottom: 0.228,
+  },
+  // 发现三选一：3 张，实测中心 29.38 / 49.56 / 69.69，间距 20.16%，卡宽 14.58%
+  discover3: {
+    id: "discover3",
+    label: "发现",
+    centers: [0.2938, 0.4956, 0.6969],
+    cardWidth: 0.1458,
+    cardTop: 0.303,
+    bannerBottom: 0.163,
+  },
+};
+
+/**
+ * 按类型 + 张数选布局。
+ * 张数对不上就返回 null（宁可不显示，也不要按错的槽位贴一列错位的条）。
+ */
+function layoutFor(kind, count) {
+  const n = Number(count) || 0;
+  const id = kind === "discover" ? "discover3" : n >= 4 ? "mulligan4" : "mulligan3";
+  const layout = LAYOUTS[id];
+  if (!layout || layout.centers.length !== n) return null;
+  return layout;
+}
+
+/** 卡牌带的左/右边界（占宽），= 首尾卡片的外沿。 */
+function bandEdges(layout) {
+  const half = layout.cardWidth / 2;
+  return {
+    left: layout.centers[0] - half,
+    right: layout.centers[layout.centers.length - 1] + half,
+  };
+}
+
+/**
+ * 算出贴牌条的屏幕矩形与每个槽位在窗口内的局部坐标。
+ *
+ * 底边固定（贴卡顶上方 CARD_GAP），高度由渲染层量完内容再回报，
+ * 所以这里给的是 `bottom` 和 `maxHeight`，不是 `height`——内容短时窗口自动变矮。
+ *
+ * @param {object} opts
+ * @param {{x:number,y:number,width:number,height:number}} opts.gameRect 游戏客户区（DIP）
+ * @param {object} opts.layout   layoutFor 的返回值
+ * @param {number} [opts.offsetX] 用户校准偏移（DIP）
+ * @param {number} [opts.offsetY]
+ */
+function computeStripFrame({
+  gameRect,
+  layout,
+  offsetX = 0,
+  offsetY = 0,
+  gap = CARD_GAP,
+  maxHeight = MAX_STRIP_HEIGHT,
+} = {}) {
+  if (!gameRect || !layout) return null;
+  const w = Number(gameRect.width) || 0;
+  const h = Number(gameRect.height) || 0;
+  if (w <= 0 || h <= 0) return null;
+
+  const edges = bandEdges(layout);
+  const left = Math.round(gameRect.x + edges.left * w + (Number(offsetX) || 0));
+  const right = Math.round(gameRect.x + edges.right * w + (Number(offsetX) || 0));
+  const bottom = Math.round(gameRect.y + layout.cardTop * h - gap + (Number(offsetY) || 0));
+
+  // 横幅下沿到卡顶之间的空隙决定高度上限：宁可矮一点，也不能压住「起始手牌」那条横幅。
+  const available = Math.round((layout.cardTop - layout.bannerBottom) * h) - gap - 4;
+  const cap = Math.max(MIN_STRIP_HEIGHT, Math.min(MAX_STRIP_HEIGHT, Math.floor(maxHeight)));
+  const height = Math.max(MIN_STRIP_HEIGHT, Math.min(cap, available));
+
+  // 槽位用同一套比例换算成窗口内坐标：窗口左右边界就是首尾卡片的外沿，
+  // 所以第一个槽位的 left 恒为 0，最后一个槽位的 right 恒等于窗口宽度。
+  const slots = layout.centers.map((c) => ({
+    center: Math.round((c - edges.left) * w),
+    left: Math.round((c - layout.cardWidth / 2 - edges.left) * w),
+    width: Math.round(layout.cardWidth * w),
+  }));
+
+  return { x: left, width: Math.max(1, right - left), bottom, maxHeight: height, slots };
+}
+
+/** 把贴牌条夹进屏幕：只在游戏窗口比屏幕还大 / 校准偏出边界时才会触发。 */
+function clampFrameToBounds(frame, bounds) {
+  if (!frame || !bounds) return frame;
+  const maxX = bounds.x + bounds.width - frame.width;
+  const x = Math.max(bounds.x, Math.min(frame.x, Math.max(bounds.x, maxX)));
+  const maxBottom = bounds.y + bounds.height;
+  const bottom = Math.max(bounds.y + frame.maxHeight, Math.min(frame.bottom, maxBottom));
+  return { ...frame, x, bottom };
+}
+
+module.exports = {
+  LAYOUTS,
+  layoutFor,
+  bandEdges,
+  computeStripFrame,
+  clampFrameToBounds,
+  CARD_GAP,
+  MAX_STRIP_HEIGHT,
+  MIN_STRIP_HEIGHT,
+};

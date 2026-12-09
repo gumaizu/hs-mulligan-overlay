@@ -128,12 +128,21 @@ function buildMulliganSlots(cards = []) {
  * 标签只取「本地能判定」的两种：AOE 规格表里有它 → 群体解牌描述；
  * 否则退回卡牌类型（法术/随从/武器…）。都不命中就留空。
  *
- * 发现胜率来自站点 shard 的 `发现牌胜率` 表（按卡组统计，D28）。表是 top-80 截断的，
- * 冷门选项查不到就留空——**不拿别的口径凑数**（抽到胜率说的是另一件事）。
+ * 胜率分三层（D28 / D28 第四轮）：
+ * ① 本套卡组的 `发现牌胜率`（按卡组统计）→ `发现 56%`，≥300 次附增益；
+ * ② 本套查不到或样本 <100 → 站点全局兜底表 → `全服 51%`，**永不显示增益**（全局表没有增益字段）；
+ * ③ 两边都没有 → 留空，渲染层显示 `无统计`。
+ *
+ * 第二层必须换词（`全服`）换色：全局值是跨卡组加权的，和本套不是一个口径，
+ * 混着写会被读成同一个数。全局值**只补空缺，绝不覆盖本套已有数字**。
  */
-function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [], deck = null } = {}) {
+function buildDiscoverSlots(
+  cards = [],
+  { cardIdIndex = null, focusCards = [], deck = null, discoverGlobalIndex = null } = {}
+) {
   const focus = new Set((Array.isArray(focusCards) ? focusCards : []).map(String));
   const statsById = buildDiscoverStatsIndex(deck);
+  const globalById = discoverGlobalIndex instanceof Map ? discoverGlobalIndex : null;
 
   return (Array.isArray(cards) ? cards : []).slice(0, DISCOVER_COUNT).map((card, index) => {
     const cardId = String(card.cardId || "");
@@ -148,14 +157,30 @@ function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [], d
       focus.has(name) ||
       isKeyThreatCard({ cardId, name, cost: meta && isNum(meta.cost) ? meta.cost : "-" });
 
-    const stat = statsById.get(normalizeCardId(cardId)) || null;
+    const normId = normalizeCardId(cardId);
+    const stat = statsById.get(normId) || null;
     const games = stat ? stat.games : 0;
-    const discoverWinrate =
-      stat && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null
-        ? `${Math.round(stat.winrate)}%`
-        : "";
-    const discoverImpact =
-      stat && games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
+    const localOk = Boolean(stat) && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null;
+
+    let discoverSource = "";
+    let discoverWinrate = "";
+    let discoverImpact = "";
+    let discoverGames = games;
+
+    if (localOk) {
+      discoverSource = "deck";
+      discoverWinrate = `${Math.round(stat.winrate)}%`;
+      discoverImpact =
+        games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
+    } else if (globalById) {
+      // 本套没有 / 样本不足才落到这里；门槛与①相同（100），不因为是全局值就放宽。
+      const global = globalById.get(normId) || null;
+      if (global && global.games >= DISCOVER_WINRATE_MIN_N && global.winrate !== null) {
+        discoverSource = "global";
+        discoverWinrate = `${Math.round(global.winrate)}%`;
+        discoverGames = global.games;
+      }
+    }
 
     return {
       slot: index + 1,
@@ -166,10 +191,14 @@ function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [], d
       label,
       aoe: Boolean(spec),
       key,
+      discoverSource,
+      discoverLabel: discoverWinrate
+        ? `${discoverSource === "global" ? "全服" : "发现"} ${discoverWinrate}`
+        : "",
       discoverWinrate,
       discoverImpact,
       discoverTone: impactTone(discoverImpact ? stat.impact : null),
-      discoverGames: games,
+      discoverGames,
     };
   });
 }
@@ -187,9 +216,15 @@ function buildStripData({
   cardIdIndex = null,
   focusCards = [],
   deck = null,
+  discoverGlobalIndex = null,
 } = {}) {
   if (kind === "discover") {
-    const slots = buildDiscoverSlots(discoverCards, { cardIdIndex, focusCards, deck });
+    const slots = buildDiscoverSlots(discoverCards, {
+      cardIdIndex,
+      focusCards,
+      deck,
+      discoverGlobalIndex,
+    });
     return slots.length === DISCOVER_COUNT ? { kind: "discover", slots } : null;
   }
 

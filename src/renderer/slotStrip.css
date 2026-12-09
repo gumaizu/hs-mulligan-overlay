@@ -126,6 +126,18 @@ body {
   font-weight: 400;
 }
 
+/*
+ * 全服兜底值（D28 第四轮）：口径和本套不同，必须一眼看出来。
+ * 三重区分，不只靠颜色——换词（`全服` 而不是 `发现`）、降饱和到 #a3b2c7、
+ * 再加一条虚线下划线。增益一律不显示（全局表没有增益字段）。
+ */
+.disc-global {
+  color: #a3b2c7;
+  font-weight: 500;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.45);
+  padding-bottom: 1px;
+}
+
 /* 发现：费用徽标 + 标签 */
 .cost {
   min-width: 20px;
@@ -220,4 +232,9 @@ body {
 .compact .row-key {
   font-size: 10px;
   line-height: 13px;
+}
+
+.compact .disc-global {
+  padding-bottom: 0;
+  border-bottom-width: 1px;
 }

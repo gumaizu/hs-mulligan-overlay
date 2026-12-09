@@ -26,6 +26,7 @@ const testAoeSpec = require("./sections/12-aoe");
 const testSecretSpec = require("./sections/13-secret-spec");
 const testChoiceSlots = require("./sections/14-slots");
 const testDiscover = require("./sections/15-discover");
+const testDiscoverGlobal = require("./sections/16-discover-global");
 
 async function runTests() {
   const ctx = {};
@@ -42,6 +43,8 @@ async function runTests() {
   await testChoiceSlots();
   // 15: 发现选牌解析 + 贴牌条数据
   await testDiscover();
+  // 16: 全局发现兜底表的三层优先级（本套 → 全服 → 无统计）
+  await testDiscoverGlobal();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

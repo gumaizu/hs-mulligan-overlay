@@ -199,6 +199,9 @@ function resolveSlotStripData() {
       focusCards: state.configStore ? state.configStore.get("focusCards") : [],
       // 发现胜率是按卡组统计的（shard 里的 `发现牌胜率` 表），所以要把当前卡组传进去。
       deck: state.selectedDeckFull,
+      // 第二层兜底：跨卡组汇总的全局表（D28 第四轮）。可能还没拉回来（空 Map），
+      // 那种情况就自然退回「无统计」——不阻塞贴牌。
+      discoverGlobalIndex: state.dataClient ? state.dataClient.discoverGlobalIndex : null,
     });
   }
   if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
@@ -533,6 +536,12 @@ async function loadOnlineData({ force = false } = {}) {
   pushStateToRenderer();
 
   try {
+    // 全局发现兜底表：**故意不 await**。它是附加数据，慢一点/失败都只影响发现条第二行
+    // （退回「无统计」），绝不能让 12s 超时把索引和卡组详情一起拖住。
+    const globalDiscoverPromise = state.dataClient
+      .loadDiscoverGlobal({ force })
+      .catch(() => null);
+
     const [idxRes, dbfRes] = await Promise.all([
       state.dataClient.loadIndex({ force }),
       state.dataClient.loadDbfMap({ force }).catch((err) => ({
@@ -578,6 +587,12 @@ async function loadOnlineData({ force = false } = {}) {
       pushStateToRenderer();
     }
     flushTrackerPush();
+
+    // 全局发现表晚到时补一次贴牌：此刻可能正贴在发现条上，第二行还写着「无统计」。
+    // syncSlotStrip 自带签名比对，数据没变就什么都不做。
+    globalDiscoverPromise.then((res) => {
+      if (res && !res.error) syncSlotStrip();
+    });
   } catch (err) {
     state.dataStatus = {
       ...state.dataStatus,
@@ -1303,6 +1318,14 @@ function seedSmokeFixtureData() {
       卡组列表: [sampleDeck, oppMageDeck],
     },
     shardDecks: [sampleDeck],
+    // 全局发现兜底表（D28 第四轮）：站点 `/output/discover_global.js` 的合成替身。
+    // 刻意让 烈焰风暴/火球术 同时出现在本套表和全局表（本套必须赢），
+    // 暴风雪只出现在全局表（走 `全服`），寒冰箭两边都没有（走 `无统计`）。
+    discoverGlobalRows: [
+      { 卡牌ID: "CS2_032", 卡牌名称: "烈焰风暴", 费用: 7, 发现次数: 900, "发现胜率(%)": 58 },
+      { 卡牌ID: "CS2_029", 卡牌名称: "火球术", 费用: 4, 发现次数: 1500, "发现胜率(%)": 50 },
+      { 卡牌ID: "CS2_031", 卡牌名称: "暴风雪", 费用: 6, 发现次数: 400, "发现胜率(%)": 47 },
+    ],
     rawDbfMap: {
       "100001": ["BE_558", "石头护手", 1, "M", 0, 0, 0],
       "100002": ["BE_561", "起源熔炉", 3, "S", 0, 0, 0],
@@ -1654,6 +1677,8 @@ async function runSmokeTest() {
       !stripDom.text[0].includes("★") ||
       !stripDom.text[0].includes("发现 56%") ||
       !stripDom.text[0].includes("+2.2%") ||
+      // 全局表里也有烈焰风暴（58%），本套 56% 必须赢——第二层绝不覆盖第一层
+      stripDom.text[0].includes("全服") ||
       // 火球术只有 180 次样本：出胜率、不出增益（<300）
       !stripDom.text[1].includes("发现 49%") ||
       stripDom.text[1].includes("+") ||
@@ -1675,6 +1700,49 @@ async function runSmokeTest() {
     await new Promise((r) => setTimeout(r, 150));
     if (stripWin.isVisible()) {
       throw new Error("Slot strip should be hidden after discover ends");
+    }
+
+    // 5d. 三层口径同屏（D28 第四轮）：本套命中 / 全服兜底 / 无统计
+    const fallbackSmokeLines = [
+      "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() - id=10 Player=PlayerOne#1234 TaskList= ChoiceType=GENERAL CountMin=1 CountMax=1",
+      "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() - Source=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=68 zone=SETASIDE zonePos=0 cardId= player=1]",
+      "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=烈焰风暴 id=801 zone=SETASIDE zonePos=1 cardId=CS2_032 player=1]",
+      "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=暴风雪 id=804 zone=SETASIDE zonePos=2 cardId=CS2_031 player=1]",
+      "D 11:48:06.0000000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=寒冰箭 id=803 zone=SETASIDE zonePos=3 cardId=CS2_024 player=1]",
+      "D 11:48:06.0000000 GameState.DebugPrintPower() -     tag=TURN value=7",
+    ];
+    for (const line of fallbackSmokeLines) state.parser.feedLine(line);
+    await new Promise((r) => setTimeout(r, 250));
+
+    const fallbackDom = await stripWin.webContents.executeJavaScript(`(() => {
+      const slots = Array.from(document.querySelectorAll('#strip .slot'));
+      return {
+        count: slots.length,
+        text: slots.map(s => s.textContent.trim()),
+        globalSpans: document.querySelectorAll('#strip .disc-global').length,
+      };
+    })()`);
+    if (
+      fallbackDom.count !== 3 ||
+      // ① 本套命中：本套 56% 必须压过全服的 58%，且带增益
+      !fallbackDom.text[0].includes("发现 56%") ||
+      fallbackDom.text[0].includes("全服") ||
+      !fallbackDom.text[0].includes("+2.2%") ||
+      // ② 本套没有、全服有 → `全服 47%`，不能写「发现」，也不能出增益
+      !fallbackDom.text[1].includes("全服 47%") ||
+      fallbackDom.text[1].includes("发现") ||
+      fallbackDom.text[1].includes("+") ||
+      fallbackDom.globalSpans !== 1 ||
+      // ③ 两边都没有 → 无统计
+      !fallbackDom.text[2].includes("无统计") ||
+      fallbackDom.text[2].includes("全服")
+    ) {
+      throw new Error(`Discover fallback tier mismatch: ${JSON.stringify(fallbackDom)}`);
+    }
+    state.parser.feedLine("D 11:48:09.0000000 GameState.SendChoices() - id=10 ChoiceType=GENERAL");
+    await new Promise((r) => setTimeout(r, 150));
+    if (stripWin.isVisible()) {
+      throw new Error("Slot strip should be hidden after fallback discover ends");
     }
 
     // Inject non-lethal my-turn state with playable Quest first to verify 💡 playSuggestion UI
@@ -1898,7 +1966,7 @@ async function runSmokeTest() {
     }
 
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) + fallback tier (deck/global/none) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {

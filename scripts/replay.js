@@ -21,7 +21,7 @@ const {
   matchDeckByClassAndHand,
   DecksLogParser,
 } = require("../src/core/deckDetector");
-const { TrackerEngine } = require("../src/core/trackerEngine");
+const { TrackerEngine, formatProbPct } = require("../src/core/trackerEngine");
 const { predictOpponent } = require("../src/core/opponentPredictor");
 const { MatchHistoryStore, formatLocalDateKey } = require("../src/core/matchHistory");
 const { DeviationTracker } = require("../src/core/deviationTracker");
@@ -906,7 +906,163 @@ async function runTests() {
     "只有身份未知的弃牌/爆牌才计入盲区；身份已知的牌能被精确扣除，不该触发保守措辞"
   );
 
-  console.log("  [PASS] 初始牌库扣减 + 换牌洗回恢复 + 衍生牌洗入 + 对手出牌与手牌回合标记(Math.ceil(turn/2)) + 降级模式");
+  // 5G. 关键牌概率（D12/D13）+ 手牌趋势（D14）+ 奥秘屏蔽（D15）
+  const focusRawDbfMap = {
+    "500001": ["CS2_032", "烈焰风暴", 7, "S", 0, 1, 0],
+    "500002": ["CS2_029", "火球术", 4, "S", 0, 1, 0],
+    "500003": ["FOCUS_MINION", "平平无奇的随从", 3, "M", 0, 0, 0],
+  };
+  const focusCardIdx = buildCardIdIndex(focusRawDbfMap);
+  const focusDbfIdx = buildDbfIdIndex(focusRawDbfMap);
+  const focusDeckCode = encodeSyntheticDeck({
+    format: 2,
+    hero: 637,
+    cardsMap: new Map([
+      [500001, 2],
+      [500002, 2],
+      [500003, 2],
+    ]),
+  });
+  const focusEntities = new Map();
+  focusEntities.set(1, { id: 1, cardId: "HERO_01", controller: 1, cardType: "HERO", zone: "PLAY", zonePos: 0 });
+  focusEntities.set(2, { id: 2, cardId: "HERO_08", controller: 2, cardType: "HERO", zone: "PLAY", zonePos: 0 });
+  let focusEid = 10;
+  const addFocusEntity = (cardId, controller, zone, extra = {}) => {
+    const id = ++focusEid;
+    focusEntities.set(id, {
+      id,
+      cardId,
+      controller,
+      initialController: controller,
+      cardType: cardId ? "SPELL" : "",
+      zone,
+      zonePos: 1,
+      isCreated: false,
+      isCoinCard: false,
+      drawnTurn: 1,
+      drawnInMulligan: false,
+      entityName: "",
+      ...extra,
+    });
+    return id;
+  };
+  for (let i = 0; i < 2; i++) addFocusEntity("CS2_032", 1, "DECK");
+  for (let i = 0; i < 2; i++) addFocusEntity("CS2_029", 1, "DECK");
+  for (let i = 0; i < 2; i++) addFocusEntity("FOCUS_MINION", 1, "DECK");
+  const focusState = {
+    phase: "IN_GAME",
+    ignoredMode: false,
+    localPlayerId: 1,
+    opponentPlayerId: 2,
+    friendlyClassZh: "法师",
+    opponentClassZh: "法师",
+    displayTurn: 1,
+    turn: 1,
+    oppDiscardCount: 0,
+    players: new Map([
+      [1, { heroEntityId: 1, isCurrentPlayer: true }],
+      [2, { heroEntityId: 2, isCurrentPlayer: false }],
+    ]),
+    entities: focusEntities,
+  };
+  const focusEngine = new TrackerEngine();
+  focusEngine.setInitialDeckFromCode(focusDeckCode, { dbfIdIndex: focusDbfIdx, deckName: "焦点测试" });
+  const focusSnap = focusEngine.buildSnapshot({
+    parserState: focusState,
+    cardIdIndex: focusCardIdx,
+    dbfIdIndex: focusDbfIdx,
+  });
+  const flamestrikeRow = focusSnap.player.cards.find((c) => c.cardId === "CS2_032");
+  const fireballRow = focusSnap.player.cards.find((c) => c.cardId === "CS2_029");
+  const minionRow = focusSnap.player.cards.find((c) => c.cardId === "FOCUS_MINION");
+
+  // T1: AOE 规格表命中的牌自动算关键牌，概率取整
+  assert.strictEqual(flamestrikeRow.isKey, true, "烈焰风暴应命中 AOE 规格表，自动算关键牌");
+  assert.strictEqual(flamestrikeRow.probPct, "33", "牌库 6 张、该牌剩 2 张 -> 33%（取整）");
+  // T2: 单体牌与普通随从都不是关键牌，且不带概率文本
+  assert.strictEqual(fireballRow.isKey, false, "火球术是单体，不在现成两张表里");
+  assert.strictEqual(fireballRow.probPct, "", "非关键牌不给概率文本");
+  assert.strictEqual(minionRow.isKey, false);
+
+  // T3: 自定义关注名单生效（即使不在现成表里）
+  focusEngine.setFocusCards(["平平无奇的随从"]);
+  const focusSnap2 = focusEngine.buildSnapshot({
+    parserState: focusState,
+    cardIdIndex: focusCardIdx,
+    dbfIdIndex: focusDbfIdx,
+  });
+  const minionRow2 = focusSnap2.player.cards.find((c) => c.cardId === "FOCUS_MINION");
+  assert.strictEqual(minionRow2.isKey, true, "focusCards 命中的牌应算关键牌");
+  assert.strictEqual(minionRow2.probPct, "33");
+
+  // T4: 概率文本格式
+  assert.strictEqual(formatProbPct(0), "", "0 不显示");
+  assert.strictEqual(formatProbPct(0.4), "<1", "不足 1% 显示 <1");
+  assert.strictEqual(formatProbPct(15.4), "15", "取整");
+  assert.strictEqual(formatProbPct(100), "100");
+
+  // T5: 手牌趋势只在「对手回合结束、切回我方」时采样，最多 5 点
+  const setOppHand = (n) => {
+    for (const [id, e] of [...focusEntities.entries()]) {
+      if (e.controller === 2 && e.zone === "HAND") focusEntities.delete(id);
+    }
+    for (let i = 0; i < n; i++) addFocusEntity("", 2, "HAND");
+  };
+  const seriesEngine = new TrackerEngine();
+  seriesEngine.setInitialDeckFromCode(focusDeckCode, { dbfIdIndex: focusDbfIdx });
+  for (let t = 1; t <= 7; t++) {
+    focusState.displayTurn = t;
+    setOppHand(2 + t);
+    focusState.players.get(2).isCurrentPlayer = true;
+    focusState.players.get(1).isCurrentPlayer = false;
+    seriesEngine.buildSnapshot({ parserState: focusState, cardIdIndex: focusCardIdx });
+    focusState.players.get(2).isCurrentPlayer = false;
+    focusState.players.get(1).isCurrentPlayer = true;
+    seriesEngine.buildSnapshot({ parserState: focusState, cardIdIndex: focusCardIdx });
+  }
+  const seriesSnap = seriesEngine.buildSnapshot({
+    parserState: focusState,
+    cardIdIndex: focusCardIdx,
+  });
+  assert.deepStrictEqual(
+    seriesSnap.opponent.handSeries.map((s) => s.hand),
+    [5, 6, 7, 8, 9],
+    "7 个回合只留最近 5 点，丢的是最旧的"
+  );
+  assert.strictEqual(seriesSnap.opponent.handSeries[0].turn, 3);
+
+  // T6: 对手奥秘只计数，不进「已出」也不当匹配证据
+  const secretEngine = new TrackerEngine();
+  secretEngine.setInitialDeckFromCode(focusDeckCode, { dbfIdIndex: focusDbfIdx });
+  setOppHand(0);
+  addFocusEntity("CS2_032", 2, "SECRET");
+  const secretSnap = secretEngine.buildSnapshot({
+    parserState: focusState,
+    cardIdIndex: focusCardIdx,
+    dbfIdIndex: focusDbfIdx,
+  });
+  assert.strictEqual(secretSnap.opponent.secretCount, 1, "应记录对手奥秘数量");
+  assert.strictEqual(secretSnap.opponent.playedCards.length, 0, "奥秘不得进「已出」列表");
+  assert.strictEqual(
+    secretSnap.opponent.prediction.status,
+    "waiting",
+    "奥秘不能当匹配证据（否则等于用隐藏身份作弊）"
+  );
+
+  // T7: 我方 SECRET（支线任务）不受影响，也不计入对手奥秘
+  addFocusEntity("CS2_032", 1, "SECRET");
+  const localSecretSnap = secretEngine.buildSnapshot({
+    parserState: focusState,
+    cardIdIndex: focusCardIdx,
+    dbfIdIndex: focusDbfIdx,
+  });
+  assert.strictEqual(localSecretSnap.opponent.secretCount, 1, "只数对手的奥秘");
+  assert.ok(
+    localSecretSnap.player.cards.some((c) => c.cardId === "CS2_032"),
+    "我方牌库列表不受 SECRET 区域影响"
+  );
+
+  console.log("  [PASS] 初始牌库扣减 + 换牌洗回恢复 + 衍生牌洗入 + 对手出牌与手牌回合标记(Math.ceil(turn/2)) + 降级模式 + 关键牌概率 + 手牌趋势 + 奥秘屏蔽");
 
   console.log("\n=== 6. OpponentPredictor 对手形态预测与防解牌提醒断言 ===");
   const oppRawDbfMap = {

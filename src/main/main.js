@@ -1291,6 +1291,8 @@ async function runSmokeTest() {
     ]);
     state.trackerEngine.initialDeckName = (queued && queued.name) || "测试卡组";
     state.trackerEngine.hasInitialDeck = true;
+    // 关注名单（D12）：命中后该行应出现取整后的抽到概率
+    state.trackerEngine.setFocusCards(["始生怪熊"]);
 
     for (let i = 0; i < completeIdx; i++) {
       state.parser.feedLine(trackerLines[i]);
@@ -1303,6 +1305,8 @@ async function runSmokeTest() {
       title: document.getElementById('trackerTitle')?.textContent?.trim() || '',
       summary: document.getElementById('trackerSummary')?.textContent?.trim() || '',
       rows: document.querySelectorAll('.tracker-card-row').length,
+      probCount: document.querySelectorAll('#trackerList .row-prob').length,
+      probText: Array.from(document.querySelectorAll('#trackerList .row-prob')).map(el => el.textContent.trim()),
     }))()`);
     const oppDom = await oWin.webContents.executeJavaScript(`(() => ({
       title: document.getElementById('trackerTitle')?.textContent?.trim() || '',
@@ -1323,6 +1327,8 @@ async function runSmokeTest() {
 
     if (
       playerDom.rows < 6 ||
+      playerDom.probCount < 1 ||
+      !playerDom.probText.every((t) => /^<1%$|^\d+%$/.test(t)) ||
       oppDom.handBadges.length < 3 ||
       oppDom.rows < 1 ||
       !oppDom.predictVisible ||
@@ -1588,6 +1594,8 @@ async function runSmokeTest() {
 app.whenReady().then(async () => {
   const userDataDir = app.getPath("userData");
   state.configStore = new ConfigStore(path.join(userDataDir, "config.json"));
+  // 个人关注牌名（D12）：改完需重启，与 localDataDir 一致。
+  state.trackerEngine.setFocusCards(state.configStore.get("focusCards"));
   state.matchHistory = new MatchHistoryStore(path.join(userDataDir, "match-history.json"));
   state.deviationTracker = new DeviationTracker({
     filePath: path.join(userDataDir, "deviation-log.jsonl"),

@@ -2,9 +2,20 @@
 
 const { SITE_ORIGIN, isCoinCardId } = require("./constants");
 const { decodeDeckstring } = require("./deckDetector");
-const { buildWaitingPrediction, predictOpponent } = require("./opponentPredictor");
+const { buildWaitingPrediction, predictOpponent, isKeyThreatCard } = require("./opponentPredictor");
 
 const NON_CARD_TYPES = new Set(["GAME", "PLAYER", "HERO_POWER", "ENCHANTMENT"]);
+
+/** 手牌趋势只保留最近几个回合，再多会把 256px 那一行撑换行。 */
+const HAND_SERIES_LIMIT = 5;
+
+/** 概率取整成整数百分比；不足 1% 时给「<1」，0 则完全不显示。 */
+function formatProbPct(prob) {
+  const v = Number(prob) || 0;
+  if (v <= 0) return "";
+  if (v < 1) return "<1";
+  return String(Math.round(v));
+}
 
 function lookupCardMeta(cardId, cardIdIndex, fallbackName = "") {
   const id = String(cardId || "");
@@ -39,6 +50,27 @@ class TrackerEngine {
     this.hasInitialDeck = false;
     // 原型锁定：防止 best 在 T3-T5 之间反复跳，见 docs/decisions-tracker.md D10。
     this.lockedArchetype = null; // { archetype, deckCode, hits }
+    // 个人关注牌名（config.json 的 focusCards）：命中即当我方关键牌，见 D12。
+    this.focusCards = new Set();
+    // 对手手牌趋势：只在对手回合结束时采样一次，见 D14。
+    this._handSeries = [];
+    this._lastCurrentPlayer = null;
+    this._lastOppHand = 0;
+    this._lastSeriesTurn = 0;
+  }
+
+  setFocusCards(names) {
+    const list = Array.isArray(names) ? names : [];
+    this.focusCards = new Set(
+      list.map((n) => String(n || "").trim()).filter(Boolean)
+    );
+  }
+
+  /** 一张我方牌算不算关键牌：个人名单优先，其次复用现成两张表。 */
+  _isFocusCard(meta) {
+    if (!meta) return false;
+    if (this.focusCards.size > 0 && this.focusCards.has(meta.name)) return true;
+    return isKeyThreatCard(meta);
   }
 
   clearInitialDeck() {
@@ -88,9 +120,13 @@ class TrackerEngine {
   }
 
   buildSnapshot({ parserState, cardIdIndex = null, dbfIdIndex = null, decks = null, deckMeta = null } = {}) {
-    // 不在对局中（选牌前 / 已结束）就丢掉原型锁定，下一局重新开始判断。
+    // 不在对局中（选牌前 / 已结束）就丢掉原型锁定与手牌趋势，下一局重新开始判断。
     if (!parserState || parserState.phase !== "IN_GAME") {
       this.lockedArchetype = null;
+      this._handSeries = [];
+      this._lastCurrentPlayer = null;
+      this._lastOppHand = 0;
+      this._lastSeriesTurn = 0;
     }
     if (!parserState || parserState.phase === "IDLE" || parserState.ignoredMode) {
       return {
@@ -119,6 +155,8 @@ class TrackerEngine {
           discardCount: 0,
           knownHandCount: 0,
           unknownHandCount: 0,
+          secretCount: 0,
+          handSeries: [],
           unseenPool: { total: 0, hand: 0, deck: 0 },
         },
       };
@@ -145,12 +183,19 @@ class TrackerEngine {
     // 两者都算匹配证据，但显示时必须分开：明牌在手不是「已出」，扣错会让那行直接消失。
     const oppConsumedMap = new Map(); // cardId -> count（非衍生）
     const oppKnownHandMap = new Map(); // cardId -> count（非衍生）
+    let oppSecretCount = 0; // 对手挂着的奥秘数量（只计数，不猜身份，见 D15）
 
     for (const e of parserState.entities.values()) {
       if (!e || NON_CARD_TYPES.has(e.cardType)) continue;
       if (e.id === localHeroId || e.id === oppHeroId) continue;
 
       const isCoin = Boolean(e.isCoinCard || isCoinCardId(e.cardId));
+
+      // 对手的奥秘：身份对玩家是隐藏的，既不能当「已出」，也不能当匹配证据。
+      if (e.controller === oppId && e.zone === "SECRET") {
+        oppSecretCount += 1;
+        continue;
+      }
 
       // Current zone counts by current controller
       if (e.controller === localId) {
@@ -272,6 +317,12 @@ class TrackerEngine {
         });
       }
     }
+    // 关键牌标记与概率文本（D12/D13）：只在这一处算，三种模式（完整牌库/洗入/已见牌）共用。
+    // 非关键牌不给概率文本——渲染层少一个分支，数据也少一份噪音。
+    for (const card of playerCards) {
+      card.isKey = this._isFocusCard({ cardId: card.cardId, name: card.name });
+      card.probPct = card.isKey ? formatProbPct(card.drawProb) : "";
+    }
     playerCards.sort(compareCardsByCost);
 
     // Build opponent revealed cards
@@ -321,6 +372,23 @@ class TrackerEngine {
         name: isCoin ? "幸运币" : knownMeta ? knownMeta.name : "",
       };
     });
+
+    // 手牌趋势（D14）：只在「对手回合结束、切回我方」那一刻采一次。
+    // 回合开始那一帧他刚摸完牌，会把「他打空了」这个信号抹掉。
+    const localIsCurrent = Boolean(localPlayer && localPlayer.isCurrentPlayer);
+    const oppIsCurrent = Boolean(oppPlayer && oppPlayer.isCurrentPlayer);
+    const currentPlayerId = localIsCurrent ? localId : oppIsCurrent ? oppId : null;
+    if (
+      this._lastCurrentPlayer === oppId &&
+      currentPlayerId === localId &&
+      this._lastSeriesTurn > 0
+    ) {
+      this._handSeries.push({ turn: this._lastSeriesTurn, hand: this._lastOppHand });
+      if (this._handSeries.length > HAND_SERIES_LIMIT) this._handSeries.shift();
+    }
+    if (currentPlayerId != null) this._lastCurrentPlayer = currentPlayerId;
+    this._lastOppHand = oppHand.length;
+    if (parserState.displayTurn > 0) this._lastSeriesTurn = parserState.displayTurn;
 
     const draw1Prob =
       playerDeckCount > 0 ? Number(((1 / playerDeckCount) * 100).toFixed(1)) : 0;
@@ -377,6 +445,8 @@ class TrackerEngine {
         discardCount: Number(parserState.oppDiscardCount || 0),
         knownHandCount,
         unknownHandCount,
+        secretCount: oppSecretCount,
+        handSeries: this._handSeries.map((s) => ({ ...s })),
         unseenPool: {
           total: unknownHandCount + oppDeckCount,
           hand: unknownHandCount,
@@ -389,4 +459,5 @@ class TrackerEngine {
 
 module.exports = {
   TrackerEngine,
+  formatProbPct,
 };

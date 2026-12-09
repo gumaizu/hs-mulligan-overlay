@@ -93,6 +93,20 @@ function findDbfIdByCardId(cardId, cardIdIndex, dbfIdIndex) {
   return null;
 }
 
+/**
+ * 这张牌算不算「关键牌」。
+ *
+ * 对手侧用它判解牌，我方侧用它决定要不要标抽到概率——同一条规矩只写这一处。
+ * 只认现成两张表（AOE 规格表 + 手写解牌名单）；个人关注名单由调用方自己追加。
+ */
+function isKeyThreatCard(meta) {
+  if (!meta) return false;
+  const cardId = meta.cardId || meta.id || "";
+  if (cardId && getAoeSpec(cardId)) return true;
+  const name = String(meta.name || cardId);
+  return KEY_CARD_NAMES.has(name) || KEY_CARD_KEYWORDS_RE.test(name);
+}
+
 function scoreKeyThreat(meta, initCount) {
   if (!meta || !meta.cardId || meta.isQuest) return null;
   const name = String(meta.name || meta.cardId);
@@ -112,7 +126,7 @@ function scoreKeyThreat(meta, initCount) {
     };
   }
 
-  if (KEY_CARD_NAMES.has(name) || KEY_CARD_KEYWORDS_RE.test(name)) {
+  if (isKeyThreatCard(meta)) {
     return { threatScore: 100, tag: "解牌", numericCost, aoe: null, aoeLabel: "" };
   }
   if (meta.type === "H") {
@@ -367,4 +381,5 @@ function predictOpponent({
 module.exports = {
   buildWaitingPrediction,
   predictOpponent,
+  isKeyThreatCard,
 };

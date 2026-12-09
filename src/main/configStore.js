@@ -21,6 +21,8 @@ const DEFAULT_CONFIG = {
   trackerHotkey: "Alt+D",
   playerTrackerBounds: { x: null, y: null },
   opponentTrackerBounds: { x: null, y: null },
+  // 我方牌库要额外高亮的牌名（中文）。空数组时只用现成的 AOE 规格表 + 解牌名单。
+  focusCards: [],
 };
 
 class ConfigStore {

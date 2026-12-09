@@ -65,13 +65,16 @@
         const probTip =
           isPlayer && c.drawProb > 0 ? ` · 抽到 ${c.drawProb.toFixed(1)}%` : "";
         const tagHtml = c.isCreated ? `<span class="row-tag">衍</span>` : "";
+        // 概率只标关键牌行（D13）：全部标等于 20 个数字，挤名字也违反信息克制。
+        const probHtml =
+          isPlayer && c.isKey && c.probPct ? `<span class="row-prob">${esc(c.probPct)}%</span>` : "";
 
-        return `<div class="tracker-card-row${createdCls}${depletedCls}" title="${esc(c.name)} (${esc(c.cardId)})${probTip}">
+        return `<div class="tracker-card-row${createdCls}${depletedCls}${c.isKey ? " key-row" : ""}" title="${esc(c.name)} (${esc(c.cardId)})${probTip}">
           <img class="row-art" src="${esc(c.artUrl)}" alt="" loading="lazy" />
           <div class="row-shade"></div>
           <span class="row-cost">${esc(c.cost)}</span>
           <span class="row-name">${esc(c.name)}</span>
-          ${tagHtml}
+          ${tagHtml}${probHtml}
           <span class="row-count">${esc(countDisplay)}</span>
         </div>`;
       })
@@ -250,13 +253,22 @@
         els.modeTag.textContent = "";
       } else {
         els.summary.hidden = false;
-        els.summary.textContent = `手牌 ${o.handCount || 0} 张 · 牌库 ${o.deckCount || 0} 张`;
+        // 手牌趋势（D14）：只在对手回合结束时采样，最多 5 点，避免把这一行撑换行。
+        const series = (o.handSeries || []).map((s) => s.hand);
+        const seriesHtml =
+          series.length >= 2
+            ? `<span class="hand-series"> · ${esc(series.join("→"))}</span>`
+            : "";
+        els.summary.innerHTML = `手牌 ${esc(o.handCount || 0)} 张 · 牌库 ${esc(
+          o.deckCount || 0
+        )} 张${seriesHtml}`;
         els.modeTag.textContent = st.displayTurn > 0 ? `第 ${st.displayTurn} 回合` : "选牌阶段";
 
         const hand = o.hand || [];
-        if (hand.length > 0) {
+        const secretCount = Number(o.secretCount || 0);
+        if (hand.length > 0 || secretCount > 0) {
           els.oppHandBar.hidden = false;
-          els.oppHandBar.innerHTML = hand
+          const pillsHtml = hand
             .map((h) => {
               const cls = h.isCoin
                 ? "coin"
@@ -276,6 +288,12 @@
               return `<span class="hand-pill ${cls}" title="${esc(title)}"><span class="pill-text">${esc(label)}</span></span>`;
             })
             .join("");
+          // 奥秘只给数量不给身份（D15）：既能解释「已出列表为什么少一张」，又不泄露。
+          const secretHtml =
+            secretCount > 0
+              ? `<span class="hand-pill secret-count" title="对手挂着 ${secretCount} 个奥秘，身份未知">奥秘 ${esc(secretCount)}</span>`
+              : "";
+          els.oppHandBar.innerHTML = pillsHtml + secretHtml;
         } else {
           els.oppHandBar.hidden = true;
         }

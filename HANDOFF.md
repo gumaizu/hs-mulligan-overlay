@@ -1,4 +1,4 @@
-# HANDOFF.md (2026-12-09 18:55)
+# HANDOFF.md (2026-12-09 19:05)
 
 ## 1. 本轮完成
 
@@ -53,6 +53,15 @@
 - 界面：预测条改「推测 · 按{原型}构筑」+ 汇总行 `未露面 X 张 = 手 Y · 库 Z`（爆牌时追加 `· 已弃/爆 N`）；威胁区三态标签；已出牌列表默认折叠成一行计数条；明牌 pill 直接显示牌名（限宽 92px 截断）。
 - 行数上限：活跃 ≤6 + 已出 ≤2 + `+N`。
 - 测试：第 5 节新增 5F（弃牌计数，含"身份已知不计数"反例）；第 6 节 6D 改为「归零沉底」；新增 6F（三态 / 上限降级 / 低置信 / 原型锁定）、6G（未露面池 / 衍生牌不扣减）；smoke 增 `listCollapsed` + `playedBarVisible` 断言。
+
+**H. 第二阶段：关键牌概率 + 手牌趋势 + 奥秘屏蔽（2026-12-09 晚）**
+- 决策见 `docs/decisions-tracker.md` D12–D16。
+- **关键牌概率**：`opponentPredictor` 导出 `isKeyThreatCard({cardId,name})`（`aoeSpec` 命中 或 解牌名单命中），`scoreKeyThreat` 改为调用它，规矩仍只有一处。`TrackerEngine.setFocusCards()` 吃 `config.json` 的 `focusCards`（按中文牌名，空数组只用现成规则）。玩家牌行多 `isKey` / `probPct`（取整，`<1` 表示不足 1%，0 不显示）。
+- **为什么必须显示**：`drawProb` 原来只写在 `title` 里，而锁定状态窗口是鼠标穿透的，tooltip 弹不出来——那个数在实际对局中等于不存在。
+- **手牌趋势**：`TrackerEngine._handSeries`，只在「当前玩家从对手切回我方」那一帧采样（`displayTurn` 每半回合就变，按它采样会把序列切碎），上限 5 条，`phase !== IN_GAME` 清空。
+- **奥秘屏蔽**：`controller === oppId && zone === "SECRET"` 的实体直接 `continue`——不进 `oppRevealedMap`，所以既不算「已出」也不当匹配证据；只累加 `secretCount`，界面显示一个灰字 `奥秘 N`。本地玩家的 `SECRET`（支线任务）不受影响。
+- 测试：第 5 节新增 5G（T1–T7）；smoke 增 `probCount` / `probText` 格式断言。
+- **未做**：奥秘的排除逻辑（需要一份含奥秘的真实 `Power.log` 验证日志是否泄露 `cardId`）；`replay.js` 拆分（单独一个纯搬移 commit）。
 
 ## 2. 未完成 / 待验证
 - **偏差模型 v3 的验收标准已改**。原「攒 5~10 局看留手胜率有无区分度」不可证伪：按 1/3 局的留手密度，10 局只有 3 个留手局，胜率差在抛硬币范围内。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类（候选：该解没解 / 该铺没铺）**；留手胜率只在两侧各 ≥5 局后才出数字。

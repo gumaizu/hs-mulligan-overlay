@@ -167,6 +167,34 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 奥秘只计数不猜身份（D15），用最低调的灰 */
+.hand-pill.secret-count {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* 手牌趋势：3→4→5，只占一行末尾，超长省略 */
+.hand-series {
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* 关键牌概率：只出现在关键牌行，取整后 ≤3 个字符，尽量不挤牌名 */
+.row-prob {
+  position: relative;
+  z-index: 1;
+  margin-right: 4px;
+  padding: 0 3px;
+  border-radius: var(--radius-inner);
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
 .hand-pill.coin {
   background: rgba(245, 158, 11, 0.16);
   color: #fde68a;

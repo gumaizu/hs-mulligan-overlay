@@ -90,3 +90,12 @@
   1. `≥100` 次：正常档 `发现 XX%`（`≥300` 附增益）；
   2. `30~99` 次：小样本档 `发现 XX%·N`（如 `发现 52%·38`，`.disc-low` 次级色 + 虚底线，不出增益）；
   3. `<30` 次或无记录：灰字 `无统计`。
+
+### D29 本地实时出牌建议 Phase 1：完整战局快照 + `tacticalEngine` 拆分（2026-12-10）
+
+- **目标**：补全 `Power.log` 盘面与资源字段，产出 `< 3KB` 精简 `boardSnapshot` 供后续本机 Ollama 3B/4B 复用；同时将超标豁免中的 `tacticalEngine.js`（35.9 KB）按职责拆回 `≤ 20 KB` 红线内并增强剧毒/复生/地标战术逻辑。
+- **实现边界**：
+  1. `powerParser.js` / `tagApplier.js` / `parserViews.js` 补齐 `DURABILITY`、`OVERLOAD_OWED`、对手可用/最大水晶、`opponentHeroPower`、`friendlyWeapon` / `opponentWeapon`、`friendlyLocations` / `opponentLocations`、以及 `LIFESTEAL` / `POISONOUS` / `REBORN` / `ELUSIVE` / `SILENCED` / `LOCATION_ACTION_COOLDOWN`；
+  2. 新增 `src/core/boardSnapshot.js` 输出精简 `boardSnapshot`，通过 `trackerEngine.buildSnapshot({ boardState })` 挂载；
+  3. 拆出 `src/core/lethalSolver.js`（剧毒过嘲讽与复生嘲讽求解）与 `src/core/playAdvisor.js`（剧毒/吸血/复生交换权重 + 地标占格扣除 `7 - minions - locations` + 就绪地标提醒不污染 `plan.plays`）；`tacticalEngine.js` 保留原导出契约并新增 `boardContext` 与 `buildBoardSnapshot` 转发，摘除 `LEGACY_OVERSIZE` 豁免；
+  4. UI 复用 `#tacticalBar` / `#tacticalStepsBox`，在展开步骤顶部显示 `.tactical-context` 摘要行，不新增独立窗口；回归用例 `17-board-snapshot.js`。

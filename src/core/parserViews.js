@@ -65,12 +65,28 @@ const parserViewMethods = {
             ? 1
             : null;
     const localPlayer = localId != null ? this.players.get(localId) || null : null;
+    const oppPlayer = oppId != null ? this.players.get(oppId) || null : null;
     const resources = localPlayer ? localPlayer.resources : 0;
     const resourcesUsed = localPlayer ? localPlayer.resourcesUsed : 0;
     const tempResources = localPlayer ? localPlayer.tempResources : 0;
     const overloadLocked = localPlayer ? localPlayer.overloadLocked : 0;
+    const overloadOwed = localPlayer ? localPlayer.overloadOwed || 0 : 0;
     const availableMana = localPlayer
       ? Math.max(0, resources + tempResources - resourcesUsed - overloadLocked)
+      : 0;
+    const opponentResources = oppPlayer ? oppPlayer.resources || 0 : 0;
+    const opponentResourcesUsed = oppPlayer ? oppPlayer.resourcesUsed || 0 : 0;
+    const opponentTempResources = oppPlayer ? oppPlayer.tempResources || 0 : 0;
+    const opponentOverloadLocked = oppPlayer ? oppPlayer.overloadLocked || 0 : 0;
+    const opponentOverloadOwed = oppPlayer ? oppPlayer.overloadOwed || 0 : 0;
+    const opponentAvailableMana = oppPlayer
+      ? Math.max(
+          0,
+          opponentResources +
+            opponentTempResources -
+            opponentResourcesUsed -
+            opponentOverloadLocked
+        )
       : 0;
     const isMyTurn = Boolean(active && localPlayer && localPlayer.isCurrentPlayer);
 
@@ -99,9 +115,21 @@ const parserViewMethods = {
       return null;
     };
 
+    const resolveWeapon = (pid) => {
+      if (pid == null) return null;
+      for (const e of this.entities.values()) {
+        if (e.controller === pid && e.cardType === "WEAPON" && e.zone === "PLAY") {
+          return { ...e };
+        }
+      }
+      return null;
+    };
+
     const byPos = (a, b) => (a.zonePos || 0) - (b.zonePos || 0) || a.id - b.id;
     const friendlyMinions = [];
     const opponentMinions = [];
+    const friendlyLocations = [];
+    const opponentLocations = [];
     const friendlyHand = [];
     let spellPower = 0;
     let hasActiveQuest = false;
@@ -111,6 +139,8 @@ const parserViewMethods = {
       if (e.controller === localId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
           friendlyMinions.push({ ...e });
+        } else if (e.cardType === "LOCATION") {
+          friendlyLocations.push({ ...e });
         }
         if (
           e.spellPower &&
@@ -126,8 +156,12 @@ const parserViewMethods = {
         if (isQuestLike && e.cardId) {
           activeQuestCardIdSet.add(String(e.cardId).trim());
         }
-      } else if (e.controller === oppId && e.zone === "PLAY" && e.cardType === "MINION") {
-        opponentMinions.push({ ...e });
+      } else if (e.controller === oppId && e.zone === "PLAY") {
+        if (e.cardType === "MINION") {
+          opponentMinions.push({ ...e });
+        } else if (e.cardType === "LOCATION") {
+          opponentLocations.push({ ...e });
+        }
       } else if (e.controller === localId && e.zone === "HAND") {
         friendlyHand.push({ ...e });
       }
@@ -135,6 +169,8 @@ const parserViewMethods = {
 
     friendlyMinions.sort(byPos);
     opponentMinions.sort(byPos);
+    friendlyLocations.sort(byPos);
+    opponentLocations.sort(byPos);
     friendlyHand.sort(byPos);
 
     return {
@@ -148,12 +184,24 @@ const parserViewMethods = {
       resourcesUsed,
       tempResources,
       overloadLocked,
+      overloadOwed,
+      opponentAvailableMana,
+      opponentResources,
+      opponentResourcesUsed,
+      opponentTempResources,
+      opponentOverloadLocked,
+      opponentOverloadOwed,
       spellPower,
       friendlyHero: resolveHero(localId),
       opponentHero: resolveHero(oppId),
+      friendlyWeapon: resolveWeapon(localId),
+      opponentWeapon: resolveWeapon(oppId),
       friendlyHeroPower: resolveHeroPower(localId),
+      opponentHeroPower: resolveHeroPower(oppId),
       friendlyMinions,
       opponentMinions,
+      friendlyLocations,
+      opponentLocations,
       friendlyHand,
       handCount: friendlyHand.length,
       hasActiveQuest,

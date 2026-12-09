@@ -1026,6 +1026,12 @@ body {
   border-bottom: 1px solid var(--border-subtle);
   font-size: 12px;
 }
+.tactical-context {
+  color: var(--text-sub);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
 .tactical-reason {
   color: var(--text-muted);
   font-size: 12px;

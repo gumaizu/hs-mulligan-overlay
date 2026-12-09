@@ -27,6 +27,7 @@ const testSecretSpec = require("./sections/13-secret-spec");
 const testChoiceSlots = require("./sections/14-slots");
 const testDiscover = require("./sections/15-discover");
 const testDiscoverRewind = require("./sections/16-discover-rewind");
+const testBoardSnapshot = require("./sections/17-board-snapshot");
 
 async function runTests() {
   const ctx = {};
@@ -45,6 +46,8 @@ async function runTests() {
   await testDiscover();
   // 16: 回溯刷新发现选牌 + 纯本卡组发现胜率（无全服兜底）
   await testDiscoverRewind();
+  // 17: Phase 1 完整盘面字段解析 + boardSnapshot + 拆分战术引擎回归
+  await testBoardSnapshot();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

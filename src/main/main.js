@@ -296,6 +296,7 @@ function buildTrackerState() {
 
   const snapshot = state.trackerEngine.buildSnapshot({
     parserState,
+    boardState: state.parser.getBoardState(),
     cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
     dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
     decks: state.dataClient ? state.dataClient.decks : null,

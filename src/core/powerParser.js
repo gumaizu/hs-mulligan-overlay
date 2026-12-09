@@ -112,6 +112,7 @@ class PowerLogParser extends EventEmitter {
         resourcesUsed: 0,
         tempResources: 0,
         overloadLocked: 0,
+        overloadOwed: 0,
         isCurrentPlayer: false,
       };
       this.players.set(id, p);
@@ -171,6 +172,13 @@ class PowerLogParser extends EventEmitter {
         stealth: false,
         immune: false,
         dormant: false,
+        durability: 0,
+        lifesteal: false,
+        poisonous: false,
+        reborn: false,
+        elusive: false,
+        silenced: false,
+        locationCooldown: 0,
       };
       this.entities.set(id, e);
     }

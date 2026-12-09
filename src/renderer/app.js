@@ -543,11 +543,15 @@
         els.tacticalStepsToggle.textContent = tacticalStepsOpen ? "收起建议" : "出牌建议";
       }
       els.tacticalStepsBox.hidden = !tacticalStepsOpen;
+      const contextHtml = tac.boardContext
+        ? `<div class="tactical-context">${esc(tac.boardContext)}</div>`
+        : "";
       const reasonHtml =
         isSuggestMode && sug.reason
           ? `<div class="tactical-reason">思路：${esc(sug.reason)}</div>`
           : "";
       els.tacticalStepsBox.innerHTML =
+        contextHtml +
         reasonHtml +
         stepsToShow
           .map(

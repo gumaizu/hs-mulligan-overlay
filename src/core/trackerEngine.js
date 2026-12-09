@@ -19,6 +19,7 @@ const {
   buildOpponentHand,
 } = require("./cardRowBuilder");
 const { formatProbPct, lookupCardMeta, compareCardsByCost } = require("./cardMeta");
+const { buildBoardSnapshot } = require("./boardSnapshot");
 
 /** 手牌趋势只保留最近几个回合，再多会把 256px 那一行撑换行。 */
 const HAND_SERIES_LIMIT = 5;
@@ -101,7 +102,14 @@ class TrackerEngine {
     return 1;
   }
 
-  buildSnapshot({ parserState, cardIdIndex = null, dbfIdIndex = null, decks = null, deckMeta = null } = {}) {
+  buildSnapshot({
+    parserState,
+    boardState = null,
+    cardIdIndex = null,
+    dbfIdIndex = null,
+    decks = null,
+    deckMeta = null,
+  } = {}) {
     // 不在对局中（选牌前 / 已结束）就丢掉原型锁定与手牌趋势，下一局重新开始判断。
     if (!parserState || parserState.phase !== "IN_GAME") {
       this.lockedArchetype = null;
@@ -142,6 +150,15 @@ class TrackerEngine {
           handSeries: [],
           unseenPool: { total: 0, hand: 0, deck: 0 },
         },
+        boardSnapshot: boardState
+          ? buildBoardSnapshot(boardState, { cardIdIndex })
+          : {
+              active: false,
+              phase: parserState ? parserState.phase : "IDLE",
+              turn: 0,
+              displayTurn: 0,
+              isMyTurn: false,
+            },
       };
     }
 
@@ -270,7 +287,7 @@ class TrackerEngine {
       ? Array.from(scan.oppKnownHandMap.values()).reduce((a, b) => a + b, 0)
       : 0;
 
-    return {
+    const snap = {
       active: true,
       phase: parserState.phase,
       turn: parserState.turn,
@@ -306,6 +323,10 @@ class TrackerEngine {
         },
       },
     };
+    snap.boardSnapshot = boardState
+      ? buildBoardSnapshot(boardState, { cardIdIndex, trackerSnapshot: snap })
+      : null;
+    return snap;
   }
 }
 

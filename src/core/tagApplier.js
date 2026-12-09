@@ -27,6 +27,10 @@ const tagApplierMethods = {
       p.overloadLocked = Number(value) || 0;
       return true;
     }
+    if (tag === "OVERLOAD_OWED") {
+      p.overloadOwed = Number(value) || 0;
+      return true;
+    }
     if (tag === "CURRENT_PLAYER") {
       p.isCurrentPlayer = value === "1";
       return true;
@@ -119,6 +123,29 @@ const tagApplierMethods = {
         break;
       case "DORMANT":
         e.dormant = isOne;
+        break;
+      case "DURABILITY":
+        e.durability = Number(value) || 0;
+        break;
+      case "LIFESTEAL":
+        e.lifesteal = isOne;
+        break;
+      case "POISONOUS":
+        e.poisonous = isOne;
+        break;
+      case "REBORN":
+        e.reborn = isOne;
+        break;
+      case "ELUSIVE":
+      case "CANT_BE_TARGETED_BY_SPELLS":
+      case "CANT_BE_TARGETED_BY_HERO_POWERS":
+        e.elusive = isOne;
+        break;
+      case "SILENCED":
+        e.silenced = isOne;
+        break;
+      case "LOCATION_ACTION_COOLDOWN":
+        e.locationCooldown = Number(value) || 0;
         break;
       default:
         break;

@@ -1,0 +1,326 @@
+const { isCoinCardId, classifyQuestCard } = require("./constants");
+
+function stripCorePrefix(cardId) {
+  return String(cardId || "")
+    .replace(/^CORE_/, "")
+    .replace(/_202\d$/, "");
+}
+
+function getCardMetaName(card, cardIdIndex) {
+  if (card && card.entityName) return String(card.entityName).trim();
+  const rawId = String((card && card.cardId) || "").trim();
+  if (rawId && cardIdIndex && typeof cardIdIndex.get === "function") {
+    const meta = cardIdIndex.get(rawId);
+    if (meta && meta.name) return String(meta.name).trim();
+  }
+  return "";
+}
+
+function getCardCost(card, defaultCost = null, cardIdIndex = null) {
+  if (card && card.cost != null && Number.isFinite(Number(card.cost)) && Number(card.cost) >= 0) {
+    return Number(card.cost);
+  }
+  const rawId = String((card && card.cardId) || "").trim();
+  if (rawId && cardIdIndex && typeof cardIdIndex.get === "function") {
+    const meta = cardIdIndex.get(rawId);
+    if (meta && meta.cost != null && Number.isFinite(Number(meta.cost)) && Number(meta.cost) >= 0) {
+      return Number(meta.cost);
+    }
+  }
+  if (
+    card &&
+    card.lastKnownCost != null &&
+    Number.isFinite(Number(card.lastKnownCost)) &&
+    Number(card.lastKnownCost) >= 0
+  ) {
+    return Number(card.lastKnownCost);
+  }
+  return defaultCost;
+}
+
+function calcDurability(entity) {
+  if (!entity) return 0;
+  const maxDur = Number(entity.durability) || Number(entity.health) || 0;
+  const dmg = Number(entity.damage) || 0;
+  return Math.max(0, maxDur - dmg);
+}
+
+/**
+ * Compute remaining attacks and attack targets (face vs minion) for a unit.
+ */
+function getRemainingAttacks(unit, { isHero = false } = {}) {
+  if (!unit) return { attacks: 0, canHitFace: false, canHitMinion: false };
+  if (unit.dormant || unit.frozen || unit.cantAttack) {
+    return { attacks: 0, canHitFace: false, canHitMinion: false };
+  }
+  const atk = Number(unit.atk) || 0;
+  if (atk <= 0) return { attacks: 0, canHitFace: false, canHitMinion: false };
+
+  const maxAttacks =
+    unit.megaWindfury || unit.windfury >= 3 ? 4 : unit.windfury >= 1 ? 2 : 1;
+  const used = Number(unit.numAttacksThisTurn) || 0;
+  const rem = Math.max(0, maxAttacks - used);
+  if (rem <= 0) return { attacks: 0, canHitFace: false, canHitMinion: false };
+
+  if (isHero) {
+    if (unit.exhausted && !(unit.numAttacksThisTurn > 0)) {
+      return { attacks: 0, canHitFace: false, canHitMinion: false };
+    }
+    return { attacks: rem, canHitFace: !unit.cantAttackHeroes, canHitMinion: true };
+  }
+
+  const sick = Boolean(
+    unit.justPlayed || (unit.exhausted && !(unit.numAttacksThisTurn > 0))
+  );
+  if (sick) {
+    if (unit.charge) {
+      return { attacks: rem, canHitFace: !unit.cantAttackHeroes, canHitMinion: true };
+    }
+    if (unit.rush) {
+      return { attacks: rem, canHitFace: false, canHitMinion: true };
+    }
+    return { attacks: 0, canHitFace: false, canHitMinion: false };
+  }
+
+  if (unit.exhausted) {
+    return { attacks: 0, canHitFace: false, canHitMinion: false };
+  }
+  return { attacks: rem, canHitFace: !unit.cantAttackHeroes, canHitMinion: true };
+}
+
+function unitDisplayName(u, fallback = "随从") {
+  return (u && u.name) || fallback;
+}
+
+function compactHero(h) {
+  if (!h) return { hp: 30, armor: 0, atk: 0 };
+  return {
+    hp: Math.max(0, (Number(h.health) || 30) - (Number(h.damage) || 0)),
+    armor: Number(h.armor) || 0,
+    atk: Number(h.atk) || 0,
+  };
+}
+
+function compactWeapon(w, cardIdIndex) {
+  if (!w) return null;
+  const cardId = String(w.cardId || "").trim();
+  return {
+    cardId,
+    name: getCardMetaName(w, cardIdIndex) || cardId || "武器",
+    atk: Number(w.atk) || 0,
+    durability: calcDurability(w),
+  };
+}
+
+function compactHeroPower(hp, cardIdIndex) {
+  if (!hp) return null;
+  const cardId = String(hp.cardId || "").trim();
+  return {
+    cardId,
+    name: getCardMetaName(hp, cardIdIndex) || cardId || "英雄技能",
+    cost: getCardCost(hp, 2, cardIdIndex),
+    ready: !hp.exhausted,
+  };
+}
+
+function compactLocation(loc, cardIdIndex) {
+  const cardId = String(loc.cardId || "").trim();
+  const cooldown = Number(loc.locationCooldown) || 0;
+  return {
+    id: loc.id,
+    pos: Number(loc.zonePos) || 0,
+    cardId,
+    name: getCardMetaName(loc, cardIdIndex) || cardId || "地标",
+    charges: calcDurability(loc),
+    ready: !loc.exhausted && cooldown <= 0 && !loc.dormant,
+    cooldown,
+  };
+}
+
+const MINION_BOOL_FLAGS = [
+  ["taunt", "taunt"],
+  ["divineShield", "shield"],
+  ["rush", "rush"],
+  ["charge", "charge"],
+  ["lifesteal", "lifesteal"],
+  ["poisonous", "poisonous"],
+  ["reborn", "reborn"],
+  ["elusive", "elusive"],
+  ["frozen", "frozen"],
+  ["dormant", "dormant"],
+  ["stealth", "stealth"],
+  ["silenced", "silenced"],
+  ["immune", "immune"],
+];
+
+function compactMinion(m, cardIdIndex, includeRem = false) {
+  const cardId = String(m.cardId || "").trim();
+  const hp = Math.max(0, (Number(m.health) || 0) - (Number(m.damage) || 0));
+  const out = {
+    id: m.id,
+    pos: Number(m.zonePos) || 0,
+    cardId,
+    name: getCardMetaName(m, cardIdIndex) || cardId || "随从",
+    atk: Number(m.atk) || 0,
+    hp,
+  };
+  if (m.megaWindfury || m.windfury >= 3) out.megaWindfury = true;
+  else if (m.windfury >= 1) out.windfury = true;
+  if (m.spellPower) out.sp = Number(m.spellPower) || 0;
+  for (const [src, dst] of MINION_BOOL_FLAGS) {
+    if (m[src]) out[dst] = true;
+  }
+  if (includeRem) {
+    const rem = getRemainingAttacks(m, { isHero: false });
+    out.rem = rem.attacks;
+    if (rem.attacks > 0) out.canHitFace = rem.canHitFace;
+  }
+  return out;
+}
+
+function compactHandCard(c, cardIdIndex) {
+  const cardId = String(c.cardId || "").trim();
+  const meta =
+    cardId && cardIdIndex && typeof cardIdIndex.get === "function"
+      ? cardIdIndex.get(cardId)
+      : null;
+  const name = getCardMetaName(c, cardIdIndex) || cardId || "手牌";
+  const cost = getCardCost(c, null, cardIdIndex);
+  const type =
+    (meta && meta.type) ||
+    (c.cardType === "MINION"
+      ? "M"
+      : c.cardType === "WEAPON"
+        ? "W"
+        : c.cardType === "LOCATION"
+          ? "L"
+          : c.cardType === "HERO"
+            ? "H"
+            : "S");
+  const isCoin = Boolean(c.isCoinCard || (cardId && isCoinCardId(cardId)));
+  const { isQuestLike } = classifyQuestCard(c, meta);
+  const out = { id: c.id, pos: Number(c.zonePos) || 0, cardId, name, cost, type };
+  if (isCoin) out.isCoin = true;
+  if (isQuestLike) out.quest = true;
+  return out;
+}
+
+/**
+ * Build a compact, LLM-ready snapshot of the current board state.
+ */
+function buildBoardSnapshot(
+  boardState,
+  { cardIdIndex = null, trackerSnapshot = null, tactical = null } = {}
+) {
+  const bs = boardState || {};
+  if (!bs.active) {
+    return { active: false, phase: bs.phase || "IDLE", turn: 0, displayTurn: 0, isMyTurn: false };
+  }
+
+  const friendlyMinions = (bs.friendlyMinions || []).map((m) =>
+    compactMinion(m, cardIdIndex, true)
+  );
+  const opponentMinions = (bs.opponentMinions || []).map((m) =>
+    compactMinion(m, cardIdIndex, false)
+  );
+  const friendlyLocations = (bs.friendlyLocations || []).map((l) =>
+    compactLocation(l, cardIdIndex)
+  );
+  const opponentLocations = (bs.opponentLocations || []).map((l) =>
+    compactLocation(l, cardIdIndex)
+  );
+  const friendlyHand = (bs.friendlyHand || []).map((c) => compactHandCard(c, cardIdIndex));
+
+  const handCount = Number(
+    bs.handCount != null ? bs.handCount : friendlyHand.length
+  );
+  const meHero = compactHero(bs.friendlyHero);
+  const oppHero = compactHero(bs.opponentHero);
+
+  const snap = {
+    active: true,
+    phase: bs.phase || "IN_GAME",
+    turn: Number(bs.turn) || 0,
+    displayTurn: Number(bs.displayTurn) || 0,
+    isMyTurn: Boolean(bs.isMyTurn),
+    mana: {
+      avail: Number(bs.availableMana) || 0,
+      max: Number(bs.resources) || 0,
+      used: Number(bs.resourcesUsed) || 0,
+      temp: Number(bs.tempResources) || 0,
+      overloadLocked: Number(bs.overloadLocked) || 0,
+      overloadOwed: Number(bs.overloadOwed) || 0,
+      oppAvail: Number(bs.opponentAvailableMana) || 0,
+      oppMax: Number(bs.opponentResources) || 0,
+    },
+    me: {
+      ...meHero,
+      spellPower: Number(bs.spellPower) || 0,
+      handCount,
+      deckCount:
+        trackerSnapshot && trackerSnapshot.player
+          ? trackerSnapshot.player.deckCount
+          : null,
+      weapon: compactWeapon(bs.friendlyWeapon, cardIdIndex),
+      heroPower: compactHeroPower(bs.friendlyHeroPower, cardIdIndex),
+      locations: friendlyLocations,
+      minions: friendlyMinions,
+      hand: friendlyHand,
+      activeQuests: Array.isArray(bs.activeQuestCardIds) ? [...bs.activeQuestCardIds] : [],
+    },
+    opp: {
+      classZh:
+        trackerSnapshot && trackerSnapshot.opponent
+          ? trackerSnapshot.opponent.classZh
+          : null,
+      archetype:
+        trackerSnapshot &&
+        trackerSnapshot.opponent &&
+        trackerSnapshot.opponent.prediction &&
+        trackerSnapshot.opponent.prediction.best
+          ? trackerSnapshot.opponent.prediction.best.archetype
+          : null,
+      ...oppHero,
+      handCount:
+        trackerSnapshot && trackerSnapshot.opponent
+          ? trackerSnapshot.opponent.handCount
+          : null,
+      deckCount:
+        trackerSnapshot && trackerSnapshot.opponent
+          ? trackerSnapshot.opponent.deckCount
+          : null,
+      secretCount:
+        trackerSnapshot && trackerSnapshot.opponent
+          ? Number(trackerSnapshot.opponent.secretCount) || 0
+          : 0,
+      weapon: compactWeapon(bs.opponentWeapon, cardIdIndex),
+      heroPower: compactHeroPower(bs.opponentHeroPower, cardIdIndex),
+      locations: opponentLocations,
+      minions: opponentMinions,
+    },
+  };
+
+  if (tactical && tactical.active) {
+    snap.tactical = {
+      hasLethal: Boolean(tactical.hasLethal),
+      maxTotalDamage: Number(tactical.maxTotalDamage) || 0,
+      oppEffectiveHp: Number(tactical.oppEffectiveHp) || 0,
+      summary:
+        tactical.playSuggestion && tactical.playSuggestion.summary
+          ? tactical.playSuggestion.summary
+          : "",
+    };
+  }
+
+  return snap;
+}
+
+module.exports = {
+  stripCorePrefix,
+  getCardMetaName,
+  getCardCost,
+  calcDurability,
+  getRemainingAttacks,
+  unitDisplayName,
+  buildBoardSnapshot,
+};

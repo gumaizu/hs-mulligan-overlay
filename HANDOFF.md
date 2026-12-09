@@ -6,12 +6,19 @@
 - 数据：`dataClient` 线上 `hs-mulligan.pages.dev` + 兄弟仓库本地 payload，双源选新。
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
-- **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`。
+- **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`；**`tacticalEngine`（Phase 1）拆出 `boardSnapshot.js` / `lethalSolver.js` / `playAdvisor.js`（已摘除体积豁免）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..16`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..17`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 - 历史细节查 `docs/decisions-tracker.md`（D17–D28 + D1–D16 速查）、`decisions-tracker-archive.md`（D1–D16 全文）、`git log`；本文只留还在影响代码的东西。
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
+
+**本地实时出牌建议 Phase 1（2026-12-10，D29）**
+
+- **完整战局字段**：`powerParser` / `tagApplier` / `parserViews` 补齐 `DURABILITY`、`OVERLOAD_OWED`、对手水晶与英雄技能、`friendlyWeapon` / `opponentWeapon`、`friendlyLocations` / `opponentLocations`、以及随从 `LIFESTEAL` / `POISONOUS` / `REBORN` / `ELUSIVE`（`CANT_BE_TARGETED_BY_SPELLS`） / `SILENCED` / `LOCATION_ACTION_COOLDOWN`。
+- **精简战局快照**：新增 `src/core/boardSnapshot.js`（`buildBoardSnapshot()`），经 `trackerEngine.buildSnapshot({ boardState })` 挂到 `snapshot.boardSnapshot`（全盘面典型 `< 3KB` JSON），供一期上下文与二期本机 Ollama 3B/4B 复用。
+- **引擎拆分与强化**：`tacticalEngine.js` 拆出 `lethalSolver.js` 与 `playAdvisor.js`（保留 `{ evaluateBoard, planTurnPlay, getRemainingAttacks, buildBoardSnapshot }` 导出），支持剧毒过嘲讽与优势交换、复生嘲讽、地标占格扣除与可用地标提醒，并产出 `boardContext`；已将 `src/core/tacticalEngine.js` 移出 `LEGACY_OVERSIZE`。
+- **UI & 测试**：`app.js` / `styles.css` 在 `#tacticalStepsBox` 顶部渲染 `.tactical-context`（法力/武器/可用地标摘要）；新增 `scripts/replay/sections/17-board-snapshot.js`。
 
 **回溯（Rewind）刷新发现选牌 + 撤除「全服」兜底（2026-12-10，D28 第五轮）**
 
@@ -49,7 +56,7 @@
 - **`boardRefresh` 被动观测**：`deviation-log.jsonl` 每条该字段 `null` = 不是在自己回合结束，`{used,manaFrom,manaTo,changed}` = 用了最终盘面。攒几局看 `changed: true` 出现几次，**别为验它专门凑局面**。
 - 5 秒本地数据轮询 + 状态栏「本地 xx-xx」未真机验证。
 - **3 局全输 + 0 偏差**说明这四类判据解释不了输法（曲线 / 节奏 / 留牌）。**这是设计边界，不是 bug，别再去「修」它。**
-- **`main.js` 72.8KB（豁免中）**：`seedSmokeFixtureData` + `runSmokeTest` 约 35KB 可整体搬走；其余豁免文件 `app.js` / `tacticalEngine.js` / `deviationTracker.js` / `styles.css`。
+- **`main.js` 72.8KB（豁免中）**：`seedSmokeFixtureData` + `runSmokeTest` 约 35KB 可整体搬走；其余豁免文件 `app.js` / `deviationTracker.js` / `styles.css`。
 
 ## 3. 关键坑点 / 红线
 
@@ -79,8 +86,8 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~16 节全通过（含 `16-discover-rewind.js` 真实回溯刷新与纯本卡组口径断言）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，含贴牌条纯本卡组 `无统计` 与 `FULL_ENTITY - Updating` 回溯刷新验证。
+- `npm run replay:test`：退出码 **0**，1~17 节全通过（含 `17-board-snapshot.js` 武器/地标/剧毒/复生与 `boardSnapshot` 断言）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

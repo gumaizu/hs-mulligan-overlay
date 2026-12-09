@@ -7,12 +7,20 @@
  * 所以比例在 1080p / 1440p / 4K 下都成立；窗口尺寸用 DIP，跨 DPI 缩放也天然对齐。
  *
  * 比例来源：1920×1080 真实截图，解 PNG 后按卡牌绿边框做竖直边缘检测量出，
- * 见 docs/decisions-tracker.md D24。**先手 3 张没有截图，是按「同卡尺寸同间距整体
- * 居中」推导的**，打完一局先手后按实测微调 mulligan3 的三个中心即可。
+ * 见 docs/decisions-tracker.md D24。三套比例都是实测值（先手 3 张那套最初是推导的，
+ * 2026-12-10 用真机截图重测后已替换）。
  */
 
 /** 贴牌条底边离卡牌顶部的间距（DIP）。 */
 const CARD_GAP = 6;
+/**
+ * 传说/任务/英雄这类异形框高出「边框盒」的部分（DIP）。
+ *
+ * 绿边框的顶边不是视觉最高点——传说牌的龙首会从边框上方探出来。只按边框盒算间距时，
+ * 贴牌条的第二行会正好压在龙框角上（实测重叠 13px）。这一项只负责把条整体抬上去，
+ * 和 CARD_GAP 分开写是为了让「为什么是 26 不是 6」有据可查。
+ */
+const FRAME_OVERHANG = 20;
 /** 贴牌条最大高度（DIP）：3 行 12px 刚好，再高会碰上方横幅（D25）。 */
 const MAX_STRIP_HEIGHT = 80;
 /** 可用空间再小也要留出 2 行的高度，否则不如不显示。 */
@@ -28,11 +36,12 @@ const LAYOUTS = {
     cardTop: 0.322,
     bannerBottom: 0.228,
   },
-  // 先手起手：3 张，推导值（同尺寸同间距、整体居中）
+  // 先手起手：3 张，实测中心 622.2 / 964.7 / 1303.4（1920 下），间距 17.74%，卡宽 11.65%。
+  // 比后手宽是炉石自己的排版：这一行是固定宽度铺开的，4 张自然挤，3 张就摊开。
   mulligan3: {
     id: "mulligan3",
     label: "先手起手",
-    centers: [0.3669, 0.5, 0.6331],
+    centers: [0.3241, 0.5024, 0.6788],
     cardWidth: 0.1165,
     cardTop: 0.322,
     bannerBottom: 0.228,
@@ -87,6 +96,7 @@ function computeStripFrame({
   offsetX = 0,
   offsetY = 0,
   gap = CARD_GAP,
+  overhang = FRAME_OVERHANG,
   maxHeight = MAX_STRIP_HEIGHT,
 } = {}) {
   if (!gameRect || !layout) return null;
@@ -97,10 +107,12 @@ function computeStripFrame({
   const edges = bandEdges(layout);
   const left = Math.round(gameRect.x + edges.left * w + (Number(offsetX) || 0));
   const right = Math.round(gameRect.x + edges.right * w + (Number(offsetX) || 0));
-  const bottom = Math.round(gameRect.y + layout.cardTop * h - gap + (Number(offsetY) || 0));
+  // 底边要让开「边框盒 + 异形框探出的部分」，否则传说牌的龙首会被压在条下面。
+  const inset = (Number(gap) || 0) + (Number(overhang) || 0);
+  const bottom = Math.round(gameRect.y + layout.cardTop * h - inset + (Number(offsetY) || 0));
 
   // 横幅下沿到卡顶之间的空隙决定高度上限：宁可矮一点，也不能压住「起始手牌」那条横幅。
-  const available = Math.round((layout.cardTop - layout.bannerBottom) * h) - gap - 4;
+  const available = Math.round((layout.cardTop - layout.bannerBottom) * h) - inset - 4;
   const cap = Math.max(MIN_STRIP_HEIGHT, Math.min(MAX_STRIP_HEIGHT, Math.floor(maxHeight)));
   const height = Math.max(MIN_STRIP_HEIGHT, Math.min(cap, available));
 
@@ -132,6 +144,7 @@ module.exports = {
   computeStripFrame,
   clampFrameToBounds,
   CARD_GAP,
+  FRAME_OVERHANG,
   MAX_STRIP_HEIGHT,
   MIN_STRIP_HEIGHT,
 };

@@ -8,13 +8,72 @@ const { assert, PowerLogParser, buildCardIdIndex } = H;
  *
  * 发现选牌此前在代码里完全不存在（powerParser 只认 ChoiceType=MULLIGAN），
  * 所以这一节既要覆盖「日志怎么认」，也要覆盖「认出来之后条上写什么」。
+ *
+ * 夹具取自 2026-12-10 00:17 那局真实 Power.log（只替换了玩家名）。合成日志曾经骗过
+ * 测试：枚举写成 GENERIC、块后用 GameState 行收尾，两条都错，合成用例却全绿——
+ * 所以这里坚持用真实行，并且逐行 feedLine（运行时就是这条路，flush 不参与）。
  */
 
-const TS = "D 12:00:00.0000000";
+const TS = "D 00:19:37.0796845";
 const POWER_NOOP = `${TS} GameState.DebugPrintPower() -     tag=TURN value=5`;
 
+/** 真实块：淹没的地图 触发的三选一（截图里那三张鱼人），00:19:37。 */
+const REAL_DISCOVER = [
+  `${TS} GameState.DebugPrintEntityChoices() - id=6 Player=PlayerOne#1234 TaskList=152 ChoiceType=GENERAL CountMin=1 CountMax=1`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Source=[entityName=淹没的地图 id=96 zone=PLAY zonePos=0 cardId=TLC_442 player=2]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=鱼人木乃伊 id=116 zone=SETASIDE zonePos=0 cardId=CORE_ULD_723 player=2]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=啮齿绿鳍鱼人 id=115 zone=SETASIDE zonePos=0 cardId=EDR_999 player=2]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=鱼人猎潮者 id=114 zone=SETASIDE zonePos=0 cardId=CORE_EX1_506 player=2]`,
+];
+
+/**
+ * 真实收尾：块后面跟的是这两条**非 GameState** 行，下一条 GameState 行要等玩家点完
+ * （实测隔了 16 秒）——只认 GameState 行的话，条永远不显示。
+ */
+const REAL_DISCOVER_TAIL = [
+  `${TS} ChoiceCardMgr.WaitThenShowChoices() - id=6 WAIT for taskList 152`,
+  `${TS} PowerProcessor.EndCurrentTaskList() - m_currentTaskList=149`,
+];
+
+/** 真实块：亢祖 的二选一「抉择」，不是发现。 */
+const REAL_CHOOSE_ONE = [
+  `${TS} GameState.DebugPrintEntityChoices() - id=9 Player=PlayerOne#1234 TaskList=217 ChoiceType=GENERAL CountMin=1 CountMax=1`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Source=[entityName=亢祖 id=43 zone=PLAY zonePos=1 cardId=EDR_517 player=2]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=轻柔微风 id=133 zone=SETASIDE zonePos=0 cardId=EDR_517A player=2]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=变迁之风 id=134 zone=SETASIDE zonePos=0 cardId=EDR_517B player=2]`,
+  `${TS} ChoiceCardMgr.WaitThenShowChoices() - id=9 WAIT for taskList 217`,
+];
+
+/** 真实块：对手的选牌，3 个选项但一个 cardId 都没有（客户端看不到对手的选项）。 */
+const REAL_OPPONENT_CHOICES = [
+  `${TS} GameState.DebugPrintEntityChoices() - id=10 Player=OpponentAI TaskList=262 ChoiceType=GENERAL CountMin=1 CountMax=1`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Source=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=139 zone=SETASIDE zonePos=0 cardId= player=1]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=140 zone=SETASIDE zonePos=0 cardId= player=1]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=141 zone=SETASIDE zonePos=0 cardId= player=1]`,
+  `${TS} GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=142 zone=SETASIDE zonePos=0 cardId= player=1]`,
+  `${TS} ChoiceCardMgr.WaitThenShowChoices() - id=10 WAIT for taskList 262`,
+];
+
+const DISCOVER_CARDS = [
+  { name: "烈焰风暴", cardId: "CS2_032" },
+  { name: "火球术", cardId: "CS2_029" },
+  { name: "光明之泉", cardId: "EX1_001" },
+];
+
+function newParser() {
+  const parser = new PowerLogParser();
+  const events = [];
+  parser.on("discover:start", (s) => events.push({ type: "discover:start", state: s }));
+  parser.on("discover:end", (s) => events.push({ type: "discover:end", state: s }));
+  return { parser, events };
+}
+
+function feedLines(parser, lines) {
+  for (const line of lines) parser.feedLine(line);
+}
+
 function headerLine(id, type, countMin, countMax) {
-  return `${TS} GameState.DebugPrintEntityChoices() - id=${id} Player=Alice TaskList= ChoiceType=${type} CountMin=${countMin} CountMax=${countMax}`;
+  return `${TS} GameState.DebugPrintEntityChoices() - id=${id} Player=PlayerOne#1234 TaskList= ChoiceType=${type} CountMin=${countMin} CountMax=${countMax}`;
 }
 function sourceLine(pid = 1) {
   return `${TS} GameState.DebugPrintEntityChoices() - Source=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=68 zone=SETASIDE zonePos=0 cardId= player=${pid}]`;
@@ -23,26 +82,12 @@ function entityLine(index, name, entityId, cardId, pid = 1) {
   return `${TS} GameState.DebugPrintEntityChoices() -   Entities[${index}]=[entityName=${name} id=${entityId} zone=SETASIDE zonePos=${index + 1} cardId=${cardId} player=${pid}]`;
 }
 
-const DISCOVER_CARDS = [
-  { name: "烈焰风暴", cardId: "CS2_032" },
-  { name: "火球术", cardId: "CS2_029" },
-  { name: "光明之泉", cardId: "EX1_001" },
-];
-
-/** 喂一整块发现选牌（含收尾用的无关行）。 */
+/** 合成一个完整发现块（收尾用无关 GameState 行）。 */
 function feedDiscover(parser, { id = 5, cards = DISCOVER_CARDS, countMin = 1, countMax = 1 } = {}) {
-  parser.feedLine(headerLine(id, "GENERIC", countMin, countMax));
+  parser.feedLine(headerLine(id, "GENERAL", countMin, countMax));
   parser.feedLine(sourceLine());
   cards.forEach((c, i) => parser.feedLine(entityLine(i, c.name, 200 + i, c.cardId)));
   parser.feedLine(POWER_NOOP);
-}
-
-function newParser() {
-  const parser = new PowerLogParser();
-  const events = [];
-  parser.on("discover:start", (s) => events.push({ type: "discover:start", state: s }));
-  parser.on("discover:end", (s) => events.push({ type: "discover:end", state: s }));
-  return { parser, events };
 }
 
 module.exports = async function () {
@@ -57,76 +102,86 @@ module.exports = async function () {
     DISCOVER_COUNT,
   } = require("../../../src/core/slotAdvisor");
 
-  // 15A: GENERIC + 三选一 + CountMax=1 → 出条，三张按日志顺序
+  // 15A: 真实脱敏日志 → 出条，三张按日志顺序（和屏幕上从左到右一致）
   {
     const { parser, events } = newParser();
-    feedDiscover(parser);
+    feedLines(parser, [...REAL_DISCOVER, ...REAL_DISCOVER_TAIL]);
     assert.strictEqual(events.length, 1, "应恰好触发一次 discover:start");
     assert.strictEqual(events[0].type, "discover:start");
     assert.deepStrictEqual(
       events[0].state.discoverCards.map((c) => c.cardId),
-      ["CS2_032", "CS2_029", "EX1_001"]
+      ["CORE_ULD_723", "EDR_999", "CORE_EX1_506"]
     );
-    assert.strictEqual(events[0].state.discoverChoiceId, 5);
+    assert.strictEqual(events[0].state.discoverChoiceId, 6);
     // getState 也要带出去，主进程靠它取数据
     assert.strictEqual(parser.getState().discoverCards.length, 3);
-    assert.strictEqual(parser.getState().discoverCards[0].entityName, "烈焰风暴");
+    assert.strictEqual(parser.getState().discoverCards[0].entityName, "鱼人木乃伊");
   }
 
-  // 15B: 选完之后 SendChoices(GENERIC) 收尾，状态清空
+  // 15B: 块后第一条非 GameState 行就要定稿 —— 这是真机上「条压根不出现」的根因
   {
     const { parser, events } = newParser();
-    feedDiscover(parser);
-    parser.feedLine(`${TS} GameState.SendChoices() - id=5 ChoiceType=GENERIC`);
+    feedLines(parser, REAL_DISCOVER);
+    assert.strictEqual(events.length, 0, "块内还没有收尾信号，不该提前出条");
+    parser.feedLine(REAL_DISCOVER_TAIL[0]); // ChoiceCardMgr 行
+    assert.strictEqual(events.length, 1, "非 GameState 行到达即定稿");
+    assert.strictEqual(parser.getState().discoverCards.length, 3);
+  }
+
+  // 15C: 选完之后 SendChoices(GENERAL) 收尾，状态清空
+  {
+    const { parser, events } = newParser();
+    feedLines(parser, [...REAL_DISCOVER, ...REAL_DISCOVER_TAIL]);
+    parser.feedLine("D 00:19:53.1551968 GameState.SendChoices() - id=6 ChoiceType=GENERAL");
     const ends = events.filter((e) => e.type === "discover:end");
     assert.strictEqual(ends.length, 1, "SendChoices 应收尾一次");
     assert.strictEqual(ends[0].state.reason, "SendChoices");
     assert.strictEqual(parser.getState().discoverCards.length, 0);
     // 已经收尾后再来一条 SendChoices 不能再发事件
-    parser.feedLine(`${TS} GameState.SendChoices() - id=5 ChoiceType=GENERIC`);
+    parser.feedLine("D 00:19:53.1551968 GameState.SendChoices() - id=6 ChoiceType=GENERAL");
     assert.strictEqual(events.filter((e) => e.type === "discover:end").length, 1);
   }
 
-  // 15C: 选项数不是 3（二选一 / 四选一）一律不出条 —— 槽位坐标是量出来的固定位置
+  // 15D: 真实「抉择」是二选一，不是发现 —— 槽位坐标只量过三选一
   {
-    for (const cards of [DISCOVER_CARDS.slice(0, 2), [...DISCOVER_CARDS, { name: "寒冰箭", cardId: "CS2_024" }]]) {
+    const { parser, events } = newParser();
+    feedLines(parser, REAL_CHOOSE_ONE);
+    assert.strictEqual(events.length, 0, "二选一抉择不应出条");
+    assert.strictEqual(parser.getState().discoverCards.length, 0);
+  }
+
+  // 15E: 真实「对手选牌」3 个选项但全无 cardId —— 既贴不了也不该贴
+  {
+    const { parser, events } = newParser();
+    feedLines(parser, REAL_OPPONENT_CHOICES);
+    assert.strictEqual(events.length, 0, "没有 cardId 的选项不能出条");
+  }
+
+  // 15F: 四选一 / CountMax=2 都不是发现
+  {
+    for (const opts of [
+      { cards: [...DISCOVER_CARDS, { name: "寒冰箭", cardId: "CS2_024" }] },
+      { countMax: 2 },
+    ]) {
       const { parser, events } = newParser();
-      feedDiscover(parser, { cards });
-      assert.strictEqual(events.length, 0, `${cards.length} 选项不应出条`);
+      feedDiscover(parser, opts);
+      assert.strictEqual(events.length, 0, `${JSON.stringify(opts)} 不应出条`);
       assert.strictEqual(parser.getState().discoverCards.length, 0);
     }
   }
 
-  // 15D: 有选项读不到 cardId → 有效选项不足 3 张，不出条（宁可不贴也不贴错位）
+  // 15G: 日志按块追加，正好断在第 3 个选项之前也要能接上
   {
     const { parser, events } = newParser();
-    feedDiscover(parser, {
-      cards: [DISCOVER_CARDS[0], DISCOVER_CARDS[1], { name: "UNKNOWN ENTITY", cardId: "" }],
-    });
-    assert.strictEqual(events.length, 0);
-  }
-
-  // 15E: CountMax=2 的多选不是发现，不能误触发
-  {
-    const { parser, events } = newParser();
-    feedDiscover(parser, { countMax: 2 });
-    assert.strictEqual(events.length, 0, "CountMax=2 不是三选一");
-  }
-
-  // 15F: 日志按块追加，正好断在第 3 个选项之前也要能接上
-  {
-    const { parser, events } = newParser();
-    const head = [headerLine(7, "GENERIC", 1, 1), sourceLine(), entityLine(0, "烈焰风暴", 200, "CS2_032"), entityLine(1, "火球术", 201, "CS2_029")];
-    parser.feedText(head.join("\n"));
+    parser.feedText(REAL_DISCOVER.slice(0, 4).join("\n")); // header + source + 2 选项
     assert.strictEqual(events.length, 0, "只收到 2 个选项时不得提前定稿");
     assert.strictEqual(parser.getState().discoverCards.length, 0);
-    // 第二批补齐第 3 个选项
-    parser.feedText([entityLine(2, "光明之泉", 202, "EX1_001"), POWER_NOOP].join("\n"));
+    parser.feedText([REAL_DISCOVER[4], POWER_NOOP].join("\n")); // 补齐第 3 个
     assert.strictEqual(events.filter((e) => e.type === "discover:start").length, 1, "补齐后应出条");
     assert.strictEqual(parser.getState().discoverCards.length, 3);
   }
 
-  // 15G: 起手槽位 —— 徽章 + 增益 + 一行参考（优先级 对位 > 留牌率 > 胜率）
+  // 15H: 起手槽位 —— 徽章 + 增益 + 一行参考（优先级 对位 > 留牌率 > 胜率）
   {
     const slots = buildMulliganSlots([
       {
@@ -166,7 +221,7 @@ module.exports = async function () {
     assert.strictEqual(slots[2].ref, "", "三条证据都没有就留空，不猜");
   }
 
-  // 15H: 发现槽位 —— 费用 + AOE/类型标签 + 关键牌星标，不给结论
+  // 15I: 发现槽位 —— 费用 + AOE/类型标签 + 关键牌星标，不给结论
   {
     const cardIdIndex = buildCardIdIndex({
       9001: ["CS2_032", "烈焰风暴", 7, "S", 0, 0, 0],
@@ -197,7 +252,7 @@ module.exports = async function () {
     assert.strictEqual(buildDiscoverSlots([...DISCOVER_CARDS, ...DISCOVER_CARDS], {}).length, 3);
   }
 
-  // 15I: 统一入口的路由与「张数对不上就不贴」
+  // 15J: 统一入口的路由与「张数对不上就不贴」
   {
     assert.strictEqual(buildStripData({}), null);
     assert.strictEqual(buildStripData({ kind: "mulligan", mulliganAdvice: { cards: [{}, {}] } }), null);
@@ -213,7 +268,7 @@ module.exports = async function () {
     assert.strictEqual(disc.slots.length, 3);
   }
 
-  // 15J: 数值格式化边界
+  // 15K: 数值格式化边界
   {
     assert.strictEqual(formatImpact(1.234), "+1.2%");
     assert.strictEqual(formatImpact(-1.25), "-1.3%");
@@ -227,6 +282,6 @@ module.exports = async function () {
   }
 
   console.log(
-    "  [PASS] 发现选牌解析（GENERIC+三选一+CountMax=1 / 块拆分续接 / 二选一与四选一不出条 / SendChoices 收尾）+ 贴牌条数据（起手徽章与参考优先级 / 发现费用与标签与星标 / 张数不匹配不贴）"
+    "  [PASS] 发现选牌解析（真实日志 GENERAL 块 / 非 GameState 行即时定稿 / 二选一抉择与对手块不出条 / 块拆分续接 / SendChoices 收尾）+ 贴牌条数据（起手徽章与参考优先级 / 发现费用与标签与星标 / 张数不匹配不贴）"
   );
 };

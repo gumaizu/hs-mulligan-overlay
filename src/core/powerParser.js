@@ -36,7 +36,7 @@ const RE_ENTITIES_CHOSEN = /^id=(\d+)\s+Player=(.+?)\s+EntitiesCount=(\d+)/;
 /**
  * 「发现」一次给几个选项（D25）。
  *
- * 只有三选一能对上固定槽位，其它数量（二选一 / 四选一）没有量过坐标，
+ * 只有三选一能对上固定槽位，其它数量（二选一抉择 / 四选一）没有量过坐标，
  * 宁可不出条也不要贴错位。
  */
 const DISCOVER_OPTION_COUNT = 3;
@@ -60,7 +60,7 @@ class PowerLogParser extends EventEmitter {
     this.isCoin = null;
     this.mulliganCards = [];
     this.mulliganChoiceId = null;
-    // 发现选牌（D25）：只在 GENERIC + 三选一 + CountMax=1 时填，其余场景留空。
+    // 发现选牌（D25）：只在 GENERAL + 三选一 + CountMax=1 时填，其余场景留空。
     this.discoverCards = [];
     this.discoverChoiceId = null;
     this.ignoredMode = false;
@@ -516,7 +516,12 @@ class PowerLogParser extends EventEmitter {
     if (!rawLine || typeof rawLine !== "string") return;
     const m = rawLine.match(RE_GAMESTATE);
     if (!m) {
-      // Strictly ignore PowerTaskList.* and non-GameState lines
+      // 非 GameState 行（PowerTaskList / PowerProcessor / ChoiceCardMgr…）意味着选牌块已经打完。
+      //
+      // 发现必须靠这一条收尾：块后面跟的全是非 GameState 行，而下一条 GameState 行要等玩家
+      // 点完才来——实测 00:19:37 的发现块之后，下一条 GameState 是 00:19:53 的 SendChoices，
+      // 隔了 16 秒。只认 GameState 行的话，条要等选完才闪一下，等于永远看不见。
+      if (this._pendingDiscover) this._finalizePendingDiscover();
       return;
     }
 
@@ -1001,9 +1006,10 @@ class PowerLogParser extends EventEmitter {
         return;
       }
 
-      // 发现选牌（D25）：只认 GENERIC + 必选 1 张。收尾时还要正好 3 个选项且都带 cardId，
-      // 所以「二选一」「选目标」这类同形态的单选不会误触发贴牌条。
-      if (choiceType === "GENERIC" && countMin === 1 && countMax === 1) {
+      // 发现选牌（D25）：只认 GENERAL + 必选 1 张。真实日志里 ChoiceType 只有 GENERAL 和
+      // MULLIGAN 两种取值（「GENERIC」这个名字不存在，实测 36 次 GENERAL、0 次 GENERIC）。
+      // 收尾时还要正好 3 个选项且都带 cardId，所以「二选一」抉择和对手选牌都不会误触发。
+      if (choiceType === "GENERAL" && countMin === 1 && countMax === 1) {
         this._pendingDiscover = { choiceId, cards: [], seenEntities: 0 };
         return;
       }
@@ -1185,9 +1191,9 @@ class PowerLogParser extends EventEmitter {
       this._exitMulligan("SendChoices");
       return;
     }
-    // 发现选牌：选完就会发一条 GENERIC 的 SendChoices，id 对得上才收（防串场）。
+    // 发现选牌：选完就会发一条 GENERAL 的 SendChoices，id 对得上才收（防串场）。
     if (
-      choiceType === "GENERIC" &&
+      choiceType === "GENERAL" &&
       this.discoverCards.length &&
       (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
     ) {

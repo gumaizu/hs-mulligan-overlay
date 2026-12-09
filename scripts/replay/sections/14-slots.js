@@ -19,6 +19,7 @@ module.exports = async function () {
     computeStripFrame,
     clampFrameToBounds,
     CARD_GAP,
+    FRAME_OVERHANG,
     MAX_STRIP_HEIGHT,
     MIN_STRIP_HEIGHT,
   } = require("../../../src/core/choiceSlots");
@@ -41,11 +42,13 @@ module.exports = async function () {
         `${layout.id} 槽位必须等间距，实际 ${gaps.map((x) => x.toFixed(4))}`
       );
     }
-    // 等间距之外还得是「牌不重叠、缝隙不夸张」：间距必须大于卡宽，但空档不超过卡宽一半。
+    // 等间距之外还得是「牌不重叠、也没散到离谱」：间距必须大于卡宽，但空档不超过一个卡宽。
+    // 先手 3 张实测空档 116px ≈ 半个卡宽多一点（炉石这一行是固定宽度铺开的），
+    // 卡死「半个卡宽」会误报。
     for (const g of gaps) {
       assert.ok(g > layout.cardWidth, `${layout.id} 槽位重叠了：间距 ${g.toFixed(4)} < 卡宽`);
       assert.ok(
-        g - layout.cardWidth < layout.cardWidth / 2,
+        g - layout.cardWidth < layout.cardWidth,
         `${layout.id} 牌间空隙过大：${(g - layout.cardWidth).toFixed(4)}`
       );
     }
@@ -91,18 +94,37 @@ module.exports = async function () {
     );
   });
 
+  // 先手 3 张：2026-12-10 真机截图实测（原来那套是按后手间距推导的，实测比它宽 33%）
+  const m3 = computeStripFrame({ gameRect: rect1080, layout: LAYOUTS.mulligan3 });
+  const expectM3 = [622.2, 964.7, 1303.4];
+  m3.slots.forEach((s, i) => {
+    assert.ok(
+      Math.abs(m3.x + s.center - expectM3[i]) <= 2,
+      `先手第 ${i + 1} 槽中心应为 ${expectM3[i]}，实际 ${m3.x + s.center}`
+    );
+  });
+
   // 卡宽也要对上：后手 223.7、发现 280（截图实测均值）
   assert.ok(Math.abs(m4.slots[0].width - 223.7) <= 2, `后手卡宽应约 224，实际 ${m4.slots[0].width}`);
   assert.ok(Math.abs(d3.slots[0].width - 280) <= 2, `发现卡宽应约 280，实际 ${d3.slots[0].width}`);
 
-  // 14D: 窗口矩形 = 首尾卡片外沿；底边贴卡顶上方 CARD_GAP
+  // 14D: 窗口矩形 = 首尾卡片外沿；底边 = 卡顶上方 CARD_GAP + FRAME_OVERHANG
   assert.strictEqual(m4.x, Math.round(0.3018 * 1920 - (0.1165 * 1920) / 2));
   assert.strictEqual(
     m4.width,
     Math.round(0.7012 * 1920 + (0.1165 * 1920) / 2) - m4.x
   );
-  assert.strictEqual(m4.bottom, Math.round(0.322 * 1080) - CARD_GAP, "底边应贴卡顶上方 6px");
-  assert.strictEqual(d3.bottom, Math.round(0.303 * 1080) - CARD_GAP);
+  assert.strictEqual(
+    m4.bottom,
+    Math.round(0.322 * 1080) - CARD_GAP - FRAME_OVERHANG,
+    "底边应让开卡顶 + 异形框探出的部分"
+  );
+  assert.strictEqual(d3.bottom, Math.round(0.303 * 1080) - CARD_GAP - FRAME_OVERHANG);
+  // 真机截图实测：中间那张传说牌的龙框最高点在 y=326，条压上去就是 13px 重叠。
+  assert.ok(
+    326 - m4.bottom >= 3,
+    `底边必须抬到龙框最高点之上，实际 bottom=${m4.bottom}`
+  );
   assert.ok(m4.maxHeight <= MAX_STRIP_HEIGHT && m4.maxHeight >= MIN_STRIP_HEIGHT);
   assert.ok(d3.maxHeight <= MAX_STRIP_HEIGHT && d3.maxHeight >= MIN_STRIP_HEIGHT);
   assert.ok(
@@ -156,6 +178,6 @@ module.exports = async function () {
   assert.strictEqual(bandEdges(LAYOUTS.mulligan4).left, 0.3018 - 0.1165 / 2);
 
   console.log(
-    "  [PASS] 三套槽位比例（等间距/居中/实测像素对齐）+ 窗口矩形（贴卡顶/高度上限）+ 分辨率无关 + 校准偏移 + 边界夹取"
+    "  [PASS] 三套槽位比例（等间距/居中/实测像素对齐）+ 窗口矩形（让开异形框/高度上限）+ 分辨率无关 + 校准偏移 + 边界夹取"
   );
 };

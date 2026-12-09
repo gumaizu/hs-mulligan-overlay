@@ -605,7 +605,12 @@ function setupParserEvents() {
 
   state.parser.on("mulligan:start", () => {
     recomputeMulliganAdvice();
-    if (state.configStore.get("autoExpand") && state.windowManager) {
+    // 贴牌条已经把「留/换 + 增益」摆到每张牌正上方了，主面板就别再自动展开——
+    // 同一份数据在顶部和卡牌上方各说一遍，还会挡住选牌区（D24）。
+    // 贴不出来的情况（没选卡组 / 功能关掉）仍然展开，否则玩家什么都看不到。
+    const stripWillShow =
+      state.configStore.get("slotStripEnabled") && Boolean(resolveSlotStripData());
+    if (state.configStore.get("autoExpand") && !stripWillShow && state.windowManager) {
       state.windowManager.setMode("expanded", { inactive: true });
     }
     if (state.configStore.get("trackerEnabled") && state.windowManager) {
@@ -1324,7 +1329,7 @@ async function runSmokeTest() {
     const hasBridge = await win.webContents.executeJavaScript("typeof window.hsOverlay === 'object'");
     if (!hasBridge) throw new Error("Preload bridge window.hsOverlay missing");
 
-    // 3. Feed sample_coin_mulligan.log up to MULLIGAN and verify auto-expand + 4 rendered cards
+    // 3. Feed sample_coin_mulligan.log up to MULLIGAN：贴牌条顶上去了，主面板保持收起（D24）
     const fixturePath = path.join(__dirname, "../../scripts/fixtures/sample_coin_mulligan.log");
     const lines = fs.readFileSync(fixturePath, "utf8").split(/\r?\n/);
     const sendIdx = lines.findIndex((l) => l.includes("SendChoices"));
@@ -1335,9 +1340,34 @@ async function runSmokeTest() {
     }
     state.parser.flush();
 
-    if (state.windowManager.getMode() !== "expanded") {
-      throw new Error(`Expected window mode 'expanded' during MULLIGAN, got '${state.windowManager.getMode()}'`);
+    // 贴牌条能把结论贴到卡牌上方时，主面板不再自动展开（同一份数据不重复摆两遍）
+    if (state.windowManager.getMode() !== "mini") {
+      throw new Error(
+        `贴牌条可见时主面板不应自动展开，实际 '${state.windowManager.getMode()}'`
+      );
     }
+    const mulliganStripWin = state.windowManager.slotStripWin;
+    if (!mulliganStripWin || !mulliganStripWin.isVisible()) {
+      throw new Error("起手贴牌条未显示");
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    const mulliganStripDom = await mulliganStripWin.webContents.executeJavaScript(`(() => {
+      const slots = Array.from(document.querySelectorAll('#strip .slot'));
+      return {
+        count: slots.length,
+        text: slots.map(s => s.textContent.trim()),
+      };
+    })()`);
+    if (
+      mulliganStripDom.count !== 4 ||
+      !mulliganStripDom.text.every((t) => t.length > 0) ||
+      !/留|换|酌情/.test(mulliganStripDom.text[0])
+    ) {
+      throw new Error(`起手贴牌条 DOM mismatch: ${JSON.stringify(mulliganStripDom)}`);
+    }
+
+    // 面板的卡片列表仍要正常渲染，这里手动展开（自动展开已被贴牌条取代）
+    state.windowManager.setMode("expanded", { inactive: true });
 
     // Allow renderer microtask/DOM update
     await new Promise((r) => setTimeout(r, 250));
@@ -1522,7 +1552,7 @@ async function runSmokeTest() {
       await new Promise((resolve) => stripWin.webContents.once("did-finish-load", resolve));
     }
     const discoverSmokeLines = [
-      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() - id=9 Player=PlayerOne#1234 TaskList= ChoiceType=GENERIC CountMin=1 CountMax=1",
+      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() - id=9 Player=PlayerOne#1234 TaskList= ChoiceType=GENERAL CountMin=1 CountMax=1",
       "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() - Source=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=68 zone=SETASIDE zonePos=0 cardId= player=1]",
       "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=烈焰风暴 id=801 zone=SETASIDE zonePos=1 cardId=CS2_032 player=1]",
       "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=火球术 id=802 zone=SETASIDE zonePos=2 cardId=CS2_029 player=1]",
@@ -1566,7 +1596,7 @@ async function runSmokeTest() {
       );
     }
     // 选完就收起，不能留在屏幕上
-    state.parser.feedLine("D 11:48:05.0000000 GameState.SendChoices() - id=9 ChoiceType=GENERIC");
+    state.parser.feedLine("D 11:48:05.0000000 GameState.SendChoices() - id=9 ChoiceType=GENERAL");
     await new Promise((r) => setTimeout(r, 150));
     if (stripWin.isVisible()) {
       throw new Error("Slot strip should be hidden after discover ends");
@@ -1793,7 +1823,7 @@ async function runSmokeTest() {
     }
 
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN expanded (${domCheck.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Slot strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (${domCheck.cardCount} cards in panel) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {

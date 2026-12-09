@@ -1,46 +1,27 @@
 "use strict";
 
-const { SITE_ORIGIN, isCoinCardId } = require("./constants");
+// 记牌器核心：把 parser 的输入整理成左右两侧窗口要的快照。
+//
+// 2026-12-10 纯结构重构（行为零变化），按职责拆出三块：
+//   · entityScan.js      实体单遍扫描归类（三个计数 + 四张索引表 + 奥秘两组）
+//   · cardRowBuilder.js  三类卡牌行（我方牌库 / 对手已出 / 对手手牌槽位）
+//   · cardMeta.js        卡牌元信息查询与排序（formatProbPct 也在这里，本文件再导出）
+// 本文件只留：牌组码解码、玩家 ID 推断、手牌趋势采样、预测/奥秘接线与快照组装。
+
+const { SITE_ORIGIN } = require("./constants");
 const { decodeDeckstring } = require("./deckDetector");
 const { buildWaitingPrediction, predictOpponent, isKeyThreatCard } = require("./opponentPredictor");
 const { collectSecrets, applySecretCandidates } = require("./secretAdvisor");
-
-const NON_CARD_TYPES = new Set(["GAME", "PLAYER", "HERO_POWER", "ENCHANTMENT"]);
+const { scanEntities } = require("./entityScan");
+const {
+  buildPlayerCards,
+  buildOpponentPlayedCards,
+  buildOpponentHand,
+} = require("./cardRowBuilder");
+const { formatProbPct, lookupCardMeta, compareCardsByCost } = require("./cardMeta");
 
 /** 手牌趋势只保留最近几个回合，再多会把 256px 那一行撑换行。 */
 const HAND_SERIES_LIMIT = 5;
-
-/** 概率取整成整数百分比；不足 1% 时给「<1」，0 则完全不显示。 */
-function formatProbPct(prob) {
-  const v = Number(prob) || 0;
-  if (v <= 0) return "";
-  if (v < 1) return "<1";
-  return String(Math.round(v));
-}
-
-function lookupCardMeta(cardId, cardIdIndex, fallbackName = "") {
-  const id = String(cardId || "");
-  const meta =
-    id && cardIdIndex && typeof cardIdIndex.get === "function"
-      ? cardIdIndex.get(id) || null
-      : null;
-
-  const rawCost = meta && meta.cost != null ? meta.cost : "-";
-  const numericCost = rawCost === "-" ? 999 : Number(rawCost);
-
-  return {
-    cardId: id,
-    name: (meta && meta.name) || fallbackName || id || "未知卡牌",
-    cost: rawCost,
-    numericCost: Number.isFinite(numericCost) ? numericCost : 999,
-  };
-}
-
-function compareCardsByCost(a, b) {
-  if (a.numericCost !== b.numericCost) return a.numericCost - b.numericCost;
-  if (Boolean(a.isCreated) !== Boolean(b.isCreated)) return a.isCreated ? 1 : -1;
-  return String(a.name || "").localeCompare(String(b.name || ""), "zh-Hans-CN");
-}
 
 class TrackerEngine {
   constructor(options = {}) {
@@ -172,212 +153,40 @@ class TrackerEngine {
     const localHeroId = localPlayer ? localPlayer.heroEntityId : null;
     const oppHeroId = oppPlayer ? oppPlayer.heroEntityId : null;
 
-    let playerDeckCount = 0;
-    let playerHandCount = 0;
-    let oppDeckCount = 0;
+    // 实体归类（三个计数 + 索引表）全在 entityScan，这里只取结果。
+    const scan = scanEntities({
+      entities: parserState.entities,
+      localId,
+      oppId,
+      localHeroId,
+      oppHeroId,
+      hasInitialDeck: this.hasInitialDeck,
+    });
+    const { playerDeckCount, playerHandCount, oppDeckCount } = scan;
 
-    const outOfDeckOriginal = new Map(); // cardId -> count left DECK
-    const createdInDeck = new Map(); // cardId -> count currently in DECK
-    const seenLocalCards = new Map(); // degraded mode: cardId -> { totalSeen, inDeck, isCreated }
-    const oppRevealedMap = new Map(); // key -> { cardId, count, isCreated, fallbackName }
-    const oppHandEntities = [];
-    // 「已消耗」= 离开牌库且不在手牌（打出 / 死亡 / 弃掉）；「明牌在手」= 身份已知的手牌。
-    // 两者都算匹配证据，但显示时必须分开：明牌在手不是「已出」，扣错会让那行直接消失。
-    const oppConsumedMap = new Map(); // cardId -> count（非衍生）
-    const oppKnownHandMap = new Map(); // cardId -> count（非衍生）
-    // 对手奥秘（D17/D19）：挂着的不猜身份；触发过的身份已知，但要和「已出牌」隔离——
-    // 生成型奥秘不在对手构筑里，混进 revealedMap 会白扣一次牌库。
-    const oppActiveSecrets = [];
-    const oppTriggeredSecrets = [];
+    const playerCards = buildPlayerCards({
+      hasInitialDeck: this.hasInitialDeck,
+      initialDeckCounts: this.initialDeckCounts,
+      playerDeckCount,
+      outOfDeckOriginal: scan.outOfDeckOriginal,
+      createdInDeck: scan.createdInDeck,
+      seenLocalCards: scan.seenLocalCards,
+      cardIdIndex,
+      origin: this.origin,
+      isKeyCard: (meta) => this._isFocusCard(meta),
+    });
 
-    for (const e of parserState.entities.values()) {
-      if (!e || NON_CARD_TYPES.has(e.cardType)) continue;
-      if (e.id === localHeroId || e.id === oppHeroId) continue;
-
-      const isCoin = Boolean(e.isCoinCard || isCoinCardId(e.cardId));
-
-      // 对手的奥秘：任务/支线也占 SECRET 区，所以只能靠 isSecret 判别（D20）。
-      // 挂着的和触发过的都不进 revealedMap：前者身份未知，后者多是生成牌。
-      if (e.controller === oppId && e.isSecret) {
-        if (e.secretRevealed) oppTriggeredSecrets.push(e);
-        else if (e.zone === "SECRET") oppActiveSecrets.push(e);
-        continue;
-      }
-
-      // Current zone counts by current controller
-      if (e.controller === localId) {
-        if (e.zone === "DECK") playerDeckCount += 1;
-        else if (e.zone === "HAND") playerHandCount += 1;
-      } else if (e.controller === oppId) {
-        if (e.zone === "DECK") oppDeckCount += 1;
-        else if (e.zone === "HAND") oppHandEntities.push(e);
-      }
-
-      // Friendly deck tracking
-      const ownerLocal = e.initialController === localId || (e.initialController === null && e.controller === localId);
-      if (ownerLocal && !isCoin && e.cardId) {
-        if (this.hasInitialDeck) {
-          if (!e.isCreated && e.zone !== "DECK") {
-            outOfDeckOriginal.set(e.cardId, (outOfDeckOriginal.get(e.cardId) || 0) + 1);
-          } else if (e.isCreated && e.zone === "DECK" && e.controller === localId) {
-            createdInDeck.set(e.cardId, (createdInDeck.get(e.cardId) || 0) + 1);
-          }
-        } else {
-          // Degraded mode without Decks.log: track seen cards
-          const cur = seenLocalCards.get(e.cardId) || {
-            cardId: e.cardId,
-            totalSeen: 0,
-            inDeck: 0,
-            isCreated: true,
-            fallbackName: e.entityName || "",
-          };
-          cur.totalSeen += 1;
-          if (e.zone === "DECK") cur.inDeck += 1;
-          if (!e.isCreated) cur.isCreated = false;
-          if (!cur.fallbackName && e.entityName) cur.fallbackName = e.entityName;
-          seenLocalCards.set(e.cardId, cur);
-        }
-      }
-
-      // Opponent revealed cards (exclude DECK, COIN, starting hero, enchantments, hidden cards)
-      const ownerOpp = e.initialController === oppId || (e.controller === oppId && e.isCreated);
-      if (ownerOpp && !isCoin && e.cardId && e.zone !== "DECK") {
-        const key = `${e.cardId}::${e.isCreated ? "1" : "0"}`;
-        const cur = oppRevealedMap.get(key) || {
-          cardId: e.cardId,
-          count: 0,
-          inHand: 0,
-          isCreated: Boolean(e.isCreated),
-          fallbackName: e.entityName || "",
-        };
-        cur.count += 1;
-        // 明牌在手只算「证据」，不算「已出」——否则底部列表会把还没打的牌列成打过的。
-        if (e.zone === "HAND") cur.inHand += 1;
-        if (!cur.fallbackName && e.entityName) cur.fallbackName = e.entityName;
-        oppRevealedMap.set(key, cur);
-
-        if (!e.isCreated) {
-          const zoneMap = e.zone === "HAND" ? oppKnownHandMap : oppConsumedMap;
-          zoneMap.set(e.cardId, (zoneMap.get(e.cardId) || 0) + 1);
-        }
-      }
-    }
-
-    // Build player card rows
-    const playerCards = [];
-    if (this.hasInitialDeck) {
-      for (const [cardId, initCount] of this.initialDeckCounts.entries()) {
-        const used = outOfDeckOriginal.get(cardId) || 0;
-        const remaining = Math.max(0, initCount - used);
-        const meta = lookupCardMeta(cardId, cardIdIndex);
-        playerCards.push({
-          cardId,
-          name: meta.name,
-          cost: meta.cost,
-          numericCost: meta.numericCost,
-          remaining,
-          initial: initCount,
-          isCreated: false,
-          drawProb:
-            playerDeckCount > 0 && remaining > 0
-              ? Number((Math.min(1, remaining / playerDeckCount) * 100).toFixed(1))
-              : 0,
-          artUrl: `${this.origin}/card-art/${encodeURIComponent(cardId)}.jpg`,
-        });
-      }
-
-      for (const [cardId, cnt] of createdInDeck.entries()) {
-        const meta = lookupCardMeta(cardId, cardIdIndex);
-        playerCards.push({
-          cardId,
-          name: meta.name,
-          cost: meta.cost,
-          numericCost: meta.numericCost,
-          remaining: cnt,
-          initial: 0,
-          isCreated: true,
-          drawProb:
-            playerDeckCount > 0 && cnt > 0
-              ? Number((Math.min(1, cnt / playerDeckCount) * 100).toFixed(1))
-              : 0,
-          artUrl: `${this.origin}/card-art/${encodeURIComponent(cardId)}.jpg`,
-        });
-      }
-    } else {
-      for (const item of seenLocalCards.values()) {
-        const meta = lookupCardMeta(item.cardId, cardIdIndex, item.fallbackName);
-        playerCards.push({
-          cardId: item.cardId,
-          name: meta.name,
-          cost: meta.cost,
-          numericCost: meta.numericCost,
-          remaining: item.inDeck > 0 ? item.inDeck : item.totalSeen,
-          initial: item.totalSeen,
-          seenModeCount: item.totalSeen,
-          inDeckCount: item.inDeck,
-          isCreated: item.isCreated,
-          drawProb:
-            playerDeckCount > 0 && item.inDeck > 0
-              ? Number((Math.min(1, item.inDeck / playerDeckCount) * 100).toFixed(1))
-              : 0,
-          artUrl: `${this.origin}/card-art/${encodeURIComponent(item.cardId)}.jpg`,
-        });
-      }
-    }
-    // 关键牌标记与概率文本（D12/D13）：只在这一处算，三种模式（完整牌库/洗入/已见牌）共用。
-    // 非关键牌不给概率文本——渲染层少一个分支，数据也少一份噪音。
-    for (const card of playerCards) {
-      card.isKey = this._isFocusCard({ cardId: card.cardId, name: card.name });
-      card.probPct = card.isKey ? formatProbPct(card.drawProb) : "";
-    }
-    playerCards.sort(compareCardsByCost);
-
-    // Build opponent revealed cards
-    const oppPlayedCards = []; // 已出（底部列表 + 折叠条计数）：明牌在手不计入
-    const oppRevealedCards = []; // 全部已露面（含明牌在手）：只作原型匹配证据
-    for (const item of oppRevealedMap.values()) {
-      const meta = lookupCardMeta(item.cardId, cardIdIndex, item.fallbackName);
-      oppRevealedCards.push({
-        cardId: item.cardId,
-        count: item.count,
-        isCreated: item.isCreated,
+    // 已出（底部列表 + 折叠条计数）：明牌在手不计入；revealedCards 另作原型匹配证据。
+    const { playedCards: oppPlayedCards, revealedCards: oppRevealedCards } =
+      buildOpponentPlayedCards({
+        oppRevealedMap: scan.oppRevealedMap,
+        cardIdIndex,
+        origin: this.origin,
       });
-      const shown = item.count - item.inHand;
-      if (shown <= 0) continue;
-      oppPlayedCards.push({
-        cardId: item.cardId,
-        name: meta.name,
-        cost: meta.cost,
-        numericCost: meta.numericCost,
-        count: shown,
-        isCreated: item.isCreated,
-        artUrl: `${this.origin}/card-art/${encodeURIComponent(item.cardId)}.jpg`,
-      });
-    }
-    oppPlayedCards.sort(compareCardsByCost);
 
-    // Build opponent current hand left-to-right
-    oppHandEntities.sort((a, b) => (a.zonePos || 0) - (b.zonePos || 0) || a.id - b.id);
-    const oppHand = oppHandEntities.map((e, idx) => {
-      const isCoin = Boolean(e.isCoinCard || isCoinCardId(e.cardId));
-      const isCreated = !isCoin && Boolean(e.isCreated);
-      const turnNum = e.drawnTurn || 0;
-      const turnLabel = e.drawnInMulligan || turnNum <= 0 ? "起手" : `T${turnNum}`;
-      const knownMeta =
-        e.cardId && !isCoin ? lookupCardMeta(e.cardId, cardIdIndex, e.entityName) : null;
-
-      return {
-        slot: idx + 1,
-        entityId: e.id,
-        zonePos: e.zonePos || idx + 1,
-        turnNum,
-        turnLabel,
-        badge: isCoin ? "币" : turnLabel,
-        isCoin,
-        isCreated,
-        cardId: isCoin ? e.cardId || "GAME_005" : e.cardId || "",
-        name: isCoin ? "幸运币" : knownMeta ? knownMeta.name : "",
-      };
+    const oppHand = buildOpponentHand({
+      oppHandEntities: scan.oppHandEntities,
+      cardIdIndex,
     });
 
     // 手牌趋势（D14）：只在「对手回合结束、切回我方」那一刻采一次。
@@ -404,8 +213,8 @@ class TrackerEngine {
 
     // 奥秘的整理与「扣不扣」判断都在 secretAdvisor / 预测器里，这里只传实体。
     const secrets = collectSecrets({
-      activeSecrets: oppActiveSecrets,
-      triggeredSecrets: oppTriggeredSecrets,
+      activeSecrets: scan.oppActiveSecrets,
+      triggeredSecrets: scan.oppTriggeredSecrets,
       metaOf: (cardId) => lookupCardMeta(cardId, cardIdIndex),
       fallbackClassZh: parserState.opponentClassZh || "",
     });
@@ -417,8 +226,8 @@ class TrackerEngine {
       cardIdIndex,
       dbfIdIndex,
       origin: this.origin,
-      oppConsumedMap,
-      oppKnownHandMap,
+      oppConsumedMap: scan.oppConsumedMap,
+      oppKnownHandMap: scan.oppKnownHandMap,
       discardCount: Number(parserState.oppDiscardCount || 0),
       locked: this.lockedArchetype,
       triggeredSecretCounts: secrets.counts,
@@ -454,11 +263,11 @@ class TrackerEngine {
 
     // 未露面池 = 身份未知的手牌 + 牌库。它含所有牌（不只威胁牌），所以会大于威胁区行数之和。
     let unknownHandCount = 0;
-    for (const e of oppHandEntities) {
+    for (const e of scan.oppHandEntities) {
       if (!e.cardId && !e.isCoinCard) unknownHandCount += 1;
     }
-    const knownHandCount = oppKnownHandMap.size
-      ? Array.from(oppKnownHandMap.values()).reduce((a, b) => a + b, 0)
+    const knownHandCount = scan.oppKnownHandMap.size
+      ? Array.from(scan.oppKnownHandMap.values()).reduce((a, b) => a + b, 0)
       : 0;
 
     return {

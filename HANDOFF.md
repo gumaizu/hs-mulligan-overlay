@@ -6,11 +6,20 @@
 - 数据：`dataClient` 线上 `hs-mulligan.pages.dev` + 兄弟仓库本地 payload，双源选新。
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor` → `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
+- **两个大文件的模块归属（2026-12-10 拆分，纯结构）**：`powerParser` 只剩行管线/实体表/块解析，选牌状态机在 `choiceParser.js`、tag 落库在 `tagApplier.js`、阶段与结算在 `gameLifecycle.js`、对外投影在 `parserViews.js`（方法装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息分别在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..15`。新用例写进对应分节，共用工具放 `helpers.js`，跨节状态走 `ctx`（`Object.assign`），不引入全局变量。
 - 历史细节查 `docs/decisions-tracker.md`（D17–D25 正文 + D1–D16 红线速查）与 `docs/decisions-tracker-archive.md`（D1–D16 全文）、`git log`；本文只留**还在影响代码的东西**。
 
 ## 1. 近期核心改动
+
+**体积债清理：`powerParser` / `trackerEngine` 拆模块（2026-12-10，纯结构、行为零变化）**
+
+- `powerParser` 41,550 → 16,060 字节，已从 `check-file-size.mjs` 的 `LEGACY_OVERSIZE` 摘除。拆出 `choiceParser`（选牌状态机）/ `tagApplier`（tag 落库）/ `gameLifecycle`（阶段与结算）/ `parserViews`（对外投影）。
+- 装配方式：`installMethods()` 用 `defineProperty` 把方法装回原型，**`this` 仍是解析器实例、函数体逐字保留**；同名方法已存在直接抛错。所以 `_handleTagChange` 只剩三路分发，具体分支在各自模块里。
+- `trackerEngine` 19,789 → 11,841 字节，拆出 `entityScan`（实体归类）/ `cardRowBuilder`（三类卡牌行）/ `cardMeta`（元信息与排序）。`formatProbPct` 仍从 `trackerEngine` 导出，`helpers.js` 与 05 节断言未动。
+- **等价自证**：9 个夹具逐行喂入 664 帧，`getState` / `getTrackerInput` / `getBoardState` / 完整牌库与降级两种快照 / 全部事件的哈希，与拆分前逐帧一致。
+- 坑：`cardRowBuilder` 一次遍历产出 `playedCards`（已出，扣掉明牌在手）与 `revealedCards`（全部已露面，只喂预测器）两个口径，**别合并**——合并会让原型匹配少算明牌在手。
 
 **贴牌条：起手/发现的数据贴到卡牌正上方（2026-12-10，D24–D25）**
 
@@ -52,13 +61,13 @@
 ## 2. 真实未闭环待办
 
 - **贴牌条真机目视**：条会不会压到「起始手牌 / 进行选择」横幅、`slotStripOffset` 需要多少补偿，还要一局真机确认（三套槽位比例已于 2026-12-10 全部按真机截图量过，起手 4 张 / 先手 3 张 / 发现 3 张都对齐）。发现选牌的解析已用真机脱敏日志做夹具（15 节），但**还没在真机上目视过条本身**。
-- **`powerParser` 已 40KB**（远超 20KB 钩子，靠 `LEGACY_OVERSIZE` 豁免）：下次再动它就该把 `DebugPrintEntityChoices` 整块（起手 + 发现共用的 `Entities[i]=` 解析与状态机）拆成 `choiceParser.js`。
 - **奥秘候选区真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 那行会不会截断、三行同现时右窗高度是否可接受，需要一局真带奥秘的对局（92px 明牌截断 / 行内 `%` / 趋势 `3→4→5` 已于 2026-12-10 真机确认）。
 - **偏差模型 v3 的验收标准**：原「攒 5~10 局看留手胜率有无区分度」不可证伪（1/3 留手密度下 10 局只有 3 个留手局）。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类**（候选：该解没解 / 该铺没铺）；留手胜率只在两侧各 ≥5 局后才出数字。
 - **C 档（威胁提示）仍押后**，等上面的样本观测有结论再评估要不要做——现在做等于把判断提前，没有证据支撑。
 - **`boardRefresh` 被动观测**：`deviation-log.jsonl` 每条记录多这个字段，`null` = 不是在自己回合结束，`{used,manaFrom,manaTo,changed}` = 确实用了最终盘面。攒几局看 `changed: true` 出现几次，就知道那个 bug 本来会误伤多少回，**不要为了验它专门凑局面**。
 - 5 秒本地数据轮询 + 状态栏「本地 xx-xx」未真机验证。
 - 3 局全输 + 0 偏差说明这四类判据解释不了输法（抓不到曲线、节奏、留牌）。**这是设计边界，不是 bug，别再去「修」它。**
+- **体积债已清（2026-12-10）**：`powerParser` 16.1KB、`trackerEngine` 11.8KB，新增 7 个模块均 <6KB；豁免名单只剩 `main.js` / `app.js` / `tacticalEngine.js` / `deviationTracker.js` / `styles.css`。
 
 ## 3. 关键坑点 / 红线
 
@@ -115,3 +124,4 @@
 | J | 奥秘辅助：候选集 + 触发隔离 + 修两个隐藏 Bug | D17–D23 |
 | K | `logLocator` 补 Battle.net 默认装法 | D22 |
 | L | 贴牌条：起手/发现按槽位贴到卡牌正上方（含从零补发现解析）。真机后修三处：`GENERAL` 枚举 + 非 GameState 行定稿、起手不自动展开、先手 3 张实测 + `FRAME_OVERHANG` 避龙框 | D24–D25 |
+| M | 体积债清理：`powerParser` / `trackerEngine` 拆成 7 个模块（原型装配 + 664 帧等价自证），`powerParser` 摘除豁免 | — |

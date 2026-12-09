@@ -1,7 +1,7 @@
 "use strict";
 
 const H = require("../helpers");
-const { FIXTURES_DIR, OFFLINE_DBF_MAP, PowerLogParser, TrackerEngine, assert, buildCardIdIndex, buildDbfIdIndex, encodeSyntheticDeck, formatProbPct, fs, path } = H;
+const { FIXTURES_DIR, OFFLINE_DBF_MAP, PowerLogParser, TrackerEngine, assert, buildCardIdIndex, buildDbfIdIndex, encodeSyntheticDeck, formatProbPct, fs, path, runParserFixture } = H;
 
 module.exports = async function (ctx) {
   const { offlineCardIdx } = ctx;
@@ -294,7 +294,9 @@ module.exports = async function (ctx) {
   const secretEngine = new TrackerEngine();
   secretEngine.setInitialDeckFromCode(focusDeckCode, { dbfIdIndex: focusDbfIdx });
   setOppHand(0);
-  addFocusEntity("CS2_032", 2, "SECRET");
+  // D20 起：SECRET 区域不再等于「是奥秘」——任务/支线也占这个区域，
+  // 只有 tag=SECRET value=1 才是真奥秘。
+  addFocusEntity("CS2_032", 2, "SECRET", { isSecret: true });
   const secretSnap = secretEngine.buildSnapshot({
     parserState: focusState,
     cardIdIndex: focusCardIdx,
@@ -321,6 +323,44 @@ module.exports = async function (ctx) {
     "我方牌库列表不受 SECRET 区域影响"
   );
 
-  console.log("  [PASS] 初始牌库扣减 + 换牌洗回恢复 + 衍生牌洗入 + 对手出牌与手牌回合标记(Math.ceil(turn/2)) + 降级模式 + 关键牌概率 + 手牌趋势 + 奥秘屏蔽");
+  // S1: 真奥秘与任务牌的唯一判别是 tag=SECRET（D20）
+  // 夹具里 80=任务牌(END_011, SECRET=0)、90/91=对手真奥秘、92=我方奥秘；
+  // 90 在本局触发（SHOW_ENTITY 揭名 + GRAVEYARD），91 一直挂着。
+  const secRes = runParserFixture("sample_secret_game.log");
+  const secState = secRes.parser.getTrackerInput();
+  const secEnt = (id) => secState.entities.get(id);
+  assert.strictEqual(secEnt(90).isSecret, true, "tag=SECRET value=1 应标记为奥秘");
+  assert.strictEqual(secEnt(80).isSecret, false, "任务牌 tag=SECRET value=0，不得被当成奥秘");
+  assert.strictEqual(secEnt(90).lastKnownCost, 3, "应记录 TAG_LAST_KNOWN_COST_IN_HAND");
+  assert.strictEqual(secEnt(90).cardId, "CORE_LOOT_101", "触发时 SHOW_ENTITY 应吐出真实 cardId");
+  assert.strictEqual(secEnt(90).secretRevealed, true, "触发后应标记已揭示");
+  assert.strictEqual(secEnt(91).secretRevealed, false, "没触发的奥秘不得被标记为已揭示");
+
+  // S2: 引擎侧只数真奥秘（任务牌占同一区域但不是奥秘）
+  const secEngine = new TrackerEngine();
+  const secSnap = secEngine.buildSnapshot({ parserState: secState });
+  assert.strictEqual(
+    secSnap.opponent.secretCount,
+    1,
+    "触发后只剩 1 个挂着；任务牌不得被算成奥秘（旧逻辑会数成 3）"
+  );
+  assert.strictEqual(secSnap.opponent.secrets.active[0].entityId, 91);
+  assert.strictEqual(
+    secSnap.opponent.secrets.active[0].classZh,
+    "猎人",
+    "双职业时用实体自己的 CLASS，不是对手主职业"
+  );
+  assert.strictEqual(secSnap.opponent.secrets.active[0].cost, 2);
+  assert.strictEqual(secSnap.opponent.secrets.triggeredCount, 1);
+  assert.strictEqual(secSnap.opponent.secrets.triggered[0].cardId, "CORE_LOOT_101");
+
+  // S3: 触发过的奥秘不得混进「已出」——生成型奥秘不在对手构筑里，扣了就是白扣
+  assert.strictEqual(
+    secSnap.opponent.playedCards.some((c) => c.cardId === "CORE_LOOT_101"),
+    false,
+    "触发过的奥秘不得进「已出」（本局没有原型匹配，无法判定它属于构筑）"
+  );
+
+  console.log("  [PASS] 初始牌库扣减 + 换牌洗回恢复 + 衍生牌洗入 + 对手出牌与手牌回合标记(Math.ceil(turn/2)) + 降级模式 + 关键牌概率 + 手牌趋势 + 奥秘识别(真奥秘/任务牌) + 触发隔离");
 
 };

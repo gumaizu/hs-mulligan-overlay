@@ -3,6 +3,7 @@
 const { SITE_ORIGIN, isCoinCardId } = require("./constants");
 const { decodeDeckstring } = require("./deckDetector");
 const { buildWaitingPrediction, predictOpponent, isKeyThreatCard } = require("./opponentPredictor");
+const { collectSecrets } = require("./secretAdvisor");
 
 const NON_CARD_TYPES = new Set(["GAME", "PLAYER", "HERO_POWER", "ENCHANTMENT"]);
 
@@ -156,6 +157,7 @@ class TrackerEngine {
           knownHandCount: 0,
           unknownHandCount: 0,
           secretCount: 0,
+          secrets: { active: [], triggered: [], triggeredCount: 0 },
           handSeries: [],
           unseenPool: { total: 0, hand: 0, deck: 0 },
         },
@@ -183,7 +185,10 @@ class TrackerEngine {
     // 两者都算匹配证据，但显示时必须分开：明牌在手不是「已出」，扣错会让那行直接消失。
     const oppConsumedMap = new Map(); // cardId -> count（非衍生）
     const oppKnownHandMap = new Map(); // cardId -> count（非衍生）
-    let oppSecretCount = 0; // 对手挂着的奥秘数量（只计数，不猜身份，见 D15）
+    // 对手奥秘（D17/D19）：挂着的不猜身份；触发过的身份已知，但要和「已出牌」隔离——
+    // 生成型奥秘不在对手构筑里，混进 revealedMap 会白扣一次牌库。
+    const oppActiveSecrets = [];
+    const oppTriggeredSecrets = [];
 
     for (const e of parserState.entities.values()) {
       if (!e || NON_CARD_TYPES.has(e.cardType)) continue;
@@ -191,9 +196,11 @@ class TrackerEngine {
 
       const isCoin = Boolean(e.isCoinCard || isCoinCardId(e.cardId));
 
-      // 对手的奥秘：身份对玩家是隐藏的，既不能当「已出」，也不能当匹配证据。
-      if (e.controller === oppId && e.zone === "SECRET") {
-        oppSecretCount += 1;
+      // 对手的奥秘：任务/支线也占 SECRET 区，所以只能靠 isSecret 判别（D20）。
+      // 挂着的和触发过的都不进 revealedMap：前者身份未知，后者多是生成牌。
+      if (e.controller === oppId && e.isSecret) {
+        if (e.secretRevealed) oppTriggeredSecrets.push(e);
+        else if (e.zone === "SECRET") oppActiveSecrets.push(e);
         continue;
       }
 
@@ -395,6 +402,14 @@ class TrackerEngine {
     const draw2Prob =
       playerDeckCount > 0 ? Number((Math.min(1, 2 / playerDeckCount) * 100).toFixed(1)) : 0;
 
+    // 奥秘的整理与「扣不扣」判断都在 secretAdvisor / 预测器里，这里只传实体。
+    const secrets = collectSecrets({
+      activeSecrets: oppActiveSecrets,
+      triggeredSecrets: oppTriggeredSecrets,
+      metaOf: (cardId) => lookupCardMeta(cardId, cardIdIndex),
+      fallbackClassZh: parserState.opponentClassZh || "",
+    });
+
     const prediction = predictOpponent({
       oppClassZh: parserState.opponentClassZh,
       oppPlayedCards: oppRevealedCards,
@@ -406,9 +421,29 @@ class TrackerEngine {
       oppKnownHandMap,
       discardCount: Number(parserState.oppDiscardCount || 0),
       locked: this.lockedArchetype,
+      triggeredSecretCounts: secrets.counts,
     });
     // 锁定状态由预测器判定（换不换原型是同一处规矩），这里只负责持久化。
     this.lockedArchetype = prediction.lockNext || null;
+
+    // 命中构筑的触发奥秘并进「已出」（带 fromSecret 角标）：保证底部计数与威胁区扣减
+    // 说的是同一件事。不并进去的话，威胁区少一行、底部计数却没变。
+    for (const item of prediction.triggeredInDeck || []) {
+      const meta = lookupCardMeta(item.cardId, cardIdIndex);
+      oppPlayedCards.push({
+        cardId: item.cardId,
+        name: meta.name,
+        cost: meta.cost,
+        numericCost: meta.numericCost,
+        count: item.count,
+        isCreated: false,
+        fromSecret: true,
+        artUrl: `${this.origin}/card-art/${encodeURIComponent(item.cardId)}.jpg`,
+      });
+    }
+    if (prediction.triggeredInDeck && prediction.triggeredInDeck.length > 0) {
+      oppPlayedCards.sort(compareCardsByCost);
+    }
 
     // 未露面池 = 身份未知的手牌 + 牌库。它含所有牌（不只威胁牌），所以会大于威胁区行数之和。
     let unknownHandCount = 0;
@@ -445,7 +480,8 @@ class TrackerEngine {
         discardCount: Number(parserState.oppDiscardCount || 0),
         knownHandCount,
         unknownHandCount,
-        secretCount: oppSecretCount,
+        secretCount: secrets.active.length,
+        secrets,
         handSeries: this._handSeries.map((s) => ({ ...s })),
         unseenPool: {
           total: unknownHandCount + oppDeckCount,

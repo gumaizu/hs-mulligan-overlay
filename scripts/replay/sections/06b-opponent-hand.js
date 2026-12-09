@@ -224,6 +224,72 @@ module.exports = async function (ctx) {
   assert.strictEqual(poolBlizzard2.left, 1, "衍生牌不在 30 张构筑里，不能参与扣减");
   assert.strictEqual(poolSnap2.opponent.knownHandCount, 1, "衍生牌不算构筑内的明牌");
 
-  console.log("  [PASS] 对手形态预测 + 衍生牌排除 + 同原型次选去重 + 防解牌剩余递减/归零沉底 + 三态(在手/未露面/已出) + 上限降级 + 原型锁定 + 未露面池 + TrackerEngine 集成");
+  // S4/S5: 触发过的奥秘按「是否在这套构筑里」决定扣不扣（D19）
+  // 生成型奥秘不在 30 张构筑里，扣了就是白扣；构筑里的奥秘不扣则威胁区永远显示未露面。
+  const secretRawMap = {
+    "200001": ["OPP_SIGN_1", "星舰组件", 2, "M", 0, 0, 0],
+    "200002": ["OPP_SIGN_2", "星港", 3, "L", 0, 0, 0],
+    "200003": ["OPP_SIGN_3", "埃索达", 7, "M", 0, 0, 0],
+    "200021": ["OPP_SECRET_A", "测试奥秘甲", 4, "S", 0, 0, 0],
+    "200022": ["OPP_SECRET_B", "测试奥秘乙", 4, "S", 0, 0, 0],
+  };
+  const secretCardIdx = buildCardIdIndex(secretRawMap);
+  const secretDbfIdx = buildDbfIdIndex(secretRawMap);
+  const secretDeck = encodeSyntheticDeck({
+    format: 2,
+    hero: 637,
+    cardsMap: new Map([
+      [200001, 2],
+      [200002, 2],
+      [200003, 2],
+      [200021, 1], // 构筑里的奥秘
+    ]),
+  });
+  const secretDecks = [
+    { 职业: "法师", 卡组原型: "奥秘法", 卡组原型英文: "secret-mage", 卡组代码: secretDeck, 总场次: 9000 },
+  ];
+  const secretEvidence = [
+    { cardId: "OPP_SIGN_1", count: 2, isCreated: false },
+    { cardId: "OPP_SIGN_2", count: 2, isCreated: false },
+    { cardId: "OPP_SIGN_3", count: 1, isCreated: false },
+  ];
+  const baseSecretArgs = {
+    oppClassZh: "法师",
+    oppPlayedCards: secretEvidence,
+    decks: secretDecks,
+    cardIdIndex: secretCardIdx,
+    dbfIdIndex: secretDbfIdx,
+  };
+
+  const beforeTrigger = predictOpponent(baseSecretArgs);
+  const secretA = beforeTrigger.keyCards.find((k) => k.cardId === "OPP_SECRET_A");
+  assert.ok(secretA, "构筑里的奥秘应进入威胁区");
+  assert.strictEqual(secretA.left, 1, "触发前应剩 1 张");
+  assert.deepStrictEqual(beforeTrigger.triggeredInDeck, [], "没有触发记录时不应有任何扣减");
+
+  // S5: 构筑里的奥秘触发 -> 扣 1，并回传 triggeredInDeck 供「已出」并表
+  const inDeckTrigger = predictOpponent({
+    ...baseSecretArgs,
+    triggeredSecretCounts: new Map([["OPP_SECRET_A", 1]]),
+  });
+  const secretAAfter = inDeckTrigger.keyCards.find((k) => k.cardId === "OPP_SECRET_A");
+  assert.strictEqual(secretAAfter.left, 0, "构筑里的奥秘触发后必须扣减");
+  assert.strictEqual(secretAAfter.state, "played");
+  assert.deepStrictEqual(
+    inDeckTrigger.triggeredInDeck,
+    [{ cardId: "OPP_SECRET_A", count: 1 }],
+    "命中构筑的触发奥秘要回传，否则底部「已出」计数会和威胁区对不上"
+  );
+
+  // S4: 生成型奥秘（不在构筑里）触发 -> 一张都不许扣
+  const generatedTrigger = predictOpponent({
+    ...baseSecretArgs,
+    triggeredSecretCounts: new Map([["OPP_SECRET_B", 1]]),
+  });
+  const secretAAfter2 = generatedTrigger.keyCards.find((k) => k.cardId === "OPP_SECRET_A");
+  assert.strictEqual(secretAAfter2.left, 1, "生成型奥秘不在 30 张构筑里，不得扣减构筑牌");
+  assert.deepStrictEqual(generatedTrigger.triggeredInDeck, [], "未命中构筑的触发不并进「已出」");
+
+  console.log("  [PASS] 对手形态预测 + 衍生牌排除 + 同原型次选去重 + 防解牌剩余递减/归零沉底 + 三态(在手/未露面/已出) + 上限降级 + 原型锁定 + 未露面池 + 触发奥秘只扣构筑牌 + TrackerEngine 集成");
 
 };

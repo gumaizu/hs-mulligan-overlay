@@ -123,6 +123,13 @@ class PowerLogParser extends EventEmitter {
         spellPower: 0,
         isQuest: false,
         isSideQuest: false,
+        // 奥秘（D20）：tag=SECRET 是区分「真奥秘」与「任务/支线」的唯一可靠标签，
+        // 两者都占 SECRET 区域，但任务的该标签为 0。
+        isSecret: false,
+        // 日志给的原始手牌费用：不受减费影响，比 COST 更适合当候选池的筛选键。
+        lastKnownCost: null,
+        // 触发时 SHOW_ENTITY 会把真名吐出来（实测：对手挂的时候 cardId 是空的）。
+        secretRevealed: false,
         taunt: false,
         divineShield: false,
         windfury: 0,
@@ -586,6 +593,8 @@ class PowerLogParser extends EventEmitter {
       if (e && cardId) {
         e.cardId = cardId;
         if (isCoinCardId(cardId)) e.isCoinCard = true;
+        // 奥秘只在触发那一刻才被 SHOW_ENTITY 揭名（见 D20）。
+        if (e.isSecret) e.secretRevealed = true;
       }
       this._currentBlock = { type: "ENTITY", entityId };
       return;
@@ -672,6 +681,14 @@ class PowerLogParser extends EventEmitter {
         e.cost = Number.isFinite(c) ? c : null;
         break;
       }
+      case "TAG_LAST_KNOWN_COST_IN_HAND": {
+        const c = Number(value);
+        e.lastKnownCost = Number.isFinite(c) ? c : null;
+        break;
+      }
+      case "SECRET":
+        e.isSecret = isOne;
+        break;
       case "QUEST":
       case "QUESTLINE":
         e.isQuest = isOne;

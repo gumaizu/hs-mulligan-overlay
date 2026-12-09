@@ -74,6 +74,7 @@ function buildWaitingPrediction() {
     best: null,
     secondary: null,
     keyCards: [],
+    triggeredInDeck: [],
   };
 }
 
@@ -160,6 +161,7 @@ function predictOpponent({
   oppKnownHandMap = null,
   discardCount = 0,
   locked = null,
+  triggeredSecretCounts = null,
 } = {}) {
   if (!oppClassZh || !Array.isArray(oppPlayedCards) || oppPlayedCards.length === 0) {
     return buildWaitingPrediction();
@@ -321,6 +323,12 @@ function predictOpponent({
         inHand = 0;
       }
 
+      // 触发过的奥秘（D19）：循环本身只在构筑牌上跑，所以「命中才扣」是天然成立的——
+      // 生成型奥秘的 cardId 不在这套构筑里，永远不会被加到 consumed 上。
+      if (triggeredSecretCounts) {
+        consumed += triggeredSecretCounts.get(meta.cardId) || 0;
+      }
+
       const left = Math.max(0, initCount - consumed - inHand);
 
       const threat = scoreKeyThreat(meta, initCount);
@@ -367,6 +375,18 @@ function predictOpponent({
     Math.max(0, active.length - activeLimit) + Math.max(0, played.length - playedLimit);
   const selected = shown.map(({ threatScore, ...rest }) => rest);
 
+  // 触发过、且确实在这套构筑里的奥秘：调用方要把它们并进「已出」，
+  // 否则威胁区少一行、底部计数却没变，两个区域对不上（D19）。
+  const triggeredInDeck = [];
+  if (triggeredSecretCounts && triggeredSecretCounts.size > 0) {
+    for (const [cardId, cnt] of triggeredSecretCounts.entries()) {
+      const dbfId = findDbfIdByCardId(cardId, cardIdIndex, dbfIdIndex);
+      if (dbfId != null && chosen.decoded.cards.has(dbfId)) {
+        triggeredInDeck.push({ cardId, count: cnt });
+      }
+    }
+  }
+
   return {
     status: "matched",
     totalRevealed,
@@ -375,6 +395,7 @@ function predictOpponent({
     keyCards: selected,
     hiddenCount,
     lockNext,
+    triggeredInDeck,
   };
 }
 

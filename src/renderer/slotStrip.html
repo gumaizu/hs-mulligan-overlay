@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';"
+  />
+  <title>贴牌条</title>
+  <link rel="stylesheet" href="./slotStrip.css" />
+</head>
+<body>
+  <!-- 槽位由主进程按比例算好，这里只负责把字贴到底部对齐的位置上。 -->
+  <div id="strip" class="strip"></div>
+  <script src="./slotStrip.js"></script>
+</body>
+</html>

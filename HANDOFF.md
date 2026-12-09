@@ -5,11 +5,21 @@
 - 三层：`src/renderer`（悬浮窗 + 双侧记牌窗）← 100ms 节流 IPC ← `src/main`（Electron）← `src/core`（纯 Node，**禁引 Electron**）。
 - 数据：`dataClient` 线上 `hs-mulligan.pages.dev` + 兄弟仓库本地 payload，双源选新。
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
+- 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor` → `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..13`。新用例写进对应分节，共用工具放 `helpers.js`，跨节状态走 `ctx`（`Object.assign`），不引入全局变量。
-- 历史细节查 `docs/decisions-tracker.md`（D1–D23）与 `git log`；本文只留**还在影响代码的东西**。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..15`。新用例写进对应分节，共用工具放 `helpers.js`，跨节状态走 `ctx`（`Object.assign`），不引入全局变量。
+- 历史细节查 `docs/decisions-tracker.md`（D1–D25）与 `git log`；本文只留**还在影响代码的东西**。
 
 ## 1. 近期核心改动
+
+**贴牌条：起手/发现的数据贴到卡牌正上方（2026-12-10，D24–D25）**
+
+- 新增第四个窗口 `slotStrip`（`AGENTS.md:10` 的一次性特批，理由写在 D24）：`focusable:false` + `setIgnoreMouseEvents(true,{forward:true})` 常开，全程不吃鼠标、不抢焦点。
+- 槽位比例是**量出来的**：三张 1920×1080 截图纯 Node 解 PNG，按卡牌绿边框做竖直边缘检测 → 后手 4 张 30.18/43.68/56.88/70.12%（卡宽 11.65%）、发现 3 张 29.38/49.56/69.69%（卡宽 14.58%）。**先手 3 张没有截图**，是按同尺寸同间距推导的 36.69/50/63.31%，待实测微调。
+- 窗口矩形 = 首尾卡外沿，底边 = 卡顶上方 6 DIP，高度上限 80 DIP；**主进程固定窗口高度、渲染层 `bottom:0` 底对齐**，不做量高度回传（会抖、会首帧空白）。
+- 拿不到炉石窗口矩形（无 `GetWindowRect`，`options.txt` 是过期数据）→ 默认用 `screen.getPrimaryDisplay().bounds`，偏差用 `config.slotStripOffset {dx,dy}` 校准，只给平移不给 scale。
+- 数据侧：起手条只放「徽章 + 增益 + 一行参考」（对位 > 留牌率 > 胜率，只取一条）；发现条只放「费用 + AOE 规格/类型标签 + 关键牌星标」，**不给推荐结论**。
+- 发现选牌此前在代码里完全不存在，这次从零补：`GENERIC` + `CountMin=1 CountMax=1` + 收尾时正好 3 个带 `cardId` 的选项才出条；**`CountMax` 不能当选项数**（发现是 `CountMax=1` 却有 3 个选项）。日志按块追加会断在选项中间，所以 `flush()` 只在已攒够 3 个时才定稿。
 
 **奥秘辅助（2026-12-10，D17–D23）**
 
@@ -39,7 +49,11 @@
 
 ## 2. 真实未闭环待办
 
-- **奥秘候选区真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 那行会不会截断、三行同现时右窗高度是否可接受，需要一局真带奥秘的对局。这是**唯一剩下的界面待验项**（92px 明牌截断 / 行内 `%` / 趋势 `3→4→5` 已于 2026-12-10 真机确认）。
+- **先手 3 张的槽位比例是推导值**：`mulligan3` 的中心 36.69/50/63.31% 还没和真实截图对过。打完一局先手截一张图，按同样方式量一次，对不上就改 `choiceSlots.js` 里那三个数（14 节会立刻红）。
+- **贴牌条真机目视**：条会不会压到「起始手牌 / 进行选择」横幅、发现三选一的横向偏移是否对齐、`slotStripOffset` 需要多少补偿，都要一局真机确认。发现选牌尤其需要一局**真的触发过发现**的对局（目前只用合成日志验过解析）。
+- **`powerParser` 已 40KB**（远超 20KB 钩子，靠 `LEGACY_OVERSIZE` 豁免）：下次再动它就该把 `DebugPrintEntityChoices` 整块（起手 + 发现共用的 `Entities[i]=` 解析与状态机）拆成 `choiceParser.js`。
+- **`docs/decisions-tracker.md` 已 19.3KB**，离钩子只剩 700 字节：下次加决策前先把 D1–D10 折进「早期决策摘要」或另建 archive。
+- **奥秘候选区真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 那行会不会截断、三行同现时右窗高度是否可接受，需要一局真带奥秘的对局（92px 明牌截断 / 行内 `%` / 趋势 `3→4→5` 已于 2026-12-10 真机确认）。
 - **偏差模型 v3 的验收标准**：原「攒 5~10 局看留手胜率有无区分度」不可证伪（1/3 留手密度下 10 局只有 3 个留手局）。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类**（候选：该解没解 / 该铺没铺）；留手胜率只在两侧各 ≥5 局后才出数字。
 - **C 档（威胁提示）仍押后**，等上面的样本观测有结论再评估要不要做——现在做等于把判断提前，没有证据支撑。
 - **`boardRefresh` 被动观测**：`deviation-log.jsonl` 每条记录多这个字段，`null` = 不是在自己回合结束，`{used,manaFrom,manaTo,changed}` = 确实用了最终盘面。攒几局看 `changed: true` 出现几次，就知道那个 bug 本来会误伤多少回，**不要为了验它专门凑局面**。
@@ -52,6 +66,9 @@
 - **节流推送 + 立刻结束 = 最后一帧丢失**：凡「对局结束才用得上」的盘面数值，必须由结束事件自己带上（`endGame({finalBoard})`），不能依赖上一次 100ms 推送。任务法每次赢都走这条路。
 - **对手挂奥秘时日志不泄露 `cardId`**：只能给候选，不能当结论写。
 - **`zone === "SECRET"` 不等于奥秘**：任务/支线同样占这个区，唯一可靠判据是 `tag=SECRET value=1`。
+- **贴牌条任何时候都不能吃鼠标**：`focusable:false` 与 `setIgnoreMouseEvents(true)` 是硬要求，`showSlotStrip` 每次显示都重申一遍穿透——重建窗口或系统策略变更后漏了这行，等于让玩家点不了牌。
+- **发现选牌不能用 `CountMax` 当选项数**：`CountMax=1` 却有 3 个选项，按 `CountMax` 收尾会在第 1 个选项就定稿。收尾条件只有「块结束」和「已攒够 3 个」。
+- **贴牌条槽位张数对不上就不贴**：坐标是量出来的固定位置，`layoutFor` 返回 `null` 时必须收起，别按错的槽位贴一列。
 - **触发后的奥秘会拿到真 `cardId` 再进 `GRAVEYARD`**，不特判就会污染「已出」并白扣牌库。
 - **`dbf-map` 的 `isDamage` 不能判 AOE**：火球术、寒冰箭、炎爆术同样为真。只有卡牌文本能分出单体/群体——「随机对一个」是单体，「使你的所有随从变形」是自增益，这两条判错会在牌桌上给错提醒。**迷乱（攻防互换）按设计不进表**，它不是清除，进表只会加噪音。
 - **AOE 文本规则的五类措辞，缺一类就漏一整批牌**：`对所有…`、`消灭…所有…随从`（绝命乱斗是「消灭除了该随从外的所有其他随从」）、`随机分配到所有…`、`随机对两个…`、`将所有随从移回/变形`、`使每个随从随机攻击`。改规则后务必跑 `--review` 逐条核对，别只看条数。
@@ -67,20 +84,20 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，18 条 `[PASS]`，第 1~13 节全过。
-- `npm run smoke`：退出码 **0**，含 `Secret candidates (...) -> triggered (已触发爆炸符文)`。
+- `npm run replay:test`：退出码 **0**，20 条 `[PASS]`，第 1~15 节全过。
+- `npm run smoke`：退出码 **0**，含 `Secret candidates (...) -> triggered (已触发爆炸符文)` 与 `Slot strip (3 slots @ 1054x80)`（后者验的是发现三选一的窗口位置 + DOM 槽位数 + 选完自动收起）。
 - 真实 `userData` 未被测试污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
 
-- `npm run replay:test` 离线回归（18 条 PASS）；`npm run replay:stream` 实时流模拟
+- `npm run replay:test` 离线回归（20 条 PASS）；`npm run replay:stream` 实时流模拟
 - `env -u ELECTRON_RUN_AS_NODE npm run smoke` 冒烟（本机必须带这个前缀）
 - `npm run check:size` 体积钩子全量检查（提交时自动跑暂存区）
 - `node scripts/gen-aoe-spec.js --review` / `node scripts/gen-secret-spec.js --review` 规格表核对，只打印不写盘
 
-## 6. 历史批次索引（细节在 `git log` + D1–D23，此处只留一句话）
+## 6. 历史批次索引（细节在 `git log` + D1–D25，此处只留一句话）
 
 | 批次 | 一句话 | 决策 |
 |---|---|---|
@@ -95,3 +112,4 @@
 | I | 测试夹具拆成 `scripts/replay/`（零断言改动，436 次 assert 不变） | — |
 | J | 奥秘辅助：候选集 + 触发隔离 + 修两个隐藏 Bug | D17–D23 |
 | K | `logLocator` 补 Battle.net 默认装法 | D22 |
+| L | 贴牌条：起手/发现按槽位贴到卡牌正上方（含从零补发现解析） | D24–D25 |

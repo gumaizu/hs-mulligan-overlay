@@ -42,4 +42,11 @@ contextBridge.exposeInMainWorld("hsOverlay", {
     ipcRenderer.on("tracker:state", wrapped);
     return () => ipcRenderer.removeListener("tracker:state", wrapped);
   },
+  // 贴牌条只收数据、不回传（尺寸由主进程按几何算好，渲染层不做任何 IPC 反压）。
+  onSlotStrip: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("slotstrip:data", wrapped);
+    return () => ipcRenderer.removeListener("slotstrip:data", wrapped);
+  },
 });

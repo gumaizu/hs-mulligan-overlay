@@ -10,6 +10,7 @@ const {
   ipcMain,
   Menu,
   nativeImage,
+  screen,
   shell,
   Tray,
 } = require("electron");
@@ -31,6 +32,8 @@ const { MatchHistoryStore } = require("../core/matchHistory");
 const { DeviationTracker } = require("../core/deviationTracker");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { evaluateMulligan, getDeckOverviewTips } = require("../core/matcher");
+const { layoutFor, computeStripFrame, clampFrameToBounds } = require("../core/choiceSlots");
+const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
 
@@ -98,6 +101,8 @@ const state = {
   gameSeq: 0,
   _trackerPushTimer: null,
   _refreshTrayMenu: null,
+  // 贴牌条：上一帧的签名，用来避免每来一次 state 就重设窗口（会闪）。
+  slotStripKey: null,
 };
 
 function summarizeDeckList() {
@@ -163,6 +168,95 @@ function pushStateToRenderer() {
   if (state.windowManager) {
     state.windowManager.send("overlay:state", buildRendererState());
   }
+  syncSlotStrip();
+}
+
+/**
+ * 当前该贴什么：发现优先于起手（发现只在游戏内出现，两者不会同时成立）。
+ * 返回 null 表示「不该贴」。
+ */
+function resolveSlotStripData() {
+  const game = state.parser.getState();
+  if (game.discoverCards && game.discoverCards.length) {
+    return buildStripData({
+      kind: "discover",
+      discoverCards: game.discoverCards,
+      cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+      focusCards: state.configStore ? state.configStore.get("focusCards") : [],
+    });
+  }
+  if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
+    return buildStripData({ kind: "mulligan", mulliganAdvice: state.mulliganAdvice });
+  }
+  return null;
+}
+
+/**
+ * 贴牌条的唯一同步点。
+ *
+ * 几何按「主屏 bounds × 实测比例」算，拿不到炉石窗口矩形时这就是最稳的近似（D24）；
+ * 偏差用 config.slotStripOffset 的 dx/dy 校准，改完下一局生效。
+ */
+function syncSlotStrip() {
+  const wm = state.windowManager;
+  if (!wm) return;
+
+  const hide = () => {
+    if (state.slotStripKey === null) return;
+    state.slotStripKey = null;
+    wm.hideSlotStrip();
+  };
+
+  if (!state.configStore || !state.configStore.get("slotStripEnabled")) {
+    hide();
+    return;
+  }
+
+  const data = resolveSlotStripData();
+  if (!data) {
+    hide();
+    return;
+  }
+
+  const layout = layoutFor(data.kind, data.slots.length);
+  if (!layout) {
+    hide();
+    return;
+  }
+
+  const display = screen.getPrimaryDisplay();
+  const offset = state.configStore.get("slotStripOffset") || {};
+  const frame = computeStripFrame({
+    gameRect: display.bounds,
+    layout,
+    offsetX: Number(offset.dx) || 0,
+    offsetY: Number(offset.dy) || 0,
+  });
+  if (!frame) {
+    hide();
+    return;
+  }
+
+  // 槽位是窗口内局部坐标，窗口整体被夹回屏幕内时它们会跟着走，不需要重算。
+  const clamped = clampFrameToBounds(frame, display.bounds);
+  // 两份数据要合起来：frame.slots 只有几何（left/width），data.slots 只有内容。
+  const slots = data.slots.map((slot, i) => ({
+    ...slot,
+    left: frame.slots[i] ? frame.slots[i].left : 0,
+    width: frame.slots[i] ? frame.slots[i].width : 0,
+  }));
+
+  const key = [
+    data.kind,
+    clamped.x,
+    clamped.bottom,
+    clamped.width,
+    clamped.maxHeight,
+    JSON.stringify(slots),
+  ].join("|");
+  if (key === state.slotStripKey) return;
+  state.slotStripKey = key;
+  wm.showSlotStrip(clamped, { kind: data.kind, slots });
 }
 
 function buildTrackerState() {
@@ -553,6 +647,15 @@ function setupParserEvents() {
     }
     pushStateToRenderer();
     flushTrackerPush();
+  });
+
+  // 发现选牌只影响贴牌条，不动主面板，所以不走 pushStateToRenderer。
+  state.parser.on("discover:start", () => {
+    syncSlotStrip();
+  });
+
+  state.parser.on("discover:end", () => {
+    syncSlotStrip();
   });
 
   state.parser.on("game:end", (payload) => {
@@ -1412,6 +1515,63 @@ async function runSmokeTest() {
       throw new Error(`Triggered secret DOM mismatch: ${JSON.stringify(secretAfterDom)}`);
     }
 
+    // 5c. 贴牌条（D24/D25）：发现三选一 → 3 个槽位贴到量出来的位置，选完自动收起
+    const stripWin = state.windowManager.slotStripWin;
+    if (!stripWin) throw new Error("slotStrip window was not created");
+    if (stripWin.webContents.isLoading()) {
+      await new Promise((resolve) => stripWin.webContents.once("did-finish-load", resolve));
+    }
+    const discoverSmokeLines = [
+      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() - id=9 Player=PlayerOne#1234 TaskList= ChoiceType=GENERIC CountMin=1 CountMax=1",
+      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() - Source=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=68 zone=SETASIDE zonePos=0 cardId= player=1]",
+      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=烈焰风暴 id=801 zone=SETASIDE zonePos=1 cardId=CS2_032 player=1]",
+      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=火球术 id=802 zone=SETASIDE zonePos=2 cardId=CS2_029 player=1]",
+      "D 11:48:00.0000000 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=寒冰箭 id=803 zone=SETASIDE zonePos=3 cardId=CS2_024 player=1]",
+      "D 11:48:00.0000000 GameState.DebugPrintPower() -     tag=TURN value=6",
+    ];
+    for (const line of discoverSmokeLines) {
+      state.parser.feedLine(line);
+    }
+    await new Promise((r) => setTimeout(r, 250));
+
+    const stripDom = await stripWin.webContents.executeJavaScript(`(() => {
+      const slots = Array.from(document.querySelectorAll('#strip .slot'));
+      return {
+        count: slots.length,
+        lefts: slots.map(s => s.style.left),
+        widths: slots.map(s => s.style.width),
+        text: slots.map(s => s.textContent.trim()),
+      };
+    })()`);
+    const stripLayout = layoutFor("discover", 3);
+    const stripFrame = computeStripFrame({
+      gameRect: screen.getPrimaryDisplay().bounds,
+      layout: stripLayout,
+    });
+    const stripBounds = stripWin.getBounds();
+    if (
+      stripDom.count !== 3 ||
+      !stripWin.isVisible() ||
+      !stripDom.text.every((t) => t.length > 0) ||
+      // 烈焰风暴在 AOE 规格表里 → 必须打上关键牌星标，这条同时验了「核心层数据真的到了渲染层」
+      !stripDom.text[0].includes("关键") ||
+      stripBounds.width !== stripFrame.width ||
+      stripBounds.height !== stripFrame.maxHeight ||
+      stripBounds.y !== stripFrame.bottom - stripFrame.maxHeight
+    ) {
+      throw new Error(
+        `Slot strip mismatch: dom=${JSON.stringify(stripDom)} bounds=${JSON.stringify(
+          stripBounds
+        )} frame=${JSON.stringify(stripFrame)}`
+      );
+    }
+    // 选完就收起，不能留在屏幕上
+    state.parser.feedLine("D 11:48:05.0000000 GameState.SendChoices() - id=9 ChoiceType=GENERIC");
+    await new Promise((r) => setTimeout(r, 150));
+    if (stripWin.isVisible()) {
+      throw new Error("Slot strip should be hidden after discover ends");
+    }
+
     // Inject non-lethal my-turn state with playable Quest first to verify 💡 playSuggestion UI
     const suggestSmokeLines = [
       "D 11:47:48.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=PlayerOne#1234 tag=CURRENT_PLAYER value=1",
@@ -1633,7 +1793,7 @@ async function runSmokeTest() {
     }
 
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN expanded (${domCheck.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN expanded (${domCheck.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Slot strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {
@@ -1690,6 +1850,7 @@ app.whenReady().then(async () => {
   setupParserEvents();
   state.windowManager.create();
   state.windowManager.createTrackers(path.join(__dirname, "../renderer/tracker.html"));
+  state.windowManager.createSlotStrip(path.join(__dirname, "../renderer/slotStrip.html"));
   registerHotkey();
 
   if (CLI.smokeTest) {

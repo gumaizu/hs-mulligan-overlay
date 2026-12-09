@@ -1,0 +1,69 @@
+"use strict";
+
+/**
+ * 贴牌条渲染（D24/D25）。
+ *
+ * 只做一件事：把主进程算好的槽位（窗口内局部 left/width）贴到底部对齐的位置上。
+ * 不做布局计算、不做数据推断、不接受鼠标事件——数据和几何都在主进程/核心层定好。
+ */
+
+const strip = document.getElementById("strip");
+
+let lastKey = "";
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** 起手：徽章 + 增益（第一行）、一行参考（第二行）。 */
+function mulliganRows(slot) {
+  const rows = [];
+  const delta = slot.delta
+    ? `<span class="delta ${esc(slot.deltaTone || "flat")}">${esc(slot.delta)}</span>`
+    : "";
+  rows.push(
+    `<div class="row"><span class="badge tone-${esc(slot.tone || "unknown")}">${esc(
+      slot.badge
+    )}</span>${delta}</div>`
+  );
+  if (slot.ref) rows.push(`<div class="row row-ref">${esc(slot.ref)}</div>`);
+  return rows.join("");
+}
+
+/** 发现：费用 + 标签（第一行）、关键牌星标（第二行）。不给推荐结论（D25）。 */
+function discoverRows(slot) {
+  const rows = [];
+  const label = slot.label ? `<span class="tag">${esc(slot.label)}</span>` : "";
+  rows.push(`<div class="row"><span class="cost">${esc(slot.cost)}</span>${label}</div>`);
+  if (slot.key) rows.push(`<div class="row row-key">★ 关键</div>`);
+  return rows.join("");
+}
+
+function slotHtml(slot) {
+  const left = Math.max(0, Math.round(Number(slot.left) || 0));
+  const width = Math.max(24, Math.round(Number(slot.width) || 0));
+  const inner = slot.kind === "discover" ? discoverRows(slot) : mulliganRows(slot);
+  return `<div class="slot" style="left:${left}px;width:${width}px">${inner}</div>`;
+}
+
+function render(payload) {
+  const slots = payload && Array.isArray(payload.slots) ? payload.slots : [];
+  if (!slots.length) {
+    strip.innerHTML = "";
+    lastKey = "";
+    return;
+  }
+  // 同一份数据重复推送（每次 state 都会来一遍）就不重建 DOM，避免闪烁。
+  const key = `${payload.kind}|${JSON.stringify(slots)}`;
+  if (key === lastKey) return;
+  lastKey = key;
+  strip.innerHTML = slots.map(slotHtml).join("");
+}
+
+if (window.hsOverlay && typeof window.hsOverlay.onSlotStrip === "function") {
+  window.hsOverlay.onSlotStrip(render);
+}

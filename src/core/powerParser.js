@@ -25,13 +25,21 @@ const RE_TAG_LINE = /^\s*tag=(\w+)\s+value=(.+)$/;
 const RE_TAG_CHANGE = /^\s*TAG_CHANGE\s+Entity=(.+?)\s+tag=(\w+)\s+value=(.+)$/;
 
 const RE_CHOICES_HEADER =
-  /^id=(\d+)\s+Player=(.+?)\s+TaskList=\S*\s+ChoiceType=(\w+)\s+CountMin=\d+\s+CountMax=(\d+)/;
+  /^id=(\d+)\s+Player=(.+?)\s+TaskList=\S*\s+ChoiceType=(\w+)\s+CountMin=(\d+)\s+CountMax=(\d+)/;
 const RE_CHOICES_SOURCE = /^\s*Source=(.*)$/;
 const RE_CHOICES_HIDE = /^\s*HideChosen=/;
 const RE_CHOICES_ENTITY =
   /^\s*Entities\[(\d+)\]=\[entityName=(.*?)\s+id=(\d+)\s+zone=(\w+)\s+zonePos=(\d+)\s+cardId=([A-Za-z0-9_]*)\s+player=(\d+)\]/;
 const RE_SEND_CHOICES = /^id=(\d+)\s+ChoiceType=(\w+)\b/;
 const RE_ENTITIES_CHOSEN = /^id=(\d+)\s+Player=(.+?)\s+EntitiesCount=(\d+)/;
+
+/**
+ * 「发现」一次给几个选项（D25）。
+ *
+ * 只有三选一能对上固定槽位，其它数量（二选一 / 四选一）没有量过坐标，
+ * 宁可不出条也不要贴错位。
+ */
+const DISCOVER_OPTION_COUNT = 3;
 
 class PowerLogParser extends EventEmitter {
   constructor() {
@@ -52,6 +60,9 @@ class PowerLogParser extends EventEmitter {
     this.isCoin = null;
     this.mulliganCards = [];
     this.mulliganChoiceId = null;
+    // 发现选牌（D25）：只在 GENERIC + 三选一 + CountMax=1 时填，其余场景留空。
+    this.discoverCards = [];
+    this.discoverChoiceId = null;
     this.ignoredMode = false;
     this.inBeginMulliganStep = false;
     this._initialSetupDone = false;
@@ -68,6 +79,7 @@ class PowerLogParser extends EventEmitter {
     this._emittedGameEndForGame = false;
     this._currentBlock = null;
     this._pendingChoice = null;
+    this._pendingDiscover = null;
   }
 
   _ensurePlayer(playerId) {
@@ -471,6 +483,8 @@ class PowerLogParser extends EventEmitter {
       opponentClassZh: oppClassEnum ? CLASS_ENUM_TO_ZH[oppClassEnum] || null : null,
       opponentClassEn: oppClassEnum ? CLASS_ENUM_TO_EN[oppClassEnum] || null : null,
       mulliganCards: this.mulliganCards.map((c) => ({ ...c })),
+      discoverCards: this.discoverCards.map((c) => ({ ...c })),
+      discoverChoiceId: this.discoverChoiceId,
       ignoredMode: this.ignoredMode,
     };
   }
@@ -491,6 +505,11 @@ class PowerLogParser extends EventEmitter {
     if (this._pendingChoice) {
       this._finalizePendingChoice();
     }
+    // 发现不在 flush 里无条件收尾：日志按块追加，可能正好断在 3 个选项中间。
+    // 只有已经攒够 3 个选项才定稿，否则留着等下一批（下一条非选项行也会收尾）。
+    if (this._pendingDiscover && this._pendingDiscover.cards.length >= DISCOVER_OPTION_COUNT) {
+      this._finalizePendingDiscover();
+    }
   }
 
   feedLine(rawLine) {
@@ -505,9 +524,10 @@ class PowerLogParser extends EventEmitter {
     const method = m[2];
     const body = m[3];
 
-    // If a mulligan choice block was open and another GameState method arrives, finalize it first
-    if (this._pendingChoice && method !== "DebugPrintEntityChoices") {
-      this._finalizePendingChoice();
+    // If a choice block was open and another GameState method arrives, finalize it first
+    if (method !== "DebugPrintEntityChoices") {
+      if (this._pendingChoice) this._finalizePendingChoice();
+      if (this._pendingDiscover) this._finalizePendingDiscover();
     }
 
     if (method === "DebugPrintGame") {
@@ -855,6 +875,9 @@ class PowerLogParser extends EventEmitter {
         if (this.phase === "MULLIGAN") {
           this._exitMulligan("STATE=COMPLETE");
         }
+        // 对局结束还没选完的发现（例如直接投了）要一起清掉，否则贴牌条会留在屏幕上。
+        this._exitDiscover("STATE=COMPLETE");
+        this._pendingDiscover = null;
         let localId = this.localPlayerId;
         if (localId == null) {
           for (const e of this.entities.values()) {
@@ -956,10 +979,14 @@ class PowerLogParser extends EventEmitter {
       if (this._pendingChoice) {
         this._finalizePendingChoice();
       }
+      if (this._pendingDiscover) {
+        this._finalizePendingDiscover();
+      }
       const choiceId = Number(m[1]);
       const playerName = m[2].trim();
       const choiceType = m[3].trim();
-      const countMax = Number(m[4]);
+      const countMin = Number(m[4]);
+      const countMax = Number(m[5]);
 
       if (choiceType === "MULLIGAN" && !this._emittedMulliganForGame) {
         this._pendingChoice = {
@@ -971,13 +998,24 @@ class PowerLogParser extends EventEmitter {
           seenEntities: 0,
           hadCoinEntity: false,
         };
-      } else {
-        this._pendingChoice = null;
+        return;
       }
+
+      // 发现选牌（D25）：只认 GENERIC + 必选 1 张。收尾时还要正好 3 个选项且都带 cardId，
+      // 所以「二选一」「选目标」这类同形态的单选不会误触发贴牌条。
+      if (choiceType === "GENERIC" && countMin === 1 && countMax === 1) {
+        this._pendingDiscover = { choiceId, cards: [], seenEntities: 0 };
+        return;
+      }
+
+      this._pendingChoice = null;
       return;
     }
 
-    if (!this._pendingChoice) return;
+    if (!this._pendingChoice && !this._pendingDiscover) return;
+
+    // 起手和发现共用同一套 Entities[i]= 行格式，只有收尾条件不同，所以这里统一取 pending。
+    const pending = this._pendingChoice || this._pendingDiscover;
 
     m = body.match(RE_CHOICES_SOURCE);
     if (m) {
@@ -985,11 +1023,11 @@ class PowerLogParser extends EventEmitter {
       const playerMatch = srcVal.match(/player=(\d+)/);
       if (playerMatch) {
         const pid = Number(playerMatch[1]);
-        this._pendingChoice.localPlayerId = pid;
+        pending.localPlayerId = pid;
         const p = this._ensurePlayer(pid);
-        if (p && this._pendingChoice.playerName && !p.name) {
-          p.name = this._pendingChoice.playerName;
-          this.playerNameToId.set(this._pendingChoice.playerName, pid);
+        if (p && pending.playerName && !p.name) {
+          p.name = pending.playerName;
+          this.playerNameToId.set(pending.playerName, pid);
         }
       }
       return;
@@ -1009,7 +1047,7 @@ class PowerLogParser extends EventEmitter {
       const inlineCardId = (m[6] || "").trim();
       const playerId = Number(m[7]);
 
-      this._pendingChoice.seenEntities += 1;
+      pending.seenEntities += 1;
 
       const tracked = this.entities.get(entityId);
       const resolvedCardId = inlineCardId || (tracked && tracked.cardId) || "";
@@ -1028,21 +1066,21 @@ class PowerLogParser extends EventEmitter {
       );
 
       if (isCoinEntity) {
-        this._pendingChoice.hadCoinEntity = true;
+        pending.hadCoinEntity = true;
       } else if (resolvedCardId) {
         if (playerId > 0) {
-          this._pendingChoice.localPlayerId = playerId;
+          pending.localPlayerId = playerId;
           const p = this._ensurePlayer(playerId);
-          if (p && this._pendingChoice.playerName && !p.name) {
-            p.name = this._pendingChoice.playerName;
-            this.playerNameToId.set(this._pendingChoice.playerName, playerId);
+          if (p && pending.playerName && !p.name) {
+            p.name = pending.playerName;
+            this.playerNameToId.set(pending.playerName, playerId);
           }
         }
 
         const { isMainQuest, isSideQuest } = classifyQuestCard(tracked, {
           cardId: resolvedCardId,
         });
-        this._pendingChoice.cards.push({
+        pending.cards.push({
           entityId,
           zonePos: resolvedZonePos,
           zone: (tracked && tracked.zone) || zone,
@@ -1053,14 +1091,47 @@ class PowerLogParser extends EventEmitter {
         });
       }
 
-      if (this._pendingChoice.seenEntities >= this._pendingChoice.countMax) {
+      // 起手的选项数就是 CountMax，收满即可定稿；发现不是（CountMax=1 但有 3 个选项），
+      // 所以只在起手这条路上按计数收尾，发现等块结束信号。
+      if (pending === this._pendingChoice && pending.seenEntities >= pending.countMax) {
         this._finalizePendingChoice();
       }
       return;
     }
 
     // Any other DebugPrintEntityChoices line terminates the pending block
-    this._finalizePendingChoice();
+    if (this._pendingChoice) this._finalizePendingChoice();
+    if (this._pendingDiscover) this._finalizePendingDiscover();
+  }
+
+  /**
+   * 定稿一次「发现」。
+   *
+   * 必须正好 3 个带 cardId 的选项——少了说明日志被截断（读到一半），多了说明不是三选一，
+   * 两种情况都不出条：贴错位比不贴更糟。
+   */
+  _finalizePendingDiscover() {
+    const pending = this._pendingDiscover;
+    this._pendingDiscover = null;
+    if (!pending) return;
+
+    const cards = pending.cards.filter((c) => c.cardId);
+    if (cards.length !== DISCOVER_OPTION_COUNT) return;
+
+    this.discoverCards = cards.slice(0, DISCOVER_OPTION_COUNT);
+    this.discoverChoiceId = pending.choiceId;
+    const state = this.getState();
+    this.emit("discover:start", state);
+    this.emit("state", state);
+  }
+
+  _exitDiscover(reason) {
+    if (!this.discoverCards.length) return;
+    this.discoverCards = [];
+    this.discoverChoiceId = null;
+    const state = this.getState();
+    this.emit("discover:end", { ...state, reason });
+    this.emit("state", state);
   }
 
   _finalizePendingChoice() {
@@ -1108,17 +1179,36 @@ class PowerLogParser extends EventEmitter {
   _handleSendChoices(body) {
     const m = body.match(RE_SEND_CHOICES);
     if (!m) return;
+    const choiceId = Number(m[1]);
     const choiceType = m[2].trim();
     if (choiceType === "MULLIGAN" && this.phase === "MULLIGAN") {
       this._exitMulligan("SendChoices");
+      return;
+    }
+    // 发现选牌：选完就会发一条 GENERIC 的 SendChoices，id 对得上才收（防串场）。
+    if (
+      choiceType === "GENERIC" &&
+      this.discoverCards.length &&
+      (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
+    ) {
+      this._exitDiscover("SendChoices");
     }
   }
 
   _handleEntitiesChosen(body) {
-    if (this.phase !== "MULLIGAN") return;
     const m = body.match(RE_ENTITIES_CHOSEN);
     if (!m) return;
     const choiceId = Number(m[1]);
+
+    // 发现选牌的另一个收尾信号，和起手互不影响。
+    if (
+      this.discoverCards.length &&
+      (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
+    ) {
+      this._exitDiscover("EntitiesChosen");
+    }
+
+    if (this.phase !== "MULLIGAN") return;
     const playerName = m[2].trim();
     const pid = this._resolvePlayerIdFromEntityToken(playerName);
     const isLocalChoice =

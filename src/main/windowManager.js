@@ -113,6 +113,10 @@ class WindowManager {
       opponent: DEFAULT_TRACKER_HEIGHT,
     };
     this._trackerMoveTimers = { player: null, opponent: null };
+
+    // 贴牌条（D24 特批的第四个窗口）：只显示、不吃鼠标、不抢焦点。
+    this.slotStripWin = null;
+    this._slotStripPending = null;
   }
 
   setModeChangeListener(fn) {
@@ -423,6 +427,100 @@ class WindowManager {
       if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
         win.webContents.send(channel, payload);
       }
+    }
+  }
+
+  /**
+   * 贴牌条窗口（D24）。
+   *
+   * 三条硬约束：
+   * 1. `focusable: false` —— 绝对不能抢走炉石的键盘焦点（抢了就等于让人点不了牌）；
+   * 2. `setIgnoreMouseEvents(true, {forward:true})` 常开 —— 鼠标全程穿透，任何时候都不挡点选；
+   * 3. 高度用几何算出的上限，内容靠 CSS 底对齐 —— 不来回 IPC 量高度，避免窗口抖动。
+   */
+  createSlotStrip(slotStripHtmlPath) {
+    if (this.slotStripWin && !this.slotStripWin.isDestroyed()) return this.slotStripWin;
+
+    const win = new BrowserWindow({
+      x: 0,
+      y: 0,
+      width: 1,
+      height: 1,
+      frame: false,
+      transparent: true,
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      focusable: false,
+      alwaysOnTop: true,
+      show: false,
+      webPreferences: {
+        preload: this.preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setIgnoreMouseEvents(true, { forward: true });
+
+    win.on("closed", () => {
+      this.slotStripWin = null;
+    });
+
+    // 首次 show 可能早于页面加载完成，补一次，避免第一条永远是空白。
+    win.webContents.on("did-finish-load", () => {
+      if (this._slotStripPending) {
+        this.sendSlotStrip("slotstrip:data", this._slotStripPending);
+      }
+    });
+
+    win.loadFile(slotStripHtmlPath);
+    this.slotStripWin = win;
+    return win;
+  }
+
+  /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
+  showSlotStrip(frame, payload) {
+    const win = this.slotStripWin;
+    if (!frame) return;
+    this._slotStripPending = payload || null;
+    if (!win || win.isDestroyed()) return;
+
+    const height = Math.max(1, Math.round(frame.maxHeight));
+    win.setBounds(
+      {
+        x: Math.round(frame.x),
+        y: Math.round(frame.bottom - height),
+        width: Math.max(1, Math.round(frame.width)),
+        height,
+      },
+      false
+    );
+    // 每次显示都重申一遍穿透：窗口重建 / 系统策略变更后这行不能省。
+    win.setIgnoreMouseEvents(true, { forward: true });
+    this.sendSlotStrip("slotstrip:data", payload);
+    win.setAlwaysOnTop(true, "screen-saver");
+    if (!win.isVisible()) win.showInactive();
+  }
+
+  hideSlotStrip() {
+    const win = this.slotStripWin;
+    this._slotStripPending = null;
+    if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+  }
+
+  sendSlotStrip(channel, payload) {
+    const win = this.slotStripWin;
+    if (!win || win.isDestroyed()) return;
+    if (win.webContents && !win.webContents.isDestroyed()) {
+      win.webContents.send(channel, payload);
     }
   }
 }

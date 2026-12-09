@@ -23,6 +23,11 @@ const DEFAULT_CONFIG = {
   opponentTrackerBounds: { x: null, y: null },
   // 我方牌库要额外高亮的牌名（中文）。空数组时只用现成的 AOE 规格表 + 解牌名单。
   focusCards: [],
+  // 起手/发现的贴牌条（D24）。关掉就完全退回面板里的展示方式。
+  slotStripEnabled: true,
+  // 贴牌条校准偏移（DIP）：炉石不是无边框全屏时，卡片实际位置会和屏幕比例有偏差，
+  // 用这两个值微调，改完下一局生效。
+  slotStripOffset: { dx: 0, dy: 0 },
 };
 
 class ConfigStore {

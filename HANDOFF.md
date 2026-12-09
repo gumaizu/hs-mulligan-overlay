@@ -5,7 +5,7 @@
 - 三层：`src/renderer`（悬浮窗 + 双侧记牌窗）← 100ms 节流 IPC ← `src/main`（Electron）← `src/core`（纯 Node，**禁引 Electron**）。
 - 数据：`dataClient` 线上 `hs-mulligan.pages.dev` + 兄弟仓库本地 payload，双源选新。
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
-- 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor` → `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
+- 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **两个大文件的模块归属（2026-12-10 拆分，纯结构）**：`powerParser` 只剩行管线/实体表/块解析，选牌状态机在 `choiceParser.js`、tag 落库在 `tagApplier.js`、阶段与结算在 `gameLifecycle.js`、对外投影在 `parserViews.js`（方法装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息分别在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..15`。新用例写进对应分节，共用工具放 `helpers.js`，跨节状态走 `ctx`（`Object.assign`），不引入全局变量。
@@ -13,12 +13,18 @@
 
 ## 1. 近期核心改动
 
+**贴牌条放大字号 + 面板去重 + 发现牌胜率（2026-12-10，D26–D28）**
+
+- 字号：主行 11→17px、副行 10→13px、徽章 16px/800、费用 17px、标签 14px，每个槽位加深色半透明胶囊底框。**`MAX_STRIP_HEIGHT` 保持 80**：起手条的实际上限由「横幅下沿到卡顶」决定（1080p 71 DIP / 125% 51 / 150% 38），调高上限没有收益。
+- **`COMPACT_STRIP_HEIGHT = 48`**：`maxHeight < 48` 时主进程在 payload 里带 `compact: true`，CSS 退回 11/10px 且去掉底框。150% 缩放下空隙只有 38 DIP，不降级会被窗口裁掉第二行。
+- 面板去重（D26）：条正在显示起手（`slotStripKey` 非空 + `slotStripKind === "mulligan"`）时，展开面板隐藏**并清空** `#mulliganGrid`，换一行提示 +「显示卡片详情」按钮（本局内临时展开，离开选牌阶段复位）。判断依据是「条真的在显示」，不是配置开关。
+- 发现牌胜率（D28）：站点 shard 自带 `发现牌胜率[]`（top-80，按发现次数降序），线上已部署，**数据层零改动**。条上第二行 `★ 发现 56% +2.2%`：`≥100` 出胜率、`≥300` 出增益，查不到就留空，不拿「抽到胜率」凑数。
+
 **体积债清理：`powerParser` / `trackerEngine` 拆模块（2026-12-10，纯结构、行为零变化）**
 
-- `powerParser` 41,550 → 16,060 字节，已从 `check-file-size.mjs` 的 `LEGACY_OVERSIZE` 摘除。拆出 `choiceParser`（选牌状态机）/ `tagApplier`（tag 落库）/ `gameLifecycle`（阶段与结算）/ `parserViews`（对外投影）。
-- 装配方式：`installMethods()` 用 `defineProperty` 把方法装回原型，**`this` 仍是解析器实例、函数体逐字保留**；同名方法已存在直接抛错。所以 `_handleTagChange` 只剩三路分发，具体分支在各自模块里。
-- `trackerEngine` 19,789 → 11,841 字节，拆出 `entityScan`（实体归类）/ `cardRowBuilder`（三类卡牌行）/ `cardMeta`（元信息与排序）。`formatProbPct` 仍从 `trackerEngine` 导出，`helpers.js` 与 05 节断言未动。
-- **等价自证**：9 个夹具逐行喂入 664 帧，`getState` / `getTrackerInput` / `getBoardState` / 完整牌库与降级两种快照 / 全部事件的哈希，与拆分前逐帧一致。
+- `powerParser` 41,550 → 16,060 字节（已摘除豁免）：拆出 `choiceParser`（选牌状态机）/ `tagApplier`（tag 落库）/ `gameLifecycle`（阶段与结算）/ `parserViews`（对外投影）；`trackerEngine` 19,789 → 11,841：`entityScan` / `cardRowBuilder` / `cardMeta`（`formatProbPct` 仍从 `trackerEngine` 导出）。
+- 装配方式：`installMethods()` 用 `defineProperty` 把方法装回原型，**`this` 仍是解析器实例、函数体逐字保留**，同名直接抛错；所以 `_handleTagChange` 只剩三路分发。等价自证：9 夹具 664 帧逐帧哈希一致。
+- 坑：`cardRowBuilder` 的 `playedCards`（已出，扣明牌在手）与 `revealedCards`（全部已露面，只喂预测器）是两个口径，**别合并**。
 - 坑：`cardRowBuilder` 一次遍历产出 `playedCards`（已出，扣掉明牌在手）与 `revealedCards`（全部已露面，只喂预测器）两个口径，**别合并**——合并会让原型匹配少算明牌在手。
 
 **贴牌条：起手/发现的数据贴到卡牌正上方（2026-12-10，D24–D25）**
@@ -60,7 +66,8 @@
 
 ## 2. 真实未闭环待办
 
-- **贴牌条真机目视**：条会不会压到「起始手牌 / 进行选择」横幅、`slotStripOffset` 需要多少补偿，还要一局真机确认（三套槽位比例已于 2026-12-10 全部按真机截图量过，起手 4 张 / 先手 3 张 / 发现 3 张都对齐）。发现选牌的解析已用真机脱敏日志做夹具（15 节），但**还没在真机上目视过条本身**。
+- **贴牌条真机目视（放大后）**：条会不会压到「起始手牌 / 进行选择」横幅、`slotStripOffset` 需要多少补偿，还要一局真机确认。字号放大后另需看两件事：1080p 下 17px 是否够、125%/150% 缩放时 `compact` 档是否真的切过去了（窗口高度 51 / 40 DIP）。
+- **发现牌胜率的实际命中率**：`发现牌胜率` 是 top-80 截断表，冷门选项必然查不到。实现时只验了「命中 / 未命中」两种渲染，**没测三张全命中的概率**——如果实战里经常 0/3，再评估要不要在条上说明「无数据」的原因，而不是放宽门槛。
 - **奥秘候选区真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 那行会不会截断、三行同现时右窗高度是否可接受，需要一局真带奥秘的对局（92px 明牌截断 / 行内 `%` / 趋势 `3→4→5` 已于 2026-12-10 真机确认）。
 - **偏差模型 v3 的验收标准**：原「攒 5~10 局看留手胜率有无区分度」不可证伪（1/3 留手密度下 10 局只有 3 个留手局）。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类**（候选：该解没解 / 该铺没铺）；留手胜率只在两侧各 ≥5 局后才出数字。
 - **C 档（威胁提示）仍押后**，等上面的样本观测有结论再评估要不要做——现在做等于把判断提前，没有证据支撑。
@@ -96,7 +103,7 @@
 ## 4. 测试状态
 
 - `npm run replay:test`：退出码 **0**，20 条 `[PASS]`，第 1~15 节全过。
-- `npm run smoke`：退出码 **0**，含 `Secret candidates (...) -> triggered (已触发爆炸符文)`、`MULLIGAN panel stayed mini + strip 4 slots (4 cards in panel)`（起手不再自动展开，主面板留在 mini，4 槽内容改由条承载）、`Discover strip (3 slots @ 1054x80)`（发现三选一的窗口位置 + DOM 槽位数 + 选完自动收起）。
+- `npm run smoke`：退出码 **0**，含 `Secret candidates (...) -> triggered (已触发爆炸符文)`、`MULLIGAN panel stayed mini + strip 4 slots (panel deduped: 0 cards, hint=true, override -> 4 cards)`（起手不再自动展开；手动展开时面板去重，点「显示卡片详情」才回到 4 张）、`Discover strip (3 slots @ 1054x80)`（窗口位置 + DOM 槽位数 + `发现 56% / +2.2% / 49%` 与未命中留空 + 选完自动收起）。
 - 真实 `userData` 未被测试污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
@@ -125,3 +132,4 @@
 | K | `logLocator` 补 Battle.net 默认装法 | D22 |
 | L | 贴牌条：起手/发现按槽位贴到卡牌正上方（含从零补发现解析）。真机后修三处：`GENERAL` 枚举 + 非 GameState 行定稿、起手不自动展开、先手 3 张实测 + `FRAME_OVERHANG` 避龙框 | D24–D25 |
 | M | 体积债清理：`powerParser` / `trackerEngine` 拆成 7 个模块（原型装配 + 664 帧等价自证），`powerParser` 摘除豁免 | — |
+| N | 贴牌条可读性：字号 17/13 + 胶囊底框 + `compact` 降级；面板去重；发现牌胜率接入（`≥100` 胜率 / `≥300` 增益） | D26–D28 |

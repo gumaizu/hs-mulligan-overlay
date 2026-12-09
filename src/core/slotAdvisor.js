@@ -15,6 +15,16 @@ const { isKeyThreatCard } = require("./opponentPredictor");
 
 const DISCOVER_COUNT = 3;
 
+/**
+ * 发现牌胜率的样本门槛（D28）。
+ *
+ * 站点 shard 里每套卡组带一张 `发现牌胜率` 表（按发现次数降序 top-80），字段是
+ * `发现次数 / 发现胜率(%) / 胜率增益(%)`。样本太少时那个百分比只是噪声，
+ * 所以胜率要 100 次、增益要 300 次才显示——300 与 matcher 的显著性门槛对齐。
+ */
+const DISCOVER_WINRATE_MIN_N = 100;
+const DISCOVER_IMPACT_MIN_N = 300;
+
 const TYPE_TAG = {
   S: "法术",
   M: "随从",
@@ -53,6 +63,22 @@ function isNum(value) {
   return toNum(value) !== null;
 }
 
+/** 把卡组的 `发现牌胜率` 表整理成 cardId -> { games, winrate, impact }。 */
+function buildDiscoverStatsIndex(deck) {
+  const list = (deck && deck["发现牌胜率"]) || [];
+  const byId = new Map();
+  for (const row of Array.isArray(list) ? list : []) {
+    const cardId = String(row["卡牌ID"] || "");
+    if (!cardId) continue;
+    byId.set(cardId, {
+      games: Number(row["发现次数"] || 0),
+      winrate: toNum(row["发现胜率(%)"]),
+      impact: toNum(row["胜率增益(%)"]),
+    });
+  }
+  return byId;
+}
+
 /**
  * 起手槽位：一行徽章 + 一行参考。
  *
@@ -87,13 +113,17 @@ function buildMulliganSlots(cards = []) {
 }
 
 /**
- * 发现槽位：费用 + 标签 + 关键牌星标。
+ * 发现槽位：费用 + 标签 + 关键牌星标 + 发现胜率。
  *
  * 标签只取「本地能判定」的两种：AOE 规格表里有它 → 群体解牌描述；
  * 否则退回卡牌类型（法术/随从/武器…）。都不命中就留空。
+ *
+ * 发现胜率来自站点 shard 的 `发现牌胜率` 表（按卡组统计，D28）。表是 top-80 截断的，
+ * 冷门选项查不到就留空——**不拿别的口径凑数**（抽到胜率说的是另一件事）。
  */
-function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [] } = {}) {
+function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [], deck = null } = {}) {
   const focus = new Set((Array.isArray(focusCards) ? focusCards : []).map(String));
+  const statsById = buildDiscoverStatsIndex(deck);
 
   return (Array.isArray(cards) ? cards : []).slice(0, DISCOVER_COUNT).map((card, index) => {
     const cardId = String(card.cardId || "");
@@ -108,6 +138,15 @@ function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [] } 
       focus.has(name) ||
       isKeyThreatCard({ cardId, name, cost: meta && isNum(meta.cost) ? meta.cost : "-" });
 
+    const stat = statsById.get(cardId) || null;
+    const games = stat ? stat.games : 0;
+    const discoverWinrate =
+      stat && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null
+        ? `${Math.round(stat.winrate)}%`
+        : "";
+    const discoverImpact =
+      stat && games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
+
     return {
       slot: index + 1,
       kind: "discover",
@@ -117,6 +156,10 @@ function buildDiscoverSlots(cards = [], { cardIdIndex = null, focusCards = [] } 
       label,
       aoe: Boolean(spec),
       key,
+      discoverWinrate,
+      discoverImpact,
+      discoverTone: impactTone(discoverImpact ? stat.impact : null),
+      discoverGames: games,
     };
   });
 }
@@ -133,9 +176,10 @@ function buildStripData({
   discoverCards = [],
   cardIdIndex = null,
   focusCards = [],
+  deck = null,
 } = {}) {
   if (kind === "discover") {
-    const slots = buildDiscoverSlots(discoverCards, { cardIdIndex, focusCards });
+    const slots = buildDiscoverSlots(discoverCards, { cardIdIndex, focusCards, deck });
     return slots.length === DISCOVER_COUNT ? { kind: "discover", slots } : null;
   }
 
@@ -152,5 +196,7 @@ module.exports = {
   formatImpact,
   impactTone,
   DISCOVER_COUNT,
+  DISCOVER_WINRATE_MIN_N,
+  DISCOVER_IMPACT_MIN_N,
   TYPE_TAG,
 };

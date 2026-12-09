@@ -100,6 +100,8 @@ module.exports = async function () {
     formatImpact,
     impactTone,
     DISCOVER_COUNT,
+    DISCOVER_WINRATE_MIN_N,
+    DISCOVER_IMPACT_MIN_N,
   } = require("../../../src/core/slotAdvisor");
 
   // 15A: 真实脱敏日志 → 出条，三张按日志顺序（和屏幕上从左到右一致）
@@ -281,7 +283,67 @@ module.exports = async function () {
     assert.strictEqual(impactTone(null), "flat");
   }
 
+  // 15L: 发现牌胜率接入（D28）—— 数据来自卡组 shard 的 `发现牌胜率` 表，按样本门槛显示
+  {
+    assert.strictEqual(DISCOVER_WINRATE_MIN_N, 100);
+    assert.strictEqual(DISCOVER_IMPACT_MIN_N, 300);
+
+    const cardIdIndex = buildCardIdIndex({
+      9001: ["CS2_032", "烈焰风暴", 7, "S", 0, 0, 0],
+      9002: ["CS2_029", "火球术", 4, "S", 0, 1, 0],
+      9003: ["EX1_001", "光明之泉", 1, "M", 0, 0, 0],
+    });
+    // 三张牌分别覆盖：样本充足 / 胜率够但增益不够 / 完全不在表里
+    const deck = {
+      发现牌胜率: [
+        { 卡牌ID: "CS2_032", 卡牌名称: "烈焰风暴", 费用: 7, 发现次数: 1500, "发现胜率(%)": 56.4, "胜率增益(%)": 2.24 },
+        { 卡牌ID: "CS2_029", 卡牌名称: "火球术", 费用: 4, 发现次数: 180, "发现胜率(%)": 48.6, "胜率增益(%)": -5.27 },
+      ],
+    };
+    const slots = buildDiscoverSlots(DISCOVER_CARDS, { cardIdIndex, deck });
+
+    assert.strictEqual(slots[0].discoverWinrate, "56%", "胜率取整，不带小数");
+    assert.strictEqual(slots[0].discoverImpact, "+2.2%");
+    assert.strictEqual(slots[0].discoverTone, "up");
+    assert.strictEqual(slots[0].discoverGames, 1500);
+
+    assert.strictEqual(slots[1].discoverWinrate, "49%", "180 次样本够出胜率");
+    assert.strictEqual(slots[1].discoverImpact, "", "样本 <300 不出增益，避免噪声");
+    assert.strictEqual(slots[1].discoverTone, "flat");
+
+    assert.strictEqual(slots[2].discoverWinrate, "", "不在表里就留空");
+    assert.strictEqual(slots[2].discoverImpact, "");
+    assert.strictEqual(slots[2].discoverGames, 0);
+
+    // 样本 <100 连胜率也不出（阈值以下一律当没有数据）
+    const thin = buildDiscoverSlots([{ cardId: "CS2_032" }], {
+      cardIdIndex,
+      deck: { 发现牌胜率: [{ 卡牌ID: "CS2_032", 发现次数: 99, "发现胜率(%)": 70, "胜率增益(%)": 9 }] },
+    });
+    assert.strictEqual(thin[0].discoverWinrate, "");
+    assert.strictEqual(thin[0].discoverImpact, "");
+    assert.strictEqual(thin[0].discoverGames, 99, "样本量仍如实带上，便于排查");
+
+    // 没有卡组 / 表里字段缺失：一律留空，不能编
+    const noDeck = buildDiscoverSlots(DISCOVER_CARDS, { cardIdIndex });
+    assert.ok(noDeck.every((s) => s.discoverWinrate === "" && s.discoverImpact === ""));
+    const brokenRow = buildDiscoverSlots([{ cardId: "CS2_032" }], {
+      deck: { 发现牌胜率: [{ 卡牌ID: "CS2_032", 发现次数: 500 }] },
+    });
+    assert.strictEqual(brokenRow[0].discoverWinrate, "", "胜率字段缺失时不能当 0%");
+    assert.strictEqual(brokenRow[0].discoverImpact, "");
+
+    // buildStripData 要把 deck 透传下去，否则主进程传了也白传
+    const viaStrip = buildStripData({
+      kind: "discover",
+      discoverCards: DISCOVER_CARDS,
+      cardIdIndex,
+      deck,
+    });
+    assert.strictEqual(viaStrip.slots[0].discoverWinrate, "56%");
+  }
+
   console.log(
-    "  [PASS] 发现选牌解析（真实日志 GENERAL 块 / 非 GameState 行即时定稿 / 二选一抉择与对手块不出条 / 块拆分续接 / SendChoices 收尾）+ 贴牌条数据（起手徽章与参考优先级 / 发现费用与标签与星标 / 张数不匹配不贴）"
+    "  [PASS] 发现选牌解析（真实日志 GENERAL 块 / 非 GameState 行即时定稿 / 二选一抉择与对手块不出条 / 块拆分续接 / SendChoices 收尾）+ 贴牌条数据（起手徽章与参考优先级 / 发现费用与标签与星标 / 发现牌胜率与样本门槛 / 张数不匹配不贴）"
   );
 };

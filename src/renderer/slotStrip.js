@@ -34,12 +34,30 @@ function mulliganRows(slot) {
   return rows.join("");
 }
 
-/** 发现：费用 + 标签（第一行）、关键牌星标（第二行）。不给推荐结论（D25）。 */
+/**
+ * 发现：费用 + 标签（第一行）、发现胜率 + 增益（第二行）。
+ *
+ * 第二行的 `发现` 二字不能省：这是「这张牌被发现自己选到时」的胜率（按卡组统计），
+ * 和起手条的「抽到胜率」不是一回事，混在一起会被读成同一个数。不给推荐结论（D25）。
+ */
 function discoverRows(slot) {
   const rows = [];
   const label = slot.label ? `<span class="tag">${esc(slot.label)}</span>` : "";
   rows.push(`<div class="row"><span class="cost">${esc(slot.cost)}</span>${label}</div>`);
-  if (slot.key) rows.push(`<div class="row row-key">★ 关键</div>`);
+
+  const stat = [];
+  if (slot.discoverWinrate) stat.push(`<span>发现 ${esc(slot.discoverWinrate)}</span>`);
+  if (slot.discoverImpact) {
+    stat.push(
+      `<span class="delta ${esc(slot.discoverTone || "flat")}">${esc(slot.discoverImpact)}</span>`
+    );
+  }
+  if (stat.length) {
+    const star = slot.key ? `<span class="row-key">★</span>` : "";
+    rows.push(`<div class="row row-ref">${star}${stat.join("")}</div>`);
+  } else if (slot.key) {
+    rows.push(`<div class="row row-key">★ 关键</div>`);
+  }
   return rows.join("");
 }
 

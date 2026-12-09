@@ -197,6 +197,8 @@ function resolveSlotStripData() {
       discoverCards: game.discoverCards,
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
       focusCards: state.configStore ? state.configStore.get("focusCards") : [],
+      // 发现胜率是按卡组统计的（shard 里的 `发现牌胜率` 表），所以要把当前卡组传进去。
+      deck: state.selectedDeckFull,
     });
   }
   if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
@@ -1225,6 +1227,26 @@ function seedSmokeFixtureData() {
         卡牌列表: [],
       },
     },
+    // 发现牌胜率（D28）：冒烟里的发现三选一是 烈焰风暴 / 火球术 / 寒冰箭。
+    // 第一条样本充足（胜率 + 增益都出），第二条只有胜率（<300 不出增益），第三条不在表里。
+    发现牌胜率: [
+      {
+        卡牌ID: "CS2_032",
+        卡牌名称: "烈焰风暴",
+        费用: 7,
+        发现次数: 1200,
+        "发现胜率(%)": 56.4,
+        "胜率增益(%)": 2.24,
+      },
+      {
+        卡牌ID: "CS2_029",
+        卡牌名称: "火球术",
+        费用: 4,
+        发现次数: 180,
+        "发现胜率(%)": 48.6,
+        "胜率增益(%)": -5.27,
+      },
+    ],
   };
 
   const encodeDeck = (heroDbf, cardPairs) => {
@@ -1628,8 +1650,15 @@ async function runSmokeTest() {
       stripDom.count !== 3 ||
       !stripWin.isVisible() ||
       !stripDom.text.every((t) => t.length > 0) ||
-      // 烈焰风暴在 AOE 规格表里 → 必须打上关键牌星标，这条同时验了「核心层数据真的到了渲染层」
-      !stripDom.text[0].includes("关键") ||
+      // 烈焰风暴在 AOE 规格表里 → 关键牌星标；同时命中发现牌胜率表（1200 次）→ 胜率 + 增益
+      !stripDom.text[0].includes("★") ||
+      !stripDom.text[0].includes("发现 56%") ||
+      !stripDom.text[0].includes("+2.2%") ||
+      // 火球术只有 180 次样本：出胜率、不出增益（<300）
+      !stripDom.text[1].includes("发现 49%") ||
+      stripDom.text[1].includes("+") ||
+      // 寒冰箭不在表里：留空，不能编一个数出来
+      stripDom.text[2].includes("发现") ||
       stripBounds.width !== stripFrame.width ||
       stripBounds.height !== stripFrame.maxHeight ||
       stripBounds.y !== stripFrame.bottom - stripFrame.maxHeight

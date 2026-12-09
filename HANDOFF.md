@@ -5,7 +5,7 @@
 **A. 本地数据源：真实分支已验证（不必再等兄弟仓库抓取）**
 - 把兄弟仓库真实的 1.6MB `mulligan_data.js` 复制到临时目录、只改 `数据更新时间`，跑了五个方向：本地新→选本地（70 套 / 34 原型全部预载 / `getDeckFull` **零分片请求** / `先后手留牌` 明细在）、本地旧→选云端、本地损坏→静默降级、远端整体失败→回退本地、mtime+size 签名随写入变化。
 - 修 `dataClient.localError` 误报：文件在但解析失败报 `local_payload_invalid`，只有目录里真没文件才报 `local_payload_not_found`（新增 `_localErrorCode()`）。
-- 未验：5 秒轮询与状态栏那行字没在真 Electron 里跑过（签名与选新已在 Node 层验过，文案是纯拼装）。
+- 未验项见 §2。
 
 **B. 留手胜率加样本门槛**
 - 真实数据：3 局 / 21 个可评估回合 / 0 偏差，报表跑出「留手 0% / 不留手 0%」——3 局全输，两侧都是 0，**这不是结论，是噪声**。
@@ -59,9 +59,9 @@
 - **关键牌概率**：`opponentPredictor` 导出 `isKeyThreatCard({cardId,name})`（`aoeSpec` 命中 或 解牌名单命中），`scoreKeyThreat` 改为调用它，规矩仍只有一处。`TrackerEngine.setFocusCards()` 吃 `config.json` 的 `focusCards`（按中文牌名，空数组只用现成规则）。玩家牌行多 `isKey` / `probPct`（取整，`<1` 表示不足 1%，0 不显示）。
 - **为什么必须显示**：`drawProb` 原来只写在 `title` 里，而锁定状态窗口是鼠标穿透的，tooltip 弹不出来——那个数在实际对局中等于不存在。
 - **手牌趋势**：`TrackerEngine._handSeries`，只在「当前玩家从对手切回我方」那一帧采样（`displayTurn` 每半回合就变，按它采样会把序列切碎），上限 5 条，`phase !== IN_GAME` 清空。
-- **奥秘屏蔽**：`controller === oppId && zone === "SECRET"` 的实体直接 `continue`——不进 `oppRevealedMap`，所以既不算「已出」也不当匹配证据；只累加 `secretCount`，界面显示一个灰字 `奥秘 N`。本地玩家的 `SECRET`（支线任务）不受影响。
+- **奥秘屏蔽**：`controller === oppId && zone === "SECRET"` 的实体直接 `continue`——不进 `oppRevealedMap`，所以既不算「已出」也不当匹配证据；只累加 `secretCount`，界面显示一个灰字 `奥秘 N`。本地玩家的 `SECRET`（支线任务）不受影响。**（判据已被 §1J 换成 `entity.isSecret`：`zone === "SECRET"` 会把任务/支线也算进去。）**
 - 测试：第 5 节新增 5G（T1–T7）；smoke 增 `probCount` / `probText` 格式断言。
-- **未做**：奥秘的排除逻辑（需要一份含奥秘的真实 `Power.log` 验证日志是否泄露 `cardId`）。
+- **当时未做、现已补上**：见 §1J。
 
 **I. 测试夹具拆分（2026-12-09 晚，纯搬移）**
 - `scripts/replay.js`（141.5 KB，长期挂在 `check-file-size` 豁免名单里）拆成 `scripts/replay/`：`index.js`（编排 + `--stream`）、`helpers.js`（夹具数据/路径/`runParserFixture`/`encodeSyntheticDeck`）、`sections/` 下 15 个分节文件。第 6/8/10 节各超 20 KB，再切一刀（`06a`/`06b`、`08a`/`08b`、`10a`/`10b`），最大单文件 18.8 KB。
@@ -111,10 +111,10 @@
 - 本机 smoke 需 `env -u ELECTRON_RUN_AS_NODE npm run smoke`（否则 `electron .` 退化为纯 Node，报 `app.setPath` undefined）。
 
 ## 4. 测试状态（全通过）
-- `npm run replay:test`：退出码 **0**，17 条 `[PASS]`，第 1~13 节全过（入口已改为 `scripts/replay/index.js`；拆分前后测试输出逐字节一致）。
+- `npm run replay:test`：退出码 **0**，18 条 `[PASS]`，第 1~13 节全过（入口已改为 `scripts/replay/index.js`；拆分前后测试输出逐字节一致）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，输出 `[SMOKE] PASS ... Secret candidates (爆炸符文 · 法术反制 · 复仇之像 +7) -> triggered (已触发爆炸符文) ... Deviation review OK`。本机必须 `env -u ELECTRON_RUN_AS_NODE`。
 - 真实 `userData` 未被测试污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：代码有（`deviationTracker.js:194` 写 / `:459` 输出），但那 7 局是没重启应用时旧进程写的。重启后新局才会带上，别把它当 bug 查。
-- **记牌器三态只验到 DOM 结构**：smoke 断言了「预测条含『推测』、已出列表默认折叠、折叠条可见」，但**右窗实际高度与长牌名截断没在真机上看过**，需要实局确认一次。
-- **奥秘候选区的真机观感没验过**：256px 下一行 `奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 是否截断、三个行同时出现时右窗高度是否仍可接受，需要一局真带奥秘的对局看一眼。
+- **记牌器排版已过真机目视（2026-12-10）**：92px 明牌截断、我方关键牌行内 `%`、对手手牌趋势 `3→4→5` 三项在 256px 右窗上均正常。smoke 仍只断言 DOM 结构，真机这层靠人眼——**改 `tracker.css` 的行高/宽度要重看一次**。
+- **只剩奥秘候选区没过真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 那行会不会截断、三行同现时右窗高度是否可接受，需要一局真带奥秘的对局看一眼。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

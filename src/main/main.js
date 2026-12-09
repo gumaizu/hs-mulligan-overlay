@@ -32,7 +32,12 @@ const { MatchHistoryStore } = require("../core/matchHistory");
 const { DeviationTracker } = require("../core/deviationTracker");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { evaluateMulligan, getDeckOverviewTips } = require("../core/matcher");
-const { layoutFor, computeStripFrame, clampFrameToBounds } = require("../core/choiceSlots");
+const {
+  layoutFor,
+  computeStripFrame,
+  clampFrameToBounds,
+  COMPACT_STRIP_HEIGHT,
+} = require("../core/choiceSlots");
 const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
@@ -103,6 +108,9 @@ const state = {
   _refreshTrayMenu: null,
   // 贴牌条：上一帧的签名，用来避免每来一次 state 就重设窗口（会闪）。
   slotStripKey: null,
+  // 当前贴在卡上的是哪一类（mulligan / discover），null = 没贴。
+  // 主面板靠它判断「卡片数据是否已经在牌上」，从而避免重复渲染。
+  slotStripKind: null,
 };
 
 function summarizeDeckList() {
@@ -154,6 +162,12 @@ function buildRendererState() {
     deckOverview: state.deckOverview,
     matchStats: state.matchHistory ? state.matchHistory.getStats() : null,
     tactical: buildTacticalState(),
+    // 贴牌条是否正在卡上显示：面板据此避免把同一批卡片再渲染一遍（只有 mulligan 有重复）。
+    slotStrip: {
+      enabled: Boolean(cfg.slotStripEnabled),
+      showing: state.slotStripKey !== null,
+      kind: state.slotStripKind || null,
+    },
   };
 }
 
@@ -204,6 +218,7 @@ function syncSlotStrip() {
   const hide = () => {
     if (state.slotStripKey === null) return;
     state.slotStripKey = null;
+    state.slotStripKind = null;
     wm.hideSlotStrip();
   };
 
@@ -256,7 +271,13 @@ function syncSlotStrip() {
   ].join("|");
   if (key === state.slotStripKey) return;
   state.slotStripKey = key;
-  wm.showSlotStrip(clamped, { kind: data.kind, slots });
+  state.slotStripKind = data.kind;
+  // 可用高度不够放放大后的两行时降回紧凑字号（见 COMPACT_STRIP_HEIGHT 注释）。
+  wm.showSlotStrip(clamped, {
+    kind: data.kind,
+    slots,
+    compact: clamped.maxHeight < COMPACT_STRIP_HEIGHT,
+  });
 }
 
 function buildTrackerState() {
@@ -1366,7 +1387,7 @@ async function runSmokeTest() {
       throw new Error(`起手贴牌条 DOM mismatch: ${JSON.stringify(mulliganStripDom)}`);
     }
 
-    // 面板的卡片列表仍要正常渲染，这里手动展开（自动展开已被贴牌条取代）
+    // 面板不再重复渲染同一批卡片：贴牌条在显示时只留一行提示 + 临时展开入口（D26）
     state.windowManager.setMode("expanded", { inactive: true });
 
     // Allow renderer microtask/DOM update
@@ -1376,13 +1397,37 @@ async function runSmokeTest() {
       return {
         panelVisible: !document.getElementById('expandedPanel').hidden,
         cardCount: cards.length,
-        names: cards.map(c => c.querySelector('.card-name')?.textContent?.trim() || ''),
-        verdicts: cards.map(c => c.querySelector('.verdict-badge')?.textContent?.trim() || ''),
+        gridHidden: document.getElementById('mulliganGrid').hidden,
+        hintVisible: !document.getElementById('stripHint').hidden,
       };
     })()`);
 
-    if (!domCheck.panelVisible || domCheck.cardCount !== 4) {
-      throw new Error(`Renderer DOM mismatch: ${JSON.stringify(domCheck)}`);
+    if (
+      !domCheck.panelVisible ||
+      domCheck.cardCount !== 0 ||
+      !domCheck.gridHidden ||
+      !domCheck.hintVisible
+    ) {
+      throw new Error(`贴牌条显示时面板应去重（隐藏卡片网格 + 显示提示）: ${JSON.stringify(domCheck)}`);
+    }
+
+    // 「显示卡片详情」是本局内的退路：条贴歪 / 换显示器时仍能看到完整卡片
+    await win.webContents.executeJavaScript(`document.getElementById('showGridBtn').click()`);
+    await new Promise((r) => setTimeout(r, 200));
+    const domAfterOverride = await win.webContents.executeJavaScript(`(() => {
+      const cards = Array.from(document.querySelectorAll('.card-tile'));
+      return {
+        cardCount: cards.length,
+        gridHidden: document.getElementById('mulliganGrid').hidden,
+        hintVisible: !document.getElementById('stripHint').hidden,
+      };
+    })()`);
+    if (
+      domAfterOverride.cardCount !== 4 ||
+      domAfterOverride.gridHidden ||
+      domAfterOverride.hintVisible
+    ) {
+      throw new Error(`显示卡片详情按钮未生效: ${JSON.stringify(domAfterOverride)}`);
     }
 
     // 4. Feed SendChoices line and verify immediate auto-collapse back to mini
@@ -1823,7 +1868,7 @@ async function runSmokeTest() {
     }
 
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (${domCheck.cardCount} cards in panel) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {

@@ -22,6 +22,7 @@ module.exports = async function () {
     FRAME_OVERHANG,
     MAX_STRIP_HEIGHT,
     MIN_STRIP_HEIGHT,
+    COMPACT_STRIP_HEIGHT,
   } = require("../../../src/core/choiceSlots");
 
   // 14A: 三套常量自洽 —— 等间距、整体居中、卡顶在横幅下方
@@ -177,7 +178,26 @@ module.exports = async function () {
   assert.strictEqual(computeStripFrame({ gameRect: { x: 0, y: 0, width: 0, height: 0 }, layout: LAYOUTS.mulligan4 }), null);
   assert.strictEqual(bandEdges(LAYOUTS.mulligan4).left, 0.3018 - 0.1165 / 2);
 
+  // 14J: 紧凑档阈值（D26）—— 放大字号后两行约 47 DIP，可用高度不足时必须降级
+  assert.strictEqual(COMPACT_STRIP_HEIGHT, 48);
+  assert.ok(
+    m4.maxHeight >= COMPACT_STRIP_HEIGHT,
+    `1080p 100% 应用放大字号，实际可用 ${m4.maxHeight}`
+  );
+  // 125%：DIP 变成 1536×864，空隙 81 - 30 = 51，仍够两行放大
+  const at125 = computeStripFrame({
+    gameRect: { x: 0, y: 0, width: 1536, height: 864 },
+    layout: LAYOUTS.mulligan4,
+  });
+  assert.ok(at125.maxHeight >= COMPACT_STRIP_HEIGHT, `125% 下应仍用正常字号，实际 ${at125.maxHeight}`);
+  // 150%：1280×720，空隙 68 - 30 = 38 → 被 MIN 抬到 40，必须降级，否则第二行被裁
+  const at150 = computeStripFrame({
+    gameRect: { x: 0, y: 0, width: 1280, height: 720 },
+    layout: LAYOUTS.mulligan4,
+  });
+  assert.ok(at150.maxHeight < COMPACT_STRIP_HEIGHT, `150% 下必须降级为紧凑字号，实际 ${at150.maxHeight}`);
+
   console.log(
-    "  [PASS] 三套槽位比例（等间距/居中/实测像素对齐）+ 窗口矩形（让开异形框/高度上限）+ 分辨率无关 + 校准偏移 + 边界夹取"
+    "  [PASS] 三套槽位比例（等间距/居中/实测像素对齐）+ 窗口矩形（让开异形框/高度上限）+ 分辨率无关 + 校准偏移 + 边界夹取 + 紧凑档阈值（100%/125% 正常、150% 降级）"
   );
 };

@@ -61,6 +61,8 @@
     statsDeviationBody: $("statsDeviationBody"),
 
     mulliganGrid: $("mulliganGrid"),
+    stripHint: $("stripHint"),
+    showGridBtn: $("showGridBtn"),
     idleView: $("idleView"),
     idleStatusText: $("idleStatusText"),
     idleDeckStats: $("idleDeckStats"),
@@ -85,6 +87,8 @@
   let confirmClearTarget = null;
   let confirmClearTimer = null;
   let quickSwitchDeckCode = "";
+  // 贴牌条已接管起手卡片时，用户仍可手动要求面板显示完整卡片详情；离开选牌阶段自动复位。
+  let gridOverride = false;
 
   function esc(str) {
     return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
@@ -385,7 +389,23 @@
     }
 
     // Main content: Mulligan cards or Idle overview
-    if (game.phase === "MULLIGAN" && st.mulliganAdvice && st.mulliganAdvice.cards.length > 0) {
+    const isMulligan =
+      game.phase === "MULLIGAN" && st.mulliganAdvice && st.mulliganAdvice.cards.length > 0;
+    // 贴牌条已经在卡上显示了留/换与增益，面板再渲染一遍就是同一批数据重复出现。
+    // 只在起手阶段去重（发现没有面板对应 UI），且条真的在显示（关掉开关 / 无数据时照常渲染）。
+    const stripCoversCards = Boolean(
+      isMulligan && st.slotStrip && st.slotStrip.showing && st.slotStrip.kind === "mulligan"
+    );
+    if (game.phase !== "MULLIGAN") gridOverride = false;
+    const hideGrid = stripCoversCards && !gridOverride;
+
+    els.stripHint.hidden = !hideGrid;
+    if (hideGrid) {
+      els.mulliganGrid.hidden = true;
+      // 连 DOM 一起清掉：留着旧节点会继续挂懒加载的卡图，也容易让人以为面板没去重。
+      els.mulliganGrid.innerHTML = "";
+      els.idleView.hidden = true;
+    } else if (isMulligan) {
       els.mulliganGrid.hidden = false;
       els.idleView.hidden = true;
       renderCards(st.mulliganAdvice);
@@ -800,6 +820,10 @@
     if (latestTactical) {
       renderTactical(latestTactical);
     }
+  });
+  els.showGridBtn.addEventListener("click", () => {
+    gridOverride = true;
+    if (latestState) render(latestState);
   });
   els.miniStatsBtn.addEventListener("click", async () => {
     setOpenDrawer("stats");

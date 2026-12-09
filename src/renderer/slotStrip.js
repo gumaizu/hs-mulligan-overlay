@@ -52,13 +52,15 @@ function slotHtml(slot) {
 
 function render(payload) {
   const slots = payload && Array.isArray(payload.slots) ? payload.slots : [];
+  // 高 DPI 缩放下可用高度不足时主进程会下发 compact，换回小字号，避免第二行被窗口裁掉。
+  strip.classList.toggle("compact", Boolean(payload && payload.compact));
   if (!slots.length) {
     strip.innerHTML = "";
     lastKey = "";
     return;
   }
   // 同一份数据重复推送（每次 state 都会来一遍）就不重建 DOM，避免闪烁。
-  const key = `${payload.kind}|${JSON.stringify(slots)}`;
+  const key = `${payload.kind}|${payload.compact ? "c" : "n"}|${JSON.stringify(slots)}`;
   if (key === lastKey) return;
   lastKey = key;
   strip.innerHTML = slots.map(slotHtml).join("");

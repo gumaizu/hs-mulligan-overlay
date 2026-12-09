@@ -408,6 +408,15 @@ body {
   padding: 10px;
 }
 
+/* 贴牌条已把起手建议贴到卡上：面板只留一行说明 + 一个临时展开入口 */
+.strip-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
 .card-grid {
   display: grid;
   gap: 8px;

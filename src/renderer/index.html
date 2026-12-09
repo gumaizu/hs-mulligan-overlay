@@ -123,6 +123,12 @@
 
     <!-- Main Body: Mulligan Cards OR Idle Deck Overview -->
     <main class="panel-body">
+      <!-- 贴牌条已把起手建议贴到卡上时的占位：面板不再重复渲染同一批卡片 -->
+      <div id="stripHint" class="strip-hint no-drag" hidden>
+        <span class="setup-desc">起手建议已贴在卡牌上方</span>
+        <button id="showGridBtn" class="link-btn" title="临时在面板里看完整卡片详情">显示卡片详情</button>
+      </div>
+
       <div id="mulliganGrid" class="card-grid" hidden></div>
 
       <div id="idleView" class="idle-view">

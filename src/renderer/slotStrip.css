@@ -2,9 +2,12 @@
  * 选牌贴牌条（D24/D25）。
  *
  * 这个窗口整体鼠标穿透，所以样式只考虑「看得清、不挡牌」：
- * - 背景半透明深色，压在卡牌上方的浅色横幅/空隙上也能读；
+ * - 每个槽位一块半透明深色胶囊：卡面本身是高对比彩色插画，纯描边字压不住，
+ *   只有实心底框才能保证 1080p 全屏下的对比度；
  * - 所有内容底对齐（bottom:0），高度由主进程按几何上限给，短内容自然留白在上方；
- * - 字号钉死 11px、最多两行，绝不长到压住「起始手牌 / 进行选择」横幅。
+ * - 默认 17px 主行 / 13px 副行（2026-12-10 放大），最多两行；
+ * - `.compact` 是低高度降级档：125% 缩放下空隙只剩 51 DIP、150% 只剩 38 DIP，
+ *   放大会被窗口裁掉，这时由主进程下发 compact 走 11px/10px 旧尺寸。
  */
 
 html,
@@ -16,7 +19,7 @@ body {
   user-select: none;
   cursor: default;
   font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-  color: #e8eef7;
+  color: #f1f5f9;
 }
 
 .strip {
@@ -31,28 +34,32 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  gap: 1px;
-  padding: 0 2px;
+  gap: 2px;
+  padding: 3px 6px 4px;
   box-sizing: border-box;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
 }
 
 .row {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   max-width: 100%;
-  line-height: 14px;
+  line-height: 22px;
   white-space: nowrap;
 }
 
 /* 徽章：沿用主面板的 verdict 配色，两处看同一张牌不能有两种颜色语义 */
 .badge {
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 14px;
-  padding: 0 5px;
-  border-radius: 4px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 21px;
+  padding: 0 7px;
+  border-radius: 5px;
   color: #fff;
   background: #475569;
 }
@@ -76,11 +83,11 @@ body {
 }
 
 .delta {
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 14px;
-  padding: 0 3px;
-  border-radius: 3px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 21px;
+  padding: 0 4px;
+  border-radius: 4px;
   background: rgba(15, 23, 42, 0.72);
 }
 
@@ -98,41 +105,113 @@ body {
 
 /* 第二行的小字参考：只有这一行，不再往下堆 */
 .row-ref {
-  font-size: 10px;
-  line-height: 13px;
-  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 17px;
+  color: #dbe3ee;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+/* 发现条第二行里的增益：比主行小一档，不要抢徽章的视觉权重 */
+.row-ref .delta {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 17px;
+  padding: 0 3px;
 }
 
 /* 发现：费用徽标 + 标签 */
 .cost {
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: 8px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
   background: #1d4ed8;
   color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 15px;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 20px;
   text-align: center;
   box-sizing: border-box;
 }
 
 .tag {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 15px;
-  padding: 0 4px;
-  border-radius: 3px;
+  line-height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
   background: rgba(15, 23, 42, 0.78);
   color: #f1f5f9;
+  /* 长描述（如「所有随从 3伤×2」）不许顶出槽位压到邻居 */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .row-key {
-  font-size: 10px;
-  line-height: 13px;
-  font-weight: 700;
+  font-size: 14px;
+  line-height: 17px;
+  font-weight: 800;
   color: #fbbf24;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+/* ---- 紧凑档：高 DPI 缩放下可用高度不足时（主进程下发 compact）---- */
+.compact .slot {
+  gap: 1px;
+  padding: 0 2px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.compact .row {
+  line-height: 14px;
+  gap: 4px;
+}
+
+.compact .badge {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  padding: 0 5px;
+  border-radius: 4px;
+}
+
+.compact .delta,
+.compact .row-ref .delta {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.compact .row-ref {
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.compact .cost {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.compact .tag {
+  font-size: 11px;
+  line-height: 15px;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+
+.compact .row-key {
+  font-size: 10px;
+  line-height: 13px;
 }

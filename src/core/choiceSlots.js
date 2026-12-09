@@ -25,6 +25,14 @@ const FRAME_OVERHANG = 20;
 const MAX_STRIP_HEIGHT = 80;
 /** 可用空间再小也要留出 2 行的高度，否则不如不显示。 */
 const MIN_STRIP_HEIGHT = 40;
+/**
+ * 低于这个高度就用紧凑字号（2026-12-10）。
+ *
+ * 放大后的两行约 47 DIP，而「横幅下沿到卡顶」的空隙在 125% 缩放下只剩 51 DIP、
+ * 150% 下只剩 38 DIP（DIP 随缩放变小，比例不变）。所以不是调高上限能解决的，
+ * 得按实际可用高度降回 11px/10px 那一档，否则第二行会被窗口裁掉。
+ */
+const COMPACT_STRIP_HEIGHT = 48;
 
 const LAYOUTS = {
   // 后手起手：4 张，实测中心 30.18 / 43.68 / 56.88 / 70.12，间距 13.31%，卡宽 11.65%
@@ -147,4 +155,5 @@ module.exports = {
   FRAME_OVERHANG,
   MAX_STRIP_HEIGHT,
   MIN_STRIP_HEIGHT,
+  COMPACT_STRIP_HEIGHT,
 };

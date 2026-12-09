@@ -149,7 +149,7 @@ src/
     matchHistory.js      战绩原子写入、指纹去重、胜率聚合
     deviationTracker.js  回合偏差对齐与复盘统计
     logWatcher.js        日志增量 tail
-    logLocator.js        日志目录四级探测
+    logLocator.js        日志目录多源探测（自定义/注册表/进程/常见路径/Battle.net 默认装法）
     logConfig.js         log.config 合并写入与备份
     dataClient.js        线上数据拉取、解析与缓存 + 双源选新
     localDataSource.js   兄弟仓库本地 payload 探测、解析与变更签名

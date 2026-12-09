@@ -43,4 +43,26 @@ module.exports = async function (ctx) {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
+  // 2B. 日志目录探测：Battle.net 默认装法（D22）
+  //     本机实测装在 D:\Battle.net\Hearthstone，原来那 10 条硬编码路径一条都盖不到，
+  //     全靠注册表兜住——注册表查询是单点，沙箱/权限异常时整条链路就断了。
+  const { locateLogsDir, battleNetInstallDirs } = require("../../../src/core/logLocator");
+  const bnDirs = battleNetInstallDirs();
+  assert.deepStrictEqual(bnDirs, [
+    "C:\\Battle.net\\Hearthstone",
+    "D:\\Battle.net\\Hearthstone",
+    "E:\\Battle.net\\Hearthstone",
+    "F:\\Battle.net\\Hearthstone",
+    "G:\\Battle.net\\Hearthstone",
+  ]);
+  const probe = locateLogsDir();
+  for (const dir of bnDirs) {
+    assert.ok(
+      probe.candidates.includes(path.resolve(path.join(dir, "Logs"))),
+      `探测候选里缺 ${dir}\\Logs（枚举盘符那一步被删了？）`
+    );
+  }
+  assert.strictEqual(typeof probe.found, "boolean", "找不到也必须返回 found=false 而不是抛错");
+  console.log(`  [PASS] 日志目录探测候选含 Battle.net 默认装法（${bnDirs.length} 个盘符）`);
+
 };

@@ -79,6 +79,10 @@
 - **生成器** `scripts/gen-secret-spec.js`：判据 `collectible && SPELL && mechanics 含 SECRET`；`STANDARD_SETS` 显式写在生成器里（含 `CORE_HIDDEN`，靠卡组码反推会漏）；`--review` 只核对不写盘。
 - 测试：第 13 节（生成器判据 + 双印刷 + 四职业池 + 候选集 6 分支）；smoke 新增挂奥秘→候选行、触发→`已触发` 两段 DOM 断言。
 
+**K. `logLocator` 补 Battle.net 默认装法（2026-12-10）**
+- 本机装在 `D:\Battle.net\Hearthstone`，原来 10 条硬编码路径一条都盖不到，全靠注册表兜住——而注册表查询是单点（本机沙箱直接拦 `reg.exe`，整条链路就断了，探测返回 `found=false`）。
+- 改法：`COMMON_INSTALL_DIRS` 之外按盘符枚举 `{C..G}:\Battle.net\Hearthstone\Logs`（5 次 `statSync`）。改完本机实测 `found=true, source=battle-net`。用例在 02 节 2B，断言候选里确实含这 5 条（删掉枚举那步就会红）。
+
 ## 2. 未完成 / 待验证
 - **偏差模型 v3 的验收标准已改**。原「攒 5~10 局看留手胜率有无区分度」不可证伪：按 1/3 局的留手密度，10 局只有 3 个留手局，胜率差在抛硬币范围内。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类（候选：该解没解 / 该铺没铺）**；留手胜率只在两侧各 ≥5 局后才出数字。
 - 3 局全输 + 0 偏差说明这四类判据解释不了输法（抓不到曲线、节奏、留牌）。这是设计边界，不是 bug，别再去"修"它。

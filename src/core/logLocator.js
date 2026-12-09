@@ -17,6 +17,17 @@ const COMMON_INSTALL_DIRS = [
   "E:\\Games\\Hearthstone",
 ];
 
+/**
+ * Battle.net 客户端的默认装法：`{盘符}:\Battle.net\Hearthstone`（本机实测就是 D 盘）。
+ * 上面那 10 条全是「单独装游戏」的历史习惯路径，一条都盖不到这种目录。
+ * 5 次 statSync 成本可忽略，比递归扫盘靠谱得多（见 D22）。
+ */
+const BATTLE_NET_DRIVES = ["C", "D", "E", "F", "G"];
+
+function battleNetInstallDirs() {
+  return BATTLE_NET_DRIVES.map((drive) => `${drive}:\\Battle.net\\Hearthstone`);
+}
+
 function safeIsDir(dirPath) {
   try {
     return Boolean(dirPath) && fs.statSync(dirPath).isDirectory();
@@ -111,6 +122,11 @@ function locateLogsDir(customDir = "") {
     addCandidate(path.join(dir, "Logs"), "common");
   }
 
+  // Battle.net 默认装法要单独枚举盘符，不能写进 COMMON_INSTALL_DIRS（那是定值列表）。
+  for (const dir of battleNetInstallDirs()) {
+    addCandidate(path.join(dir, "Logs"), "battle-net");
+  }
+
   const uniqueCandidates = [];
   const seen = new Set();
   for (const c of candidates) {
@@ -180,4 +196,5 @@ function findLatestLogFile(logsDir, fileName = "Power.log") {
 module.exports = {
   locateLogsDir,
   findLatestLogFile,
+  battleNetInstallDirs,
 };

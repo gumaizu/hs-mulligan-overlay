@@ -11,7 +11,6 @@ const PREFIX_SKIP = ["node_modules/", ".git/", "scripts/fixtures/"];
 // They are reported as warnings instead of blocking; split them when touched and remove
 // them from this list. Do NOT add new files here.
 const LEGACY_OVERSIZE = new Set([
-  "scripts/replay.js",
   "src/main/main.js",
   "src/renderer/app.js",
   "src/core/tacticalEngine.js",

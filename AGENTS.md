@@ -14,4 +14,4 @@
 - **复用优先与单点规矩**：写新函数、新规则前，先搜项目里有没有现成实现；同一条业务规矩只保留一处。
 - **文件大小拦截**：提交被 `.git/hooks/pre-commit`（`scripts/check-file-size.mjs`）拒绝时，按报错把文件按功能拆分后再提交。
 - **必须跑通双测试**：每次代码改动完成后跑通 `npm run replay:test` 与 `npm run smoke`（自动 `app.exit(0)` 退出；若终端存在 `ELECTRON_RUN_AS_NODE=1`，先清除后再跑 `smoke`）。
-- **新功能/修 Bug 必补测试**：把脱敏用例补进 `scripts/replay.js`；测试必须用临时目录，不得污染真实 `match-history.json`、`deviation-log.jsonl` 或炉石 `log.config`。
+- **新功能/修 Bug 必补测试**：把脱敏用例补进 `scripts/replay/sections/` 对应分节（入口 `scripts/replay/index.js`，`npm run replay:test` 仍是一句话）；测试必须用临时目录，不得污染真实 `match-history.json`、`deviation-log.jsonl` 或炉石 `log.config`。

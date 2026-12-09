@@ -1,0 +1,84 @@
+"use strict";
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { FIXTURES_DIR } = require("./helpers");
+
+// 分节执行：第 1~10 节各自一个模块，按顺序跑，跨节状态放在 ctx 里。
+const SECTIONS = [
+  require("./sections/01-parser"),
+  require("./sections/02-log-config"),
+  require("./sections/03-data-index"),
+  require("./sections/04-decks-log"),
+  require("./sections/05-tracker"),
+  require("./sections/06a-opponent"),
+  require("./sections/06b-opponent-hand"),
+  require("./sections/07-stats"),
+  require("./sections/08a-tactical"),
+  require("./sections/08b-tactical-board"),
+  require("./sections/09-replay-preview"),
+  require("./sections/10a-deviation-align"),
+  require("./sections/10b-deviation-report"),
+];
+const testLocalDataSource = require("./sections/11-local-data");
+const testAoeSpec = require("./sections/12-aoe");
+
+async function runTests() {
+  const ctx = {};
+  for (const section of SECTIONS) {
+    await section(ctx);
+  }
+
+  // 11: 本地兄弟仓库数据源（双源自动选新 + 抓取完自动刷新）
+  await testLocalDataSource();
+  await testAoeSpec();
+
+  console.log("\n=== ALL REPLAY TESTS PASSED ===");
+}
+
+async function runStream(variant = "coin") {
+  const filename =
+    variant === "first" ? "sample_first_mulligan.log" : "sample_coin_mulligan.log";
+  const srcPath = path.join(FIXTURES_DIR, filename);
+  const lines = fs.readFileSync(srcPath, "utf8").split(/\r?\n/).filter(Boolean);
+
+  const tmpPath = path.join(os.tmpdir(), "hs-mulligan-replay-Power.log");
+  fs.writeFileSync(tmpPath, "", "utf8");
+
+  console.log(`[REPLAY STREAM] 目标模拟日志: ${tmpPath}`);
+  console.log(`[REPLAY STREAM] 请在另一个终端运行以下命令连接实时悬浮窗：`);
+  console.log(`  npx electron . --watch-file "${tmpPath}"\n`);
+  console.log("3 秒后开始逐行写入（创建对局 -> 弹出选牌 -> 停留 6 秒 -> 确认换牌自动收起）...");
+
+  await new Promise((r) => setTimeout(r, 3000));
+
+  for (const line of lines) {
+    if (line.includes("SendChoices")) {
+      console.log("  -> 选牌卡片已展示，6 秒后模拟点击「确认换牌」...");
+      await new Promise((r) => setTimeout(r, 6000));
+    }
+    fs.appendFileSync(tmpPath, line + "\r\n", "utf8");
+    if (line.includes("CREATE_GAME") || line.includes("ChoiceType=MULLIGAN") || line.includes("SendChoices")) {
+      console.log(`  [WRITE] ${line.slice(0, 96)}`);
+    }
+    await new Promise((r) => setTimeout(r, 60));
+  }
+
+  console.log("[REPLAY STREAM] 回放写入完成。");
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes("--stream")) {
+    const variant = args.includes("first") ? "first" : "coin";
+    await runStream(variant);
+    return;
+  }
+  await runTests();
+}
+
+main().catch((err) => {
+  console.error("[REPLAY FAIL]", err && err.stack ? err.stack : err);
+  process.exit(1);
+});

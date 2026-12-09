@@ -5,9 +5,9 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "replay": "node scripts/replay.js",
-    "replay:test": "node scripts/replay.js --test",
-    "replay:stream": "node scripts/replay.js --stream",
+    "replay": "node scripts/replay/index.js",
+    "replay:test": "node scripts/replay/index.js --test",
+    "replay:stream": "node scripts/replay/index.js --stream",
     "smoke": "electron . --smoke-test",
     "check:size": "node scripts/check-file-size.mjs --all"
   },

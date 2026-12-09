@@ -115,7 +115,7 @@ npm run smoke         # Electron 端到端冒烟，必须自动 app.exit(0) 退�
 
 ```powershell
 # 终端 1：逐行写入模拟 Power.log（first 先手 / coin 后手）
-node scripts/replay.js --stream coin
+node scripts/replay/index.js --stream coin
 
 # 终端 2：用终端 1 打印的临时路径挂载悬浮窗
 npx electron . --watch-file "<终端 1 打印的临时 Power.log 路径>"
@@ -157,7 +157,10 @@ src/
   main/        Electron 主进程、窗口管理、100ms 节流 IPC
   renderer/    顶部悬浮窗 + 左右双侧记牌窗
 scripts/
-  replay.js    离线回归 + 实时流模拟
+  replay/      离线回归 + 实时流模拟
+    index.js     入口：编排各分节 + --stream 实时流模拟
+    helpers.js   夹具数据、路径与共用工具（含 encodeSyntheticDeck）
+    sections/    按原 1~12 节拆开的用例（06/08/10 因超 20KB 再切一刀）
   gen-aoe-spec.js  AOE 规格表生成器（读卡牌文本，产出 src/core/aoeSpec.js）
   fixtures/    脱敏日志夹具
 ```
@@ -170,4 +173,4 @@ scripts/
 
 ## 开发约束
 
-改动前请先读 `AGENTS.md`，其中定义了不可破坏的架构边界（`src/core/` 禁止引入 Electron 依赖、禁止随意新增独立窗口）与验收红线（先设计后编码、双测试必须通过、新逻辑必须补 `scripts/replay.js` 用例）。本轮进度与待办见 `HANDOFF.md`。
+改动前请先读 `AGENTS.md`，其中定义了不可破坏的架构边界（`src/core/` 禁止引入 Electron 依赖、禁止随意新增独立窗口）与验收红线（先设计后编码、双测试必须通过、新逻辑必须补 `scripts/replay/sections/` 用例）。本轮进度与待办见 `HANDOFF.md`。

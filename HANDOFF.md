@@ -1,4 +1,4 @@
-# HANDOFF.md (2026-12-09 19:05)
+# HANDOFF.md (2026-12-09 20:10)
 
 ## 1. 本轮完成
 
@@ -61,7 +61,14 @@
 - **手牌趋势**：`TrackerEngine._handSeries`，只在「当前玩家从对手切回我方」那一帧采样（`displayTurn` 每半回合就变，按它采样会把序列切碎），上限 5 条，`phase !== IN_GAME` 清空。
 - **奥秘屏蔽**：`controller === oppId && zone === "SECRET"` 的实体直接 `continue`——不进 `oppRevealedMap`，所以既不算「已出」也不当匹配证据；只累加 `secretCount`，界面显示一个灰字 `奥秘 N`。本地玩家的 `SECRET`（支线任务）不受影响。
 - 测试：第 5 节新增 5G（T1–T7）；smoke 增 `probCount` / `probText` 格式断言。
-- **未做**：奥秘的排除逻辑（需要一份含奥秘的真实 `Power.log` 验证日志是否泄露 `cardId`）；`replay.js` 拆分（单独一个纯搬移 commit）。
+- **未做**：奥秘的排除逻辑（需要一份含奥秘的真实 `Power.log` 验证日志是否泄露 `cardId`）。
+
+**I. 测试夹具拆分（2026-12-09 晚，纯搬移）**
+- `scripts/replay.js`（141.5 KB，长期挂在 `check-file-size` 豁免名单里）拆成 `scripts/replay/`：`index.js`（编排 + `--stream`）、`helpers.js`（夹具数据/路径/`runParserFixture`/`encodeSyntheticDeck`）、`sections/` 下 15 个分节文件。第 6/8/10 节各超 20 KB，再切一刀（`06a`/`06b`、`08a`/`08b`、`10a`/`10b`），最大单文件 18.8 KB。
+- **跨节状态走 `ctx`**：只有 7 个变量跨节（`firstStart`/`coinStart`/`realStarts`、`offlineCardIdx`、`deckToUse`、`liveEval`、`makeHero`/`makeMinion`、`oppCardIdx`/`oppDbfIdx`/`oppCandidateDecks`、`devTmpDir` 等），由各分节 `Object.assign(ctx, {...})` 传出，不引入全局变量。
+- **零断言改动**：拆分前后 `assert.` 出现次数 436→436，`[PASS]` 16→16，测试输出 `diff` 完全一致。
+- 入口改为 `scripts/replay/index.js`，`npm run replay:test` / `replay` / `replay:stream` 三条命令同步更新；`scripts/replay.js` 已从 `check-file-size` 的 `LEGACY_OVERSIZE` 名单移除。
+- 新增用例请写进对应 `sections/NN-*.js`；跨节共用的工具函数放 `helpers.js`。
 
 ## 2. 未完成 / 待验证
 - **偏差模型 v3 的验收标准已改**。原「攒 5~10 局看留手胜率有无区分度」不可证伪：按 1/3 局的留手密度，10 局只有 3 个留手局，胜率差在抛硬币范围内。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类（候选：该解没解 / 该铺没铺）**；留手胜率只在两侧各 ≥5 局后才出数字。
@@ -88,7 +95,7 @@
 - 本机 smoke 需 `env -u ELECTRON_RUN_AS_NODE npm run smoke`（否则 `electron .` 退化为纯 Node，报 `app.setPath` undefined）。
 
 ## 4. 测试状态（全通过）
-- `npm run replay:test`：退出码 **0**，第 1~12 节全过（2026-12-09 记牌器三态改造后复跑确认）。
+- `npm run replay:test`：退出码 **0**，16 条 `[PASS]`，第 1~12 节全过（入口已改为 `scripts/replay/index.js`；拆分前后测试输出逐字节一致）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，输出 `[SMOKE] PASS ... Deviation review OK`。本机必须 `env -u ELECTRON_RUN_AS_NODE`。
 - 真实 `userData` 未被测试污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：代码有（`deviationTracker.js:194` 写 / `:459` 输出），但那 7 局是没重启应用时旧进程写的。重启后新局才会带上，别把它当 bug 查。

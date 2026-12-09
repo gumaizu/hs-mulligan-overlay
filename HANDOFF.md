@@ -90,6 +90,7 @@
 - `npm run replay:test` 离线回归（20 条 PASS）/ `npm run replay:stream` 实时流模拟
 - `env -u ELECTRON_RUN_AS_NODE npm run smoke` 冒烟（本机必须带前缀）；`npm run check:size` 体积钩子（提交时自动跑暂存区）
 - `node scripts/gen-{aoe,secret}-spec.js --review` 规格表核对，只打印不写盘
+- 已配置本地备份 remote `local` → `D:/backups/hs-mulligan-overlay.git`（裸仓库，`master` 已设 upstream）；提交完顺手 `git push local`
 
 ## 6. 历史批次索引
 

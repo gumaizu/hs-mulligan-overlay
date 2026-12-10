@@ -77,6 +77,8 @@ class PowerLogParser extends EventEmitter {
     // 发现选牌（D25）：只在 GENERAL + 三选一 + CountMax=1 时填，其余场景留空。
     this.discoverCards = [];
     this.discoverChoiceId = null;
+    this.generalChoiceCards = [];
+    this.generalChoiceId = null;
     this.ignoredMode = false;
     this.inBeginMulliganStep = false;
     this._initialSetupDone = false;

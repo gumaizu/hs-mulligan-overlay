@@ -168,6 +168,21 @@ body {
     background: #232730;
   }
 }
+.tracker-coach-card.discover {
+  border-left-color: #38bdf8;
+  background: #1c2633;
+}
+.tracker-coach-card.discover.flash {
+  animation: discoverFlash 0.42s ease-out;
+}
+@keyframes discoverFlash {
+  0% {
+    background: rgba(56, 189, 248, 0.24);
+  }
+  100% {
+    background: #1c2633;
+  }
+}
 .tracker-coach-card.loading,
 .tracker-coach-card.offline {
   border-left-color: rgba(148, 163, 184, 0.35);
@@ -192,6 +207,9 @@ body {
 }
 .coach-tag.ready {
   color: #f0b429;
+}
+.coach-tag.discover {
+  color: #38bdf8;
 }
 .coach-tag.muted {
   color: var(--text-muted);

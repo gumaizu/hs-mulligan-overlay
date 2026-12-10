@@ -7,6 +7,10 @@ const {
   COACH_JSON_SCHEMA,
   parseCoachResponse,
 } = require("../core/aiCoach");
+const {
+  buildDiscoverSchema,
+  parseDiscoverResponse,
+} = require("../core/discoverCoach");
 
 function normalizeBaseUrl(url) {
   const raw = String(url || "").trim() || DEFAULT_OLLAMA_URL;
@@ -54,6 +58,24 @@ class OllamaClient {
   }
 
   async generateCoachAdvice(prompt, parseContext = null) {
+    return this._requestJson({
+      prompt,
+      format: COACH_JSON_SCHEMA,
+      numPredict: 96,
+      parseFn: (raw) => parseCoachResponse(raw, parseContext || {}),
+    });
+  }
+
+  async generateDiscoverAdvice(prompt, { candidateCount = 3, candidates = [] } = {}) {
+    return this._requestJson({
+      prompt,
+      format: buildDiscoverSchema(candidateCount),
+      numPredict: 64,
+      parseFn: (raw) => parseDiscoverResponse(raw, { candidateCount, candidates }),
+    });
+  }
+
+  async _requestJson({ prompt, format, numPredict, parseFn }) {
     this.cancelInFlight();
     const seq = ++this._seq;
     const startedAt = Date.now();
@@ -89,12 +111,12 @@ class OllamaClient {
           model: this.model,
           prompt,
           stream: false,
-          format: COACH_JSON_SCHEMA,
+          format,
           keep_alive: "10m",
           options: {
             temperature: 0.15,
             top_p: 0.85,
-            num_predict: 96,
+            num_predict: numPredict,
             num_ctx: 1024,
           },
         }),
@@ -113,7 +135,7 @@ class OllamaClient {
         };
       }
       const data = await res.json();
-      const advice = parseCoachResponse(data && data.response, parseContext || {});
+      const advice = parseFn(data && data.response);
       if (!advice) {
         return {
           ok: false,

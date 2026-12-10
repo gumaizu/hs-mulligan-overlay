@@ -719,6 +719,38 @@ function setupParserEvents() {
     syncSlotStrip();
   });
 
+  state.parser.on("choice:start", (payload) => {
+    if (!state.coachController || !payload || !Array.isArray(payload.cards)) return;
+    try {
+      const trackerSnapshot = buildTrackerState();
+      const deckName =
+        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+        (state.autoMatch && state.autoMatch.userDeckName) ||
+        "";
+      const oppPred =
+        trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
+      state.coachController.onDiscoverStart({
+        choiceId: payload.choiceId,
+        cards: payload.cards,
+        boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+        deckName,
+        oppArchetype: (oppPred && oppPred.best && oppPred.best.archetype) || "",
+        oppKeyCards: (oppPred && oppPred.keyCards) || [],
+        cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+        entities: state.parser.entities,
+        deck: state.selectedDeckFull,
+      });
+    } catch {
+      // Discover coach failure must never break overlay
+    }
+  });
+
+  state.parser.on("choice:end", () => {
+    if (state.coachController) {
+      state.coachController.onDiscoverEnd();
+    }
+  });
+
   state.parser.on("game:end", (payload) => {
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
     if (
@@ -1905,6 +1937,52 @@ async function runSmokeTest() {
       throw new Error(`Player tracker AI Coach ready DOM mismatch: ${JSON.stringify(pCoachReadyDom)}`);
     }
 
+    // Smoke check Discover -> Normal card switch on right-side player tracker
+    const discoverCoachMock = {
+      mode: "discover",
+      status: "ready",
+      enabled: true,
+      choiceId: 77,
+      pick: 2,
+      cardName: "寒冰箭",
+      reason: "低费直伤兼顾解场与抢血",
+      latencyMs: 390,
+      model: "qwen2.5:3b",
+    };
+    state.windowManager.send("overlay:ai-coach", discoverCoachMock);
+    state.windowManager.sendTrackerSide("player", "overlay:ai-coach", discoverCoachMock);
+    await new Promise((r) => setTimeout(r, 100));
+    const pCoachDiscoverDom = await pWin.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('trackerCoachCard');
+      return {
+        visible: Boolean(card && !card.hidden),
+        isDiscover: Boolean(card && card.classList.contains('discover')),
+        text: card ? card.textContent.trim() : '',
+      };
+    })()`);
+    if (
+      !pCoachDiscoverDom.visible ||
+      !pCoachDiscoverDom.isDiscover ||
+      !pCoachDiscoverDom.text.includes("AI 发现") ||
+      !pCoachDiscoverDom.text.includes("推荐选第 2 张 · 寒冰箭")
+    ) {
+      throw new Error(`Player tracker AI Discover DOM mismatch: ${JSON.stringify(pCoachDiscoverDom)}`);
+    }
+
+    state.windowManager.send("overlay:ai-coach", readyCoachMock);
+    state.windowManager.sendTrackerSide("player", "overlay:ai-coach", readyCoachMock);
+    await new Promise((r) => setTimeout(r, 80));
+    const pCoachBackDom = await pWin.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('trackerCoachCard');
+      return {
+        isReady: Boolean(card && card.classList.contains('ready')),
+        isDiscover: Boolean(card && card.classList.contains('discover')),
+      };
+    })()`);
+    if (!pCoachBackDom.isReady || pCoachBackDom.isDiscover) {
+      throw new Error(`Player tracker Discover -> Normal switch mismatch: ${JSON.stringify(pCoachBackDom)}`);
+    }
+
     const offlineCoachMock = {
       status: "offline",
       enabled: true,
@@ -2179,6 +2257,8 @@ app.whenReady().then(async () => {
   state.coachController = new CoachController({
     configStore: state.configStore,
     ollamaClient: state.ollamaClient,
+    autoDelayMs: CLI.smokeTest ? 600000 : 600,
+    discoverDelayMs: CLI.smokeTest ? 600000 : 120,
     onStateChange: (coachState) => {
       if (state.windowManager) {
         state.windowManager.send("overlay:ai-coach", coachState);

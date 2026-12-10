@@ -7,17 +7,32 @@ const {
   shouldSkipAiCoach,
   buildCoachPrompt,
 } = require("../core/aiCoach");
+const {
+  enrichDiscoverCandidates,
+  buildDiscoverPrompt,
+} = require("../core/discoverCoach");
 
 class CoachController {
-  constructor({ configStore, ollamaClient, onStateChange = null, autoDelayMs = 600 } = {}) {
+  constructor({
+    configStore,
+    ollamaClient,
+    onStateChange = null,
+    autoDelayMs = 600,
+    discoverDelayMs = 120,
+  } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
     this.onStateChange = onStateChange;
     this.autoDelayMs = autoDelayMs;
+    this.discoverDelayMs = discoverDelayMs;
     this._lastTurnKey = null;
     this._cache = new Map();
     this._debounceTimer = null;
+    this._discoverDebounceTimer = null;
     this._latestCtx = null;
+    this._activeDiscover = null;
+    this._discoverState = null;
+    this._lastEmittedJson = "";
     this._state = { status: "idle" };
     this.syncConfig();
   }
@@ -35,8 +50,9 @@ class CoachController {
 
   getState() {
     const cfg = this._readConfig();
+    const active = this._discoverState || this._state;
     return {
-      ...this._state,
+      ...active,
       enabled: cfg.enabled,
       autoTrigger: cfg.autoTrigger,
       url: cfg.url,
@@ -45,13 +61,20 @@ class CoachController {
     };
   }
 
-  _emitState(nextState) {
-    const prevJson = JSON.stringify(this._state);
-    this._state = nextState;
-    const nextJson = JSON.stringify(this._state);
-    if (prevJson !== nextJson && typeof this.onStateChange === "function") {
-      this.onStateChange(this.getState());
+  _emitCurrent() {
+    const snapshot = this.getState();
+    const json = JSON.stringify(snapshot);
+    if (json !== this._lastEmittedJson) {
+      this._lastEmittedJson = json;
+      if (typeof this.onStateChange === "function") {
+        this.onStateChange(snapshot);
+      }
     }
+  }
+
+  _emitState(nextState) {
+    this._state = nextState;
+    this._emitCurrent();
   }
 
   syncConfig() {
@@ -81,19 +104,126 @@ class CoachController {
     }
   }
 
+  _clearDiscoverDebounce() {
+    if (this._discoverDebounceTimer) {
+      clearTimeout(this._discoverDebounceTimer);
+      this._discoverDebounceTimer = null;
+    }
+  }
+
   reset() {
     this._clearDebounce();
+    this._clearDiscoverDebounce();
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
     this._lastTurnKey = null;
     this._cache.clear();
     this._latestCtx = null;
+    this._activeDiscover = null;
+    this._discoverState = null;
     const cfg = this._readConfig();
     this._emitState({ status: cfg.enabled ? "idle" : "disabled" });
   }
 
   dispose() {
     this._clearDebounce();
+    this._clearDiscoverDebounce();
+    this._activeDiscover = null;
+    this._discoverState = null;
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+  }
+
+  onDiscoverStart({
+    choiceId = null,
+    cards = [],
+    boardSnapshot = null,
+    deckName = "",
+    oppArchetype = "",
+    oppKeyCards = [],
+    cardIdIndex = null,
+    entities = null,
+    deck = null,
+  } = {}) {
+    this._clearDebounce();
+    this._clearDiscoverDebounce();
+    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+
+    const cfg = this._readConfig();
+    if (!cfg.enabled || !Array.isArray(cards) || cards.length < 2 || cards.length > 4) {
+      return;
+    }
+
+    const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck });
+    this._activeDiscover = {
+      choiceId,
+      candidates,
+      boardSnapshot,
+      deckName,
+      oppArchetype,
+      oppKeyCards,
+    };
+    this._discoverState = {
+      mode: "discover",
+      status: "loading",
+      choiceId,
+      candidates,
+      model: cfg.model,
+    };
+    this._emitCurrent();
+
+    this._discoverDebounceTimer = setTimeout(() => {
+      this._discoverDebounceTimer = null;
+      this._executeDiscover();
+    }, this.discoverDelayMs);
+  }
+
+  async _executeDiscover() {
+    const active = this._activeDiscover;
+    const cfg = this._readConfig();
+    if (!active || !cfg.enabled) return this.getState();
+
+    const prompt = buildDiscoverPrompt(active);
+    const res = await this.ollamaClient.generateDiscoverAdvice(prompt, {
+      candidateCount: active.candidates.length,
+      candidates: active.candidates,
+    });
+    if (res.status === "cancelled" || this._activeDiscover !== active) {
+      return this.getState();
+    }
+
+    if (res.ok && res.advice) {
+      this._discoverState = {
+        mode: "discover",
+        status: "ready",
+        choiceId: active.choiceId,
+        pick: res.advice.pick,
+        cardName: res.advice.cardName,
+        reason: res.advice.reason,
+        latencyMs: res.latencyMs,
+        model: res.model,
+      };
+    } else {
+      this._discoverState = {
+        mode: "discover",
+        status: res.status === "offline" || res.status === "timeout" ? "offline" : "error",
+        reason: res.status,
+        choiceId: active.choiceId,
+        latencyMs: res.latencyMs,
+        model: cfg.model,
+      };
+    }
+    this._emitCurrent();
+    return this.getState();
+  }
+
+  onDiscoverEnd() {
+    this._clearDiscoverDebounce();
+    if (!this._activeDiscover && !this._discoverState) return;
+    if (this._activeDiscover && this.ollamaClient) {
+      this.ollamaClient.cancelInFlight();
+    }
+    this._activeDiscover = null;
+    this._discoverState = null;
+    this._emitCurrent();
   }
 
   onBoardUpdate(ctx) {
@@ -101,11 +231,20 @@ class CoachController {
     const cfg = this._readConfig();
     if (!cfg.enabled) {
       this._clearDebounce();
+      this._clearDiscoverDebounce();
+      this._activeDiscover = null;
+      this._discoverState = null;
       this._emitState({ status: "disabled" });
       return;
     }
 
     const { boardSnapshot, tactical } = ctx || {};
+    if (this._activeDiscover) {
+      if (!boardSnapshot || !boardSnapshot.active || !boardSnapshot.isMyTurn) {
+        this.onDiscoverEnd();
+      }
+      return;
+    }
     const guard = shouldSkipAiCoach(boardSnapshot, tactical);
     if (guard.skip) {
       this._clearDebounce();

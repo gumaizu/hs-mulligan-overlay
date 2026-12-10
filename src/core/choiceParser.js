@@ -204,22 +204,43 @@ const choiceMethods = {
     if (!pending) return;
 
     const cards = pending.cards.filter((c) => c.cardId);
-    if (cards.length !== DISCOVER_OPTION_COUNT) return;
+    if (cards.length < 2 || cards.length > 4) return;
 
-    this.discoverCards = cards.slice(0, DISCOVER_OPTION_COUNT);
-    this.discoverChoiceId = pending.choiceId;
+    this.generalChoiceCards = cards.slice(0, 4);
+    this.generalChoiceId = pending.choiceId;
+    if (cards.length === DISCOVER_OPTION_COUNT) {
+      this.discoverCards = cards.slice(0, DISCOVER_OPTION_COUNT);
+      this.discoverChoiceId = pending.choiceId;
+    }
+
     const state = this.getState();
-    this.emit("discover:start", state);
-    this.emit("state", state);
+    this.emit("choice:start", {
+      choiceId: pending.choiceId,
+      cards: this.generalChoiceCards.map((c) => ({ ...c })),
+      state,
+    });
+    if (cards.length === DISCOVER_OPTION_COUNT) {
+      this.emit("discover:start", state);
+      this.emit("state", state);
+    }
   },
 
   _exitDiscover(reason) {
-    if (!this.discoverCards.length) return;
+    const hadDiscover = this.discoverCards.length > 0;
+    const hadChoice = this.generalChoiceCards.length > 0;
+    if (!hadDiscover && !hadChoice) return;
     this.discoverCards = [];
     this.discoverChoiceId = null;
-    const state = this.getState();
-    this.emit("discover:end", { ...state, reason });
-    this.emit("state", state);
+    this.generalChoiceCards = [];
+    this.generalChoiceId = null;
+    if (hadChoice) {
+      this.emit("choice:end", { reason });
+    }
+    if (hadDiscover) {
+      const state = this.getState();
+      this.emit("discover:end", { ...state, reason });
+      this.emit("state", state);
+    }
   },
 
   _finalizePendingChoice() {
@@ -276,8 +297,10 @@ const choiceMethods = {
     // 发现选牌：选完就会发一条 GENERAL 的 SendChoices，id 对得上才收（防串场）。
     if (
       choiceType === "GENERAL" &&
-      this.discoverCards.length &&
-      (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
+      (this.discoverCards.length || this.generalChoiceCards.length) &&
+      ((this.discoverChoiceId == null && this.generalChoiceId == null) ||
+        choiceId === this.discoverChoiceId ||
+        choiceId === this.generalChoiceId)
     ) {
       this._exitDiscover("SendChoices");
     }
@@ -290,8 +313,10 @@ const choiceMethods = {
 
     // 发现选牌的另一个收尾信号，和起手互不影响。
     if (
-      this.discoverCards.length &&
-      (this.discoverChoiceId == null || choiceId === this.discoverChoiceId)
+      (this.discoverCards.length || this.generalChoiceCards.length) &&
+      ((this.discoverChoiceId == null && this.generalChoiceId == null) ||
+        choiceId === this.discoverChoiceId ||
+        choiceId === this.generalChoiceId)
     ) {
       this._exitDiscover("EntitiesChosen");
     }

@@ -8,16 +8,16 @@
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`；**`tacticalEngine`（Phase 1）拆出 `boardSnapshot.js` / `lethalSolver.js` / `playAdvisor.js`（已摘除体积豁免）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..18`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 - 历史细节查 `docs/decisions-tracker.md`（D17–D28 + D1–D16 速查）、`decisions-tracker-archive.md`（D1–D16 全文）、`git log`；本文只留还在影响代码的东西。
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
 
-**本地实时出牌建议 Phase 2：本机 Ollama 教练（2026-12-10，D30）**
+**本地实时出牌建议 Phase 2：本机 Ollama 教练（2026-12-10，D30–D31）**
 
-- **定位**：`lethalSolver` 判可斩杀时 `shouldSkipAiCoach()` 一票否决直接跳过，绝不调 Ollama；非斩杀我方回合给 `qwen2.5:3b` 做 `playAdvisor.alternatives` A/B 选择题，输出 `≤ 60` 字顺序+理由。
-- **模块**：`src/core/aiCoach.js` + `coachContext.js`（守门/攻守角色/下回合解场预警/防复读去重/Prompt/JSON 截断）+ `src/main/ollamaClient.js`（`6000ms` `AbortController` 超时 + `format` JSON Schema + `keep_alive: "10m"`）+ `src/main/coachController.js`（600ms 防抖自动触发 / `Alt+A` 手动 / 缓存去重）。
-- **UI & 降级**：实时 AI 教练 / 斩杀提示卡迁至右侧己方记牌窗顶部 `#trackerCoachCard`（非我方回合折叠、斩杀红卡绝对置顶、ready 高对比+400ms 过渡、offline/timeout 灰标兜底）；顶部悬浮窗保留精简 `#tacticalBar`、`AI教练` 触发钮与 `#setupDrawer` Ollama 配置，不重复占位。
+- **定位**：`lethalSolver` 判可斩杀时 `shouldSkipAiCoach()` 一票否决直接跳过，绝不调 Ollama；非斩杀我方回合给 `qwen2.5:3b` 做 `playAdvisor.alternatives` A/B 选择题，输出 `≤ 60` 字顺序+理由；**方案 2** 为 2~4 选 1 `ChoiceType=GENERAL`（发现/抉择/探底）提供实时 AI 推荐（Prompt `≤ 900` 字、`num_predict: 64`、`pick` 范围校验），发现触发时立即 `abort()` 在途普通出牌请求，选完或换回合恢复。
+- **模块**：`src/core/aiCoach.js` + `coachContext.js` + `discoverCoach.js`（守门/攻守角色/下回合解场预警/防复读去重/发现候选富集与 HTML 剥离）+ `src/main/ollamaClient.js`（`6000ms` `AbortController` 超时 + `format` JSON Schema + `keep_alive: "10m"`）+ `src/main/coachController.js`（600ms 普通防抖 / 120ms 发现防抖 / 抢占恢复）。
+- **UI & 降级**：实时 AI 教练 / 斩杀提示卡位于右侧己方记牌窗顶部 `#trackerCoachCard`（非我方回合折叠、斩杀红卡绝对置顶、发现亮青 `#38bdf8`、普通 `ready` 琥珀+420ms 过渡、offline/timeout 灰标兜底）。
 
 **本地实时出牌建议 Phase 1（2026-12-10，D29）**
 
@@ -92,8 +92,8 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~18 节全通过（含 `18-ai-coach.js` 守门/Prompt/Mock Ollama 断言）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含右侧己方记牌窗 `#trackerCoachCard` 就绪/离线渲染及斩杀绝对置顶断言）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过（含 `19-discover-coach.js` `GENERAL` 发现/抉择解析与抢占竞态断言）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含右侧己方记牌窗 `#trackerCoachCard` 发现态↔普通态切换、离线渲染及斩杀置顶断言）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

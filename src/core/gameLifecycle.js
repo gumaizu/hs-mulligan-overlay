@@ -33,6 +33,9 @@ const gameLifecycleMethods = {
       }
     } else if (tag === "TURN") {
       const t = Number(value) || 0;
+      if (t !== this.turn && (this.discoverCards.length || this.generalChoiceCards.length)) {
+        this._exitDiscover("TURN_CHANGE");
+      }
       this.turn = t;
       this.displayTurn = t > 0 ? Math.ceil(t / 2) : 0;
       if (t >= 2) this.mainGameStarted = true;

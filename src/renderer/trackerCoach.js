@@ -40,6 +40,45 @@
       return lastFlashKey || "";
     }
 
+    if (side === "player" && coach && coach.mode === "discover" && coach.enabled !== false) {
+      const cands = Array.isArray(coach.candidates) ? coach.candidates : [];
+      if (coach.status === "loading") {
+        const preview = cands
+          .slice(0, 3)
+          .map((c) => `${c.index}.${c.name}`)
+          .join(" / ");
+        cardEl.hidden = false;
+        cardEl.className = "tracker-coach-card discover no-drag";
+        cardEl.innerHTML =
+          `<div class="coach-head"><span class="coach-tag discover">AI 发现 · 分析候选中...</span></div>` +
+          (preview ? `<div class="coach-fallback">${esc(preview)}</div>` : "");
+        return lastFlashKey || "";
+      }
+      if (coach.status === "ready") {
+        const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
+        const flashKey = `disc|${coach.choiceId || ""}|${coach.pick}|${coach.latencyMs || ""}`;
+        const shouldFlash = flashKey !== lastFlashKey;
+        cardEl.hidden = false;
+        cardEl.className = "tracker-coach-card discover no-drag";
+        cardEl.innerHTML =
+          `<div class="coach-head">` +
+          `<span class="coach-tag discover">AI 发现${sec ? ` (${esc(sec)})` : ""}</span>` +
+          `</div>` +
+          `<div class="coach-order">推荐选第 ${esc(coach.pick)} 张 · ${esc(coach.cardName || "")}</div>` +
+          (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
+        if (shouldFlash) {
+          void cardEl.offsetWidth;
+          cardEl.classList.add("flash");
+        }
+        return flashKey;
+      }
+      const hint = coach.reason === "timeout" ? "AI 发现 · 超时" : "AI 发现 · 未连接";
+      cardEl.hidden = false;
+      cardEl.className = "tracker-coach-card offline no-drag";
+      cardEl.innerHTML = `<div class="coach-head"><span class="coach-tag muted">${esc(hint)}</span></div>`;
+      return lastFlashKey || "";
+    }
+
     const sug = tac.playSuggestion || null;
     const enabled = !coach || coach.enabled !== false;
     const refreshBtn = enabled

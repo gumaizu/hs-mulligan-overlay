@@ -11,7 +11,7 @@
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 
-## 1. 近期核心改动（D42–D45；更早见 §6）
+## 1. 近期核心改动（D43–D45；更早见 §6）
 
 **自主战术定调 + 两回合叫杀 + 防对手关键回合（2026-12-11，D45）**
 
@@ -25,21 +25,7 @@
 
 - 明细见 [`handoff-archive-2.md` §D43](./docs/handoff-archive-2.md)：纯 Node 生成 `assets/icon.png` / `icon.ico`，托盘改 `createFromPath` 并在 `isEmpty()` 时抛错，三个窗口统一带 `icon`。
 
-**复杂过墙斩杀搜索 + 斩杀找牌闭环（2026-12-11，D42）**
-
-- 明细见 [`handoff-archive-2.md` §D42](./docs/handoff-archive-2.md)：有界 DFS 过墙斩杀（破盾/复生/Buff·法强·跳费交错）+ `isNearLethal` 三类触发 + 出牌【斩杀警戒】与发现【斩杀找牌】费用硬闸。
-
-**steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（2026-12-11，D41）**
-
-- 明细见 [`handoff-archive-2.md` §D41](./docs/handoff-archive-2.md)：Schema 改 `steps: string[]`（`→` 拼接退役）/ `coachSteps` 收任意形态 / 幸运币与激活改当费用来源且禁止白打 / 空场写 `空(无随从)` 并两道拦截解怪话术。
-
-**局后关键分歧回合复盘（2026-12-11，D40）**
-
-- 明细见 [`handoff-archive-1.md` §D40](./docs/handoff-archive-1.md)：`postgameReview` 局中轻量记录 → 四类分歧判定 → 3 条上限筛选 → 单次 18000ms 请求 → 本地兜底；复盘口径**不进任何统计**。
-
-**黑暗帝国「拼装」随从解析（2026-12-11，D39）／ AI 教练手牌三修（2026-12-11，D38）**
-
-- 明细见 [`handoff-archive-1.md`](./docs/handoff-archive-1.md) §D39（三 tag 兜底 → `[拼装:组件名/效果]`，查不到降级 `[拼装]`）、§D38（逗号拆步保护 / 效果 22→58 字 / 词库 627→6652 / 只输出差量 / 附魔剔出 `friendlyHand`）。
+**更早批次（D38–D42）**：斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 [`handoff-archive-2.md`](./docs/handoff-archive-2.md) 与 [`handoff-archive-1.md`](./docs/handoff-archive-1.md)，结论仍在生效。
 
 ## 2. 真实未闭环待办
 
@@ -71,6 +57,7 @@
 - **`dbf-map` 的 `isDamage` 不能判 AOE**、**AOE 五类措辞**、召唤失调/`availableMana` 口径/日志 `tag` 噪声——全文见 [`handoff-archive-1.md` §日志解析坑点](./docs/handoff-archive-1.md)，改 `aoeSpec` / `powerParser` / `playAdvisor` 前必读。
 - **应用运行中会整体重写 `deviation-log.jsonl`**（`endGame` 用内存 records 覆盖），迁移数据前必须先退出应用。
 - **改完 `src/core` 必须重启**：Electron 启动即加载进内存，否则测的是旧逻辑。本机 smoke 必须带 `env -u ELECTRON_RUN_AS_NODE` 前缀，否则 `electron .` 退化为纯 Node（`app.setPath` undefined）。
+- **桌面 `.lnk` 必须有 `Arguments`，否则开的是 Electron 欢迎页**：Target 是 `node_modules\electron\dist\electron.exe` 时，Electron **不会**拿「起始位置」当 app，必须显式传路径（否则显示默认欢迎页 + `electron.exe path-to-app` 提示，看着像项目坏了，其实代码没事）。正确三件套：Target = `...\electron.exe`、**Arguments = 项目绝对路径**、起始位置 = 项目根。改图标只动 `IconLocation`，**别在「目标」框里连带把参数删掉**——2026-12-11 就是这么弄坏过一次。`.lnk` 是二进制：`HasArguments` 在偏移 20 的 LinkFlags 的 `0x20` 位，Arguments 段插在 WORKING_DIR 与 ICON_LOCATION 之间（`count(2) + UTF-16`），改完用同格式重扫校验；COM（`WScript.Shell`）被本机安全策略拦截，只能走二进制。
 - **其余仍在生效的旧规矩**：`logLocator` 按盘符枚举 `{C..G}:\Battle.net\Hearthstone\Logs`；`consumed` 与 `knownHand` 必须拆开（否则明牌被当已出），行数上限 活跃 ≤6 + 已出 ≤2 + `+N`，`oppDiscardCount` 只在 `cardId` 为空时计数；关键牌概率取整写进行内（穿透窗口弹不出 `title`）；原型锁定 `confidence !== low` 时建立、换原型需 `hits ≥ 3` 且高出 2。
 - **「3 局全输 + 0 偏差」是设计边界不是 bug**：这四类判据解释不了输法（曲线 / 节奏 / 留牌），别再去「修」它。
 - **【常驻规矩】文档自动滚动归档**：任何批次**在写文档前先量体积**——`HANDOFF.md > 15KB` 或 `docs/decisions-tracker.md > 16KB` 时，**无需询问用户、直接自动执行滚动归档**：把最早的已完结批次整段迁进对应 `*-archive-N.md`；若当前归档文件迁入后将超 18KB，则新建 `archive-(N+1).md` 并同步更新索引。腾出空间后再写本轮内容。收口汇报只写一句「已自动滚动归档 Dxx」，**不再提示用户手动归档**。（`HANDOFF.md` 的 12KB 是理想值，15KB 是强制归档线；钩子硬上限 20KB / 5000 token。）
@@ -78,7 +65,7 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见 §6 归档；**`18g` D42 搜索本体**：破盾文案 / 复生补刀 / 随从不够不报斩 / 法强·Buff·跳费顺序斩杀 / 不用跳费就不许塞 / 预算 `aborted` / 根节点剪枝 / 战术引擎接入；**`18h` D42 Prompt 侧**：`isNearLethal` 三类触发与三种不触发 / 警戒文案含甲与墙数 / 出牌 Prompt 注入与远离时不注入 / 发现 Prompt 的 `+N跳费` 与 `≤N 费` 硬闸；**`18i` D45 定调**：四态各自命中与优先级（双方都能叫杀时判我方）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合（明牌优先、已出不算、无职业返回空）/ 双 Prompt 透传与发现 1000 字上限；`19` 发现解析与抢占竞态）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见归档；`18g`/`18h` D42 斩杀搜索与警戒，细目见归档；**`18i` D45 定调**：四态各自命中与优先级（双方都能叫杀时判我方）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合（明牌优先、已出不算、无职业返回空）/ 双 Prompt 透传与发现 1000 字上限；`19` 发现解析与抢占竞态）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（**D43 起**先断言 `assets/icon.png` 与 `assets/icon.ico` 都能被 `nativeImage` 解码且非空；随后含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
 - `npm run check:size`：**PASS**，110 个文件全部 `≤ 20000` 字节（豁免 4 个历史超标文件见 §2；`coach-theme.css` 13.5KB、`tacticalPosture.js` 13.8KB）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）；那 7 局是旧进程写的，`boardRefresh` 一条都没有属正常。**赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
@@ -88,6 +75,7 @@
 - `npm run replay:test` 离线回归 / `npm run replay:stream` 实时流模拟；`npm run check:size` 体积钩子（提交时自动跑暂存区）
 - `env -u ELECTRON_RUN_AS_NODE npm run smoke` 冒烟（本机必须带前缀）
 - `npm run gen:icons` 重生成 PNG/ICO 资产（纯 Node，无网络）
+- 桌面 `.lnk` 正确配置：Target = `node_modules\electron\dist\electron.exe`、**Arguments = 项目绝对路径**、起始位置 = 项目根、图标 = `assets\icon.ico`。等价自检：`env -u ELECTRON_RUN_AS_NODE ./node_modules/electron/dist/electron.exe "<项目绝对路径>" --smoke-test`
 - `node scripts/gen-{aoe,secret}-spec.js --review` 规格表核对，只打印不写盘
 - 本地备份 remote `local` → `D:/backups/hs-mulligan-overlay.git`（裸仓库，`master` 已设 upstream）；提交完顺手 `git push local`
 

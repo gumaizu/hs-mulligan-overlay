@@ -12,6 +12,7 @@ const {
   formatCardDynamicState,
   isNearLethal,
   buildLethalWatchLine,
+  OPP_MINION_TALK_RE,
 } = require("./coachContext");
 const {
   sanitizeCoachSteps,
@@ -44,8 +45,8 @@ const COACH_JSON_SCHEMA = {
   required: ["pick", "steps", "reason"],
 };
 
-// 敌方空场时不许出现的「针对敌方随从」话术（7B 特别爱套「冻结高攻怪保命」）
-const OPP_MINION_TALK_RE = /高攻怪|解怪|解掉|白吃|清场|解嘲讽|冻怪|冻结.*怪/;
+// 敌方空场时不许出现的「针对敌方随从」话术（7B 特别爱套「冻结高攻怪保命」）。
+// 规则本体在 `coachContext.OPP_MINION_TALK_RE`，发现侧共用同一份。
 
 /**
  * Compute a stable board signature so unchanged board states do not re-trigger Ollama.
@@ -271,7 +272,7 @@ function buildCoachPrompt({
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
     "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
     oppMinionCount === 0
-      ? "敌方场上没有任何随从：只谈站场、抢脸、留解牌、过牌，严禁出现「高攻怪、解怪、解掉、白吃、清场、解嘲讽、冻怪」这类针对敌方随从的话。"
+      ? "敌方场上没有任何随从：只谈站场、抢脸、留解牌、过牌，严禁出现「高攻怪、解场、解怪、解掉、白吃、清场、解嘲讽、冻怪」这类针对敌方随从的话。"
       : "对面有随从时再谈解怪，解不掉就别硬撞。",
     "当前水晶够用时，不要空打激活或幸运币浪费手牌；只有确实差这1费才能打出关键牌时才跳。",
     "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",

@@ -72,12 +72,12 @@ class OllamaClient {
     });
   }
 
-  async generateDiscoverAdvice(prompt, { candidateCount = 3, candidates = [] } = {}) {
+  async generateDiscoverAdvice(prompt, { candidateCount = 3, candidates = [], boardSnapshot = null } = {}) {
     return this._requestJson({
       prompt,
       format: buildDiscoverSchema(candidateCount),
       numPredict: 64,
-      parseFn: (raw) => parseDiscoverResponse(raw, { candidateCount, candidates }),
+      parseFn: (raw) => parseDiscoverResponse(raw, { candidateCount, candidates, boardSnapshot }),
     });
   }
 

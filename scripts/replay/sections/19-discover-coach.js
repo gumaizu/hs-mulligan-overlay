@@ -176,6 +176,84 @@ module.exports = async function runSection19() {
     `模板占位符被当理由时应判空，实际: ${JSON.stringify(placeholderPick)}`
   );
 
+  // 3b) 空场反幻觉（与出牌侧同一份 OPP_MINION_TALK_RE）
+  //     真机症状：敌方空场，AI 发现卡给「2费解场防跳费，稳住血线」——「解场」是脑补的。
+  {
+    const emptyOppSnap = buildBoardSnapshot(
+      {
+        active: true,
+        isMyTurn: true,
+        turn: 5,
+        displayTurn: 3,
+        availableMana: 2,
+        resources: 2,
+        opponentResources: 3,
+        friendlyHero: { id: 4, health: 26, damage: 0, armor: 0 },
+        opponentHero: { id: 5, health: 28, damage: 0, armor: 0 },
+        friendlyMinions: [],
+        opponentMinions: [],
+        friendlyLocations: [],
+        friendlyHand: [],
+        handCount: 4,
+      },
+      { cardIdIndex }
+    );
+
+    const emptyPrompt = buildDiscoverPrompt({
+      boardSnapshot: emptyOppSnap,
+      candidates,
+      deckName: "任务法",
+    });
+    assert(
+      emptyPrompt.includes("敌方: 空(无随从)"),
+      `敌方空场必须显式写成「空(无随从)」，实际片段: ${emptyPrompt.slice(0, 240)}`
+    );
+    assert(
+      emptyPrompt.includes("敌方场上没有任何随从") && emptyPrompt.includes("严禁说「解场/解怪/清场/冻怪」"),
+      "空场 Prompt 必须带禁用语清单，否则 7B 照样编解场"
+    );
+    assert(
+      emptyPrompt.length <= MAX_DISCOVER_PROMPT_CHARS,
+      `空场约束句不得顶破 ${MAX_DISCOVER_PROMPT_CHARS} 字符，实际 ${emptyPrompt.length}`
+    );
+
+    // 有随从时不注入这条约束（否则会反过来抑制正常解场建议）
+    assert(
+      !prompt.includes("敌方场上没有任何随从"),
+      "敌方有随从时不得注入空场约束"
+    );
+
+    // 解析层：空场 + 解场话术 → 理由清空，但 pick 保留
+    const hallucinated = parseDiscoverResponse(
+      '{"pick":2,"reason":"2费解场防跳费，稳住血线"}',
+      { candidateCount: 3, candidates, boardSnapshot: emptyOppSnap }
+    );
+    assert(
+      hallucinated && hallucinated.pick === 2 && hallucinated.reason === "",
+      `空场时的解场理由必须清空，实际: ${JSON.stringify(hallucinated)}`
+    );
+
+    // 敌方有随从时同一句放行
+    const allowed = parseDiscoverResponse(
+      '{"pick":2,"reason":"2费解场防跳费，稳住血线"}',
+      { candidateCount: 3, candidates, boardSnapshot: snap }
+    );
+    assert(
+      allowed && allowed.reason.includes("解场"),
+      `敌方有随从时解场理由应放行，实际: ${JSON.stringify(allowed.reason)}`
+    );
+
+    // 不传快照时保持旧行为（场面未知，不拦）
+    const unknown = parseDiscoverResponse(
+      '{"pick":1,"reason":"费用匹配当前剩余3费，可立即解场"}',
+      { candidateCount: 3, candidates }
+    );
+    assert(
+      unknown && unknown.reason.includes("解场"),
+      "未传快照时不得误拦（场面未知不等于空场）"
+    );
+  }
+
   // 4) Preemption race: Discover aborts in-flight normal play request & restores after choice:end
   let normalSignal = null;
   let reqStep = 0;

@@ -316,6 +316,8 @@ class CoachController {
     const res = await this.ollamaClient.generateDiscoverAdvice(prompt, {
       candidateCount: active.candidates.length,
       candidates: active.candidates,
+      // 空场反幻觉要用：敌方没有随从时，理由里出现「解场」一律清空
+      boardSnapshot: active.boardSnapshot,
     });
     if (res.status === "cancelled" || this._activeDiscover !== active) {
       return this.getState();

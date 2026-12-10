@@ -251,6 +251,15 @@ const COACH_PERSONA =
   "坐在旁边看牌的炉石老哥，说大白话，用炉石黑话（解怪、抢脸、防扫场、防AOE、卡手、过牌、站场、偷鸡、贪、卖血）";
 const BANNED_TONE_PHRASES = ["有效解决", "减少敌方威胁", "同时留有后续", "合理利用", "提升胜率"];
 
+/**
+ * 敌方空场时不许出现的「针对敌方随从」话术。
+ *
+ * D41 只在出牌侧拦（`parseCoachResponse`），D46 提到这里给发现侧共用：
+ * 三选一同样会编「解场」——实测「2费解场防跳费」出现在对面空场时。
+ * 宁可少一行理由，也不给错理由，所以命中就整句清空。
+ */
+const OPP_MINION_TALK_RE = /高攻怪|解场|解怪|解掉|白吃|清场|解嘲讽|冻怪|冻结.*怪/;
+
 function buildCoachToneLines(exampleLine) {
   return [
     `严禁书面套话：${BANNED_TONE_PHRASES.join("、")}。`,
@@ -451,6 +460,7 @@ module.exports = {
   MAX_DYNAMIC_STATE_CHARS,
   COACH_PERSONA,
   BANNED_TONE_PHRASES,
+  OPP_MINION_TALK_RE,
   buildCoachToneLines,
   clipText,
   trimEllipsis,

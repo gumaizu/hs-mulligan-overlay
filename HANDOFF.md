@@ -11,21 +11,13 @@
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 
-## 1. 近期核心改动（D43–D45；更早见 §6）
+## 1. 近期核心改动（D45；更早见 §6）
 
 **自主战术定调 + 两回合叫杀 + 防对手关键回合（2026-12-11，D45）**
 
 - 明细见 [`handoff-archive-2.md` §D45](./docs/handoff-archive-2.md)：`core/tacticalPosture.js`（13.8KB，纯 Node）本地自动判四态 **保命/叫杀/抢血/运营**，无手动按钮；姿态 + 防关键回合注入出牌与发现 Prompt，`main.js` 挂 `tactical.posture` / `key_turn` 供横幅。
 
-**视觉升级：瑞士暗黑印刷风（2026-12-11，D44）**
-
-- 明细见 [`handoff-archive-2.md` §D44](./docs/handoff-archive-2.md)：`renderer/coach-theme.css`（13.5KB）统一炭底/纸白/发丝线，零毛玻璃零渐变零阴影；序号补零、四态克制用色。
-
-**全套图标统一为瑞士暗黑印刷风（2026-12-11，D43）**
-
-- 明细见 [`handoff-archive-2.md` §D43](./docs/handoff-archive-2.md)：纯 Node 生成 `assets/icon.png` / `icon.ico`，托盘改 `createFromPath` 并在 `isEmpty()` 时抛错，三个窗口统一带 `icon`。
-
-**更早批次（D38–D42）**：斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 [`handoff-archive-2.md`](./docs/handoff-archive-2.md) 与 [`handoff-archive-1.md`](./docs/handoff-archive-1.md)，结论仍在生效。
+**更早批次（D38–D44）**：视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1.md`、`handoff-archive-2.md`，结论仍在生效。
 
 ## 2. 真实未闭环待办
 
@@ -49,6 +41,7 @@
 - **节流推送 + 立刻结束 = 最后一帧丢失**：对局结束才用得上的数值必须由 `endGame({finalBoard})` 自带，不能依赖上一次 100ms 推送。
 - **对手挂奥秘时日志不泄露 `cardId`**：只能给候选，不能当结论写。**`zone === "SECRET"` 不等于奥秘**（任务/支线同样占这个区），唯一可靠判据是 `tag=SECRET value=1`。
 - **贴牌条任何时候都不能吃鼠标**：`focusable:false` + `setIgnoreMouseEvents(true)`，`showSlotStrip` 每次显示都要重申穿透。槽位张数对不上就不贴（`layoutFor` 返回 `null` 必须收起）。
+- **空场反幻觉必须两侧都做**：出牌与发现是两条独立解析路径（`parseCoachResponse` / `parseDiscoverResponse`），D41 只做了出牌侧，三选一照样编「2费解场防跳费」（2026-12-11 真机复现）。规则本体统一在 `coachContext.OPP_MINION_TALK_RE`，**Prompt 里的禁用语清单也要同步列全**——否则模型不知道不许说，理由被静默清空，玩家只看到推荐没理由。发现侧还要把空场写成 `空(无随从)`，`parseDiscoverResponse` 不传 `boardSnapshot` 就不拦（场面未知 ≠ 空场）。
 - **`ChoiceType` 只有 `GENERAL` 和 `MULLIGAN`**，没有 `GENERIC`；写错不报错、只是永远匹配不上。
 - **附魔实体跟着被附魔的牌躺在 `HAND` 区**：不按 `CARDTYPE=ENCHANTMENT` 剔掉，`friendlyHand` / `handCount` 就会凭空多一张。手牌附魔只能靠 `tag=ATTACHED value=<目标ID>` 认，`tagApplier` 已落 `attachedTo`。
 - **发现选牌不能用 `CountMax` 当选项数**（`CountMax=1` 却有 3 个选项），收尾只有「块结束」和「已攒够 3 个」。**发现块后面没有 GameState 行**：`WaitThenShowChoices` 之后要等玩家点完（实测 16 秒），「等下一条 GameState 再定稿」等于永不显示。
@@ -65,7 +58,7 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见归档；`18g`/`18h` D42 斩杀搜索与警戒，细目见归档；**`18i` D45 定调**：四态各自命中与优先级（双方都能叫杀时判我方）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合（明牌优先、已出不算、无职业返回空）/ 双 Prompt 透传与发现 1000 字上限；`19` 发现解析与抢占竞态）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见归档；`18g`/`18h` D42 斩杀搜索与警戒，细目见归档；**`18i` D45 定调**：四态各自命中与优先级（双方都能叫杀时判我方）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合（明牌优先、已出不算、无职业返回空）/ 双 Prompt 透传与发现 1000 字上限；`19` 发现解析（含空场反幻觉：空场标注/约束句/理由拦截/有怪放行/无快照不拦）与抢占竞态）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（**D43 起**先断言 `assets/icon.png` 与 `assets/icon.ico` 都能被 `nativeImage` 解码且非空；随后含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
 - `npm run check:size`：**PASS**，110 个文件全部 `≤ 20000` 字节（豁免 4 个历史超标文件见 §2；`coach-theme.css` 13.5KB、`tacticalPosture.js` 13.8KB）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）；那 7 局是旧进程写的，`boardRefresh` 一条都没有属正常。**赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

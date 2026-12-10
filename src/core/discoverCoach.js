@@ -12,6 +12,7 @@ const {
   trimEllipsis,
   stripCardText,
   lethalSearchContext,
+  OPP_MINION_TALK_RE,
 } = require("./coachContext");
 const { derivePosture, buildPostureLine } = require("./tacticalPosture");
 
@@ -138,7 +139,9 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
 
 function formatBriefBoard(minions) {
   const list = Array.isArray(minions) ? minions : [];
-  if (!list.length) return "空";
+  // 空场必须显式写「空(无随从)」：只写「空」时 7B 仍会脑补对面有怪，
+  // 三选一就会给出「2费解场防跳费」这种对空场说的胡话（与出牌 Prompt 口径一致）。
+  if (!list.length) return "空(无随从)";
   return (
     list
       .slice(0, 5)
@@ -163,6 +166,8 @@ function buildDiscoverPrompt({
   const opp = snap.opp || {};
   const mana = snap.mana || {};
   const count = Math.max(2, candidates.length || 3);
+  // -1 = 快照缺失，场面未知：此时既不说「敌方空场」也不说「对面有怪」，避免另一种脑补。
+  const oppMinionCount = snap.active ? (opp.minions || []).length : -1;
 
   const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
   const myHp = `${me.hp ?? 30}+${me.armor || 0}`;
@@ -194,6 +199,9 @@ function buildDiscoverPrompt({
   const header = [
     `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
     ...(postureLine ? [postureLine] : []),
+    ...(oppMinionCount === 0
+      ? ["敌方场上没有任何随从：只按质量、费用、后续配合选，严禁说「解场/解怪/清场/冻怪」这类针对敌方随从的话。"]
+      : []),
     ...buildCoachToneLines("拿火球留着偷鸡，7费太卡手 / 拿寒冰箭保命，下回合就能解"),
     `仅输出JSON：{"pick":1到${count}整数,"reason":"30字内一句大白话"}`,
     "",
@@ -212,8 +220,12 @@ function buildDiscoverPrompt({
 
 /**
  * Validate pick in 1..candidateCount and cap reason <= 34 chars.
+ *
+ * `boardSnapshot` 只用于一道兜底：敌方空场时把「解场/解怪/清场/冻怪」这类
+ * 针对敌方随从的理由整句清空（与出牌侧同一份 `OPP_MINION_TALK_RE`）。
+ * 不传快照就不拦——旧调用方（测试 / 兼容路径）行为不变。
  */
-function parseDiscoverResponse(rawInput, { candidateCount = 3, candidates = [] } = {}) {
+function parseDiscoverResponse(rawInput, { candidateCount = 3, candidates = [], boardSnapshot = null } = {}) {
   if (rawInput == null) return null;
   let obj = null;
 
@@ -240,6 +252,13 @@ function parseDiscoverResponse(rawInput, { candidateCount = 3, candidates = [] }
   let reason = trimEllipsis(obj.reason, MAX_DISCOVER_REASON_CHARS);
   // 模板占位说明被当理由返回时不展示，避免"30字内一句大白话"上卡
   if (isPlaceholderReason(reason)) reason = "";
+
+  // 空场反幻觉：敌方没有任何随从时，「解场/解怪/冻怪」一定是脑补的，
+  // 整句清空比留着误导强——宁可卡片只显示推荐，也不给一条对不上的理由。
+  const oppCount = boardSnapshot
+    ? ((boardSnapshot.opp && boardSnapshot.opp.minions) || []).length
+    : -1;
+  if (oppCount === 0 && OPP_MINION_TALK_RE.test(reason)) reason = "";
 
   const picked = candidates[pick - 1];
   return {

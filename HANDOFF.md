@@ -16,7 +16,7 @@
 **本地实时出牌建议 Phase 2：本机 Ollama 教练（2026-12-10，D30）**
 
 - **定位**：`lethalSolver` 判可斩杀时 `shouldSkipAiCoach()` 一票否决直接跳过，绝不调 Ollama；非斩杀我方回合给 `qwen2.5:3b` 做 `playAdvisor.alternatives` A/B 选择题，输出 `≤ 60` 字顺序+理由。
-- **模块**：`src/core/aiCoach.js`（守门/指纹/Prompt/JSON 截断）+ `src/main/ollamaClient.js`（`6000ms` `AbortController` 超时 + `format` JSON Schema + `keep_alive: "10m"`）+ `src/main/coachController.js`（600ms 防抖自动触发 / `Alt+A` 手动 / 缓存去重）。
+- **模块**：`src/core/aiCoach.js` + `coachContext.js`（守门/攻守角色/下回合解场预警/防复读去重/Prompt/JSON 截断）+ `src/main/ollamaClient.js`（`6000ms` `AbortController` 超时 + `format` JSON Schema + `keep_alive: "10m"`）+ `src/main/coachController.js`（600ms 防抖自动触发 / `Alt+A` 手动 / 缓存去重）。
 - **UI & 降级**：实时 AI 教练 / 斩杀提示卡迁至右侧己方记牌窗顶部 `#trackerCoachCard`（非我方回合折叠、斩杀红卡绝对置顶、ready 高对比+400ms 过渡、offline/timeout 灰标兜底）；顶部悬浮窗保留精简 `#tacticalBar`、`AI教练` 触发钮与 `#setupDrawer` Ollama 配置，不重复占位。
 
 **本地实时出牌建议 Phase 1（2026-12-10，D29）**

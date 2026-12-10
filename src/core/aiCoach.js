@@ -1,5 +1,10 @@
 "use strict";
 
+const {
+  buildMacroContextLine,
+  sanitizeCoachOrder,
+} = require("./coachContext");
+
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:3b";
 const DEFAULT_TIMEOUT_MS = 6000;
@@ -117,7 +122,13 @@ function formatOptionsBlock(tactical) {
 /**
  * Build a compact multiple-choice prompt from boardSnapshot + playAdvisor options.
  */
-function buildCoachPrompt({ boardSnapshot, tactical, deckName = "", oppArchetype = "" } = {}) {
+function buildCoachPrompt({
+  boardSnapshot,
+  tactical,
+  deckName = "",
+  oppArchetype = "",
+  oppKeyCards = [],
+} = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
@@ -139,15 +150,17 @@ function buildCoachPrompt({ boardSnapshot, tactical, deckName = "", oppArchetype
       .map((c) => `${c.cost == null ? "?" : c.cost}费${trimEllipsis(c.name || c.cardId, 9)}${c.quest ? "[任务]" : ""}`)
       .join(", ") || "空手牌";
   const optionsTxt = formatOptionsBlock(tactical);
+  const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
 
   const header = [
-    "你是炉石传说实战教练。本地已排除斩杀，请从备选方案中择优或微调出牌顺序，禁止编造手牌中不存在的牌。",
+    "你是炉石传说实战教练。本地已排除斩杀，请从备选方案择优或微调顺序；手牌仅1张的牌禁止在order中重复列出，禁止编造手牌/场上不存在的牌。",
     '仅输出JSON：{"pick":"A"|"B"|"custom","order":"20字内出牌顺序","reason":"35字内局势理由"}',
     "",
   ].join("\n");
 
   const bodyLines = [
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(myClass, 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 刀 ${wpnTxt} | 地标 ${locTxt}`,
+    macroLine,
     `【我方场】${myBoard}`,
     `【敌方场】${oppBoard}`,
     `【手牌】${handTxt}`,
@@ -158,10 +171,11 @@ function buildCoachPrompt({ boardSnapshot, tactical, deckName = "", oppArchetype
   if (prompt.length > MAX_PROMPT_CHARS) {
     const shrunkBody = [
       bodyLines[0],
-      `【我方场】${trimEllipsis(myBoard, 160)}`,
-      `【敌方场】${trimEllipsis(oppBoard, 160)}`,
-      `【手牌】${trimEllipsis(handTxt, 220)}`,
-      bodyLines[4],
+      trimEllipsis(macroLine, 100),
+      `【我方场】${trimEllipsis(myBoard, 140)}`,
+      `【敌方场】${trimEllipsis(oppBoard, 140)}`,
+      `【手牌】${trimEllipsis(handTxt, 200)}`,
+      bodyLines[5],
     ].join("\n");
     prompt = trimEllipsis(header + shrunkBody, MAX_PROMPT_CHARS);
   }
@@ -171,7 +185,10 @@ function buildCoachPrompt({ boardSnapshot, tactical, deckName = "", oppArchetype
 /**
  * Tolerant parser for Ollama JSON / fenced JSON response, capped to <= 60 display chars.
  */
-function parseCoachResponse(rawInput, { maxTotalChars = MAX_TOTAL_DISPLAY_CHARS } = {}) {
+function parseCoachResponse(
+  rawInput,
+  { maxTotalChars = MAX_TOTAL_DISPLAY_CHARS, boardSnapshot = null, alternatives = null } = {}
+) {
   if (rawInput == null) return null;
   let obj = null;
 
@@ -201,6 +218,9 @@ function parseCoachResponse(rawInput, { maxTotalChars = MAX_TOTAL_DISPLAY_CHARS 
   let reason = String(obj.reason || "").replace(/\s+/g, " ").trim();
   if (!order || !reason) return null;
 
+  order = sanitizeCoachOrder(order, { boardSnapshot, alternatives, pick });
+  if (!order) return null;
+
   order = trimEllipsis(order, MAX_ORDER_CHARS);
   const remainBudget = Math.max(8, maxTotalChars - order.length);
   reason = trimEllipsis(reason, Math.min(MAX_REASON_CHARS, remainBudget));
@@ -219,4 +239,6 @@ module.exports = {
   shouldSkipAiCoach,
   buildCoachPrompt,
   parseCoachResponse,
+  buildMacroContextLine,
+  sanitizeCoachOrder,
 };

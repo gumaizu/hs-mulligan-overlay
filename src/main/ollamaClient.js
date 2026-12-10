@@ -53,7 +53,7 @@ class OllamaClient {
     }
   }
 
-  async generateCoachAdvice(prompt) {
+  async generateCoachAdvice(prompt, parseContext = null) {
     this.cancelInFlight();
     const seq = ++this._seq;
     const startedAt = Date.now();
@@ -113,7 +113,7 @@ class OllamaClient {
         };
       }
       const data = await res.json();
-      const advice = parseCoachResponse(data && data.response);
+      const advice = parseCoachResponse(data && data.response, parseContext || {});
       if (!advice) {
         return {
           ok: false,

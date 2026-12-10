@@ -108,3 +108,4 @@
   2. `src/main/ollamaClient.js`：调用本机 `http://127.0.0.1:11434/api/generate`（`format` JSON Schema + `keep_alive: "10m"` + `num_ctx: 1024`），`AbortController` 6000ms 超时与新请求取消旧请求，超时/离线均静默回退；
   3. `src/main/coachController.js`：我方回合 600ms 防抖自动触发 + 手动按钮/`Alt+A` 触发 + 同盘面签名缓存；
   4. UI 复用 `#tacticalStepsBox` 内新增 `#aiCoachBox` 与设置抽屉 Ollama 配置项，零新增窗口；离线 mock 单测 `18-ai-coach.js`。
+  5. **方案 1 增强（大局观 + 防复读）**：新增 `src/core/coachContext.js`，注入攻守角色定位（`inferTacticalRole`）与对手下回合费用段关键牌/AOE 预警（`buildOppWarning` 优先复用 `opponentPredictor.keyCards`、缺失回退职业曲线表）；`sanitizeCoachOrder()` 按实际手牌张数与可攻击随从数折叠小模型单张复读，并保留真 2 张手牌与「场上进攻 + 手牌打出」的合法同牌名步骤。

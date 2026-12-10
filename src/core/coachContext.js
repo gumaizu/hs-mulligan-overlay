@@ -1,0 +1,239 @@
+"use strict";
+
+/**
+ * Pure Node macro game-sense (role + opponent AOE warning) and output anti-repetition guard.
+ */
+
+const CLASS_AOE_BREAKPOINTS = {
+  法师: [
+    [4, "呼啦/烈焰波及等4费解"],
+    [5, "扫场/群解法术"],
+    [7, "烈焰风暴(全场5伤)"],
+  ],
+  牧师: [
+    [4, "暗言术/低费群解"],
+    [5, "净场/群体沉默解"],
+    [7, "灵魂之镜/全清解"],
+  ],
+  术士: [
+    [3, "地狱烈焰/多米诺等3-4费扫场"],
+    [4, "亵渎/邪火连清"],
+    [8, "扭曲虚空"],
+  ],
+  萨满祭司: [
+    [3, "闪电风暴(全场3伤)"],
+    [5, "余震/解场链"],
+    [7, "群体清场/返场"],
+  ],
+  圣骑士: [
+    [4, "奉献/生平一套(4费)"],
+    [6, "守日/高费返场"],
+  ],
+  死亡骑士: [
+    [4, "邪爆/尸爆术(3-5费)"],
+    [5, "血沸/群解"],
+    [8, "解场返场大牌"],
+  ],
+  战士: [
+    [3, "剑刃风暴/乱斗预警(3-5费)"],
+    [5, "绝命乱斗(5费)"],
+  ],
+  德鲁伊: [
+    [4, "横扫(4费)/跳费展开"],
+    [6, "高费铺场返场"],
+  ],
+  恶魔猎手: [
+    [3, "献祭光环/刃舞清场"],
+    [6, "爆发/群体解"],
+  ],
+  潜行者: [
+    [3, "刀扇/闷棍抢节奏"],
+    [5, "刺杀/返场爆发"],
+  ],
+  猎人: [
+    [4, "侧翼/爆炸陷阱解场"],
+    [6, "直伤抢血/突袭解"],
+  ],
+};
+
+function inferDeckStyle(name) {
+  const s = String(name || "").toLowerCase();
+  if (!s) return "tempo";
+  if (/(任务|otk|奇迹|法强|星灵|猪|决斗|点燃)/.test(s)) return "combo";
+  if (/(快攻|海盗|鱼人|机械|野兽|暗牧|铺场|极限)/.test(s)) return "aggro";
+  if (/(控制|防|宇宙|叠甲|星舰|血|龟|慢速)/.test(s)) return "control";
+  return "tempo";
+}
+
+function inferTacticalRole({ boardSnapshot = null, deckName = "", oppArchetype = "" } = {}) {
+  const snap = boardSnapshot || {};
+  const me = snap.me || {};
+  const opp = snap.opp || {};
+  const myHp = (Number(me.hp) || 30) + (Number(me.armor) || 0);
+  const oppHp = (Number(opp.hp) || 30) + (Number(opp.armor) || 0);
+  const myAtk = (me.minions || []).reduce((s, m) => s + (Number(m.atk) || 0), 0);
+  const oppAtk = (opp.minions || []).reduce((s, m) => s + (Number(m.atk) || 0), 0);
+  const myStyle = inferDeckStyle(deckName);
+  const oppStyle = inferDeckStyle(oppArchetype);
+
+  if (myHp <= 14 || (oppAtk >= myAtk + 5 && myStyle !== "aggro")) {
+    return "保血解场";
+  }
+  if (myStyle === "aggro" || (oppHp <= 15 && myAtk >= oppAtk) || oppStyle === "combo") {
+    return "主动抢血";
+  }
+  if (myStyle === "combo" && (me.handCount || 0) <= 4 && oppAtk < 6) {
+    return "过牌找组件";
+  }
+  if (oppStyle === "control") {
+    return "防清场压节奏";
+  }
+  return "控场防返场";
+}
+
+function buildOppWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
+  const snap = boardSnapshot || {};
+  const opp = snap.opp || {};
+  const mana = snap.mana || {};
+  const oppMax = Number(mana.oppMax) || 0;
+  const myMax = Number(mana.max) || 1;
+  const nextMana = Math.min(10, oppMax > 0 ? oppMax + 1 : Math.min(10, myMax + 1));
+
+  const liveThreats = (oppKeyCards || [])
+    .filter(
+      (c) =>
+        c &&
+        c.state !== "played" &&
+        Number.isFinite(Number(c.cost)) &&
+        Number(c.cost) <= nextMana &&
+        (c.aoeLabel || c.tag === "解牌")
+    )
+    .slice(0, 2)
+    .map((c) => `${c.name}(${c.cost}费${c.aoeLabel ? `·${c.aoeLabel}` : ""})`);
+
+  if (liveThreats.length > 0) {
+    return `对手下回合${nextMana}费，防${liveThreats.join("/")}`;
+  }
+
+  const cls = opp.classZh || "";
+  const table = CLASS_AOE_BREAKPOINTS[cls] || [];
+  let matchedHint = "";
+  for (let i = table.length - 1; i >= 0; i--) {
+    if (nextMana >= table[i][0]) {
+      matchedHint = table[i][1];
+      break;
+    }
+  }
+  if (matchedHint) {
+    return `对手下回合${nextMana}费(${cls})，留意${matchedHint}，勿盲目铺空手牌`;
+  }
+  return `对手下回合${nextMana}费，留后手防解牌`;
+}
+
+function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchetype = "", oppKeyCards = [] } = {}) {
+  const role = inferTacticalRole({ boardSnapshot, deckName, oppArchetype });
+  const warning = buildOppWarning({ boardSnapshot, oppKeyCards });
+  return `【大局观】定位: ${role} | 预警: ${warning}`;
+}
+
+function fallbackOrderFromAlternatives(alternatives, pick) {
+  const alts = Array.isArray(alternatives) ? alternatives : [];
+  if (!alts.length) return "";
+  const chosen = pick === "B" && alts[1] ? alts[1] : alts[0];
+  if (!chosen) return "";
+  if (Array.isArray(chosen.steps) && chosen.steps.length > 0) {
+    return chosen.steps.slice(0, 3).join(" → ");
+  }
+  return String(chosen.summary || "").trim();
+}
+
+/**
+ * Deduplicate hallucinated repeated plays against real hand counts & board attackers.
+ */
+function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = null, pick = "A" } = {}) {
+  const normalized = String(rawOrder || "")
+    .replace(/\s+\d+[.)、]\s*/g, "\n")
+    .replace(/^\d+[.)、]\s*/, "")
+    .trim();
+
+  const rawSteps = normalized
+    .split(/(?:\s*->\s*|\s*→\s*|[;；,，\n+]+)+/)
+    .map((s) => s.replace(/^\d+[.)、]\s*/, "").trim())
+    .filter(Boolean);
+
+  if (!rawSteps.length) {
+    return fallbackOrderFromAlternatives(alternatives, pick);
+  }
+
+  const snap = boardSnapshot || {};
+  const handCountByName = new Map();
+  for (const c of (snap.me && snap.me.hand) || []) {
+    const n = String((c && c.name) || "").trim();
+    if (n) handCountByName.set(n, (handCountByName.get(n) || 0) + 1);
+  }
+  const boardAtkByName = new Map();
+  for (const m of (snap.me && snap.me.minions) || []) {
+    const n = String((m && m.name) || "").trim();
+    const rem = Number(m && m.rem) || 0;
+    if (n && rem > 0) boardAtkByName.set(n, (boardAtkByName.get(n) || 0) + 1);
+  }
+
+  const allNames = [...new Set([...handCountByName.keys(), ...boardAtkByName.keys()])].sort(
+    (a, b) => b.length - a.length
+  );
+
+  const usedHand = new Map();
+  const usedBoard = new Map();
+  const kept = [];
+
+  for (const step of rawSteps) {
+    const matchedName = allNames.find((n) => step.includes(n)) || null;
+    const isAttack = /(打脸|撞|解|白吃|换|破|攻|剧毒)/.test(step);
+
+    if (matchedName) {
+      const boardLimit = boardAtkByName.get(matchedName) || 0;
+      const handLimit = handCountByName.get(matchedName) || 0;
+      const usedB = usedBoard.get(matchedName) || 0;
+      const usedH = usedHand.get(matchedName) || 0;
+
+      if (isAttack && usedB < boardLimit) {
+        usedBoard.set(matchedName, usedB + 1);
+        kept.push(step);
+        continue;
+      }
+      if (handLimit > 0) {
+        if (usedH < handLimit) {
+          usedHand.set(matchedName, usedH + 1);
+          kept.push(step);
+        }
+        continue;
+      }
+      if (boardLimit > 0) {
+        if (usedB < boardLimit) {
+          usedBoard.set(matchedName, usedB + 1);
+          kept.push(step);
+        }
+        continue;
+      }
+    }
+
+    if (kept.length > 0 && kept[kept.length - 1] === step) {
+      continue;
+    }
+    kept.push(step);
+  }
+
+  if (kept.length === 0) {
+    return fallbackOrderFromAlternatives(alternatives, pick);
+  }
+  return kept.join(" → ");
+}
+
+module.exports = {
+  CLASS_AOE_BREAKPOINTS,
+  inferDeckStyle,
+  inferTacticalRole,
+  buildOppWarning,
+  buildMacroContextLine,
+  sanitizeCoachOrder,
+};

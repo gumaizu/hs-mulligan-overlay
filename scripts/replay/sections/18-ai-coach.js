@@ -9,7 +9,10 @@ const {
   shouldSkipAiCoach,
   buildCoachPrompt,
   parseCoachResponse,
+  buildMacroContextLine,
+  sanitizeCoachOrder,
 } = require("../../../src/core/aiCoach");
+const { inferTacticalRole } = require("../../../src/core/coachContext");
 const { OllamaClient } = require("../../../src/main/ollamaClient");
 const { CoachController } = require("../../../src/main/coachController");
 
@@ -101,10 +104,56 @@ module.exports = async function runSection18() {
     deckName: "任务法",
     oppArchetype: "萨满",
   });
-  assert(normalPrompt.length <= 900, `常规局面 Prompt 应 <= 900 字，实际 ${normalPrompt.length}`);
+  assert(normalPrompt.length <= 950, `常规局面 Prompt 应 <= 950 字，实际 ${normalPrompt.length}`);
   assert(
-    normalPrompt.includes("【局面】") && normalPrompt.includes("【备选】") && normalPrompt.includes("A(本地推荐):"),
-    "Prompt 应包含局面和备选方案"
+    normalPrompt.includes("【局面】") &&
+      normalPrompt.includes("【大局观】") &&
+      normalPrompt.includes("【备选】") &&
+      normalPrompt.includes("A(本地推荐):"),
+    "Prompt 应包含局面、大局观和备选方案"
+  );
+
+  // Macro context checks: role & opponent next-turn AOE warning
+  const lowHpRole = inferTacticalRole({
+    boardSnapshot: { ...snap, me: { ...snap.me, hp: 10, armor: 0 } },
+    deckName: "任务法",
+    oppArchetype: "海盗战",
+  });
+  assert(lowHpRole === "保血解场", `低血量应判定为保血解场，实际 ${lowHpRole}`);
+
+  const aggroRole = inferTacticalRole({
+    boardSnapshot: { ...snap, me: { ...snap.me, hp: 28, armor: 0 }, opp: { ...snap.opp, hp: 12 } },
+    deckName: "快攻猎",
+    oppArchetype: "宇宙牧",
+  });
+  assert(aggroRole === "主动抢血", `快攻占优抢血期应判定为主动抢血，实际 ${aggroRole}`);
+
+  const mageMacro = buildMacroContextLine({
+    boardSnapshot: {
+      ...snap,
+      mana: { ...snap.mana, oppMax: 4 },
+      opp: { ...snap.opp, classZh: "法师" },
+    },
+    deckName: "快攻贼",
+    oppArchetype: "控制法",
+  });
+  assert(
+    mageMacro.includes("对手下回合5费(法师)") && mageMacro.includes("扫场"),
+    `法师5费节点应给出扫场预警，实际: ${mageMacro}`
+  );
+
+  const liveKeyMacro = buildMacroContextLine({
+    boardSnapshot: {
+      ...snap,
+      mana: { ...snap.mana, oppMax: 4 },
+      opp: { ...snap.opp, classZh: "法师" },
+    },
+    deckName: "任务法",
+    oppKeyCards: [{ name: "烈焰波及", cost: 4, state: "unseen", aoeLabel: "全场2伤" }],
+  });
+  assert(
+    liveKeyMacro.includes("烈焰波及(4费·全场2伤)"),
+    `命中实测 keyCards 时应优先提示具体解牌，实际: ${liveKeyMacro}`
   );
 
   // Extreme 7v7 + 10-card hand prompt length cap check
@@ -165,6 +214,74 @@ module.exports = async function runSection18() {
     `展示总长度应 <= 60 字，实际 ${parsedFenced.order.length + parsedFenced.reason.length}`
   );
   assert(parseCoachResponse("not valid json") === null, "非法输出应返回 null");
+
+  // Anti-repetition boundary checks: 1 copy in hand vs 2 copies in hand vs board attack + hand play
+  const singleCopySnap = {
+    ...snap,
+    me: {
+      ...snap.me,
+      hand: [
+        { id: 301, name: "禁忌序列", cost: 1 },
+        { id: 302, name: "迅猛龙先锋", cost: 2 },
+      ],
+      minions: [],
+    },
+  };
+  const deduped = parseCoachResponse(
+    '{"pick":"A","order":"1.禁忌序列 2.迅猛龙先锋 3.迅猛龙先锋","reason":"先挂任务再下随从"}',
+    { boardSnapshot: singleCopySnap }
+  );
+  assert(
+    deduped && deduped.order === "禁忌序列 → 迅猛龙先锋",
+    `手牌仅1张时必须去重折叠，实际: ${deduped && deduped.order}`
+  );
+
+  const twoCopySnap = {
+    ...snap,
+    me: {
+      ...snap.me,
+      hand: [
+        { id: 302, name: "迅猛龙先锋", cost: 2 },
+        { id: 304, name: "迅猛龙先锋", cost: 2 },
+      ],
+      minions: [],
+    },
+  };
+  const keptTwo = parseCoachResponse(
+    '{"pick":"A","order":"1.迅猛龙先锋 2.迅猛龙先锋","reason":"手握两张双拍铺场"}',
+    { boardSnapshot: twoCopySnap }
+  );
+  assert(
+    keptTwo && keptTwo.order === "迅猛龙先锋 → 迅猛龙先锋",
+    `手牌真有2张时必须允许保留，实际: ${keptTwo && keptTwo.order}`
+  );
+
+  const boardAndHandSnap = {
+    ...snap,
+    me: {
+      ...snap.me,
+      hand: [{ id: 302, name: "迅猛龙先锋", cost: 2 }],
+      minions: [{ id: 101, name: "迅猛龙先锋", atk: 3, hp: 2, rem: 1 }],
+    },
+  };
+  const keptAttackAndPlay = parseCoachResponse(
+    '{"pick":"A","order":"迅猛龙先锋 解 嘲讽怪 → 迅猛龙先锋","reason":"先解嘲讽再拍第二张"}',
+    { boardSnapshot: boardAndHandSnap }
+  );
+  assert(
+    keptAttackAndPlay && keptAttackAndPlay.order.includes("迅猛龙先锋 解 嘲讽怪 → 迅猛龙先锋"),
+    `场上随从攻击 + 手牌同名打出应分别保留，实际: ${keptAttackAndPlay && keptAttackAndPlay.order}`
+  );
+
+  const emptySanitized = sanitizeCoachOrder("1.   ", {
+    boardSnapshot: singleCopySnap,
+    alternatives: [{ label: "A", summary: "挂任务：禁忌序列", steps: ["挂任务：禁忌序列 (1费)"] }],
+    pick: "A",
+  });
+  assert(
+    emptySanitized === "挂任务：禁忌序列 (1费)",
+    `清洗为空时应回退到本地备选步骤，实际: ${emptySanitized}`
+  );
 
   // Mock OllamaClient: success / invalid / offline / timeout / cancellation
   const okClient = new OllamaClient({

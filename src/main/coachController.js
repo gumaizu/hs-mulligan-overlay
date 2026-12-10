@@ -161,9 +161,17 @@ class CoachController {
     }
 
     const prompt = buildCoachPrompt(ctx);
+    const parseContext = {
+      boardSnapshot: ctx.boardSnapshot,
+      alternatives:
+        (ctx.tactical &&
+          ctx.tactical.playSuggestion &&
+          ctx.tactical.playSuggestion.alternatives) ||
+        null,
+    };
     this._emitState({ status: "loading", signature, model: cfg.model });
 
-    const res = await this.ollamaClient.generateCoachAdvice(prompt);
+    const res = await this.ollamaClient.generateCoachAdvice(prompt, parseContext);
     if (res.status === "cancelled") {
       return this.getState();
     }

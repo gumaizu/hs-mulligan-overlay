@@ -357,18 +357,15 @@ function flushTrackerPush() {
         (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
         (state.autoMatch && state.autoMatch.userDeckName) ||
         "";
-      const oppArchetype =
-        (trackerSnapshot &&
-          trackerSnapshot.opponent &&
-          trackerSnapshot.opponent.prediction &&
-          trackerSnapshot.opponent.prediction.best &&
-          trackerSnapshot.opponent.prediction.best.archetype) ||
-        "";
+      const oppPred = trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
+      const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
+      const oppKeyCards = (oppPred && oppPred.keyCards) || [];
       state.coachController.onBoardUpdate({
         boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
         tactical,
         deckName,
         oppArchetype,
+        oppKeyCards,
       });
     } catch {
       // AI coach must never block 100ms push

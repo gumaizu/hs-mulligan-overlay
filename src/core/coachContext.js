@@ -136,6 +136,9 @@ function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchety
   return `【大局观】定位: ${role} | 预警: ${warning}`;
 }
 
+// Display cap for order text. The local fallback must respect the same cap, otherwise a
+// 23~24 char fallback would be re-cut into a half "…" downstream.
+const MAX_ORDER_CHARS = 22;
 const ACTION_KEYWORD_RE =
   /(英雄技能|技能|打脸|解场|解|换怪|白吃|撞|挂任务|幸运币|跳币|地标|空过|结束回合|站场|打出|攻击|武器)/;
 const DIGIT_CHAIN_RE =
@@ -169,13 +172,13 @@ function fallbackOrderFromAlternatives(alternatives, pick) {
   if (!chosen) return "";
   if (Array.isArray(chosen.steps) && chosen.steps.length > 0) {
     const raw = chosen.steps.slice(0, 3).join(" → ");
-    if (raw.length <= 24) return raw;
+    if (raw.length <= MAX_ORDER_CHARS) return raw;
     const compact = chosen.steps
       .slice(0, 3)
       .map((s) => s.replace(/^打出\s+/, "").replace(/\s*\(\d+费[^)]*\)/g, "").trim())
       .filter(Boolean)
       .join(" → ");
-    if (compact.length <= 24) return compact;
+    if (compact.length <= MAX_ORDER_CHARS) return compact;
   }
   return String(chosen.summary || "").trim();
 }
@@ -292,6 +295,7 @@ function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = nul
 
 module.exports = {
   CLASS_AOE_BREAKPOINTS,
+  MAX_ORDER_CHARS,
   inferDeckStyle,
   inferTacticalRole,
   buildOppWarning,

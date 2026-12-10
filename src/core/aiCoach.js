@@ -4,14 +4,14 @@ const {
   buildMacroContextLine,
   sanitizeCoachOrder,
   trimNatural,
+  MAX_ORDER_CHARS,
 } = require("./coachContext");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:3b";
 const DEFAULT_TIMEOUT_MS = 6000;
 const MAX_PROMPT_CHARS = 1200;
-const MAX_ORDER_CHARS = 22;
-const MAX_REASON_CHARS = 38;
+const MAX_REASON_CHARS = 22;
 const MAX_TOTAL_DISPLAY_CHARS = 60;
 
 const COACH_JSON_SCHEMA = {

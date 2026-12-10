@@ -311,6 +311,42 @@ module.exports = async function runSection18() {
     "无备选兜底时纯数字 order 应判非法返回 null"
   );
 
+  // Chinese-but-ungrounded chatter (no card name, no action keyword) must also fall back
+  const ungroundedFixed = sanitizeCoachOrder("先打这个再打那个", {
+    boardSnapshot: singleCopySnap,
+    alternatives: [{ label: "A", summary: "挂任务", steps: ["挂任务：禁忌序列 (1费)"] }],
+    pick: "A",
+  });
+  assert(
+    ungroundedFixed === "挂任务：禁忌序列 (1费)",
+    `未命中牌名与动作词的含糊输出必须回退本地步骤，实际: ${ungroundedFixed}`
+  );
+
+  // Action-word orders (hero power / face) must survive the guard untouched
+  const actionKept = sanitizeCoachOrder("英雄技能 → 打脸", {
+    boardSnapshot: singleCopySnap,
+    alternatives: [{ label: "A", summary: "挂任务", steps: ["挂任务：禁忌序列 (1费)"] }],
+    pick: "A",
+  });
+  assert(actionKept === "英雄技能 → 打脸", `命中动作词的合法顺序不应被误杀，实际: ${actionKept}`);
+
+  // Fallback steps must fit the display cap on their own, or they get cut into a half "…"
+  const longFallback = sanitizeCoachOrder("1-3-2", {
+    boardSnapshot: singleCopySnap,
+    alternatives: [
+      {
+        label: "A",
+        summary: "长名称方案",
+        steps: ["打出 超长名称测试随从甲乙 (2费)", "打出 敌方复杂特效嘲讽随从 (3费)"],
+      },
+    ],
+    pick: "A",
+  });
+  assert(
+    longFallback.length <= 22 && !longFallback.includes("…"),
+    `本地兜底步骤必须自带长度上限、不得被二次截断，实际: ${longFallback}`
+  );
+
   // Mock OllamaClient: success / invalid / offline / timeout / cancellation
   const okClient = new OllamaClient({
     fetchImpl: async () => ({

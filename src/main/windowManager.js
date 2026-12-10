@@ -430,6 +430,13 @@ class WindowManager {
     }
   }
 
+  sendTrackerSide(side, channel, payload) {
+    const win = this.trackerWins[side];
+    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+      win.webContents.send(channel, payload);
+    }
+  }
+
   /**
    * 贴牌条窗口（D24）。
    *

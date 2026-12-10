@@ -35,7 +35,6 @@
     tacticalStepsToggle: $("tacticalStepsToggle"),
     tacticalStepsBox: $("tacticalStepsBox"),
     tacticalStepsList: $("tacticalStepsList"),
-    aiCoachBox: $("aiCoachBox"),
 
     mismatchBanner: $("mismatchBanner"),
     mismatchText: $("mismatchText"),
@@ -504,7 +503,6 @@
       els.tacticalStepsBox.classList.remove("suggest");
       els.tacticalStepsToggle.classList.remove("suggest");
       els.aiCoachBtn.hidden = true;
-      els.aiCoachBox.hidden = true;
       tacticalStepsOpen = false;
       syncWindowHeight();
       return;
@@ -590,48 +588,17 @@
       els.tacticalStepsBox.hidden = true;
     }
 
-    renderAiCoach(latestAiCoach);
+    syncAiCoachBtn(latestAiCoach);
     syncWindowHeight();
   }
 
-  function renderAiCoach(coach) {
+  function syncAiCoachBtn(coach) {
     latestAiCoach = coach || latestAiCoach;
-    const tac = latestTactical;
     const c = latestAiCoach;
-    if (
-      !tac ||
-      !tac.active ||
-      !tac.isMyTurn ||
-      tac.hasLethal ||
-      !c ||
-      c.enabled === false ||
-      c.status === "idle" ||
-      c.status === "disabled" ||
-      c.status === "skipped"
-    ) {
-      els.aiCoachBox.hidden = true;
-      els.aiCoachBox.innerHTML = "";
-      els.aiCoachBox.classList.remove("offline", "loading");
-      return;
-    }
-
-    els.aiCoachBox.hidden = false;
-    els.aiCoachBox.classList.toggle("loading", c.status === "loading");
-    els.aiCoachBox.classList.toggle("offline", c.status === "offline" || c.status === "error");
-
-    if (c.status === "loading") {
-      els.aiCoachBox.innerHTML = `<div class="ai-coach-head"><span>AI 教练 (${esc(c.model || "qwen2.5:3b")})</span><span>思考中...</span></div>`;
-    } else if (c.status === "ready") {
-      const sec = c.latencyMs != null ? `${(Number(c.latencyMs) / 1000).toFixed(1)}s` : "";
-      const pickTag = c.pick && c.pick !== "custom" ? `方案${c.pick}` : "微调建议";
-      els.aiCoachBox.innerHTML =
-        `<div class="ai-coach-head"><span>AI 教练 · ${esc(pickTag)}</span><span>${esc(sec)}</span></div>` +
-        `<div class="ai-coach-order">${esc(c.order || "")}</div>` +
-        `<div class="ai-coach-reason">${esc(c.reason || "")}</div>`;
-    } else {
-      const hint = c.reason === "timeout" ? "响应超时（已回退本地建议）" : "未连接（已回退本地建议）";
-      els.aiCoachBox.innerHTML = `<div class="ai-coach-head"><span>AI 教练</span><span>${esc(hint)}</span></div>`;
-    }
+    const tac = latestTactical;
+    const enabled = !c || c.enabled !== false;
+    els.aiCoachBtn.hidden = !tac || !tac.active || !tac.isMyTurn || Boolean(tac.hasLethal) || !enabled;
+    els.aiCoachBtn.textContent = c && c.status === "loading" ? "思考中..." : "AI教练";
   }
 
   function fmtWr(wr) {
@@ -893,10 +860,6 @@
     }
   });
   els.aiCoachBtn.addEventListener("click", async () => {
-    if (!tacticalStepsOpen) {
-      tacticalStepsOpen = true;
-      if (latestTactical) renderTactical(latestTactical);
-    }
     if (typeof api.requestAiCoach === "function") {
       await api.requestAiCoach();
     }
@@ -1082,8 +1045,7 @@
   }
   if (typeof api.onAiCoach === "function") {
     api.onAiCoach((coach) => {
-      renderAiCoach(coach);
-      syncWindowHeight();
+      syncAiCoachBtn(coach);
     });
   }
   api.getState().then((st) => render(st));

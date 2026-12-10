@@ -16,6 +16,7 @@
     lockBtn: $("lockBtn"),
     hideBtn: $("hideBtn"),
     summary: $("trackerSummary"),
+    coachCard: $("trackerCoachCard"),
     oppHandBar: $("oppHandBar"),
     oppPredictBar: $("oppPredictBar"),
     oppSecretBar: $("oppSecretBar"),
@@ -34,6 +35,21 @@
 
   let threatsCollapsed = false;
   let playedCollapsed = true;
+  let latestTactical = null;
+  let latestAiCoach = null;
+  let lastCoachFlashKey = "";
+
+  function renderCoachCard() {
+    if (typeof window.renderTrackerCoachCard === "function") {
+      lastCoachFlashKey = window.renderTrackerCoachCard({
+        cardEl: els.coachCard,
+        side,
+        tac: latestTactical,
+        coach: latestAiCoach,
+        lastFlashKey: lastCoachFlashKey,
+      });
+    }
+  }
 
   function esc(str) {
     return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
@@ -240,6 +256,7 @@
     requestAnimationFrame(() => {
       const headerH = els.root.querySelector(".tracker-header")?.offsetHeight || 30;
       const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
+      const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
       const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
       const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
       const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
@@ -248,7 +265,7 @@
       const footerH = els.root.querySelector(".tracker-footer")?.offsetHeight || 22;
       const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
       const desired =
-        headerH + sumH + handH + predictH + secretH + threatsH + playedBarH + footerH + Math.min(listScrollH + 8, 900) + 4;
+        headerH + sumH + coachH + handH + predictH + secretH + threatsH + playedBarH + footerH + Math.min(listScrollH + 8, 900) + 4;
       api.setTrackerHeight(side, Math.max(200, desired));
     });
   }
@@ -289,7 +306,11 @@
         const rows = (p.cards || []).map((c) => ({ ...c, mode: p.mode }));
         els.list.innerHTML = renderCardRows(rows, true);
       }
+      if (st.tactical !== undefined) latestTactical = st.tactical;
+      if (st.aiCoach !== undefined) latestAiCoach = st.aiCoach;
+      renderCoachCard();
     } else {
+      renderCoachCard();
       const o = st.opponent || {};
       const clsZh = o.classZh || st.opponentClassZh || "";
       const dotColor = (colors[clsZh] && colors[clsZh].border) || "#ef4444";
@@ -401,9 +422,32 @@
     });
   }
 
+  if (els.coachCard) {
+    els.coachCard.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-action='refresh-coach']");
+      if (btn && typeof api.requestAiCoach === "function") {
+        api.requestAiCoach();
+      }
+    });
+  }
+
   els.lockBtn.addEventListener("click", () => api.toggleTrackerLock());
   els.hideBtn.addEventListener("click", () => api.hideTrackerSide(side));
 
   api.onTrackerState((st) => render(st));
+  if (side === "player" && typeof api.onTactical === "function") {
+    api.onTactical((tac) => {
+      latestTactical = tac || null;
+      renderCoachCard();
+      syncHeight();
+    });
+  }
+  if (side === "player" && typeof api.onAiCoach === "function") {
+    api.onAiCoach((coach) => {
+      latestAiCoach = coach || null;
+      renderCoachCard();
+      syncHeight();
+    });
+  }
   api.getTrackerState().then((st) => render(st));
 })();

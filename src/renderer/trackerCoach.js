@@ -1,0 +1,111 @@
+"use strict";
+
+(function () {
+  function esc(str) {
+    return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[c]);
+  }
+
+  function renderTrackerCoachCard({ cardEl, side, tac, coach, lastFlashKey }) {
+    if (!cardEl) return lastFlashKey || "";
+    if (side !== "player" || !tac || !tac.active || !tac.isMyTurn) {
+      cardEl.hidden = true;
+      cardEl.className = "tracker-coach-card no-drag";
+      cardEl.innerHTML = "";
+      return "";
+    }
+
+    if (tac.hasLethal) {
+      const steps = Array.isArray(tac.lethalSteps) ? tac.lethalSteps : [];
+      const stepsHtml = steps
+        .slice(0, 6)
+        .map(
+          (s, idx) =>
+            `<div class="coach-step"><span class="coach-step-idx">${idx + 1}.</span><span>${esc(s)}</span></div>`
+        )
+        .join("");
+      cardEl.hidden = false;
+      cardEl.className = "tracker-coach-card lethal no-drag";
+      cardEl.innerHTML =
+        `<div class="coach-head">` +
+        `<span class="coach-tag lethal">可斩杀 ${esc(tac.maxTotalDamage)}/${esc(tac.oppEffectiveHp)}</span>` +
+        `<span class="coach-meta">${tac.handCount >= 9 ? `${esc(tac.handCount)}张` : "死账"}</span>` +
+        `</div>` +
+        (stepsHtml ? `<div class="coach-steps">${stepsHtml}</div>` : "");
+      return lastFlashKey || "";
+    }
+
+    const sug = tac.playSuggestion || null;
+    const enabled = !coach || coach.enabled !== false;
+    const refreshBtn = enabled
+      ? `<button type="button" class="coach-refresh-btn" data-action="refresh-coach" title="手动重算 (Alt+A)">刷新</button>`
+      : "";
+    const fallbackHtml = sug
+      ? `<div class="coach-fallback">本地：${esc(sug.summary || "空过")}</div>`
+      : "";
+
+    if (enabled && coach && coach.status === "ready") {
+      const pickTag = coach.pick && coach.pick !== "custom" ? `方案${coach.pick}` : "微调";
+      const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
+      const flashKey = `${coach.signature || ""}|${coach.order || ""}|${coach.latencyMs || ""}`;
+      const shouldFlash = flashKey !== lastFlashKey;
+      cardEl.hidden = false;
+      cardEl.className = "tracker-coach-card ready no-drag";
+      cardEl.innerHTML =
+        `<div class="coach-head">` +
+        `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}${sec ? ` (${esc(sec)})` : ""}</span>` +
+        refreshBtn +
+        `</div>` +
+        `<div class="coach-order">${esc(coach.order || "")}</div>` +
+        (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
+      if (shouldFlash) {
+        void cardEl.offsetWidth;
+        cardEl.classList.add("flash");
+      }
+      return flashKey;
+    }
+
+    if (enabled && coach && coach.status === "loading") {
+      cardEl.hidden = false;
+      cardEl.className = "tracker-coach-card loading no-drag";
+      cardEl.innerHTML =
+        `<div class="coach-head"><span class="coach-tag muted">AI 教练 · 思考中...</span></div>` +
+        fallbackHtml;
+      return lastFlashKey || "";
+    }
+
+    if (enabled && coach && (coach.status === "offline" || coach.status === "error")) {
+      const hint = coach.reason === "timeout" ? "AI 超时" : "AI 未连接";
+      cardEl.hidden = false;
+      cardEl.className = "tracker-coach-card offline no-drag";
+      cardEl.innerHTML =
+        `<div class="coach-head">` +
+        `<span class="coach-tag muted">${esc(hint)}</span>` +
+        `<button type="button" class="coach-refresh-btn" data-action="refresh-coach" title="重试连线 (Alt+A)">重试</button>` +
+        `</div>` +
+        fallbackHtml;
+      return lastFlashKey || "";
+    }
+
+    if (!sug) {
+      cardEl.hidden = true;
+      cardEl.className = "tracker-coach-card no-drag";
+      cardEl.innerHTML = "";
+      return lastFlashKey || "";
+    }
+
+    cardEl.hidden = false;
+    cardEl.className = "tracker-coach-card offline no-drag";
+    cardEl.innerHTML =
+      `<div class="coach-head"><span class="coach-tag muted">本地建议</span>${refreshBtn}</div>` +
+      fallbackHtml;
+    return lastFlashKey || "";
+  }
+
+  window.renderTrackerCoachCard = renderTrackerCoachCard;
+})();

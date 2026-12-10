@@ -138,6 +138,124 @@ body {
   text-overflow: ellipsis;
 }
 
+.tracker-coach-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-left: 3px solid transparent;
+  background: #1c1f24;
+  flex-shrink: 0;
+  transition: background-color 0.35s ease, border-color 0.35s ease;
+}
+.tracker-coach-card.lethal {
+  border-left-color: #ef4444;
+  background: rgba(127, 29, 29, 0.42);
+}
+.tracker-coach-card.ready {
+  border-left-color: #f0b429;
+  background: #232730;
+}
+.tracker-coach-card.ready.flash {
+  animation: coachFlash 0.42s ease-out;
+}
+@keyframes coachFlash {
+  0% {
+    background: rgba(240, 180, 41, 0.24);
+  }
+  100% {
+    background: #232730;
+  }
+}
+.tracker-coach-card.loading,
+.tracker-coach-card.offline {
+  border-left-color: rgba(148, 163, 184, 0.35);
+  background: #1a1d22;
+}
+.coach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.coach-tag {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.coach-tag.lethal {
+  color: #fecaca;
+}
+.coach-tag.ready {
+  color: #f0b429;
+}
+.coach-tag.muted {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.coach-meta {
+  font-size: 11px;
+  color: #fca5a5;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.coach-refresh-btn {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  color: var(--text-sub);
+  border-radius: var(--radius-inner);
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.coach-refresh-btn:hover {
+  color: var(--text-main);
+  border-color: var(--border-outer);
+}
+.coach-order {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.coach-reason {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.coach-fallback {
+  font-size: 12px;
+  color: var(--text-sub);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.coach-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.coach-step {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  color: #fee2e2;
+  line-height: 1.35;
+}
+.coach-step-idx {
+  color: #fca5a5;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
 .opp-hand-bar {
   display: flex;
   flex-wrap: wrap;

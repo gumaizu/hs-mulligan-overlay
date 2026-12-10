@@ -329,6 +329,8 @@ function buildTrackerState() {
     trackerHotkey: cfg.trackerHotkey || "Alt+D",
     showPlayerTracker: Boolean(cfg.showPlayerTracker),
     showOpponentTracker: Boolean(cfg.showOpponentTracker),
+    tactical: buildTacticalState(),
+    aiCoach: state.coachController ? state.coachController.getState() : null,
   };
 }
 
@@ -374,6 +376,7 @@ function flushTrackerPush() {
   }
   if (state.windowManager) {
     state.windowManager.sendTracker("tracker:state", trackerSnapshot);
+    state.windowManager.sendTrackerSide("player", "overlay:tactical", tactical);
     state.windowManager.send("overlay:tactical", tactical);
   }
 }
@@ -1152,6 +1155,7 @@ function registerIpcHandlers() {
     pushStateToRenderer();
     if (state.windowManager && coachState) {
       state.windowManager.send("overlay:ai-coach", coachState);
+      state.windowManager.sendTrackerSide("player", "overlay:ai-coach", coachState);
     }
     return coachState;
   });
@@ -1872,39 +1876,62 @@ async function runSmokeTest() {
       throw new Error(`Suggest bar/steps DOM mismatch: ${JSON.stringify(sugBarDom)}`);
     }
 
-    // Smoke check AI Coach ready & offline rendering without hitting live Ollama
-    state.windowManager.send("overlay:ai-coach", {
+    // Smoke check right-side player tracker AI Coach ready & offline rendering without hitting live Ollama
+    const readyCoachMock = {
       status: "ready",
       enabled: true,
       pick: "A",
       order: "挂任务 → 英雄技能",
       reason: "优先启动任务进度并打满费用",
-      latencyMs: 680,
+      latencyMs: 410,
       model: "qwen2.5:3b",
-    });
-    await new Promise((r) => setTimeout(r, 80));
-    const coachReadyDom = await win.webContents.executeJavaScript(`(() => ({
-      btnVisible: !document.getElementById('aiCoachBtn')?.hidden,
-      boxVisible: !document.getElementById('aiCoachBox')?.hidden,
-      text: document.getElementById('aiCoachBox')?.textContent?.trim() || '',
-    }))()`);
-    if (!coachReadyDom.btnVisible || !coachReadyDom.boxVisible || !coachReadyDom.text.includes("挂任务 → 英雄技能")) {
-      throw new Error(`AI Coach ready DOM mismatch: ${JSON.stringify(coachReadyDom)}`);
+    };
+    state.windowManager.send("overlay:ai-coach", readyCoachMock);
+    state.windowManager.sendTrackerSide("player", "overlay:ai-coach", readyCoachMock);
+    await new Promise((r) => setTimeout(r, 100));
+    const pCoachReadyDom = await pWin.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('trackerCoachCard');
+      return {
+        visible: Boolean(card && !card.hidden),
+        isReady: Boolean(card && card.classList.contains('ready')),
+        hasRefresh: Boolean(card && card.querySelector("[data-action='refresh-coach']")),
+        text: card ? card.textContent.trim() : '',
+      };
+    })()`);
+    if (
+      !pCoachReadyDom.visible ||
+      !pCoachReadyDom.isReady ||
+      !pCoachReadyDom.hasRefresh ||
+      !pCoachReadyDom.text.includes("AI 教练") ||
+      !pCoachReadyDom.text.includes("挂任务 → 英雄技能")
+    ) {
+      throw new Error(`Player tracker AI Coach ready DOM mismatch: ${JSON.stringify(pCoachReadyDom)}`);
     }
 
-    state.windowManager.send("overlay:ai-coach", {
+    const offlineCoachMock = {
       status: "offline",
       enabled: true,
       reason: "offline",
       model: "qwen2.5:3b",
-    });
-    await new Promise((r) => setTimeout(r, 80));
-    const coachOffDom = await win.webContents.executeJavaScript(`(() => ({
-      boxVisible: !document.getElementById('aiCoachBox')?.hidden,
-      text: document.getElementById('aiCoachBox')?.textContent?.trim() || '',
-    }))()`);
-    if (!coachOffDom.boxVisible || !coachOffDom.text.includes("未连接")) {
-      throw new Error(`AI Coach offline DOM mismatch: ${JSON.stringify(coachOffDom)}`);
+    };
+    state.windowManager.send("overlay:ai-coach", offlineCoachMock);
+    state.windowManager.sendTrackerSide("player", "overlay:ai-coach", offlineCoachMock);
+    await new Promise((r) => setTimeout(r, 100));
+    const pCoachOffDom = await pWin.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('trackerCoachCard');
+      return {
+        visible: Boolean(card && !card.hidden),
+        isOffline: Boolean(card && card.classList.contains('offline')),
+        text: card ? card.textContent.trim() : '',
+      };
+    })()`);
+    if (
+      !pCoachOffDom.visible ||
+      !pCoachOffDom.isOffline ||
+      !pCoachOffDom.text.includes("未连接") ||
+      !pCoachOffDom.text.includes("禁忌序列")
+    ) {
+      throw new Error(`Player tracker AI Coach offline DOM mismatch: ${JSON.stringify(pCoachOffDom)}`);
     }
 
     state.parser.feedLine("D 11:47:49.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=899 tag=ZONE value=SECRET");
@@ -1967,17 +1994,32 @@ async function runSmokeTest() {
       stepsText: document.getElementById('tacticalStepsBox')?.textContent?.trim() || '',
       warnText: document.getElementById('tacticalWarnings')?.textContent?.trim() || '',
       coachBtnHidden: Boolean(document.getElementById('aiCoachBtn')?.hidden),
-      coachBoxHidden: Boolean(document.getElementById('aiCoachBox')?.hidden),
     }))()`);
     if (
       !tacBarDom.barVisible ||
       !tacBarDom.stepsVisible ||
       !tacBarDom.stepsText.includes("火球术") ||
       !tacBarDom.warnText.includes("9张防爆牌") ||
-      !tacBarDom.coachBtnHidden ||
-      !tacBarDom.coachBoxHidden
+      !tacBarDom.coachBtnHidden
     ) {
       throw new Error(`Tactical bar/steps DOM mismatch: ${JSON.stringify(tacBarDom)}`);
+    }
+    const pCoachLethalDom = await pWin.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('trackerCoachCard');
+      return {
+        visible: Boolean(card && !card.hidden),
+        isLethal: Boolean(card && card.classList.contains('lethal')),
+        text: card ? card.textContent.trim() : '',
+      };
+    })()`);
+    if (
+      !pCoachLethalDom.visible ||
+      !pCoachLethalDom.isLethal ||
+      !pCoachLethalDom.text.includes("可斩杀") ||
+      !pCoachLethalDom.text.includes("火球术") ||
+      pCoachLethalDom.text.includes("AI 教练")
+    ) {
+      throw new Error(`Player tracker lethal card DOM mismatch: ${JSON.stringify(pCoachLethalDom)}`);
     }
     await state.windowManager.setMode("mini", { inactive: true });
 
@@ -2143,6 +2185,7 @@ app.whenReady().then(async () => {
     onStateChange: (coachState) => {
       if (state.windowManager) {
         state.windowManager.send("overlay:ai-coach", coachState);
+        state.windowManager.sendTrackerSide("player", "overlay:ai-coach", coachState);
       }
     },
   });

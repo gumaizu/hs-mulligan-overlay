@@ -17,7 +17,7 @@
 
 - **定位**：`lethalSolver` 判可斩杀时 `shouldSkipAiCoach()` 一票否决直接跳过，绝不调 Ollama；非斩杀我方回合给 `qwen2.5:3b` 做 `playAdvisor.alternatives` A/B 选择题，输出 `≤ 60` 字顺序+理由。
 - **模块**：`src/core/aiCoach.js`（守门/指纹/Prompt/JSON 截断）+ `src/main/ollamaClient.js`（`6000ms` `AbortController` 超时 + `format` JSON Schema + `keep_alive: "10m"`）+ `src/main/coachController.js`（600ms 防抖自动触发 / `Alt+A` 手动 / 缓存去重）。
-- **UI & 降级**：复用 `#tacticalStepsBox` 内 `#aiCoachBox` 与 `#setupDrawer` 配置项；Ollama 未启动/超时/非法输出均静默灰标回退本地建议。
+- **UI & 降级**：实时 AI 教练 / 斩杀提示卡迁至右侧己方记牌窗顶部 `#trackerCoachCard`（非我方回合折叠、斩杀红卡绝对置顶、ready 高对比+400ms 过渡、offline/timeout 灰标兜底）；顶部悬浮窗保留精简 `#tacticalBar`、`AI教练` 触发钮与 `#setupDrawer` Ollama 配置，不重复占位。
 
 **本地实时出牌建议 Phase 1（2026-12-10，D29）**
 
@@ -93,7 +93,7 @@
 ## 4. 测试状态
 
 - `npm run replay:test`：退出码 **0**，1~18 节全通过（含 `18-ai-coach.js` 守门/Prompt/Mock Ollama 断言）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含 `#aiCoachBox` 就绪/离线渲染及斩杀隐身断言）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含右侧己方记牌窗 `#trackerCoachCard` 就绪/离线渲染及斩杀绝对置顶断言）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

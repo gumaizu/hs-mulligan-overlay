@@ -253,18 +253,23 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       withEffects.includes("2费寒冰箭：对一个角色造成3点伤害"),
       `可打手牌应带上精简效果，实际: ${withEffects.split("\n").find((l) => l.includes("【手牌】"))}`
     );
-    // 2 费 + 手牌有幸运币 → 预算 3，4 费火球术打不起，不该补效果
+    // D38 行为变更：打不起的牌也补效果 —— 「先花法力把它减费/等法力渴求」这类配合，
+    // 模型不知道它有什么效果就永远想不出来。压缩优先级改由 Prompt 超长时的阶梯负责。
     assert(
-      !withEffects.includes("火球术："),
-      `打不起的牌不得补效果，实际: ${withEffects.split("\n").find((l) => l.includes("【手牌】"))}`
+      withEffects.includes("火球术：造成6点伤害。"),
+      `打不起的牌也应补效果（D38），实际: ${withEffects.split("\n").find((l) => l.includes("【手牌】"))}`
     );
     assert(
       withEffects.includes("按牌面效果配合") && withEffects.includes("别只看身材拍怪"),
       "Prompt 必须引导模型按效果与机制配合，而不是只按身材拍怪"
     );
     assert(
-      withEffects.length <= MAX_PROMPT_CHARS,
-      `带效果 Prompt 应 <= ${MAX_PROMPT_CHARS} 字，实际 ${withEffects.length}`
+      withEffects.includes("效果里写了触发条件就照做"),
+      "Prompt 必须引导模型看清战吼/连击/法力渴求等触发条件"
+    );
+    assert(
+      withEffects.length <= MAX_PROMPT_CHARS_EXTREME,
+      `带效果 Prompt 应 <= ${MAX_PROMPT_CHARS_EXTREME} 字，实际 ${withEffects.length}`
     );
     assert(MAX_PROMPT_CHARS_EXTREME > MAX_PROMPT_CHARS, "极端上限必须高于常规上限");
 
@@ -274,7 +279,7 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       "无卡牌文本索引时应静默退化成只报牌名，不得报错或留空冒号"
     );
 
-    // 卡牌文本解析：归一 CORE_ 前缀 + 剥 HTML/`$` + 压到 22 字内
+    // 卡牌文本解析：归一 CORE_ 前缀 + 剥 HTML/`$` + 压到上限字数内
     const parsedMap = buildCardTextMap({
       CORE_CS2_024: ["寒冰箭", 2, "对一个角色造成$3点伤害，<b>并使其冻结</b>。"],
       EMPTY_1: ["空文本", 1, ""],

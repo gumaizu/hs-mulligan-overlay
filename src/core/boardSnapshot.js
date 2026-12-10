@@ -178,6 +178,21 @@ function compactMinion(m, cardIdIndex, includeRem = false) {
   return out;
 }
 
+// 手牌上需要原样带出来的动态词条（D38）。顺序即展示顺序，靠前的更常见。
+const HAND_KEYWORD_FLAGS = [
+  "taunt",
+  "divineShield",
+  "rush",
+  "charge",
+  "lifesteal",
+  "reborn",
+  "windfury",
+  "megaWindfury",
+  "poisonous",
+  "elusive",
+  "stealth",
+];
+
 function compactHandCard(c, cardIdIndex) {
   const cardId = String(c.cardId || "").trim();
   const meta =
@@ -202,6 +217,36 @@ function compactHandCard(c, cardIdIndex) {
   const out = { id: c.id, pos: Number(c.zonePos) || 0, cardId, name, cost, type };
   if (isCoin) out.isCoin = true;
   if (isQuestLike) out.quest = true;
+
+  // 动态状态（D38）：手牌在手里也会被减费、加身材、贴词条、挂附魔，
+  // 静态牌面完全看不出来。这里只搬原始事实，怎么显示由 formatCardDynamicState 决定。
+  const base = {};
+  const baseCost = Number(meta && meta.cost);
+  if (meta && meta.cost != null && Number.isFinite(baseCost)) base.cost = baseCost;
+  const baseAtk = Number(meta && meta.atk);
+  if (meta && meta.atk != null && Number.isFinite(baseAtk)) base.atk = baseAtk;
+  const baseHp = Number(meta && meta.hp);
+  if (meta && meta.hp != null && Number.isFinite(baseHp)) base.hp = baseHp;
+  if (Object.keys(base).length > 0) out.base = base;
+
+  const curAtk = Number(c.atk);
+  if (c.atk != null && Number.isFinite(curAtk)) out.atk = curAtk;
+  const curHp = Number(c.health);
+  if (c.health != null && Number.isFinite(curHp)) out.hp = curHp;
+  for (const flag of HAND_KEYWORD_FLAGS) {
+    if (c[flag]) out[flag] = true;
+  }
+
+  const enchants = Array.isArray(c.enchantments) ? c.enchantments.slice(0, 3) : [];
+  if (enchants.length > 0) {
+    out.enchantments = enchants.map((en) => {
+      const eid = String((en && en.cardId) || "").trim();
+      return {
+        cardId: eid,
+        name: (en && en.name) || getCardMetaName({ cardId: eid }, cardIdIndex) || eid,
+      };
+    });
+  }
   return out;
 }
 

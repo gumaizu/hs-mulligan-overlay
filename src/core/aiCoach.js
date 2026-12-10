@@ -12,6 +12,7 @@ const {
   isPlaceholderReason,
   trimEllipsis,
   fallbackOrderFromAlternatives,
+  formatCardDynamicState,
 } = require("./coachContext");
 const { getCardEffectText } = require("./cardTextIndex");
 
@@ -19,9 +20,10 @@ const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
 // 冷加载实测 9.3s（num_ctx 2048），10s 只剩 0.7s 余量，开炉石必然误杀 → 12s
 const DEFAULT_TIMEOUT_MS = 12000;
-// 手牌带上效果文本后 Prompt 明显变长：常规放宽到 1350，极端（满场满手）硬顶 1600。
-const MAX_PROMPT_CHARS = 1350;
-const MAX_PROMPT_CHARS_EXTREME = 1600;
+// 手牌带上完整效果文本后 Prompt 明显变长（D38 效果上限 22 → 58 字）：
+// 超过 1600 就开始按「先砍高费不可打牌的效果」逐级压缩，压缩到底再硬顶 1800。
+const MAX_PROMPT_CHARS = 1600;
+const MAX_PROMPT_CHARS_EXTREME = 1800;
 const MAX_REASON_CHARS = 22;
 const MAX_TOTAL_DISPLAY_CHARS = 60;
 const COACH_PICKS = ["A", "B", "C"];
@@ -150,18 +152,31 @@ function handManaBudget(mana, hand) {
 }
 
 /**
- * 单张手牌一行：`2费寒冰箭：对一个角色造成3点伤害…`。
- * 只有当前法力打得出的牌才补效果（打不出的牌模型不该规划它）；
- * `budget` 传 -1 即「全部不补」，压缩路径复用它，避免第二份格式化逻辑。
+ * 单张手牌一行：`2费寒冰箭：对一个角色造成3点伤害，并使其冻结。[减费 1费(原2费)]`。
+ *
+ * D38：效果文本改为**给所有已知手牌都补**。原因：打不起的牌不等于没用 ——
+ * 「这回合先花 4 费把它减到 1 费」这类配合，只有模型知道它有什么效果才想得出来。
+ * `effectMode` 只在 Prompt 超长时降级用：
+ *   all      → 全部补（默认）
+ *   playable → 只补当前法力打得出的（先砍高费不可打牌的）
+ *   none     → 全部不补（兜底）
  */
-function formatHandCard(c, budget, cardTextIndex) {
+function formatHandCard(c, cardTextIndex, { effectMode = "all", budget = -1 } = {}) {
   const costNum = Number(c.cost);
   const cost = c.cost == null || !Number.isFinite(costNum) ? "?" : costNum;
   const name = trimEllipsis(c.name || c.cardId, 9);
   const tail = c.quest ? "[任务]" : "";
   const playable = Number.isFinite(costNum) && costNum <= budget;
-  const effect = playable ? getCardEffectText(c.cardId, cardTextIndex) : "";
-  return `${cost}费${name}${tail}${effect ? `：${effect}` : ""}`;
+  const wantEffect = effectMode === "all" || (effectMode === "playable" && playable);
+  const effect = wantEffect ? getCardEffectText(c.cardId, cardTextIndex) : "";
+  const dyn = formatCardDynamicState(c, c.base, (id) => getCardEffectText(id, cardTextIndex));
+  return `${cost}费${name}${tail}${dyn ? ` ${dyn}` : ""}${effect ? `：${effect}` : ""}`;
+}
+
+/** 整排手牌一行；`effectMode` 见 formatHandCard。 */
+function buildHandText(handList, cardTextIndex, budget, effectMode) {
+  if (!handList.length) return "空手牌";
+  return handList.map((c) => formatHandCard(c, cardTextIndex, { effectMode, budget })).join(", ");
 }
 
 function formatOptionsBlock(tactical) {
@@ -214,13 +229,8 @@ function buildCoachPrompt({
 
   const handList = (me.hand || []).slice(0, 10);
   const { budget } = handManaBudget(mana, me.hand);
-  const handTxt = handList.length
-    ? handList.map((c) => formatHandCard(c, budget, cardTextIndex)).join(", ")
-    : "空手牌";
-  // 压缩路径用不带效果的版本：极端局面先砍效果文本，保住场面与备选
-  const handPlain = handList.length
-    ? handList.map((c) => formatHandCard(c, -1, null)).join(", ")
-    : "空手牌";
+  // 常规路径：所有已知手牌都补效果；超长时才逐级降级（见下方压缩阶梯）
+  const handTxt = buildHandText(handList, cardTextIndex, budget, "all");
 
   const optionsTxt = formatOptionsBlock(tactical);
   const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
@@ -229,6 +239,7 @@ function buildCoachPrompt({
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌只有1张的牌不许重复列，不许编不存在的牌。",
     "按牌面效果配合：先过牌/发现再花剩余法力、冻结高攻怪保命、战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
+    "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",
     ...buildCoachToneLines("先把嘲讽过掉再铺，下回合防对面扫场 / 别解了直接抢脸，对面没奶"),
     '仅输出JSON：{"pick":"A"|"B"|"C","order":"34字内中文牌名顺序","reason":"22字内一句大白话"}',
     "",
@@ -245,17 +256,27 @@ function buildCoachPrompt({
 
   let prompt = header + bodyLines.join("\n");
   if (prompt.length > MAX_PROMPT_CHARS) {
+    // 阶梯 1：只砍「当前法力打不起」那几张的效果，场面/备选原样保留
+    const playableOnly = [
+      ...bodyLines.slice(0, 4),
+      `【手牌】${buildHandText(handList, cardTextIndex, budget, "playable")}`,
+      bodyLines[5],
+    ].join("\n");
+    prompt = header + playableOnly;
+  }
+  if (prompt.length > MAX_PROMPT_CHARS) {
+    // 阶梯 2：效果全砍，同时压场面与大局观，只保结构与备选
     const shrunkBody = [
       bodyLines[0],
       trimEllipsis(macroLine, 100),
       `【我方场】${trimEllipsis(myBoard, 140)}`,
       `【敌方场】${trimEllipsis(oppBoard, 140)}`,
-      `【手牌】${trimEllipsis(handPlain, 200)}`,
+      `【手牌】${trimEllipsis(buildHandText(handList, null, budget, "none"), 240)}`,
       bodyLines[5],
     ].join("\n");
-    prompt = clipText(header + shrunkBody, MAX_PROMPT_CHARS_EXTREME);
+    prompt = header + shrunkBody;
   }
-  return prompt;
+  return clipText(prompt, MAX_PROMPT_CHARS_EXTREME);
 }
 
 /**
@@ -380,6 +401,8 @@ module.exports = {
   hasNewKnownHandCard,
   shouldSkipAiCoach,
   buildCoachPrompt,
+  buildHandText,
+  formatHandCard,
   parseCoachResponse,
   planCostWithinBudget,
   handManaBudget,

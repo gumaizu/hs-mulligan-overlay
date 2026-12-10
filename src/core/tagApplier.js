@@ -147,6 +147,11 @@ const tagApplierMethods = {
       case "LOCATION_ACTION_COOLDOWN":
         e.locationCooldown = Number(value) || 0;
         break;
+      // 附魔挂载点（D38）：CARDTYPE=ENCHANTMENT 的实体会带 ATTACHED=<被附魔实体ID>。
+      // 手牌上的附魔（如「黑暗之赐」）只能靠这条链认出来，光看手牌实体本身看不出来。
+      case "ATTACHED":
+        e.attachedTo = Number(value) || 0;
+        break;
       default:
         break;
     }

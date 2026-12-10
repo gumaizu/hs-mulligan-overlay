@@ -1,7 +1,19 @@
-# HANDOFF 归档 1：D17–D34 明细（2026-12-08 ~ 2026-12-11）
+# HANDOFF 归档 1：D17–D36 明细（2026-12-08 ~ 2026-12-11）
 
-> `HANDOFF.md` 主文件只留「架构快照 + D35–D37 明细 + 仍在生效的红线 + 未闭环待办」；更早批次的明细原文按时间倒序收在这里，**内容未改写**。
-> 决策全文见 `docs/decisions-tracker.md`（D32–D37）与 `decisions-tracker-archive.md`（D1–D23）、`decisions-tracker-archive-2.md`（D24–D31）。
+> `HANDOFF.md` 主文件只留「架构快照 + D37–D38 明细 + 仍在生效的红线 + 未闭环待办」；更早批次的明细原文按时间倒序收在这里，**内容未改写**。
+> 决策全文见 `docs/decisions-tracker.md`（D32–D38）与 `decisions-tracker-archive.md`（D1–D23）、`decisions-tracker-archive-2.md`（D24–D31）。
+
+## 英雄技能降权 + 出牌步骤竖排（2026-12-11，D36）
+
+- **算分**（`playAdvisor`）：英雄技能基础分 1.6 → **0.6**（同费手牌最低 1.5，严格低于手牌）；只有**能补刀**（技能伤害 ≥ 残血随从）或**对手 ≤12 血抢血期**才加分，其余靠 `curMana*3` 的费用项在没牌可打时填剩余法力。Prompt 同步加「非补刀或空过不要硬点英雄技能」。
+- **竖排**：`trackerCoach.renderOrder()` 按 `→` / `->` 拆成 `1. 冰川裂片` 式竖排（序号 `#94a3b8`、牌名 13px/700 亮白、行距 1.28）；**协议不变**，只在渲染层拆。`MAX_ORDER_CHARS` 22 → **36**，`fitOrderText()` 改为**始终压缩**（剥「打出」/身材/费用括号、英雄技能归一）；`syncHeight()` 读 `offsetHeight` 自动变高。
+- **测试**：`18b` 三条（同费优质手牌不点技能 / 残血抢血技能入选 / 空手填费）；smoke 断言 `.coach-order-step` 恰好 2 行。
+
+## AI 教练默认模型升级 7B（2026-12-11，D35）
+
+- **默认**：`configStore.aiCoachModel` = `qwen2.5:7b`，`aiCoach.DEFAULT_OLLAMA_MODEL` 同步；`aiCoachModelUpgraded7b` 标记做**一次性迁移**（旧默认 3b → 7b，手改回 3b 后不会被再次覆盖）。设置抽屉仍可手改。
+- **实测（3060 Laptop 6G，炉石未开）**：`ollama ps` 5.0GB、`16%/84% CPU/GPU`；冷加载 8.85s；**盘面变化**的热延迟 median 1049 / max 1494ms（同一 Prompt 重复测会命中 prompt cache 只有 1.3s，别拿那个数当结论）；发现三选一 max 907ms。
+- **风险**：5.0GB 吃掉 6G 大半，开炉石后更多层被挤到 CPU，实战延迟会高于实测；觉得卡就在设置里改回 `qwen2.5:3b`。
 
 ## AI 教练语气拟人化（2026-12-11，D34）
 
@@ -41,6 +53,8 @@ A–K（2026-12-08~09：数据源验证 / 留手门槛 / AOE 生成器 / `finalB
 | N | 可读性 17/13px + 胶囊 + `compact`；面板去重；发现牌胜率 + `CORE_` 归一化 + `无统计` | D26–D28 |
 
 ## 日志解析坑点补充（从 HANDOFF §3 迁出，仍在生效）
+
+- **「拼装」机制（D38 探明，暂未落库）**：`BE_044`（F3TCH3R 寻回机）走 `ChoiceType=GENERAL CountMin=1 CountMax=1` 选组件（`Source=[... id=162]`，`SendChoices m_chosenEntities[0]=[暮光神锤 id=169]`）；产物随从身上依次出现 `tag=4973 value=<组件实体ID>`、`tag=ASSEMBLED_MINION value=1`、`tag=CRAFTABLE_SECOND_HALF_DBID value=...`、`tag=HAS_ACTIVATE_POWER value=1`、`tag=3085 value=3`（疑似激活消耗），随后 `tag=ZONE value=HAND`。要接这个机制就从 **`4973` + `ASSEMBLED_MINION`** 起手，别只认卡名。
 
 - **`dbf-map` 的 `isDamage` 不能判 AOE**：火球术、寒冰箭、炎爆术同样为真，只有卡牌文本能分单体/群体——「随机对一个」是单体，「使你的所有随从变形」是自增益。**迷乱（攻防互换）按设计不进表**。
 - **AOE 文本五类措辞缺一类就漏一批**：`对所有…`、`消灭…所有…随从`、`随机分配到所有…`、`随机对两个…`、`将所有随从移回/变形`、`使每个随从随机攻击`；改规则后跑 `--review` 逐条核对。

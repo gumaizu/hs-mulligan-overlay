@@ -559,6 +559,25 @@ function setupLocalDataWatcher() {
   if (state.localDataTimer.unref) state.localDataTimer.unref();
 }
 
+/**
+ * 把印刷攻击力/生命值补进 dbf-map 索引（D38）。
+ *
+ * 站点 dbf-map 每行只有 `[cardId, name, cost, type, ...]`，没有身材；
+ * 而手牌差量提示「5/6(原3/4)」必须知道印刷值。只补缺字段，
+ * 绝不覆盖 dbf-map 已有的 name/cost/type，对其他模块行为零变化。
+ */
+function applyCardBaseStats() {
+  const dbfIndex = state.dataClient && state.dataClient.cardIdIndex;
+  const baseStats = state.cardBaseStats;
+  if (!dbfIndex || !baseStats || baseStats.size === 0) return;
+  for (const [cardId, stat] of baseStats) {
+    const meta = dbfIndex.get(cardId);
+    if (!meta) continue;
+    if (meta.atk == null && stat.atk != null) meta.atk = stat.atk;
+    if (meta.hp == null && stat.hp != null) meta.hp = stat.hp;
+  }
+}
+
 async function loadOnlineData({ force = false } = {}) {
   state.dataStatus = {
     ...state.dataStatus,
@@ -575,6 +594,7 @@ async function loadOnlineData({ force = false } = {}) {
         error: err.message,
       })),
     ]);
+    applyCardBaseStats();
 
     const savedCode = state.configStore.get("selectedDeckCode");
     const targetCode =
@@ -2298,7 +2318,13 @@ app.whenReady().then(async () => {
     localSourceDirs: localDirs,
   });
   // 卡牌效果文本只用于 AI 教练 Prompt，缺文件就是空 Map（教练退化成只看身材），绝不阻塞启动。
-  state.cardTextIndex = localDirs.length ? loadCardTextIndex({ dirs: localDirs }).map : new Map();
+  const cardText = localDirs.length
+    ? loadCardTextIndex({ dirs: localDirs })
+    : { map: new Map(), baseStats: new Map() };
+  state.cardTextIndex = cardText.map;
+  // 站点 dbf-map 没有攻击力/生命值，AI 教练的「5/6(原3/4)」差量提示要靠印刷值。
+  // dbf-map 是异步加载的，这里先存着，等 loadOnlineData 拉完再补（见 applyCardBaseStats）。
+  state.cardBaseStats = cardText.baseStats || new Map();
 
   state.windowManager = new WindowManager({
     configStore: state.configStore,

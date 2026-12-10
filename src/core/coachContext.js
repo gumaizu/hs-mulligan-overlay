@@ -190,14 +190,20 @@ function trimEllipsis(str, maxLen) {
   return `${s.slice(0, maxLen - 1)}…`;
 }
 
-// 手牌效果的单张上限：20~24 字，一行放得下又足够让模型认出机制。
-const MAX_HAND_EFFECT_CHARS = 22;
+// 手牌效果的单张上限。D38 从 22 放宽到 58：
+// 22 字会把「消耗过 4 点法力值」这类触发条件整段砍掉，模型只看得到前半句就瞎猜。
+// 58 字能容下「触发条件 + 效果 + 目标」三段，又不会让 10 张手牌把 Prompt 顶爆（超限走压缩路径）。
+const MAX_HAND_EFFECT_CHARS = 58;
 
 /**
  * 剥掉炉石卡牌的 HTML 标签与格式标记（<b>、[x]、$、#、转义换行）。
+ * 另外处理 `.preview/cards.latest.json` 里才有的动态计数占位：`（还剩{0}点！）`
+ * 整段是「当前状态提示」，不是机制本身，整块删掉比留个「（还剩点！）」干净。
  */
 function stripCardText(rawText, maxLen = MAX_HAND_EFFECT_CHARS) {
   const cleaned = String(rawText || "")
+    .replace(/（[^）]*\{\d+\}[^）]*）/g, "")
+    .replace(/\{\d+\}/g, "")
     .replace(/<[^>]+>/g, "")
     .replace(/\[x\]/gi, "")
     .replace(/[$#]/g, "")
@@ -205,6 +211,78 @@ function stripCardText(rawText, maxLen = MAX_HAND_EFFECT_CHARS) {
     .replace(/\s+/g, " ")
     .trim();
   return trimEllipsis(cleaned, maxLen);
+}
+
+// 手牌动态状态的展示词条：只有真的挂上了才出现，顺序即展示顺序。
+const HAND_TAG_LABELS = [
+  ["taunt", "嘲讽"],
+  ["divineShield", "圣盾"],
+  ["rush", "突袭"],
+  ["charge", "冲锋"],
+  ["lifesteal", "吸血"],
+  ["reborn", "复生"],
+  ["megaWindfury", "超级风怒"],
+  ["windfury", "风怒"],
+  ["poisonous", "剧毒"],
+  ["elusive", "魔免"],
+  ["stealth", "潜行"],
+];
+
+// 一张手牌的动态状态整体上限。超过这个长度会挤掉后面的效果文本，得不偿失。
+const MAX_DYNAMIC_STATE_CHARS = 25;
+
+/**
+ * 手牌动态状态差量（D38，纯函数）。
+ *
+ * 静态牌面看不出「这牌现在几费 / 现在多大 / 有没有被贴词条 / 有没有附魔」，
+ * 而这三件事恰好决定它现在能不能打、打了值不值。所以只输出**与印刷值的差量**：
+ *   `2费(原4费)` `5/6(原3/4)` `[圣盾/嘲讽]` `[强化:黑暗之赐]`
+ * 没有任何变化时返回空串 —— 一条手牌多一个空格都不加，避免把 Prompt 撑长。
+ *
+ * `effectOf` 可选，`(cardId) => 效果文本`，用来给附魔补一句效果；不传就只显示附魔名。
+ */
+function formatCardDynamicState(card, baseMeta, effectOf = null) {
+  if (!card) return "";
+  const base = baseMeta || {};
+  const parts = [];
+
+  const costNum = Number(card.cost);
+  const baseCost = Number(base.cost);
+  if (Number.isFinite(costNum) && Number.isFinite(baseCost) && costNum !== baseCost) {
+    parts.push(`${costNum}费(原${baseCost}费)`);
+  }
+
+  const atkNum = Number(card.atk);
+  const hpNum = Number(card.hp);
+  const baseAtk = Number(base.atk);
+  const baseHp = Number(base.hp);
+  if (
+    Number.isFinite(atkNum) &&
+    Number.isFinite(hpNum) &&
+    Number.isFinite(baseAtk) &&
+    Number.isFinite(baseHp) &&
+    (atkNum !== baseAtk || hpNum !== baseHp)
+  ) {
+    parts.push(`${atkNum}/${hpNum}(原${baseAtk}/${baseHp})`);
+  }
+
+  const tags = HAND_TAG_LABELS.filter(([key]) => card[key]).map(([, label]) => label);
+  if (tags.length > 0) parts.push(`[${tags.slice(0, 3).join("/")}]`);
+
+  const enchants = Array.isArray(card.enchantments) ? card.enchantments : [];
+  if (enchants.length > 0) {
+    const first = enchants[0] || {};
+    const enName = trimEllipsis(first.name || first.cardId || "强化", 8);
+    let enText = "";
+    if (typeof effectOf === "function" && first.cardId) {
+      enText = trimEllipsis(effectOf(first.cardId) || "", 10);
+    }
+    parts.push(`[强化:${enName}${enText ? `/${enText}` : ""}]`);
+  }
+
+  if (parts.length === 0) return "";
+  // 不加前导空格：拼接方自己决定要不要隔开，纯函数只管内容
+  return trimEllipsis(parts.join(" "), MAX_DYNAMIC_STATE_CHARS);
 }
 
 function trimNatural(str, maxLen) {
@@ -292,6 +370,38 @@ function isSuspiciousOrder(rawOrder, cleaned, knownNames) {
 }
 
 /**
+ * 逗号占位保护（D38）。
+ *
+ * 炉石里带逗号的卡名很常见：「伊瑟拉，翡翠守护巨龙」「阿莱克丝塔萨，生命的缚誓者」。
+ * 拆步时若把名字里的逗号当分隔符，一张牌会被切成两步 —— 卡片上就变成
+ * 「1. 伊瑟拉」「2. 翡翠守护巨龙」，后半截还是个不存在的牌。
+ *
+ * 做法：拆步之前，把「命中已知完整牌名的那些逗号」换成私有区哨兵字符，
+ * 拆完再还原。这样逗号兜底（模型偶尔用逗号连步骤）仍然可用，
+ * 而牌名内的逗号永远不会被切开。哨兵用 \u0001/\u0002，不与中文/标点冲突。
+ */
+const COMMA_SENTINEL_EN = "\u0001";
+const COMMA_SENTINEL_ZH = "\u0002";
+const COMMA_SENTINEL_RE = /[\u0001\u0002]/g;
+
+function protectCommasInNames(text, names) {
+  let out = String(text || "");
+  const list = Array.isArray(names) ? names : [];
+  for (const name of list) {
+    if (!name || !/[,，]/.test(name) || !out.includes(name)) continue;
+    const safe = name.split(",").join(COMMA_SENTINEL_EN).split("，").join(COMMA_SENTINEL_ZH);
+    out = out.split(name).join(safe);
+  }
+  return out;
+}
+
+function restoreProtectedCommas(text) {
+  return String(text || "").replace(COMMA_SENTINEL_RE, (ch) =>
+    ch === COMMA_SENTINEL_EN ? "," : "，"
+  );
+}
+
+/**
  * Deduplicate hallucinated repeated plays against real hand counts & board attackers,
  * and block pure-number/ungrounded gibberish by falling back to local alternatives.
  */
@@ -327,9 +437,12 @@ function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = nul
     .replace(/^\d+[.)、]\s*/, "")
     .trim();
 
-  const rawSteps = normalized
+  // 先给「完整牌名里的逗号」上哨兵，再拆步；拆完还原。
+  // 逗号只是兜底分隔符（模型偶尔用「，」连步骤），牌名内的逗号绝不切开。
+  const guarded = protectCommasInNames(normalized, allNames);
+  const rawSteps = guarded
     .split(/(?:\s*->\s*|\s*→\s*|[;；,，\n+]+)+/)
-    .map((s) => s.replace(/^\d+[.)、]\s*/, "").trim())
+    .map((s) => restoreProtectedCommas(s).replace(/^\d+[.)、]\s*/, "").trim())
     .filter(Boolean);
 
   if (!rawSteps.length) {
@@ -391,12 +504,16 @@ module.exports = {
   CLASS_AOE_BREAKPOINTS,
   MAX_ORDER_CHARS,
   MAX_HAND_EFFECT_CHARS,
+  MAX_DYNAMIC_STATE_CHARS,
   COACH_PERSONA,
   BANNED_TONE_PHRASES,
   buildCoachToneLines,
   clipText,
   trimEllipsis,
   stripCardText,
+  formatCardDynamicState,
+  protectCommasInNames,
+  restoreProtectedCommas,
   compactOrderStep,
   compactOrderText,
   fitOrderText,

@@ -135,6 +135,17 @@ const parserViewMethods = {
     let hasActiveQuest = false;
     const activeQuestCardIdSet = new Set();
 
+    // 手牌附魔索引（D38）：CARDTYPE=ENCHANTMENT 且 ATTACHED=<目标实体ID> 的实体按目标归堆。
+    // 快照每次重建，牌打出/附魔被移除后这堆自然消失，不需要额外的离场清理。
+    // 最多留 3 条，再多也只是噪声（Prompt 里只显示第一条）。
+    const enchantsByTarget = new Map();
+    for (const e of this.entities.values()) {
+      if (e.cardType !== "ENCHANTMENT" || !e.attachedTo) continue;
+      const list = enchantsByTarget.get(e.attachedTo) || [];
+      if (list.length < 3) list.push({ cardId: String(e.cardId || "").trim() });
+      enchantsByTarget.set(e.attachedTo, list);
+    }
+
     for (const e of this.entities.values()) {
       if (e.controller === localId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
@@ -163,7 +174,12 @@ const parserViewMethods = {
           opponentLocations.push({ ...e });
         }
       } else if (e.controller === localId && e.zone === "HAND") {
-        friendlyHand.push({ ...e });
+        // 附魔不是手牌：跟着被附魔的牌一起躺在 HAND 区，混进来会凭空多出手牌数
+        if (e.cardType === "ENCHANTMENT") continue;
+        const card = { ...e };
+        const ench = enchantsByTarget.get(e.id);
+        if (ench) card.enchantments = ench.map((x) => ({ ...x }));
+        friendlyHand.push(card);
       }
     }
 

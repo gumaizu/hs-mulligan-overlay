@@ -69,6 +69,41 @@ function buildBoardSignature(boardSnapshot, tactical) {
 }
 
 /**
+ * Diff two hand snapshots (`boardSnapshot.me.hand`) and return the cards that newly
+ * became known in hand:
+ *   - a brand-new entityId (draw / discover pick / generated card entering hand)
+ *   - an existing entity that was unknown (no cardId) and is now revealed
+ * Playing a card only removes entries, so it never produces a hit.
+ */
+function detectNewHandCards(prevHand, nextHand) {
+  const prev = new Map();
+  for (const c of prevHand || []) {
+    if (!c || c.id == null) continue;
+    prev.set(String(c.id), String(c.cardId || ""));
+  }
+  const fresh = [];
+  for (const c of nextHand || []) {
+    if (!c || c.id == null) continue;
+    const cardId = String(c.cardId || "");
+    const before = prev.get(String(c.id));
+    const isNewEntity = before === undefined;
+    const becameKnown = before === "" && cardId !== "";
+    if (!isNewEntity && !becameKnown) continue;
+    fresh.push({
+      id: c.id,
+      cardId,
+      name: String(c.name || ""),
+      cost: Number.isFinite(Number(c.cost)) ? Number(c.cost) : null,
+    });
+  }
+  return fresh;
+}
+
+function hasNewKnownHandCard(prevHand, nextHand) {
+  return detectNewHandCards(prevHand, nextHand).length > 0;
+}
+
+/**
  * Local lethal ALWAYS takes precedence over LLM advice to prevent missed lethal.
  */
 function shouldSkipAiCoach(boardSnapshot, tactical) {
@@ -237,6 +272,8 @@ module.exports = {
   MAX_TOTAL_DISPLAY_CHARS,
   COACH_JSON_SCHEMA,
   buildBoardSignature,
+  detectNewHandCards,
+  hasNewKnownHandCard,
   shouldSkipAiCoach,
   buildCoachPrompt,
   parseCoachResponse,

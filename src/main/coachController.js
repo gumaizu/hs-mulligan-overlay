@@ -6,6 +6,7 @@ const {
   buildBoardSignature,
   shouldSkipAiCoach,
   buildCoachPrompt,
+  detectNewHandCards,
 } = require("../core/aiCoach");
 const {
   enrichDiscoverCandidates,
@@ -19,16 +20,21 @@ class CoachController {
     onStateChange = null,
     autoDelayMs = 600,
     discoverDelayMs = 120,
+    handDelayMs = 500,
   } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
     this.onStateChange = onStateChange;
     this.autoDelayMs = autoDelayMs;
     this.discoverDelayMs = discoverDelayMs;
+    this.handDelayMs = handDelayMs;
     this._lastTurnKey = null;
     this._cache = new Map();
     this._debounceTimer = null;
     this._discoverDebounceTimer = null;
+    this._handDebounceTimer = null;
+    this._handTurnKey = null;
+    this._prevHand = null;
     this._latestCtx = null;
     this._activeDiscover = null;
     this._discoverState = null;
@@ -89,6 +95,7 @@ class CoachController {
     }
     if (!cfg.enabled) {
       this._clearDebounce();
+      this._clearHandDebounce();
       if (this.ollamaClient) this.ollamaClient.cancelInFlight();
       this._emitState({ status: "disabled" });
     } else if (this._state.status === "disabled") {
@@ -111,11 +118,51 @@ class CoachController {
     }
   }
 
+  _clearHandDebounce() {
+    if (this._handDebounceTimer) {
+      clearTimeout(this._handDebounceTimer);
+      this._handDebounceTimer = null;
+    }
+  }
+
+  _resetHandBaseline() {
+    this._handTurnKey = null;
+    this._prevHand = null;
+  }
+
+  /**
+   * 回合内手牌增量：换回合的第一帧只建基线（该帧由 600ms 回合初触发负责），
+   * 之后只有「新实体」或「未知→已知」才算增量；普通打牌只减不增，不会命中。
+   */
+  _trackHandDelta(boardSnapshot) {
+    const turnKey = String(boardSnapshot.turn || 0);
+    const hand = (boardSnapshot.me && boardSnapshot.me.hand) || [];
+    if (this._handTurnKey !== turnKey) {
+      this._handTurnKey = turnKey;
+      this._prevHand = hand.slice();
+      return [];
+    }
+    const fresh = detectNewHandCards(this._prevHand, hand);
+    this._prevHand = hand.slice();
+    return fresh;
+  }
+
+  /**
+   * 0 费空过时不浪费推理：只有新进手的已知 0 费牌才值得再算一次。
+   */
+  _handRecomputeWorthIt(boardSnapshot, freshCards) {
+    const avail = Number(boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.avail) || 0;
+    if (avail > 0) return true;
+    return freshCards.some((c) => c.cardId && Number(c.cost) === 0);
+  }
+
   reset() {
     this._clearDebounce();
     this._clearDiscoverDebounce();
+    this._clearHandDebounce();
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
     this._lastTurnKey = null;
+    this._resetHandBaseline();
     this._cache.clear();
     this._latestCtx = null;
     this._activeDiscover = null;
@@ -127,6 +174,8 @@ class CoachController {
   dispose() {
     this._clearDebounce();
     this._clearDiscoverDebounce();
+    this._clearHandDebounce();
+    this._resetHandBaseline();
     this._activeDiscover = null;
     this._discoverState = null;
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
@@ -145,6 +194,7 @@ class CoachController {
   } = {}) {
     this._clearDebounce();
     this._clearDiscoverDebounce();
+    this._clearHandDebounce();
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
 
     const cfg = this._readConfig();
@@ -232,6 +282,7 @@ class CoachController {
     if (!cfg.enabled) {
       this._clearDebounce();
       this._clearDiscoverDebounce();
+      this._clearHandDebounce();
       this._activeDiscover = null;
       this._discoverState = null;
       this._emitState({ status: "disabled" });
@@ -248,15 +299,35 @@ class CoachController {
     const guard = shouldSkipAiCoach(boardSnapshot, tactical);
     if (guard.skip) {
       this._clearDebounce();
+      this._clearHandDebounce();
       if (this.ollamaClient) this.ollamaClient.cancelInFlight();
       if (!boardSnapshot || !boardSnapshot.active) {
         this._lastTurnKey = null;
+        this._resetHandBaseline();
       }
       this._emitState({ status: "skipped", reason: guard.reason, signature: "" });
       return;
     }
 
     const signature = buildBoardSignature(boardSnapshot, tactical);
+
+    // 回合内新牌入脑（过牌 / 发现选完 / 衍生进手）→ 500ms 合并防抖后静默重算。
+    // 回合初 600ms 触发已排队时交给它，避免同一手牌被算两遍。
+    const freshCards = this._trackHandDelta(boardSnapshot);
+    if (
+      freshCards.length > 0 &&
+      cfg.autoTrigger &&
+      !this._debounceTimer &&
+      !this._cache.has(signature) &&
+      this._handRecomputeWorthIt(boardSnapshot, freshCards)
+    ) {
+      this._clearHandDebounce();
+      this._handDebounceTimer = setTimeout(() => {
+        this._handDebounceTimer = null;
+        this._execute({ force: false, silent: true });
+      }, this.handDelayMs);
+    }
+
     if (this._cache.has(signature)) {
       this._emitState({ ...this._cache.get(signature) });
       return;
@@ -281,7 +352,7 @@ class CoachController {
     return this._execute({ force: true });
   }
 
-  async _execute({ force = false } = {}) {
+  async _execute({ force = false, silent = false } = {}) {
     const ctx = this._latestCtx;
     const cfg = this._readConfig();
     if (!cfg.enabled || !ctx) return this.getState();
@@ -308,7 +379,10 @@ class CoachController {
           ctx.tactical.playSuggestion.alternatives) ||
         null,
     };
-    this._emitState({ status: "loading", signature, model: cfg.model });
+    // 静默重算不推 loading，保留上一条建议直到新结果回来，避免卡片闪烁
+    if (!silent) {
+      this._emitState({ status: "loading", signature, model: cfg.model });
+    }
 
     const res = await this.ollamaClient.generateCoachAdvice(prompt, parseContext);
     if (res.status === "cancelled") {

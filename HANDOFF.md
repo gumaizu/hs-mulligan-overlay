@@ -8,10 +8,18 @@
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`；**`tacticalEngine`（Phase 1）拆出 `boardSnapshot.js` / `lethalSolver.js` / `playAdvisor.js`（已摘除体积豁免）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`（18 的用例较多，`18b-ai-coach-hand.js` 由 18 调用，守住单文件 20KB）。
 - 历史细节查 `docs/decisions-tracker.md`（D17–D28 + D1–D16 速查）、`decisions-tracker-archive.md`（D1–D16 全文）、`git log`；本文只留还在影响代码的东西。
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
+
+**AI 教练回合内「新牌入脑」重算（2026-12-11，D33）**
+
+- **判定（纯 Node）**：`aiCoach.detectNewHandCards()` / `hasNewKnownHandCard()` 比对两帧 `me.hand`，只有「新 `entityId`」或「未知（无 `cardId`）→ 已知」算增量；打牌只减不增，不命中。
+- **控制器**：换回合第一帧只建基线（该帧归 600ms 回合初触发）；之后新牌入脑 **500ms 合并防抖** → `_execute({ silent: true })`：不推 `loading`，保留上一条建议直到新结果回来，出结果照常触发 420ms flash。`!this._debounceTimer` 保证回合初窗口内的抽牌不重复排队。
+- **门槛与开关**：`mana.avail > 0` 或新牌是**已知 0 费**牌才重算；`aiCoachEnabled && aiCoachAutoTrigger` 任一关闭即不生效；盘面指纹照旧去重（同手牌组合命中缓存不重发）。
+- **优先级**：斩杀 `shouldSkipAiCoach` 先短路（红卡、不调 Ollama）；发现弹窗期间 `onDiscoverStart` 清掉待发重算并冻结基线，选完 `onDiscoverEnd` 后新牌进手自然触发一次。
+- **测试**：`18b-ai-coach-hand.js`（由 18 调用）覆盖普通打牌不触发 / 连抽合并 1 次 / 0 费门槛两向 / 斩杀短路 / 关开关 / 发现衔接。
 
 **AI 教练输出防胡说（2026-12-11，D32）**
 
@@ -63,6 +71,7 @@
 
 - **贴牌条真机目视（放大后）**：会不会压横幅、`slotStripOffset` 补多少；1080p 17px 够不够；125%/150% 缩放时 `compact` 档是否真的切过去。
 - **兜底后 `reason` 与 `order` 不同源**：`order` 被换成本地步骤时，理由仍是模型原话，可能和步骤对不上（只影响措辞，不影响可执行性）。要根治等于连理由一起换、放弃模型判断，暂不做。
+- **静默重算的「旧建议有效期」要真机看**：新牌进手后到新结果回来（最长 6s 超时）之间，卡片仍显示上一条建议，玩家可能照着旧建议出牌。若实战觉得误导，改成轻量 `loading`（推一次 `{status:"loading", silent}` 由渲染层决定保留还是变灰）。
 - **发现牌胜率的覆盖上限（已知边界）**：只查当前卡组 `发现牌胜率`（站点 A1 已扩到前 80 + 81~600 中 `≥30` 次），`30~99` 走小样本档 `发现 XX%·N`，`<30` 或查不到显示 `无统计`。
 - **奥秘候选区真机目视**：`奥秘 3 爆炸符文 · 法术反制 · 复仇之像 +7` 会不会截断、三行同现时右窗高度是否可接受（92px 截断 / 行内 `%` / 趋势 `3→4→5` 已确认）。
 - **偏差模型 v3 的验收标准**：「攒 5~10 局看留手胜率」不可证伪（1/3 留手密度下 10 局只有 3 个留手局）。新标准：**累计 ≥20 局后偏差率仍为 0 → 判据过窄，扩类**（候选：该解没解 / 该铺没铺）。
@@ -100,7 +109,7 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~19 节全通过（含 `19-discover-coach.js` `GENERAL` 发现/抉择解析与抢占竞态断言；`18` 节含纯数字/中文含糊/动作词不误杀/兜底长度 4 条防胡说断言）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过（含 `19-discover-coach.js` `GENERAL` 发现/抉择解析与抢占竞态断言；`18` 节含纯数字/中文含糊/动作词不误杀/兜底长度 4 条防胡说断言；`18b` 含回合内新牌重算 6 组断言）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含右侧己方记牌窗 `#trackerCoachCard` 发现态↔普通态切换、离线渲染及斩杀置顶断言）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。

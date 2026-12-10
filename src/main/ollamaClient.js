@@ -114,7 +114,7 @@ class OllamaClient {
           format,
           keep_alive: "10m",
           options: {
-            temperature: 0.15,
+            temperature: 0.35,
             top_p: 0.85,
             num_predict: numPredict,
             num_ctx: 1024,

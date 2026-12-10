@@ -112,6 +112,18 @@ module.exports = async function runSection18() {
       normalPrompt.includes("A(本地推荐):"),
     "Prompt 应包含局面、大局观和备选方案"
   );
+  assert(
+    normalPrompt.includes("炉石老哥") &&
+      normalPrompt.includes("严禁书面套话") &&
+      normalPrompt.includes("有效解决") &&
+      normalPrompt.includes("提升胜率"),
+    "出牌 Prompt 必须带人设与禁用套话清单"
+  );
+  assert(
+    normalPrompt.includes("先把嘲讽过掉再铺") && normalPrompt.includes("别解了直接抢脸"),
+    "出牌 Prompt 必须带 2 句口语范例"
+  );
+  assert(normalPrompt.split("\n").length >= 8, "Prompt 必须保留换行分段（不能被压成一行）");
 
   // Macro context checks: role & opponent next-turn AOE warning
   const lowHpRole = inferTacticalRole({
@@ -199,6 +211,42 @@ module.exports = async function runSection18() {
   // Response parser tests
   const parsedClean = parseCoachResponse('{"pick":"A","order":"挂禁忌序列 → 下迅猛龙","reason":"先挂任务并站场抢节奏"}');
   assert(parsedClean && parsedClean.pick === "A" && parsedClean.order.includes("禁忌序列"), "应解析标准 JSON");
+
+  const colloquialParsed = parseCoachResponse(
+    '{"pick":"B","order":"迅猛龙先锋 → 幸运币","reason":"别解了直接抢脸，对面没奶"}',
+    { boardSnapshot: snap }
+  );
+  assert(
+    colloquialParsed && colloquialParsed.reason === "别解了直接抢脸，对面没奶",
+    `口语化理由应原样保留，实际: ${JSON.stringify(colloquialParsed)}`
+  );
+
+  const verboseOrder = parseCoachResponse(
+    '{"pick":"A","order":"4/3 迅猛龙先锋 → 打出 寒冰箭 (2费)","reason":"先用随从解海盗，寒冰箭留着打脸"}',
+    { boardSnapshot: snap }
+  );
+  assert(
+    verboseOrder && verboseOrder.order === "迅猛龙先锋 → 寒冰箭" && !verboseOrder.order.includes("…"),
+    `超长顺序应先剥身材/费用再判断，不能切成半截，实际: ${verboseOrder && verboseOrder.order}`
+  );
+
+  const heroPowerOrder = parseCoachResponse(
+    '{"pick":"A","order":"迅猛龙先锋 → 寒冰箭 → 使用英雄技能：火焰冲击","reason":"先解场再补刀，别贪"}',
+    { boardSnapshot: snap }
+  );
+  assert(
+    heroPowerOrder && heroPowerOrder.order === "迅猛龙先锋 → 寒冰箭 → 英雄技能",
+    `英雄技能长写法应归一化而不是被截断，实际: ${heroPowerOrder && heroPowerOrder.order}`
+  );
+
+  const placeholderReason = parseCoachResponse(
+    '{"pick":"A","order":"迅猛龙先锋 → 寒冰箭","reason":"22字内一句大白话"}',
+    { boardSnapshot: snap }
+  );
+  assert(
+    placeholderReason && placeholderReason.reason === "",
+    `模板占位符被当理由时应判空，实际: ${JSON.stringify(placeholderReason)}`
+  );
 
   const parsedFenced = parseCoachResponse(
     "```json\n" +

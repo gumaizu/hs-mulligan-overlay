@@ -151,6 +151,14 @@ module.exports = async function runSection19() {
   });
   assert(prompt.length <= MAX_DISCOVER_PROMPT_CHARS, `发现 Prompt 应 <= 900 字符，实际 ${prompt.length}`);
   assert(prompt.includes("【大局观】") && prompt.includes("1. [2费] 寒冰箭"), "发现 Prompt 应含大局观与 3 候选");
+  assert(
+    prompt.includes("炉石老哥") &&
+      prompt.includes("严禁书面套话") &&
+      prompt.includes("拿火球留着偷鸡") &&
+      prompt.includes("拿寒冰箭保命"),
+    "发现 Prompt 必须带人设、禁用套话与 2 句口语范例"
+  );
+  assert(prompt.split("\n").length >= 5, "发现 Prompt 必须保留换行分段（不能被压成一行）");
 
   const validPick = parseDiscoverResponse('```json\n{"pick":1,"reason":"费用匹配当前剩余3费，可立即解场"}\n```', {
     candidateCount: 3,
@@ -159,6 +167,14 @@ module.exports = async function runSection19() {
   assert(validPick && validPick.pick === 1 && validPick.cardName === "寒冰箭", "合法 pick=1 应解析成功");
   assert(parseDiscoverResponse('{"pick":0,"reason":"越界"}', { candidateCount: 3, candidates }) === null, "pick=0 必须判非法");
   assert(parseDiscoverResponse('{"pick":4,"reason":"越界"}', { candidateCount: 3, candidates }) === null, "pick=4 必须判非法");
+  const placeholderPick = parseDiscoverResponse('{"pick":1,"reason":"30字内一句大白话"}', {
+    candidateCount: 3,
+    candidates,
+  });
+  assert(
+    placeholderPick && placeholderPick.pick === 1 && placeholderPick.reason === "",
+    `模板占位符被当理由时应判空，实际: ${JSON.stringify(placeholderPick)}`
+  );
 
   // 4) Preemption race: Discover aborts in-flight normal play request & restores after choice:end
   let normalSignal = null;

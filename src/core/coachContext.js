@@ -139,6 +139,40 @@ function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchety
 // Display cap for order text. The local fallback must respect the same cap, otherwise a
 // 23~24 char fallback would be re-cut into a half "…" downstream.
 const MAX_ORDER_CHARS = 22;
+
+// 教练人设与禁用套话：两个 Prompt（出牌 / 发现）共用一处，改语气只改这里。
+const COACH_PERSONA =
+  "坐在旁边看牌的炉石老哥，说大白话，用炉石黑话（解怪、抢脸、防扫场、防AOE、卡手、过牌、站场、偷鸡、贪、卖血）";
+const BANNED_TONE_PHRASES = ["有效解决", "减少敌方威胁", "同时留有后续", "合理利用", "提升胜率"];
+
+function buildCoachToneLines(exampleLine) {
+  return [
+    `严禁书面套话：${BANNED_TONE_PHRASES.join("、")}。`,
+    `口吻示例（只学语气，内容按本局重写）：${exampleLine}`,
+  ];
+}
+
+/**
+ * 截断但保留换行。trimEllipsis 会把 \n 压成空格，导致整段 Prompt 糊成一行、
+ * 【局面】/【候选】的分段全丢。
+ */
+function clipText(text, maxChars) {
+  const s = String(text || "");
+  if (s.length <= maxChars) return s;
+  if (maxChars <= 1) return s.slice(0, maxChars);
+  return `${s.slice(0, maxChars - 1)}…`;
+}
+
+/**
+ * 小模型偶尔把 JSON 模板里的占位说明原样当 reason 返回（"22字内一句大白话"）。
+ * 这种不是理由，直接判空，宁可少一行也不展示模板话。
+ */
+const PLACEHOLDER_REASON_RE = /字内|一句大白话|推荐理由|中文牌名顺序|JSON/i;
+function isPlaceholderReason(text) {
+  const s = String(text || "").trim();
+  return s.length > 0 && s.length <= 24 && PLACEHOLDER_REASON_RE.test(s);
+}
+
 const ACTION_KEYWORD_RE =
   /(英雄技能|技能|打脸|解场|解|换怪|白吃|撞|挂任务|幸运币|跳币|地标|空过|结束回合|站场|打出|攻击|武器)/;
 const DIGIT_CHAIN_RE =
@@ -165,6 +199,42 @@ function trimNatural(str, maxLen) {
   return `${s.slice(0, maxLen - 1)}…`;
 }
 
+function compactOrderStep(step) {
+  return String(step || "")
+    .replace(/^打出\s*/, "")
+    .replace(/^\d+\/\d+\s+/, "")
+    .replace(/\s*\(\d+费[^)]*\)/g, "")
+    .replace(/^使用?英雄技能.*$/, "英雄技能")
+    .trim();
+}
+
+/**
+ * 顺序文本超长时先做无损压缩（剥「打出」/身材/费用括号，英雄技能归一），
+ * 避免 3B 常写的「4/3 迅猛龙先锋 → 打出 寒冰箭 (2费)」被切成半截。
+ */
+function compactOrderText(order) {
+  return String(order || "")
+    .split(" → ")
+    .map(compactOrderStep)
+    .filter(Boolean)
+    .join(" → ");
+}
+
+/**
+ * 顺序展示的最终兜底：压缩 → 按「→」边界丢尾步 → 仍超才切字。
+ * 宁可少显示最后一步并带「…」，也不在牌名中间断开。
+ */
+function fitOrderText(order, maxChars = MAX_ORDER_CHARS) {
+  const s = String(order || "").trim();
+  if (s.length <= maxChars) return s;
+  const compact = compactOrderText(s);
+  if (compact.length <= maxChars) return compact;
+  const parts = compact.split(" → ");
+  while (parts.length > 1 && parts.join(" → ").length + 1 > maxChars) parts.pop();
+  const out = parts.join(" → ");
+  return `${out.slice(0, maxChars - 1)}…`;
+}
+
 function fallbackOrderFromAlternatives(alternatives, pick) {
   const alts = Array.isArray(alternatives) ? alternatives : [];
   if (!alts.length) return "";
@@ -173,11 +243,7 @@ function fallbackOrderFromAlternatives(alternatives, pick) {
   if (Array.isArray(chosen.steps) && chosen.steps.length > 0) {
     const raw = chosen.steps.slice(0, 3).join(" → ");
     if (raw.length <= MAX_ORDER_CHARS) return raw;
-    const compact = chosen.steps
-      .slice(0, 3)
-      .map((s) => s.replace(/^打出\s+/, "").replace(/\s*\(\d+费[^)]*\)/g, "").trim())
-      .filter(Boolean)
-      .join(" → ");
+    const compact = chosen.steps.slice(0, 3).map(compactOrderStep).filter(Boolean).join(" → ");
     if (compact.length <= MAX_ORDER_CHARS) return compact;
   }
   return String(chosen.summary || "").trim();
@@ -296,6 +362,14 @@ function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = nul
 module.exports = {
   CLASS_AOE_BREAKPOINTS,
   MAX_ORDER_CHARS,
+  COACH_PERSONA,
+  BANNED_TONE_PHRASES,
+  buildCoachToneLines,
+  clipText,
+  compactOrderStep,
+  compactOrderText,
+  fitOrderText,
+  isPlaceholderReason,
   inferDeckStyle,
   inferTacticalRole,
   buildOppWarning,

@@ -3,7 +3,13 @@
 const { normalizeCardId } = require("./constants");
 const { getAoeSpec, describeAoe } = require("./aoeSpec");
 const { getCardMetaName, getCardCost } = require("./boardSnapshot");
-const { buildMacroContextLine } = require("./coachContext");
+const {
+  buildMacroContextLine,
+  COACH_PERSONA,
+  buildCoachToneLines,
+  clipText,
+  isPlaceholderReason,
+} = require("./coachContext");
 
 const MAX_DISCOVER_PROMPT_CHARS = 900;
 const MAX_EFFECT_CHARS = 30;
@@ -184,8 +190,9 @@ function buildDiscoverPrompt({
     .join("\n");
 
   const header = [
-    `你是炉石传说实战教练。请结合当前局势与大局观，从以下${count}个选牌候选中选最优1张。`,
-    `仅输出JSON：{"pick":1到${count}整数,"reason":"30字内推荐理由"}`,
+    `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
+    ...buildCoachToneLines("拿火球留着偷鸡，7费太卡手 / 拿寒冰箭保命，下回合就能解"),
+    `仅输出JSON：{"pick":1到${count}整数,"reason":"30字内一句大白话"}`,
     "",
   ].join("\n");
 
@@ -196,7 +203,7 @@ function buildDiscoverPrompt({
     `【候选】\n${candLines}`,
   ].join("\n");
 
-  return trimEllipsis(header + body, MAX_DISCOVER_PROMPT_CHARS);
+  return clipText(header + body, MAX_DISCOVER_PROMPT_CHARS);
 }
 
 /**
@@ -226,8 +233,9 @@ function parseDiscoverResponse(rawInput, { candidateCount = 3, candidates = [] }
   const pick = Number(obj.pick);
   if (!Number.isInteger(pick) || pick < 1 || pick > candidateCount) return null;
 
-  const reason = trimEllipsis(obj.reason, MAX_DISCOVER_REASON_CHARS);
-  if (!reason) return null;
+  let reason = trimEllipsis(obj.reason, MAX_DISCOVER_REASON_CHARS);
+  // 模板占位说明被当理由返回时不展示，避免"30字内一句大白话"上卡
+  if (isPlaceholderReason(reason)) reason = "";
 
   const picked = candidates[pick - 1];
   return {

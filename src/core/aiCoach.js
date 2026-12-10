@@ -5,6 +5,11 @@ const {
   sanitizeCoachOrder,
   trimNatural,
   MAX_ORDER_CHARS,
+  COACH_PERSONA,
+  buildCoachToneLines,
+  clipText,
+  fitOrderText,
+  isPlaceholderReason,
 } = require("./coachContext");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
@@ -189,8 +194,10 @@ function buildCoachPrompt({
   const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
 
   const header = [
-    "你是炉石传说实战教练。本地已排除斩杀，请从备选方案择优或微调顺序；order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌仅1张的牌禁止重复列出，禁止编造不存在的牌。",
-    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"20字内中文牌名顺序","reason":"22字内完整一句话大白话"}',
+    `你是${COACH_PERSONA}。本地已排除斩杀，从备选里挑一个或微调顺序。`,
+    "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌只有1张的牌不许重复列，不许编不存在的牌。",
+    ...buildCoachToneLines("先把嘲讽过掉再铺，下回合防对面扫场 / 别解了直接抢脸，对面没奶"),
+    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"20字内中文牌名顺序","reason":"22字内一句大白话"}',
     "",
   ].join("\n");
 
@@ -213,7 +220,7 @@ function buildCoachPrompt({
       `【手牌】${trimEllipsis(handTxt, 200)}`,
       bodyLines[5],
     ].join("\n");
-    prompt = trimEllipsis(header + shrunkBody, MAX_PROMPT_CHARS);
+    prompt = clipText(header + shrunkBody, MAX_PROMPT_CHARS);
   }
   return prompt;
 }
@@ -252,12 +259,15 @@ function parseCoachResponse(
 
   let order = String(obj.order || "").replace(/\s+/g, " ").trim();
   let reason = String(obj.reason || "").replace(/\s+/g, " ").trim();
-  if (!order || !reason) return null;
+  if (!order) return null;
+  // 模型把模板占位说明当理由返回时，宁可不显示理由，也不展示"22字内一句大白话"
+  if (isPlaceholderReason(reason)) reason = "";
 
   order = sanitizeCoachOrder(order, { boardSnapshot, alternatives, pick });
   if (!order) return null;
 
-  order = trimEllipsis(order, MAX_ORDER_CHARS);
+  // 超长先压缩（剥「打出」/身材/费用、英雄技能归一），再按 → 边界收，避免半截「…」
+  order = fitOrderText(order, MAX_ORDER_CHARS);
   const remainBudget = Math.max(8, maxTotalChars - order.length);
   reason = trimNatural(reason, Math.min(MAX_REASON_CHARS, remainBudget));
 

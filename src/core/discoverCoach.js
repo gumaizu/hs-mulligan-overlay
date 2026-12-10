@@ -15,6 +15,7 @@ const {
   OPP_MINION_TALK_RE,
 } = require("./coachContext");
 const { derivePosture, buildPostureLine } = require("./tacticalPosture");
+const { buildOppEffectLine } = require("./oppEffect");
 
 // D42：斩杀找牌要额外塞费用硬约束，900 → 1000（num_ctx 2048 仍有余量）
 const MAX_DISCOVER_PROMPT_CHARS = 1000;
@@ -160,6 +161,7 @@ function buildDiscoverPrompt({
   oppArchetype = "",
   oppKeyCards = [],
   tactical = null,
+  cardTextIndex = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -195,6 +197,7 @@ function buildDiscoverPrompt({
   // 只出「标签 + 动作」一句，不重复职业预警（发现 Prompt 只有 1000 字预算）。
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype });
   const postureLine = posture ? buildPostureLine(posture) : "";
+  const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
 
   const header = [
     `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
@@ -210,7 +213,8 @@ function buildDiscoverPrompt({
   const body = [
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 剩法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`,
     macroLine,
-    `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}`,
+    // D46 敌方持续效果：三选一时对面挂着的奥秘同样影响「该拿什么」
+    `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
     ...(killBlock ? [killBlock] : []),
     `【候选】\n${candLines}`,
   ].join("\n");

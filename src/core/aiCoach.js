@@ -21,6 +21,7 @@ const {
 } = require("./coachSteps");
 const { getCardEffectText } = require("./cardTextIndex");
 const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
+const { buildOppEffectLine } = require("./oppEffect");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -266,6 +267,10 @@ function buildCoachPrompt({
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
   const postureLine = buildPostureLine(posture, buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards }));
 
+  // D46 敌方持续效果：对面头上的法强、挂着的奥秘、场上的光环随从。
+  // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
+  const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
+
   const header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     ...(postureLine ? [postureLine] : []),
@@ -286,7 +291,9 @@ function buildCoachPrompt({
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(myClass, 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 刀 ${wpnTxt} | 地标 ${locTxt}`,
     macroLine,
     `【我方场】${myBoard}`,
-    `【敌方场】${oppBoard}`,
+    // D46 敌方持续效果（法强 / 奥秘候选 / 光环随从）并进同一元素而不是新增一行：
+    // 下面压缩阶梯按索引取 bodyLines[0..3] 与 [5]，多插一行会让索引全错位。
+    `【敌方场】${oppBoard}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
     `【手牌】${handTxt}`,
     `【备选】\n${optionsTxt}`,
   ];

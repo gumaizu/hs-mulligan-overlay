@@ -46,3 +46,20 @@
 - **Prompt 注入**：出牌 Prompt 把 `【战术 · 标签】一句动作 + 防关键回合` 放在 header 第 2 行（紧跟人设，先于 steps 规则）；发现 Prompt 只注入「标签 + 一句动作」（1000 字预算不重复职业预警）。
 - **渲染**：`main.js` 的 `withPosture()` 把 `tactical.posture = {code,label,reason}` 挂上并把 `key_turn` 并进 `warnings`；`app.js` 横幅新增 `#tacticalPosture`（两字标签 + `data-posture` 点色），本地已算出必斩时让位给红卡；`coach-theme.css` 只加直角 + 左侧 2px 点色（保命/叫杀朱红、抢血纸白、运营灰）。
 - **测试**：`18i-tactical-posture.js`（17.4KB）——四态命中与优先级（双方都能叫杀时判我方叫杀）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合四类分支 / 双 Prompt 透传与 1000 字上限 / `attachPosture` 只留三字段。
+
+**敌方持续效果进 Prompt：法强 / 奥秘候选 / 光环随从（2026-12-11，D46）**
+
+- **真机症状**：对面英雄头像上挂着法强徽章、头上挂着奥秘，AI 教练只写「防下回合5费，先站场再变形」，像完全不知道。三处缺口叠加，不是模型不听话——是它看不到。
+- **三处缺口**：
+  1. `parserViews` 汇总法强时只算 `localId`（我方），对手法强从来没算过；`compactHero` 也把 `spellPower` 丢了 → 快照里根本没有这个数。
+  2. `snap.opp.secretCount` 有值，但 `buildCoachPrompt` 的正文一次都没用过它。
+  3. 敌方场只有 `atk/hp 名字(嘲讽/圣盾…)`，**没有卡面文字**，光环随从的持续收益看不见。
+- **新模块 `core/oppEffect.js`**（3.8KB）：`buildOppEffectLine()` 压成一行 `【敌方持续】法强 +N · 1 个奥秘未鉴定（可能是 法术反制/爆炸符文）· 光环：加速者(光环：…)`。三类任一有内容才出行，都没有返回空串（不留空标题占 Prompt 预算）。独立成模块是因为 `coachContext`（18.0KB）与 `aiCoach`（19.6KB）都贴着 20KB 红线。
+- **`parserViews`**：`oppId && zone === "PLAY"` 分支里按我方同口径累加 `opponentSpellPower`（随从 / 英雄 / 武器）。
+- **`boardSnapshot`**：`opp.spellPower` + `opp.secretHints`（`collectSecretHints()` 把 `trackerSnapshot.opponent.secrets.active[].candidates` 拍平成名字，上限 3 个、去重）。
+- **红线**：奥秘**只给候选、文案固定带「未鉴定」**——日志对未触发奥秘不吐 `cardId`，候选不是结论。一个候选都算不出来时不能沉默，改成「N 个奥秘未鉴定，别当没有」。
+- **光环识别**：只认卡面真写了「光环」的敌方随从（`pickAuraText`），最多 2 个、单条 ≤26 字。不做全量敌方效果注入——Prompt 会爆，7B 也读不完。
+- **注入位置**：出牌 Prompt 并进 `【敌方场】` 同一元素（用 `\n` 换行）而不是新增数组元素——压缩阶梯按索引取 `bodyLines[0..3]` 与 `[5]`，多插一行会让索引全错位。发现 Prompt 同样并进 `【场面】` 行，`cardTextIndex` 从 `main.js` → `onDiscoverStart` → `_activeDiscover` → `buildDiscoverPrompt` 透传。
+- **测试**：`18j-opp-effect.js` 六组（法强行 / 奥秘候选与上限与无候选警告 / 光环只认卡面与条数上限与截断 / 三类叠加与空串 / 出牌 Prompt 注入位置与不注入 / 发现 Prompt 注入与 1000 字上限）。
+- **踩到的坑**：`collectAuraMinions` 最初只读 `m.name`，但原始实体字段是 `entityName`，直接喂实体列表会全部跳过——已加 `m.entityName` 兜底。
+- **遗留**：`aiCoach.js` 提交后 19,634B，距 20,000 只剩 366B，下轮动它前必须先拆。

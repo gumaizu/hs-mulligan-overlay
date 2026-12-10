@@ -271,6 +271,7 @@ class CoachController {
     entities = null,
     deck = null,
     tactical = null,
+    cardTextIndex = null,
   } = {}) {
     this._clearDebounce();
     this._clearDiscoverDebounce();
@@ -291,6 +292,7 @@ class CoachController {
       oppArchetype,
       oppKeyCards,
       tactical,
+      cardTextIndex,
     };
     this._discoverState = {
       mode: "discover",

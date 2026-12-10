@@ -101,6 +101,30 @@ function compactHero(h) {
   };
 }
 
+/**
+ * 对手挂着但身份未知的奥秘，最多拍平 3 个候选名（D46）。
+ *
+ * 日志对未触发奥秘不吐 cardId，只能给候选；这里只搬名字，不猜身份。
+ * 数据来自 `trackerEngine` 的 `opponent.secrets.active[].candidates`。
+ */
+function collectSecretHints(trackerSnapshot, limit = 3) {
+  const active =
+    trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.secrets
+      ? trackerSnapshot.opponent.secrets.active
+      : null;
+  if (!Array.isArray(active) || !active.length) return [];
+  const out = [];
+  for (const s of active) {
+    for (const c of (s && s.candidates) || []) {
+      const name = String((c && c.name) || "").trim();
+      if (!name || out.includes(name)) continue;
+      out.push(name);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
 function compactWeapon(w, cardIdIndex) {
   if (!w) return null;
   const cardId = String(w.cardId || "").trim();
@@ -382,6 +406,10 @@ function buildBoardSnapshot(
         trackerSnapshot && trackerSnapshot.opponent
           ? Number(trackerSnapshot.opponent.secretCount) || 0
           : 0,
+      // D46：奥秘只给候选名（日志不泄露 cardId，身份未知），给教练 Prompt 用
+      secretHints: collectSecretHints(trackerSnapshot),
+      // D46：对手法强（头像上的闪电徽章），原先只有我方有
+      spellPower: Number(bs.opponentSpellPower) || 0,
       weapon: compactWeapon(bs.opponentWeapon, cardIdIndex),
       heroPower: compactHeroPower(bs.opponentHeroPower, cardIdIndex),
       locations: opponentLocations,

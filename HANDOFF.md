@@ -11,17 +11,19 @@
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 
-## 1. 近期核心改动（D45；更早见 §6）
+## 1. 近期核心改动（D46；更早见 §6）
 
-**自主战术定调 + 两回合叫杀 + 防对手关键回合（2026-12-11，D45）**
+**敌方持续效果进 Prompt：法强 / 奥秘候选 / 光环随从（2026-12-11，D46）**
 
-- 明细见 [`handoff-archive-2.md` §D45](./docs/handoff-archive-2.md)：`core/tacticalPosture.js`（13.8KB，纯 Node）本地自动判四态 **保命/叫杀/抢血/运营**，无手动按钮；姿态 + 防关键回合注入出牌与发现 Prompt，`main.js` 挂 `tactical.posture` / `key_turn` 供横幅。
+- 明细见 [`handoff-archive-2.md` §D46](./docs/handoff-archive-2.md)：新建 `core/oppEffect.js`（3.8KB），把对面「头上挂什么」压成一行 `【敌方持续】`；`parserViews` 补对手法强汇总、`boardSnapshot` 补 `opp.spellPower` / `opp.secretHints`，出牌与发现 Prompt 共用。
 
-**更早批次（D38–D44）**：视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1.md`、`handoff-archive-2.md`，结论仍在生效。
+**更早批次（D38–D45）**：战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1.md`、`handoff-archive-2.md`，结论仍在生效。
 
 ## 2. 真实未闭环待办
 
-- **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受。**D45 新增**：横幅上姿态标签（两字）与「防关键回合」chip 同现时会不会换行挤掉斩杀摘要。
+- **`aiCoach.js` 已 19.6KB（距红线仅 366B）**：下轮动它之前**必须先拆**——建议把 `buildBoardSignature` / `detectNewHandCards` / `hasNewKnownHandCard` 挪到独立 `boardSignature.js`，或把 `formatHandCard` / `buildHandText` 挪到 `handFormat.js`。现在再加任何一行都会破 20KB 钩子。
+- **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受。**D45 新增**：横幅上姿态标签（两字）与「防关键回合」chip 同现时会不会换行挤掉斩杀摘要。**D46 新增**：`【敌方持续】` 让 Prompt 多一行，真机看 7B 会不会被法强/奥秘带偏（比如对面 1 个奥秘就不敢铺场）。
+
 - **7B 实战延迟未验证**：实测都是关掉炉石跑的（5.0GB/6G、`16%/84% CPU/GPU`），开游戏后 VRAM 争用可能把更多层推到 CPU，必要时改回 3b。
 - **`main.js` 89.8KB（豁免中）**：`seedSmokeFixtureData` + `runSmokeTest` 约 35KB 可整体搬走；其余豁免 `app.js` / `deviationTracker.js` / `styles.css`。
 - **`tacticalPosture` 的阈值是手感值**：`MY_HP_DANGER=12` / `OPP_ATK_PRESSURE=6`（保命要 `敌场攻 ≥ 我场攻×2+5`）/ `TWO_TURN_LETHAL_RATIO=0.6` / `BURN_PER_MANA=1.6` 全是估值，`estimateBurn` 只认卡面写死的「造成 N 点伤害」与「冲锋」，带条件/随机/成长的一律不算（宁可少算不叫杀）。真机打几局觉得偏了就调常量，别加特例分支。
@@ -58,8 +60,8 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见归档；`18g`/`18h` D42 斩杀搜索与警戒，细目见归档；**`18i` D45 定调**：四态各自命中与优先级（双方都能叫杀时判我方）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合（明牌优先、已出不算、无职业返回空）/ 双 Prompt 透传与发现 1000 字上限；`19` 发现解析（含空场反幻觉：空场标注/约束句/理由拦截/有怪放行/无快照不拦）与抢占竞态）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（**D43 起**先断言 `assets/icon.png` 与 `assets/icon.ico` 都能被 `nativeImage` 解码且非空；随后含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过。新节覆盖：`18i` D45 四态判定与优先级 / 两回合叫杀口径 / 防关键回合；`18j` D46 法强·奥秘候选·光环随从 / 三类叠加与空串 / 双 Prompt 注入；`19` 发现解析（含空场反幻觉）与抢占竞态。细目见 `docs/handoff-archive-2.md`。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（图标解码非空 → 发现态/竖排/方案C/离线/斩杀置顶 → 复盘兜底卡片可见→收起）。**本机若已有实例在跑，热键项会报 `busy-nonfatal`，属正常**。
 - `npm run check:size`：**PASS**，110 个文件全部 `≤ 20000` 字节（豁免 4 个历史超标文件见 §2；`coach-theme.css` 13.5KB、`tacticalPosture.js` 13.8KB）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）；那 7 局是旧进程写的，`boardRefresh` 一条都没有属正常。**赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
 
@@ -75,6 +77,6 @@
 ## 6. 历史归档索引
 
 - **`docs/handoff-archive-1.md`**：D17–D40 明细原文（贴牌条 / 体积债 / 可读性 / 回溯 / 奥秘 / AI 教练 D29–D40）+ 日志解析坑点（含「拼装」Tag 特征）+ 批次表 A–N。
-- **`docs/handoff-archive-2.md`**：D41 steps 协议 + D42 斩杀搜索 + D43 图标 + D44 视觉 + D45 战术定调明细。
+- **`docs/handoff-archive-2.md`**：D41 steps 协议 + D42 斩杀搜索 + D43 图标 + D44 视觉 + D45 战术定调 + D46 敌方持续效果明细。
 - **`docs/decisions-tracker.md`**：D45 决策全文（含被否方案）；`archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44。
 - 更早的一切查 `git log`。

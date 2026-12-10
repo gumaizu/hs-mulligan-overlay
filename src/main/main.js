@@ -827,6 +827,8 @@ function setupParserEvents() {
         deck: state.selectedDeckFull,
         // D42：发现找牌要判「是不是在斩杀射程内」，必须带上战术态
         tactical: buildTacticalState(),
+        // D46：光环随从的效果要从词库取，否则三选一看不到对面的持续收益
+        cardTextIndex: state.cardTextIndex || null,
       });
     } catch {
       // Discover coach failure must never break overlay

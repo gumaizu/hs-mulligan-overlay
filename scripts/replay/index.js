@@ -34,6 +34,7 @@ const testCoachSteps = require("./sections/18f-coach-steps");
 const testLethalSearch = require("./sections/18g-lethal-search");
 const testLethalWatch = require("./sections/18h-lethal-watch");
 const testTacticalPosture = require("./sections/18i-tactical-posture");
+const testOppEffect = require("./sections/18j-opp-effect");
 const testDiscoverCoach = require("./sections/19-discover-coach");
 
 async function runTests() {
@@ -67,6 +68,8 @@ async function runTests() {
   await testLethalWatch();
   // 18i: D45 自主战术定调（四态判定 / 两回合叫杀 / 防关键回合 / 双 Prompt 透传）
   await testTacticalPosture();
+  // 18j: D46 敌方持续效果（对手法强 / 奥秘候选 / 光环随从）进出牌与发现 Prompt
+  await testOppEffect();
   // 19: Phase 2 方案 2：「发现 / 抉择」实时 AI 推荐与抢占竞态离线单测
   await testDiscoverCoach();
 

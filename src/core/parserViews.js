@@ -132,6 +132,8 @@ const parserViewMethods = {
     const opponentLocations = [];
     const friendlyHand = [];
     let spellPower = 0;
+    // D46：对手法强原先完全没汇总，教练 Prompt 里看不到对面头像上的法强徽章
+    let opponentSpellPower = 0;
     let hasActiveQuest = false;
     const activeQuestCardIdSet = new Set();
 
@@ -190,6 +192,13 @@ const parserViewMethods = {
         } else if (e.cardType === "LOCATION") {
           opponentLocations.push({ ...e });
         }
+        // 与我方法强同口径：随从 / 英雄 / 武器上的 SPELLPOWER 都算
+        if (
+          e.spellPower &&
+          (e.cardType === "MINION" || e.cardType === "HERO" || e.cardType === "WEAPON")
+        ) {
+          opponentSpellPower += e.spellPower;
+        }
       } else if (e.controller === localId && e.zone === "HAND") {
         // 附魔不是手牌：跟着被附魔的牌一起躺在 HAND 区，混进来会凭空多出手牌数
         if (e.cardType === "ENCHANTMENT") continue;
@@ -227,6 +236,7 @@ const parserViewMethods = {
       opponentOverloadLocked,
       opponentOverloadOwed,
       spellPower,
+      opponentSpellPower,
       friendlyHero: resolveHero(localId),
       opponentHero: resolveHero(oppId),
       friendlyWeapon: resolveWeapon(localId),

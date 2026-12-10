@@ -11,6 +11,26 @@
     })[c]);
   }
 
+  // 底层协议仍用 → 分隔，渲染层拆成紧凑竖排编号（横排箭头在窄窗里难读）
+  function renderOrder(order) {
+    const raw = String(order || "").trim();
+    const steps = raw
+      .split(/\s*(?:→|->)\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (steps.length < 2) return `<div class="coach-order">${esc(raw)}</div>`;
+    return (
+      `<div class="coach-order-list">` +
+      steps
+        .map(
+          (s, idx) =>
+            `<div class="coach-order-step"><span class="coach-order-idx">${idx + 1}.</span><span>${esc(s)}</span></div>`
+        )
+        .join("") +
+      `</div>`
+    );
+  }
+
   function renderTrackerCoachCard({ cardEl, side, tac, coach, lastFlashKey }) {
     if (!cardEl) return lastFlashKey || "";
     if (side !== "player" || !tac || !tac.active || !tac.isMyTurn) {
@@ -100,7 +120,7 @@
         `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}${sec ? ` (${esc(sec)})` : ""}</span>` +
         refreshBtn +
         `</div>` +
-        `<div class="coach-order">${esc(coach.order || "")}</div>` +
+        renderOrder(coach.order) +
         (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
       if (shouldFlash) {
         void cardEl.offsetWidth;

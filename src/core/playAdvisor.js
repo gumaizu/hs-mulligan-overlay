@@ -20,8 +20,35 @@ function trimSummary(text, maxLen = 18) {
   return `${s.slice(0, maxLen - 1)}…`;
 }
 
-function scoreComboItem(item, { survivingEnemies }) {
-  if (item.isHeroPower) return 1.6;
+// 英雄技能只在「能补刀 / 抢血斩杀边缘 / 填补剩余法力」时有价值：
+// 基础分压到 0.6，严格低于同费手牌（最低 1.5），避免为了点技能把手牌挤掉。
+const HERO_POWER_BASE_SCORE = 0.6;
+const HERO_POWER_FINISH_SCORE = 4.0;
+const HERO_POWER_RACE_SCORE = 2.2;
+const HERO_POWER_RACE_HP = 12;
+
+function heroPowerDamage(name) {
+  const effect = HERO_POWER_EFFECTS[name];
+  return effect && effect.kind === "spell_hp" ? Number(effect.damage) || 0 : 0;
+}
+
+function scoreHeroPower(item, { survivingEnemyList = [], oppEffectiveHp = 99 } = {}) {
+  const dmg = heroPowerDamage(item.name);
+  if (
+    dmg > 0 &&
+    survivingEnemyList.some((om) => (Number(om.health) || 0) - (Number(om.damage) || 0) <= dmg)
+  ) {
+    return HERO_POWER_FINISH_SCORE + item.cost * 0.4;
+  }
+  if (dmg > 0 && oppEffectiveHp <= HERO_POWER_RACE_HP) {
+    return HERO_POWER_RACE_SCORE + item.cost * 0.2;
+  }
+  return HERO_POWER_BASE_SCORE;
+}
+
+function scoreComboItem(item, ctx = {}) {
+  if (item.isHeroPower) return scoreHeroPower(item, ctx);
+  const { survivingEnemies = 0 } = ctx;
   if (item.type === "H") return 6.0 + item.cost * 0.8;
   if (item.type === "M" || item.type === "L" || item.type === "W") {
     return 4.5 + item.cost * 0.6;
@@ -42,10 +69,19 @@ function searchBestCombo(
   items,
   manaBudget,
   freeBoardSlots,
-  { handCount = 0, survivingEnemies = 0, usedCoin = false, baseMana = 0, maxCount = 3 } = {}
+  {
+    handCount = 0,
+    survivingEnemies = 0,
+    survivingEnemyList = [],
+    oppEffectiveHp = 99,
+    usedCoin = false,
+    baseMana = 0,
+    maxCount = 3,
+  } = {}
 ) {
   let best = { score: 0, spentMana: 0, chosen: [] };
   let secondBest = null;
+  const scoreCtx = { survivingEnemies, survivingEnemyList, oppEffectiveHp };
 
   function dfs(startIdx, remMana, remSlots, curMana, chosen, curItemValue) {
     const validCoinUse =
@@ -120,7 +156,7 @@ function searchBestCombo(
         remSlots - slotCost,
         curMana + it.cost,
         chosen,
-        curItemValue + scoreComboItem(it, { survivingEnemies })
+        curItemValue + scoreComboItem(it, scoreCtx)
       );
       chosen.pop();
     }
@@ -205,6 +241,12 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     (om) => om && !om.stealth && !om.immune && !om.dormant && (om.health || 0) - (om.damage || 0) > 0
   );
   const survivingEnemies = Math.max(0, aliveEnemies.length - killedEnemyIds.size);
+  const survivingEnemyList = aliveEnemies.filter((om) => !killedEnemyIds.has(om.id));
+  const oppHero = bs.opponentHero || {};
+  const oppEffectiveHp = Math.max(
+    0,
+    (Number(oppHero.health) || 0) - (Number(oppHero.damage) || 0) + (Number(oppHero.armor) || 0)
+  );
 
   let hasCoin = false;
   const handCandidates = [];
@@ -311,6 +353,8 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     const followNoCoin = searchBestCombo(followItems, remMana, freeBoardSlots, {
       handCount: Math.max(0, handCount - 1),
       survivingEnemies,
+      survivingEnemyList,
+      oppEffectiveHp,
       usedCoin: false,
       baseMana: remMana,
       maxCount: 2,
@@ -319,6 +363,8 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       ? searchBestCombo(followItems, remMana + 1, freeBoardSlots, {
           handCount: Math.max(0, handCount - 2),
           survivingEnemies,
+          survivingEnemyList,
+          oppEffectiveHp,
           usedCoin: true,
           baseMana: remMana,
           maxCount: 2,
@@ -373,6 +419,8 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
   const planNoCoin = searchBestCombo(allItems, availableMana, freeBoardSlots, {
     handCount,
     survivingEnemies,
+    survivingEnemyList,
+    oppEffectiveHp,
     usedCoin: false,
     baseMana: availableMana,
     maxCount: 3,
@@ -381,6 +429,8 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     ? searchBestCombo(allItems, availableMana + 1, freeBoardSlots, {
         handCount: Math.max(0, handCount - 1),
         survivingEnemies,
+        survivingEnemyList,
+        oppEffectiveHp,
         usedCoin: true,
         baseMana: availableMana,
         maxCount: 3,

@@ -137,8 +137,9 @@ function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchety
 }
 
 // Display cap for order text. The local fallback must respect the same cap, otherwise a
-// 23~24 char fallback would be re-cut into a half "…" downstream.
-const MAX_ORDER_CHARS = 22;
+// fallback one char over would be re-cut into a half "…" downstream.
+// 2026-12-11：卡片改成竖排编号后放宽到 36，多一步也能完整显示。
+const MAX_ORDER_CHARS = 36;
 
 // 教练人设与禁用套话：两个 Prompt（出牌 / 发现）共用一处，改语气只改这里。
 const COACH_PERSONA =
@@ -221,13 +222,12 @@ function compactOrderText(order) {
 }
 
 /**
- * 顺序展示的最终兜底：压缩 → 按「→」边界丢尾步 → 仍超才切字。
- * 宁可少显示最后一步并带「…」，也不在牌名中间断开。
+ * 顺序展示的最终形态：始终先压缩（剥「打出」/身材/费用括号、英雄技能归一），
+ * 竖排列表只留牌名与动作，超长再按「→」边界丢尾步，仍超才切字。
  */
 function fitOrderText(order, maxChars = MAX_ORDER_CHARS) {
   const s = String(order || "").trim();
-  if (s.length <= maxChars) return s;
-  const compact = compactOrderText(s);
+  const compact = compactOrderText(s) || s;
   if (compact.length <= maxChars) return compact;
   const parts = compact.split(" → ");
   while (parts.length > 1 && parts.join(" → ").length + 1 > maxChars) parts.pop();

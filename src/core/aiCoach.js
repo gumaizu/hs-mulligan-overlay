@@ -195,9 +195,9 @@ function buildCoachPrompt({
 
   const header = [
     `你是${COACH_PERSONA}。本地已排除斩杀，从备选里挑一个或微调顺序。`,
-    "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌只有1张的牌不许重复列，不许编不存在的牌。",
+    "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；优先打高效手牌，非补刀或空过不要硬点英雄技能；手牌只有1张的牌不许重复列，不许编不存在的牌。",
     ...buildCoachToneLines("先把嘲讽过掉再铺，下回合防对面扫场 / 别解了直接抢脸，对面没奶"),
-    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"20字内中文牌名顺序","reason":"22字内一句大白话"}',
+    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"34字内中文牌名顺序","reason":"22字内一句大白话"}',
     "",
   ].join("\n");
 
@@ -280,6 +280,7 @@ module.exports = {
   DEFAULT_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
   MAX_TOTAL_DISPLAY_CHARS,
+  MAX_ORDER_CHARS,
   COACH_JSON_SCHEMA,
   buildBoardSignature,
   detectNewHandCards,

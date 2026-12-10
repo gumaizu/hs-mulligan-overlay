@@ -2,6 +2,7 @@
 
 const { assert } = require("../helpers");
 const { detectNewHandCards, hasNewKnownHandCard } = require("../../../src/core/aiCoach");
+const { evaluateBoard } = require("../../../src/core/tacticalEngine");
 const { OllamaClient } = require("../../../src/main/ollamaClient");
 const { CoachController } = require("../../../src/main/coachController");
 
@@ -182,6 +183,46 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  }
+
+  // 8) 英雄技能降权（D36）：同费有高效手牌时不点技能，只在补刀/抢血/空手填费时入选
+  {
+    const hpIdx = new Map([["CS2_024", { name: "寒冰箭", cost: 2, type: "S", isDamage: true }]]);
+    const hero = (id, hp) => ({ id, health: hp, damage: 0, armor: 0, atk: 0 });
+    const base = {
+      active: true,
+      isMyTurn: true,
+      availableMana: 2,
+      friendlyHero: hero(64, 30),
+      opponentHero: hero(66, 30),
+      friendlyHeroPower: { id: 69, cardId: "HERO_08bp", cost: 2, exhausted: false },
+      friendlyMinions: [],
+      opponentMinions: [],
+      friendlyHand: [{ id: 301, cardId: "CS2_024", cost: 2, cardType: "SPELL" }],
+      handCount: 1,
+    };
+
+    const sameCost = evaluateBoard(base, { cardIdIndex: hpIdx });
+    assert(
+      sameCost.playSuggestion.steps.some((s) => s.includes("寒冰箭")),
+      `同费有优质手牌时应打手牌，实际: ${JSON.stringify(sameCost.playSuggestion.steps)}`
+    );
+    assert(
+      !sameCost.playSuggestion.steps.some((s) => s.includes("英雄技能")),
+      `同费有优质手牌时不得为了点技能挤掉手牌，实际: ${JSON.stringify(sameCost.playSuggestion.steps)}`
+    );
+
+    const race = evaluateBoard({ ...base, opponentHero: hero(66, 8) }, { cardIdIndex: hpIdx });
+    assert(
+      race.playSuggestion.steps.some((s) => s.includes("英雄技能")),
+      `对手残血抢血期技能应入选，实际: ${JSON.stringify(race.playSuggestion.steps)}`
+    );
+
+    const emptyHand = evaluateBoard({ ...base, friendlyHand: [], handCount: 0 }, { cardIdIndex: hpIdx });
+    assert(
+      emptyHand.playSuggestion.steps.some((s) => s.includes("英雄技能")),
+      `空手时技能应填补剩余法力，实际: ${JSON.stringify(emptyHand.playSuggestion.steps)}`
+    );
   }
 
   console.log("[18b] 通过!");

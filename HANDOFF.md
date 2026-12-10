@@ -13,6 +13,13 @@
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
 
+**英雄技能降权 + 出牌步骤竖排（2026-12-11，D36）**
+
+- **算分**（`playAdvisor`）：英雄技能基础分 1.6 → **0.6**（同费手牌最低 1.5，严格低于手牌）；只有**能补刀**（技能伤害 ≥ 残血随从，4.0+cost·0.4）或**对手 ≤12 血抢血期**（2.2+cost·0.2）才加分，其余靠 `curMana*3` 的费用项在没牌可打时填剩余法力。Prompt 同步加一句「优先打高效手牌，非补刀或空过不要硬点英雄技能」。
+- **竖排**：`trackerCoach.renderOrder()` 按 `→` / `->` 拆成 `1. 冰川裂片` 式竖排，序号 `#94a3b8`、牌名 13px/700 亮白、行距 1.28；**协议不变**（JSON 与 `parseCoachResponse` 仍用 `→`），只在渲染层拆。
+- **上限**：`MAX_ORDER_CHARS` 22 → **36**；`fitOrderText()` 改为**始终压缩**（剥「打出」/身材 `4/3`/费用括号、英雄技能归一），竖排每行只留牌名与动作。`syncHeight()` 读 `coachCard.offsetHeight`，自动变高。
+- **测试**：`18b` 三条（同费优质手牌不点技能 / 残血抢血技能入选 / 空手填费）；smoke 断言 `#trackerCoachCard` 的 `.coach-order-step` 恰好 2 行。
+
 **AI 教练默认模型升级 7B（2026-12-11，D35）**
 
 - **默认**：`configStore.aiCoachModel` = `qwen2.5:7b`，`aiCoach.DEFAULT_OLLAMA_MODEL` 同步；`aiCoachModelUpgraded7b` 标记做**一次性迁移**（旧默认 3b → 7b，手改回 3b 后不会被再次覆盖）。设置抽屉仍可随时手改。

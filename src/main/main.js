@@ -1924,6 +1924,7 @@ async function runSmokeTest() {
         visible: Boolean(card && !card.hidden),
         isReady: Boolean(card && card.classList.contains('ready')),
         hasRefresh: Boolean(card && card.querySelector("[data-action='refresh-coach']")),
+        stepCount: card ? card.querySelectorAll('.coach-order-step').length : 0,
         text: card ? card.textContent.trim() : '',
       };
     })()`);
@@ -1931,8 +1932,10 @@ async function runSmokeTest() {
       !pCoachReadyDom.visible ||
       !pCoachReadyDom.isReady ||
       !pCoachReadyDom.hasRefresh ||
+      pCoachReadyDom.stepCount !== 2 ||
       !pCoachReadyDom.text.includes("AI 教练") ||
-      !pCoachReadyDom.text.includes("挂任务 → 英雄技能")
+      !pCoachReadyDom.text.includes("挂任务") ||
+      !pCoachReadyDom.text.includes("英雄技能")
     ) {
       throw new Error(`Player tracker AI Coach ready DOM mismatch: ${JSON.stringify(pCoachReadyDom)}`);
     }

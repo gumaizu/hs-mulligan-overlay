@@ -5,6 +5,7 @@ const { evaluateBoard, buildBoardSnapshot } = require("../../../src/core/tactica
 const {
   DEFAULT_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
+  MAX_ORDER_CHARS,
   buildBoardSignature,
   shouldSkipAiCoach,
   buildCoachPrompt,
@@ -391,7 +392,7 @@ module.exports = async function runSection18() {
     pick: "A",
   });
   assert(
-    longFallback.length <= 22 && !longFallback.includes("…"),
+    longFallback.length <= MAX_ORDER_CHARS && !longFallback.includes("…"),
     `本地兜底步骤必须自带长度上限、不得被二次截断，实际: ${longFallback}`
   );
 

@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D31 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。本文保留 D32–D37。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。本文保留 D33–D37。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -20,15 +20,9 @@
 
 出牌建议 Phase 1 战局快照与 `tacticalEngine` 拆分（D29）、本机 Ollama 教练与 A/B 选择题（D30）、发现/抉择实时推荐（D31）——全文见 [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。结论仍在生效，操作红线见 `HANDOFF.md` §1。
 
-### D32 AI 教练输出防胡说：数字天书一律判废、理由在标点处收尾（2026-12-11）
+### D32 已归档
 
-- **问题（实战截图）**：`qwen2.5:3b` 在普通出牌建议里偶发把 `order` 写成 `"1-3-2-4-5-6"`——纯位置序号，玩家无法执行；`reason` 写到 30~40 字，被 `trimEllipsis` 从中间切断成半截 `...`。
-- **判废三条（`sanitizeCoachOrder`）**：① 含连续数字链（`1-3-2`）；② 去掉数字/标点/空格后中文 `< 2` 字；③ 既未命中当前手牌名、场上随从名、地标名，也不含动作词（英雄技能/解/打脸/地标/空过/站场…）。任一命中 → **换成 `pick` 对应 `alternatives` 的本地中文步骤**，模型原文不展示。
-- **为什么不「修补」模型文本**：3B 的序号是位置指代，起点是 0 还是 1、算不算英雄技能都不确定，没有牌名就还原不出可执行动作；而 `playAdvisor` 早就算过同一套方案，取它的 `steps` 是唯一有依据的文本。判据宁可偏严——误杀的代价只是「用本地推荐」，漏放的代价是玩家照着天书打。
-- **兜底也受限**：`fallbackOrderFromAlternatives` 以 `MAX_ORDER_CHARS(22)` 为上界，先拼 3 步 → 再剥「打出 / 费用括号」压缩 → 仍超则退回 `summary`。上限原来写 24，比展示上限多 2 字，导致 23~24 字的兜底又被下游切出 `…`；现在该常量只在 `coachContext` 定义一处、`aiCoach` 引用。
-- **`reason` 收尾**：`trimNatural()` 从尾部往前找 `。！？；，`，命中即在该处收（句末标点保留、逗号丢弃）；预算内找不到标点才退化成 `…`。`MAX_REASON_CHARS` 38 → 22，与 Prompt 里的「22 字内」对齐，卡片上稳定两行。
-- **被否**：让模型「重写一遍」（3B 重试仍胡说，还多一次 6s 超时风险）；把序号映射成第 N 张手牌（序号语义不明，映射错比不显示更糟）；只在 UI 层过滤（`parseCoachResponse` 是唯一出口，放 UI 会漏掉缓存态与发现态）。
-- **已知残留**：`order` 被换成本地步骤时，`reason` 仍是模型原话，可能和步骤对不上（只影响措辞，不影响可执行性）。连理由一起换等于放弃模型判断，暂不做。
+输出防胡说（数字天书判废 / 理由在标点收尾）全文见 [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)；结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 ### D33 AI 教练：回合内「过牌 / 发现 / 衍生新牌入脑」自动静默重算（2026-12-11）
 

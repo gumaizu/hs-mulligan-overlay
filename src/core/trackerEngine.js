@@ -151,7 +151,7 @@ class TrackerEngine {
           unseenPool: { total: 0, hand: 0, deck: 0 },
         },
         boardSnapshot: boardState
-          ? buildBoardSnapshot(boardState, { cardIdIndex })
+          ? buildBoardSnapshot(boardState, { cardIdIndex, dbfIdIndex })
           : {
               active: false,
               phase: parserState ? parserState.phase : "IDLE",
@@ -324,7 +324,7 @@ class TrackerEngine {
       },
     };
     snap.boardSnapshot = boardState
-      ? buildBoardSnapshot(boardState, { cardIdIndex, trackerSnapshot: snap })
+      ? buildBoardSnapshot(boardState, { cardIdIndex, dbfIdIndex, trackerSnapshot: snap })
       : null;
     return snap;
   }

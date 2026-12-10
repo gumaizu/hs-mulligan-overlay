@@ -153,7 +153,7 @@ const MINION_BOOL_FLAGS = [
   ["immune", "immune"],
 ];
 
-function compactMinion(m, cardIdIndex, includeRem = false) {
+function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
   const cardId = String(m.cardId || "").trim();
   const hp = Math.max(0, (Number(m.health) || 0) - (Number(m.damage) || 0));
   const out = {
@@ -170,6 +170,8 @@ function compactMinion(m, cardIdIndex, includeRem = false) {
   for (const [src, dst] of MINION_BOOL_FLAGS) {
     if (m[src]) out[dst] = true;
   }
+  const assembled = compactAssembled(rawAssembled(m), dbfIdIndex);
+  if (assembled) out.assembled = assembled;
   if (includeRem) {
     const rem = getRemainingAttacks(m, { isHero: false });
     out.rem = rem.attacks;
@@ -193,7 +195,42 @@ const HAND_KEYWORD_FLAGS = [
   "stealth",
 ];
 
-function compactHandCard(c, cardIdIndex) {
+/**
+ * 拼装产物的组件解析（D39）。
+ *
+ * 优先 `CRAFTABLE_SECOND_HALF_DBID` → `dbfIdIndex`（站点 dbf-map，`dbfId -> {cardId,name}`）；
+ * 拿不到再退到 `4973` 指认的组件实体 cardId；两个都没有就留空，
+ * 由展示层降级成 `[拼装]` —— 仍然告诉模型「这牌是拼出来的」，只是说不出拼了什么。
+ * `text` 不在这里解析：核心层不该知道文本库，交给 `formatCardDynamicState` 的 `effectOf`。
+ */
+/**
+ * 取拼装的原始事实：优先用 parserViews 挂好的 `assembled`，
+ * 退一步直接读实体上的 tag 字段（别的调用方可能只给了裸实体）。
+ */
+function rawAssembled(src) {
+  if (!src) return null;
+  if (src.assembled && typeof src.assembled === "object") return src.assembled;
+  if (!src.assembledMinion) return null;
+  return { dbId: Number(src.craftableSecondHalfDbId) || 0, componentCardId: "" };
+}
+
+function compactAssembled(raw, dbfIdIndex) {
+  if (!raw || typeof raw !== "object") return null;
+  const dbId = Number(raw.dbId) || 0;
+  let cardId = "";
+  let name = "";
+  if (dbId && dbfIdIndex && typeof dbfIdIndex.get === "function") {
+    const meta = dbfIdIndex.get(dbId);
+    if (meta) {
+      cardId = String(meta.cardId || "").trim();
+      name = String(meta.name || "").trim();
+    }
+  }
+  if (!cardId) cardId = String(raw.componentCardId || "").trim();
+  return { dbId, cardId, name };
+}
+
+function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
   const cardId = String(c.cardId || "").trim();
   const meta =
     cardId && cardIdIndex && typeof cardIdIndex.get === "function"
@@ -249,6 +286,9 @@ function compactHandCard(c, cardIdIndex) {
       };
     });
   }
+
+  const assembled = compactAssembled(rawAssembled(c), dbfIdIndex);
+  if (assembled) out.assembled = assembled;
   return out;
 }
 
@@ -257,7 +297,7 @@ function compactHandCard(c, cardIdIndex) {
  */
 function buildBoardSnapshot(
   boardState,
-  { cardIdIndex = null, trackerSnapshot = null, tactical = null } = {}
+  { cardIdIndex = null, dbfIdIndex = null, trackerSnapshot = null, tactical = null } = {}
 ) {
   const bs = boardState || {};
   if (!bs.active) {
@@ -265,10 +305,10 @@ function buildBoardSnapshot(
   }
 
   const friendlyMinions = (bs.friendlyMinions || []).map((m) =>
-    compactMinion(m, cardIdIndex, true)
+    compactMinion(m, cardIdIndex, true, dbfIdIndex)
   );
   const opponentMinions = (bs.opponentMinions || []).map((m) =>
-    compactMinion(m, cardIdIndex, false)
+    compactMinion(m, cardIdIndex, false, dbfIdIndex)
   );
   const friendlyLocations = (bs.friendlyLocations || []).map((l) =>
     compactLocation(l, cardIdIndex)
@@ -276,7 +316,9 @@ function buildBoardSnapshot(
   const opponentLocations = (bs.opponentLocations || []).map((l) =>
     compactLocation(l, cardIdIndex)
   );
-  const friendlyHand = (bs.friendlyHand || []).map((c) => compactHandCard(c, cardIdIndex));
+  const friendlyHand = (bs.friendlyHand || []).map((c) =>
+    compactHandCard(c, cardIdIndex, dbfIdIndex)
+  );
 
   const handCount = Number(
     bs.handCount != null ? bs.handCount : friendlyHand.length
@@ -364,6 +406,8 @@ function buildBoardSnapshot(
 
 module.exports = {
   stripCorePrefix,
+  compactAssembled,
+  rawAssembled,
   getCardMetaName,
   getCardCost,
   calcDurability,

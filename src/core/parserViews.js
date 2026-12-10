@@ -146,10 +146,27 @@ const parserViewMethods = {
       enchantsByTarget.set(e.attachedTo, list);
     }
 
+    // 拼装产物（D39）：ASSEMBLED_MINION=1 的随从，组件靠 CRAFTABLE_SECOND_HALF_DBID（dbfId）
+    // 或 4973（组件实体 ID）指认。dbfId 更可靠——组件实体打出后就离场了，tag 还留着。
+    // 这里只搬原始事实（dbfId / 组件实体 ID / 组件 cardId），中文名与效果交给 boardSnapshot 解析。
+    const resolveAssembled = (e) => {
+      if (!e || !e.assembledMinion) return null;
+      const componentId = Number(e.assembledComponentId) || 0;
+      const comp = componentId ? this.entities.get(componentId) : null;
+      return {
+        dbId: Number(e.craftableSecondHalfDbId) || 0,
+        componentId,
+        componentCardId: String((comp && comp.cardId) || "").trim(),
+      };
+    };
+
     for (const e of this.entities.values()) {
       if (e.controller === localId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
-          friendlyMinions.push({ ...e });
+          const minion = { ...e };
+          const asm = resolveAssembled(e);
+          if (asm) minion.assembled = asm;
+          friendlyMinions.push(minion);
         } else if (e.cardType === "LOCATION") {
           friendlyLocations.push({ ...e });
         }
@@ -179,6 +196,8 @@ const parserViewMethods = {
         const card = { ...e };
         const ench = enchantsByTarget.get(e.id);
         if (ench) card.enchantments = ench.map((x) => ({ ...x }));
+        const asm = resolveAssembled(e);
+        if (asm) card.assembled = asm;
         friendlyHand.push(card);
       }
     }

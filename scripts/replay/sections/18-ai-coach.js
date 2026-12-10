@@ -498,11 +498,10 @@ module.exports = async function runSection18() {
   assert(controllerFetchCount === 1, "同盘面签名命中缓存后不得重复请求");
   ctrl.dispose();
 
-  // D33: 回合内「过牌 / 发现 / 衍生新牌入脑」自动静默重算（用例较多，拆到 18b 守住单文件 <= 20KB）
-  await require("./18b-ai-coach-hand")({ snap, tac, cardIdIndex, createStubConfig });
-
-  // D38: 带逗号卡名拆步 / 效果文本完整度 / 手牌动态状态（同样拆出守体积红线）
-  await require("./18c-ai-coach-state")({ snap, tac, cardIdIndex, createStubConfig });
+  // D33 / D38 / D39 用例较多，拆到 18b / 18c / 18d，守住单文件 <= 20KB
+  for (const name of ["18b-ai-coach-hand", "18c-ai-coach-state", "18d-ai-coach-assembled"]) {
+    await require(`./${name}`)({ snap, tac, cardIdIndex, createStubConfig });
+  }
 
   console.log("[18] 通过!");
 };

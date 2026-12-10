@@ -152,6 +152,20 @@ const tagApplierMethods = {
       case "ATTACHED":
         e.attachedTo = Number(value) || 0;
         break;
+      // 黑暗帝国「拼装」三兄弟（D39）。真实日志里三条一起出现，指向同一个组件：
+      //   ASSEMBLED_MINION=1                  → 这个随从是拼装产物
+      //   CRAFTABLE_SECOND_HALF_DBID=126892   → 组件的 dbfId（最可靠，实体离场也还在）
+      //   4973=169                            → 组件的实体 ID（拿不到中文名时的兜底）
+      // 注意 4973 没有名字，只能用数字当 case；它和「组件实体ID」的对应关系是实测出来的。
+      case "ASSEMBLED_MINION":
+        e.assembledMinion = isOne;
+        break;
+      case "CRAFTABLE_SECOND_HALF_DBID":
+        e.craftableSecondHalfDbId = Number(value) || 0;
+        break;
+      case "4973":
+        e.assembledComponentId = Number(value) || 0;
+        break;
       default:
         break;
     }

@@ -7,11 +7,19 @@
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **模块归属**：`powerParser` 只剩行管线/实体表/块解析（`choiceParser` 选牌状态机 / `tagApplier` 落库 / `gameLifecycle` 结算 / `parserViews` 投影）；`trackerEngine` 的归类与卡牌行在 `entityScan` / `cardRowBuilder` / `cardMeta`；`tacticalEngine` 拆出 `boardSnapshot` / `lethalSolver` / `playAdvisor`。
-- **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读、顺序清洗）+ `cardDynamicState`（手牌差量：减费 / 身材 / 词条 / 拼装 / 附魔）+ `discoverCoach` + `cardTextIndex`（双源：`card_texts.js` + `.preview/cards.latest.json`）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
+- **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ `coachSteps`（steps 命令清洗）+ `cardDynamicState`（手牌差量：减费 / 身材 / 词条 / 拼装 / 附魔）+ `discoverCoach` + `cardTextIndex`（双源词库）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`（`18b`/`18c`/`18d` 均由 18 循环调用）。
 
-## 1. 近期核心改动（D38–D40；更早见 §6）
+## 1. 近期核心改动（D40–D41；更早见 §6）
+
+**steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（2026-12-11，D41）**
+
+- **`order` + `→` 拼接退役**：Schema 换成 `steps: string[]`，一条一句「动词 + 牌名/目标」（`打出 滑行者巨怪` / `点英雄技能` / `寒冰箭 解 3/2 海盗`）。渲染层直接竖排编号，不再靠箭头切分。
+- **新模块 `coachSteps.js`**：`sanitizeCoachSteps()` 收任意形态（数组 / 旧 `order` / 空格连牌）→ 干净数组。空格拆分只认「相邻两个已知牌名之间只隔空白或一个纯动词」，所以 `滑行者巨怪 柳牙的腿 纳拉雷克斯，龙群先锋` 切三条，`迅猛龙先锋 解 嘲讽怪` 仍是一条；牌名内逗号沿用 D38 哨兵保护。`sanitizeCoachOrder` 降级成 `.join(" → ")` 兼容包装（延迟 require 打断循环）。
+- **禁空打跳费牌**：`playAdvisor` 把 `幸运币` / `激活`（`EX1_169`）当**费用来源**，不再当 0 费牌占名额；硬规则——去掉它后其余牌总费用没超过基础水晶就判白打、不许入选。差 1 费时正常入选，文案按实际牌名出（`打出 激活 (+1费)`）。
+- **空场反幻觉**：删掉 Prompt 里会被照抄的「冻结高攻怪保命」例句与旧口语范例；敌场空时写 `空(无随从)` 并禁止解怪话术；解析层再兜一道——`oppCount === 0` 且理由命中 `/高攻怪|解怪|解掉|白吃|清场|解嘲讽|冻怪/` 就整句清空（宁可少一行，不给错理由）。
+- **测试**：18 的旧 `order` 断言整段迁到新节 `18f-coach-steps.js`；18f 九组覆盖数组直出 / 空格连牌 / 旧协议兼容 / 空场拦截与放行 / 去重兜底 / 跳费两档。
 
 **局后关键分歧回合复盘（2026-12-11，D40）**
 
@@ -26,12 +34,7 @@
 
 **黑暗帝国「拼装」随从解析 + Prompt 注入（2026-12-11，D39）**
 
-- **为什么必须做**：拼装产物（如 鸭妈妈 `EDR_492`）的 `cardId` 不变，但**牌面效果被组件替换/叠加**。教练只按 `cardId` 查文本，就会按原卡规划，实际效果可能完全不同。
-- **日志三 tag 互为兜底**（实测）：`ASSEMBLED_MINION=1`（是拼装产物）+ `CRAFTABLE_SECOND_HALF_DBID=126892`（组件 dbfId → 暮光神锤 `CORE_OG_031`）+ `4973=169`（组件实体 ID）。**dbfId 优先**——组件实体打出就离场，dbfId 一直印在产物身上。
-- **链路**：`tagApplier` 落 `assembledMinion`/`craftableSecondHalfDbId`/`assembledComponentId` → `parserViews` 挂 `assembled{dbId, componentId, componentCardId}`（手牌 + 场上随从）→ `compactAssembled()` 用 `dbfIdIndex` 反查 `{dbId, cardId, name}` → `formatCardDynamicState()` 输出 `[拼装:暮光神锤/亡语：召唤一个4…]`。
-- **降级**：查不到就输出 `[拼装]`，**绝不塞牌号**（`CORE_OG_031` 对模型没意义），但保留「这牌是拼出来的」这条信息。`MAX_DYNAMIC_STATE_CHARS` 25 → **30**（拼装标注单独就 20 字）。
-- **`text` 在格式化层补**：快照只带 `{dbId, cardId, name}`；`buildBoardSnapshot` 跑在 `trackerEngine` 里拿不到 `cardTextIndex`，硬透传会让 core 反向依赖文本库。
-- **测试**：新增 `sections/18d-ai-coach-assembled.js`（18c 加完就 20.1KB 破线，拆出守红线）。
+- 明细见 [`handoff-archive-1.md` §D39](./docs/handoff-archive-1.md)：三 tag 互为兜底（`ASSEMBLED_MINION` / `CRAFTABLE_SECOND_HALF_DBID` 优先 / `4973`）→ 快照挂 `assembled` → `[拼装:组件名/效果]`，查不到降级 `[拼装]` 绝不塞牌号。
 
 **AI 教练手牌三修：拆步 / 效果完整度 / 动态状态（2026-12-11，D38）**
 
@@ -46,8 +49,8 @@
 - **发现牌胜率的覆盖上限（已知边界）**：只查当前卡组（站点 A1 已扩到前 80 + 81~600 中 `≥30` 次），`30~99` 小样本档，`<30` 或查不到显示 `无统计`。**两项待观测口径**（偏差 v3 扩类 / `boardRefresh` 被动观测）见 [`handoff-archive-1.md` §验收口径](./docs/handoff-archive-1.md)。
 - **手牌差量依赖 `dbf-map` 补字段**：`applyCardBaseStats()` 只在 `loadOnlineData` 成功后执行，且只补 `atk`/`hp`；离线/拉取失败时 `5/6(原3/4)` 这类差量会静默不显示（`2费(原4费)` 不受影响，`cost` 本来就有）。
 - **`main.js` 89.8KB（豁免中）**：`seedSmokeFixtureData` + `runSmokeTest` 约 35KB 可整体搬走；其余豁免 `app.js` / `deviationTracker.js` / `styles.css`。
-- **复盘判据的已知边界**：`card:played` 只覆盖本地玩家手牌→战场的打出，`attacksMade` 靠结算盘面上 `numAttacksThisTurn > 0` 反推——随从攻击后死掉的回合会被判成「没攻击」，`pass` 可能误报；判据宁可偏严（少报一条），不追求覆盖率。
-- **局后会自动展开主面板**：复盘卡片长在展开面板里，缩成迷你条等于没给看，所以有复盘时不自动收起；不点「收起」会一直停在展开态，直到下一局 `game:create` 自动清空。
+- **复盘判据的已知边界**：`card:played` 只覆盖本地手牌→战场的打出，`attacksMade` 靠结算盘面 `numAttacksThisTurn > 0` 反推——攻击后死掉的随从会让 `pass` 误报；判据宁可偏严（少报），不追求覆盖率。
+- **局后会自动展开主面板**：复盘卡长在展开面板里，缩成迷你条等于没给看；不点「收起」会一直停在展开态，直到下一局 `game:create` 自动清空。
 
 ## 3. 关键坑点 / 红线
 
@@ -72,9 +75,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 4 条 + Prompt 语气/长度；`18b` 新牌重算 + 模型迁移 + 英雄技能降权 + 手牌效果/方案 C/`num_ctx`；**`18c` D38 十组**：逗号拆步 / 效果上限 / 全手牌注入 / 阶梯压缩三档 / 双源补全与降级 / 差量纯函数 / 日志级附魔挂载与离场清理；**`18d` D39 五组**：三 tag 落库 / dbfId 反查 / 拼装标注与 30 字上限 / 缺词库降级 / Prompt 注入；**`18e` D40 十二组**：三类分歧判定 + 优先级与 3 条上限 + 无分歧静默跳过 + 赢局不误判漏斩 + 旧签名不串回合 + 只攻击不打牌不算空过 + Prompt 拼装 + 严格解析（编造回合丢弃 / 超长截断 / 垃圾返回 null）+ 本地兜底 + 控制器降级·收起·下一局清空 + 同回合去重；`19` 发现解析与抢占竞态）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑一遍「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后卡片隐藏且缩回迷你条）。
-- `npm run check:size`：**PASS**，95 个文件全部 `≤ 20000` 字节（豁免中的 4 个历史超标文件见 §2）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`/`18c`/`18d` 见 §6 归档；**`18e` D40 十二组**：三类分歧 + 优先级与 3 条上限 + 无分歧跳过 + 赢局不误判漏斩 + 旧签名不串回合 + 只攻击不算空过 + Prompt + 严格解析 + 本地兜底 + 控制器降级·收起·清空 + 去重；**`18f` D41 九组**：steps 数组直出 / 空格连牌拆分 / 带动词连写 / 旧 `order` 兼容 / 空场拦截与放行 / 去重兜底 / 展示收口 / 跳费牌两档；`19` 发现解析与抢占竞态）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
+- `npm run check:size`：**PASS**，97 个文件全部 `≤ 20000` 字节（豁免中的 4 个历史超标文件见 §2）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）；那 7 局是旧进程写的，`boardRefresh` 一条都没有属正常。**赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -86,6 +89,6 @@
 
 ## 6. 历史归档索引
 
-- **`docs/handoff-archive-1.md`**：D17–D37 明细原文（贴牌条 / 体积债 / 可读性 / 回溯 / 奥秘 / AI 教练 D29–D37）+ 日志解析坑点（含「拼装」机制 Tag 特征）+ 批次表 A–N。
-- **`docs/decisions-tracker.md`**：D38–D40 决策全文（含被否方案）；`decisions-tracker-archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D37。
+- **`docs/handoff-archive-1.md`**：D17–D39 明细原文（贴牌条 / 体积债 / 可读性 / 回溯 / 奥秘 / AI 教练 D29–D39）+ 日志解析坑点（含「拼装」机制 Tag 特征）+ 批次表 A–N。
+- **`docs/decisions-tracker.md`**：D39–D41 决策全文（含被否方案）；`decisions-tracker-archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38。
 - 更早的一切查 `git log`。

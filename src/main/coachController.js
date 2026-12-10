@@ -473,7 +473,7 @@ class CoachController {
         status: "ready",
         signature,
         pick: res.advice.pick,
-        order: res.advice.order,
+        steps: res.advice.steps,
         reason: res.advice.reason,
         latencyMs: res.latencyMs,
         model: res.model,

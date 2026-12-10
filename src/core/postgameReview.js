@@ -145,14 +145,22 @@ class PostgameReviewTracker {
       return;
     }
     const cs = coachState || {};
-    if (cs.status !== "ready" || !cs.order) return;
+    if (cs.status !== "ready") return;
+    // D41 起建议是 steps 数组；旧形态（order 单字符串）仍兼容，用 splitSteps 兜住
+    const rawSteps = Array.isArray(cs.steps) && cs.steps.length ? cs.steps : cs.order;
+    if (!rawSteps || (Array.isArray(rawSteps) && !rawSteps.length)) return;
     // 静默重算不推 loading，旧回合的 ready 会滞留在状态里：
     // 签名以 `T<原始回合数>|` 开头，对不上就不是本回合的建议。
     const sig = String(cs.signature || "");
     if (sig && !sig.startsWith(`T${toNum(snapshot.turn)}|`)) return;
-    const steps = splitSteps(cs.order);
+    const steps = Array.isArray(rawSteps) ? rawSteps.map((s) => String(s || "").trim()).filter(Boolean) : splitSteps(rawSteps);
     if (!steps.length) return;
-    cur.advice = { source: "ai", order: String(cs.order), steps, pick: String(cs.pick || "") };
+    cur.advice = {
+      source: "ai",
+      order: steps.join("，"),
+      steps,
+      pick: String(cs.pick || ""),
+    };
   }
 
   /**

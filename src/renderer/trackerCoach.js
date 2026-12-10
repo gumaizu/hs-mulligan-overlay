@@ -11,17 +11,18 @@
     })[c]);
   }
 
-  // 底层协议仍用 → 分隔，渲染层拆成紧凑竖排编号（横排箭头在窄窗里难读）
-  function renderOrder(order) {
-    const raw = String(order || "").trim();
-    const steps = raw
-      .split(/\s*(?:→|->)\s*/)
+  // D41：服务端直接给「一条命令一个元素」的 steps 数组，这里只负责竖排编号。
+  // 仍保留箭头兜底：万一拿到旧缓存/旧形态的字符串，也不至于整段糊成一行。
+  function renderSteps(steps) {
+    const list = (Array.isArray(steps) ? steps : [steps])
+      .flatMap((s) => String(s == null ? "" : s).split(/\s*(?:→|->)\s*/))
       .map((s) => s.trim())
       .filter(Boolean);
-    if (steps.length < 2) return `<div class="coach-order">${esc(raw)}</div>`;
+    if (!list.length) return "";
+    if (list.length === 1) return `<div class="coach-order">${esc(list[0])}</div>`;
     return (
       `<div class="coach-order-list">` +
-      steps
+      list
         .map(
           (s, idx) =>
             `<div class="coach-order-step"><span class="coach-order-idx">${idx + 1}.</span><span>${esc(s)}</span></div>`
@@ -117,7 +118,7 @@
             ? `方案${coach.pick}`
             : "微调";
       const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
-      const flashKey = `${coach.signature || ""}|${coach.order || ""}|${coach.latencyMs || ""}`;
+      const flashKey = `${coach.signature || ""}|${(coach.steps || []).join("|")}|${coach.latencyMs || ""}`;
       const shouldFlash = flashKey !== lastFlashKey;
       cardEl.hidden = false;
       cardEl.className = "tracker-coach-card ready no-drag";
@@ -126,7 +127,7 @@
         `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}${sec ? ` (${esc(sec)})` : ""}</span>` +
         refreshBtn +
         `</div>` +
-        renderOrder(coach.order) +
+        renderSteps(coach.steps) +
         (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
       if (shouldFlash) {
         void cardEl.offsetWidth;

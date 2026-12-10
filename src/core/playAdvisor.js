@@ -27,6 +27,15 @@ const HERO_POWER_FINISH_SCORE = 4.0;
 const HERO_POWER_RACE_SCORE = 2.2;
 const HERO_POWER_RACE_HP = 12;
 
+// 0 费临时加费牌（D41）：幸运币 / 激活。它们本身不产出场面，
+// 只有「差这 1 费才能打出关键牌」时才有价值，水晶够用时打出去纯属浪费手牌。
+const TEMP_MANA_NAMES = new Set(["激活"]);
+function isTempManaCard(cardId, name) {
+  const baseId = stripCorePrefix(String(cardId || "").trim());
+  if (baseId === "EX1_169") return true; // 激活（经典 / 核心 / 怀旧版同一个 baseId）
+  return TEMP_MANA_NAMES.has(String(name || "").trim());
+}
+
 function heroPowerDamage(name) {
   const effect = HERO_POWER_EFFECTS[name];
   return effect && effect.kind === "spell_hp" ? Number(effect.damage) || 0 : 0;
@@ -166,19 +175,23 @@ function searchBestCombo(
   return { ...best, secondBest };
 }
 
-function formatAltOption(label, chosen, { usedCoin = false, tradeSteps = [], locSteps = [] } = {}) {
+function formatAltOption(
+  label,
+  chosen,
+  { usedCoin = false, tempManaName = "幸运币", tradeSteps = [], locSteps = [] } = {}
+) {
   const ordered = [...(chosen || [])].sort(
     (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
   );
   const steps = [...locSteps, ...tradeSteps];
-  if (usedCoin) steps.push("打出幸运币 (+1费)");
+  if (usedCoin) steps.push(`打出 ${tempManaName} (+1费)`);
   for (const it of ordered) steps.push(formatPlayStep(it));
   let rawSummary;
   if (usedCoin && ordered.length > 0) {
     rawSummary =
       ordered.length >= 2
-        ? `跳币 → ${ordered[0].shortName}+${ordered[1].shortName}`
-        : `跳币 → ${ordered[0].shortName}`;
+        ? `跳币：${ordered[0].shortName}+${ordered[1].shortName}`
+        : `跳币：${ordered[0].shortName}`;
   } else {
     rawSummary = ordered.map((c) => c.shortName).join(" + ");
   }
@@ -249,6 +262,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
   );
 
   let hasCoin = false;
+  const tempManaNames = [];
   const handCandidates = [];
   let playableQuest = null;
   const activeQuestIds = new Set(
@@ -261,6 +275,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     const isCoin = Boolean(c.isCoinCard || (rawId && isCoinCardId(rawId)));
     if (isCoin) {
       hasCoin = true;
+      tempManaNames.push("幸运币");
       continue;
     }
 
@@ -268,6 +283,12 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     const name = getCardMetaName(c, cardIdIndex) || rawId || "手牌";
     const cost = getCardCost(c, null, cardIdIndex);
     if (cost === null || !Number.isFinite(cost)) continue;
+
+    // 激活这类 0 费跳费牌同样只当「费用来源」，不能当一张 0 费牌打出去占名额（D41）
+    if (isTempManaCard(rawId, name)) {
+      tempManaNames.push(name);
+      continue;
+    }
 
     const { isMainQuest, isSideQuest, isQuestLike } = classifyQuestCard(c, meta);
     if (isQuestLike && rawId && activeQuestIds.has(rawId)) continue;
@@ -308,6 +329,10 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       handCandidates.push(candidate);
     }
   }
+
+  // 手牌里任何一张 0 费跳费牌都等价于「本回合可多 1 费」，统一按费用来源处理
+  const hasTempMana = hasCoin || tempManaNames.length > 0;
+  const tempManaName = hasCoin ? "幸运币" : tempManaNames[0] || "幸运币";
 
   let hpCandidate = null;
   if (bs.friendlyHeroPower && !bs.friendlyHeroPower.exhausted) {
@@ -359,7 +384,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       baseMana: remMana,
       maxCount: 2,
     });
-    const followWithCoin = hasCoin
+    const followWithCoin = hasTempMana
       ? searchBestCombo(followItems, remMana + 1, freeBoardSlots, {
           handCount: Math.max(0, handCount - 2),
           survivingEnemies,
@@ -371,12 +396,15 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
         })
       : { score: -1, spentMana: 0, chosen: [] };
 
+    // 硬规则（D41）：挂完任务后剩余费用够打这些牌，就不许白打跳费牌
     const useCoinAfterQuest =
-      followWithCoin.score > followNoCoin.score && followWithCoin.score > 0;
+      followWithCoin.score > followNoCoin.score &&
+      followWithCoin.score > 0 &&
+      followWithCoin.spentMana > remMana;
     const follow = useCoinAfterQuest ? followWithCoin : followNoCoin;
 
     const steps = [...locSteps, ...tradeSteps, `挂任务：${playableQuest.name} (${playableQuest.cost}费)`];
-    if (useCoinAfterQuest) steps.push("打出幸运币 (+1费)");
+    if (useCoinAfterQuest) steps.push(`打出 ${tempManaName} (+1费)`);
     const orderedFollow = [...follow.chosen].sort(
       (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
     );
@@ -393,7 +421,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
         : followWithCoin.secondBest && followWithCoin.secondBest.chosen.length > 0
           ? { chosen: followWithCoin.secondBest.chosen, coin: true }
           : null
-      : hasCoin && followWithCoin.chosen && followWithCoin.chosen.length > 0
+      : hasTempMana && followWithCoin.chosen && followWithCoin.chosen.length > 0
         ? { chosen: followWithCoin.chosen, coin: true }
         : followNoCoin.secondBest && followNoCoin.secondBest.chosen.length > 0
           ? { chosen: followNoCoin.secondBest.chosen, coin: false }
@@ -402,6 +430,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       alternatives.push(
         formatAltOption("B", [playableQuest, ...altFollow.chosen], {
           usedCoin: altFollow.coin,
+          tempManaName,
           tradeSteps,
           locSteps,
         })
@@ -425,7 +454,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     baseMana: availableMana,
     maxCount: 3,
   });
-  const planWithCoin = hasCoin
+  const planWithCoin = hasTempMana
     ? searchBestCombo(allItems, availableMana + 1, freeBoardSlots, {
         handCount: Math.max(0, handCount - 1),
         survivingEnemies,
@@ -437,7 +466,9 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       })
     : { score: -1, spentMana: 0, chosen: [] };
 
-  const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0;
+  // 硬规则（D41）：去掉这张跳费牌后，方案里其余牌的总费用没超过基础水晶 → 白打，不许入选
+  const coinNeeded = planWithCoin.spentMana > availableMana;
+  const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0 && coinNeeded;
   const bestPlan = usedCoin ? planWithCoin : planNoCoin;
   const orderedChosen = [...bestPlan.chosen].sort(
     (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
@@ -475,17 +506,17 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
   }
 
   const steps = [...locSteps, ...tradeSteps];
-  if (usedCoin) steps.push("打出幸运币 (+1费)");
+  if (usedCoin) steps.push(`打出 ${tempManaName} (+1费)`);
   for (const it of orderedChosen) steps.push(formatPlayStep(it));
 
   let rawSummary;
   if (usedCoin) {
     rawSummary =
       orderedChosen.length >= 2
-        ? `跳币 → ${orderedChosen[0].shortName}+${orderedChosen[1].shortName}`
-        : `跳币 → ${orderedChosen[0].shortName}`;
+        ? `跳币：${orderedChosen[0].shortName}+${orderedChosen[1].shortName}`
+        : `跳币：${orderedChosen[0].shortName}`;
   } else if (tradeSteps.length > 0 && orderedChosen.length === 1) {
-    rawSummary = `换怪 → ${orderedChosen[0].shortName}`;
+    rawSummary = `换怪：${orderedChosen[0].shortName}`;
   } else {
     rawSummary = orderedChosen.map((c) => c.shortName).join(" + ");
   }
@@ -495,7 +526,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
   if (handCount >= 9) {
     reason = "手牌偏满，优先泄牌防爆牌";
   } else if (usedCoin) {
-    reason = "跳币抢占当前回合费用节奏";
+    reason = tempManaName === "幸运币" ? "跳币抢占当前回合费用节奏" : "跳费提前打出关键牌";
   } else if (tradeSteps.length > 0) {
     reason = "优势交换并最大化本回合节奏";
   } else if (bestPlan.spentMana === budget && budget > 0) {
@@ -507,7 +538,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
   let altBSource = null;
   if (usedCoin && planNoCoin.chosen && planNoCoin.chosen.length > 0) {
     altBSource = { chosen: planNoCoin.chosen, coin: false };
-  } else if (!usedCoin && hasCoin && planWithCoin.chosen && planWithCoin.chosen.length > 0) {
+  } else if (!usedCoin && hasTempMana && planWithCoin.chosen && planWithCoin.chosen.length > 0) {
     altBSource = { chosen: planWithCoin.chosen, coin: true };
   } else if (bestPlan.secondBest && bestPlan.secondBest.chosen && bestPlan.secondBest.chosen.length > 0) {
     altBSource = { chosen: bestPlan.secondBest.chosen, coin: usedCoin };
@@ -516,6 +547,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     alternatives.push(
       formatAltOption("B", altBSource.chosen, {
         usedCoin: altBSource.coin,
+        tempManaName,
         tradeSteps,
         locSteps,
       })

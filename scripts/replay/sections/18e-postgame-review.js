@@ -53,8 +53,10 @@ function mkSnap({
   };
 }
 
-function coachReady(turn, order, pick = "A") {
-  return { status: "ready", order, pick, signature: `T${turn}|1|M3|HP1`, latencyMs: 900 };
+function coachReady(turn, steps, pick = "A") {
+  // D41 起建议是 steps 数组；这里仍传箭头字符串，顺带验证后场记录对旧形态的兼容
+  const list = Array.isArray(steps) ? steps : String(steps).split(/\s*(?:→|->)\s*/).filter(Boolean);
+  return { status: "ready", steps: list, pick, signature: `T${turn}|1|M3|HP1`, latencyMs: 900 };
 }
 
 function endTurn(tracker, snap) {

@@ -2007,7 +2007,7 @@ async function runSmokeTest() {
       status: "ready",
       enabled: true,
       pick: "A",
-      order: "挂任务 → 英雄技能",
+      steps: ["挂任务：禁忌序列", "点英雄技能"],
       reason: "优先启动任务进度并打满费用",
       latencyMs: 410,
       model: "qwen2.5:3b",
@@ -2037,7 +2037,7 @@ async function runSmokeTest() {
     }
 
     // 方案 C（模型自主提的方案）标题必须与 A/B 区分开
-    const autoCoachMock = { ...readyCoachMock, pick: "C", order: "寒冰箭 → 英雄技能" };
+    const autoCoachMock = { ...readyCoachMock, pick: "C", steps: ["寒冰箭 解 3/2 海盗", "点英雄技能"] };
     state.windowManager.send("overlay:ai-coach", autoCoachMock);
     state.windowManager.sendTrackerSide("player", "overlay:ai-coach", autoCoachMock);
     await new Promise((r) => setTimeout(r, 100));

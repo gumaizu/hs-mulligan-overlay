@@ -66,7 +66,8 @@ class OllamaClient {
     return this._requestJson({
       prompt,
       format: COACH_JSON_SCHEMA,
-      numPredict: 96,
+      // D41：steps 数组比单条 order 长（3 条命令 + JSON 结构），96 容易截断成半个数组
+      numPredict: 150,
       parseFn: (raw) => parseCoachResponse(raw, parseContext || {}),
     });
   }

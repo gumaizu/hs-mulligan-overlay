@@ -333,102 +333,13 @@ function restoreProtectedCommas(text) {
 }
 
 /**
- * Deduplicate hallucinated repeated plays against real hand counts & board attackers,
- * and block pure-number/ungrounded gibberish by falling back to local alternatives.
+ * 旧协议兼容（D41 起真正的实现在 `coachSteps.sanitizeCoachSteps`）。
+ * 字符串进、`→` 字符串出，只有历史测试与旧渲染路径还在调；
+ * 延迟 require 是为了打断 coachContext ↔ coachSteps 的循环依赖。
  */
-function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = null, pick = "A" } = {}) {
-  const snap = boardSnapshot || {};
-  const handCountByName = new Map();
-  for (const c of (snap.me && snap.me.hand) || []) {
-    const n = String((c && c.name) || "").trim();
-    if (n) handCountByName.set(n, (handCountByName.get(n) || 0) + 1);
-  }
-  const boardAtkByName = new Map();
-  for (const m of (snap.me && snap.me.minions) || []) {
-    const n = String((m && m.name) || "").trim();
-    const rem = Number(m && m.rem) || 0;
-    if (n && rem > 0) boardAtkByName.set(n, (boardAtkByName.get(n) || 0) + 1);
-  }
-  const locNames = [];
-  for (const l of (snap.me && snap.me.locations) || []) {
-    const n = String((l && l.name) || "").trim();
-    if (n) locNames.push(n);
-  }
-
-  const allNames = [...new Set([...handCountByName.keys(), ...boardAtkByName.keys(), ...locNames])].sort(
-    (a, b) => b.length - a.length
-  );
-
-  if (DIGIT_CHAIN_RE.test(String(rawOrder || ""))) {
-    return fallbackOrderFromAlternatives(alternatives, pick);
-  }
-
-  const normalized = String(rawOrder || "")
-    .replace(/\s+\d+[.)、]\s*/g, "\n")
-    .replace(/^\d+[.)、]\s*/, "")
-    .trim();
-
-  // 先给「完整牌名里的逗号」上哨兵，再拆步；拆完还原。
-  // 逗号只是兜底分隔符（模型偶尔用「，」连步骤），牌名内的逗号绝不切开。
-  const guarded = protectCommasInNames(normalized, allNames);
-  const rawSteps = guarded
-    .split(/(?:\s*->\s*|\s*→\s*|[;；,，\n+]+)+/)
-    .map((s) => restoreProtectedCommas(s).replace(/^\d+[.)、]\s*/, "").trim())
-    .filter(Boolean);
-
-  if (!rawSteps.length) {
-    return fallbackOrderFromAlternatives(alternatives, pick);
-  }
-
-  const usedHand = new Map();
-  const usedBoard = new Map();
-  const kept = [];
-
-  for (const step of rawSteps) {
-    const matchedName = allNames.find((n) => step.includes(n)) || null;
-    const isAttack = /(打脸|撞|解|白吃|换|破|攻|剧毒)/.test(step);
-
-    if (matchedName) {
-      const boardLimit = boardAtkByName.get(matchedName) || 0;
-      const handLimit = handCountByName.get(matchedName) || 0;
-      const usedB = usedBoard.get(matchedName) || 0;
-      const usedH = usedHand.get(matchedName) || 0;
-
-      if (isAttack && usedB < boardLimit) {
-        usedBoard.set(matchedName, usedB + 1);
-        kept.push(step);
-        continue;
-      }
-      if (handLimit > 0) {
-        if (usedH < handLimit) {
-          usedHand.set(matchedName, usedH + 1);
-          kept.push(step);
-        }
-        continue;
-      }
-      if (boardLimit > 0) {
-        if (usedB < boardLimit) {
-          usedBoard.set(matchedName, usedB + 1);
-          kept.push(step);
-        }
-        continue;
-      }
-    }
-
-    if (kept.length > 0 && kept[kept.length - 1] === step) {
-      continue;
-    }
-    kept.push(step);
-  }
-
-  if (kept.length === 0) {
-    return fallbackOrderFromAlternatives(alternatives, pick);
-  }
-  const cleaned = kept.join(" → ");
-  if (isSuspiciousOrder(rawOrder, cleaned, allNames)) {
-    return fallbackOrderFromAlternatives(alternatives, pick);
-  }
-  return cleaned;
+function sanitizeCoachOrder(rawOrder, ctx) {
+  const { sanitizeCoachOrder: impl } = require("./coachSteps");
+  return impl(rawOrder, ctx);
 }
 
 module.exports = {
@@ -445,6 +356,8 @@ module.exports = {
   formatCardDynamicState,
   protectCommasInNames,
   restoreProtectedCommas,
+  DIGIT_CHAIN_RE,
+  isSuspiciousOrder,
   compactOrderStep,
   compactOrderText,
   fitOrderText,

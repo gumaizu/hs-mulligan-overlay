@@ -353,7 +353,7 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       { boardSnapshot: { ...costSnap, mana: { ...costSnap.mana, avail: 4 } }, alternatives: alts }
     );
     assert(
-      legalC && legalC.pick === "C" && legalC.order.includes("寒冰箭"),
+      legalC && legalC.pick === "C" && legalC.steps.join("").includes("寒冰箭"),
       `费用够时方案 C 应原样通过，实际 ${JSON.stringify(legalC)}`
     );
 
@@ -362,7 +362,7 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       { boardSnapshot: costSnap, alternatives: alts }
     );
     assert(
-      overC && overC.pick === "A" && overC.order === "寒冰箭",
+      overC && overC.pick === "A" && overC.steps.join("") === "寒冰箭",
       `方案 C 超费应静默回退到方案 A，实际 ${JSON.stringify(overC)}`
     );
     assert(overC.reason === "", "回退到 A 时必须清空 C 的理由，避免步骤与说法对不上");

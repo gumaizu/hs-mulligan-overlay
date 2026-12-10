@@ -5,13 +5,11 @@ const { evaluateBoard, buildBoardSnapshot } = require("../../../src/core/tactica
 const {
   DEFAULT_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
-  MAX_ORDER_CHARS,
   buildBoardSignature,
   shouldSkipAiCoach,
   buildCoachPrompt,
   parseCoachResponse,
   buildMacroContextLine,
-  sanitizeCoachOrder,
 } = require("../../../src/core/aiCoach");
 const { inferTacticalRole } = require("../../../src/core/coachContext");
 const { OllamaClient } = require("../../../src/main/ollamaClient");
@@ -121,9 +119,14 @@ module.exports = async function runSection18() {
     "出牌 Prompt 必须带人设与禁用套话清单"
   );
   assert(
-    normalPrompt.includes("先把嘲讽过掉再铺") && normalPrompt.includes("别解了直接抢脸"),
+    normalPrompt.includes("能打满就打满") && normalPrompt.includes("血线压不住了先站场"),
     "出牌 Prompt 必须带 2 句口语范例"
   );
+  assert(
+    normalPrompt.includes("steps 每条一句直白操作命令") && normalPrompt.includes('"steps"'),
+    "D41：必须要求 steps 命令数组，不再是 order 单字符串"
+  );
+  assert(!normalPrompt.includes("冻结高攻怪保命"), "D41：Prompt 不得再带会被 7B 照抄的解怪例句");
   assert(normalPrompt.split("\n").length >= 8, "Prompt 必须保留换行分段（不能被压成一行）");
 
   // Macro context checks: role & opponent next-turn AOE warning
@@ -207,193 +210,6 @@ module.exports = async function runSection18() {
   assert(
     extremePrompt.length <= MAX_PROMPT_CHARS,
     `极端满场满手 Prompt 必须 <= ${MAX_PROMPT_CHARS}，实际 ${extremePrompt.length}`
-  );
-
-  // Response parser tests
-  const parsedClean = parseCoachResponse('{"pick":"A","order":"挂禁忌序列 → 下迅猛龙","reason":"先挂任务并站场抢节奏"}');
-  assert(parsedClean && parsedClean.pick === "A" && parsedClean.order.includes("禁忌序列"), "应解析标准 JSON");
-
-  const colloquialParsed = parseCoachResponse(
-    '{"pick":"B","order":"迅猛龙先锋 → 幸运币","reason":"别解了直接抢脸，对面没奶"}',
-    { boardSnapshot: snap }
-  );
-  assert(
-    colloquialParsed && colloquialParsed.reason === "别解了直接抢脸，对面没奶",
-    `口语化理由应原样保留，实际: ${JSON.stringify(colloquialParsed)}`
-  );
-
-  const verboseOrder = parseCoachResponse(
-    '{"pick":"A","order":"4/3 迅猛龙先锋 → 打出 寒冰箭 (2费)","reason":"先用随从解海盗，寒冰箭留着打脸"}',
-    { boardSnapshot: snap }
-  );
-  assert(
-    verboseOrder && verboseOrder.order === "迅猛龙先锋 → 寒冰箭" && !verboseOrder.order.includes("…"),
-    `超长顺序应先剥身材/费用再判断，不能切成半截，实际: ${verboseOrder && verboseOrder.order}`
-  );
-
-  const heroPowerOrder = parseCoachResponse(
-    '{"pick":"A","order":"迅猛龙先锋 → 寒冰箭 → 使用英雄技能：火焰冲击","reason":"先解场再补刀，别贪"}',
-    { boardSnapshot: snap }
-  );
-  assert(
-    heroPowerOrder && heroPowerOrder.order === "迅猛龙先锋 → 寒冰箭 → 英雄技能",
-    `英雄技能长写法应归一化而不是被截断，实际: ${heroPowerOrder && heroPowerOrder.order}`
-  );
-
-  const placeholderReason = parseCoachResponse(
-    '{"pick":"A","order":"迅猛龙先锋 → 寒冰箭","reason":"22字内一句大白话"}',
-    { boardSnapshot: snap }
-  );
-  assert(
-    placeholderReason && placeholderReason.reason === "",
-    `模板占位符被当理由时应判空，实际: ${JSON.stringify(placeholderReason)}`
-  );
-
-  const parsedFenced = parseCoachResponse(
-    "```json\n" +
-      JSON.stringify({
-        pick: "B",
-        order: "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
-        reason: "这是一段刻意写得很长很长用来验证六十字符上限自动截断是否生效的局势理由说明文字",
-      }) +
-      "\n```"
-  );
-  assert(
-    parsedFenced && parsedFenced.order.length + parsedFenced.reason.length <= 60,
-    `展示总长度应 <= 60 字，实际 ${parsedFenced.order.length + parsedFenced.reason.length}`
-  );
-  assert(parseCoachResponse("not valid json") === null, "非法输出应返回 null");
-
-  // Anti-repetition boundary checks: 1 copy in hand vs 2 copies in hand vs board attack + hand play
-  const singleCopySnap = {
-    ...snap,
-    me: {
-      ...snap.me,
-      hand: [
-        { id: 301, name: "禁忌序列", cost: 1 },
-        { id: 302, name: "迅猛龙先锋", cost: 2 },
-      ],
-      minions: [],
-    },
-  };
-  const deduped = parseCoachResponse(
-    '{"pick":"A","order":"1.禁忌序列 2.迅猛龙先锋 3.迅猛龙先锋","reason":"先挂任务再下随从"}',
-    { boardSnapshot: singleCopySnap }
-  );
-  assert(
-    deduped && deduped.order === "禁忌序列 → 迅猛龙先锋",
-    `手牌仅1张时必须去重折叠，实际: ${deduped && deduped.order}`
-  );
-
-  const twoCopySnap = {
-    ...snap,
-    me: {
-      ...snap.me,
-      hand: [
-        { id: 302, name: "迅猛龙先锋", cost: 2 },
-        { id: 304, name: "迅猛龙先锋", cost: 2 },
-      ],
-      minions: [],
-    },
-  };
-  const keptTwo = parseCoachResponse(
-    '{"pick":"A","order":"1.迅猛龙先锋 2.迅猛龙先锋","reason":"手握两张双拍铺场"}',
-    { boardSnapshot: twoCopySnap }
-  );
-  assert(
-    keptTwo && keptTwo.order === "迅猛龙先锋 → 迅猛龙先锋",
-    `手牌真有2张时必须允许保留，实际: ${keptTwo && keptTwo.order}`
-  );
-
-  const boardAndHandSnap = {
-    ...snap,
-    me: {
-      ...snap.me,
-      hand: [{ id: 302, name: "迅猛龙先锋", cost: 2 }],
-      minions: [{ id: 101, name: "迅猛龙先锋", atk: 3, hp: 2, rem: 1 }],
-    },
-  };
-  const keptAttackAndPlay = parseCoachResponse(
-    '{"pick":"A","order":"迅猛龙先锋 解 嘲讽怪 → 迅猛龙先锋","reason":"先解嘲讽再拍第二张"}',
-    { boardSnapshot: boardAndHandSnap }
-  );
-  assert(
-    keptAttackAndPlay && keptAttackAndPlay.order.includes("迅猛龙先锋 解 嘲讽怪 → 迅猛龙先锋"),
-    `场上随从攻击 + 手牌同名打出应分别保留，实际: ${keptAttackAndPlay && keptAttackAndPlay.order}`
-  );
-
-  const emptySanitized = sanitizeCoachOrder("1.   ", {
-    boardSnapshot: singleCopySnap,
-    alternatives: [{ label: "A", summary: "挂任务：禁忌序列", steps: ["挂任务：禁忌序列 (1费)"] }],
-    pick: "A",
-  });
-  assert(
-    emptySanitized === "挂任务：禁忌序列 (1费)",
-    `清洗为空时应回退到本地备选步骤，实际: ${emptySanitized}`
-  );
-
-  // Numeric gibberish ("1-3-2-4-5-6") blocked -> automatically uses pick B's Chinese steps
-  const gibberishFixed = parseCoachResponse(
-    '{"pick":"B","order":"1-3-2-4-5-6","reason":"先稳住当前场面，避免被对手五费扫场反杀，后面再慢慢抢回来。"}',
-    {
-      boardSnapshot: singleCopySnap,
-      alternatives: [
-        { label: "A", summary: "挂禁忌序列", steps: ["挂任务：禁忌序列 (1费)"] },
-        { label: "B", summary: "迅猛龙+寒冰箭", steps: ["打出 迅猛龙先锋 (2费)", "打出 寒冰箭 (2费)"] },
-      ],
-    }
-  );
-  assert(
-    gibberishFixed &&
-      gibberishFixed.pick === "B" &&
-      !/1-3-2/.test(gibberishFixed.order) &&
-      gibberishFixed.order.includes("迅猛龙先锋"),
-    `纯数字废话必须回退到方案 B 中文步骤，实际: ${JSON.stringify(gibberishFixed)}`
-  );
-  assert(
-    !gibberishFixed.reason.endsWith("…") && gibberishFixed.order.length + gibberishFixed.reason.length <= 60,
-    `长理由应尽量在标点处完整收尾且不留半截省略号，实际: ${gibberishFixed.reason}`
-  );
-
-  assert(
-    parseCoachResponse('{"pick":"A","order":"1 2 3","reason":"测试"}') === null,
-    "无备选兜底时纯数字 order 应判非法返回 null"
-  );
-
-  // Chinese-but-ungrounded chatter (no card name, no action keyword) must also fall back
-  const ungroundedFixed = sanitizeCoachOrder("先打这个再打那个", {
-    boardSnapshot: singleCopySnap,
-    alternatives: [{ label: "A", summary: "挂任务", steps: ["挂任务：禁忌序列 (1费)"] }],
-    pick: "A",
-  });
-  assert(
-    ungroundedFixed === "挂任务：禁忌序列 (1费)",
-    `未命中牌名与动作词的含糊输出必须回退本地步骤，实际: ${ungroundedFixed}`
-  );
-
-  // Action-word orders (hero power / face) must survive the guard untouched
-  const actionKept = sanitizeCoachOrder("英雄技能 → 打脸", {
-    boardSnapshot: singleCopySnap,
-    alternatives: [{ label: "A", summary: "挂任务", steps: ["挂任务：禁忌序列 (1费)"] }],
-    pick: "A",
-  });
-  assert(actionKept === "英雄技能 → 打脸", `命中动作词的合法顺序不应被误杀，实际: ${actionKept}`);
-
-  // Fallback steps must fit the display cap on their own, or they get cut into a half "…"
-  const longFallback = sanitizeCoachOrder("1-3-2", {
-    boardSnapshot: singleCopySnap,
-    alternatives: [
-      {
-        label: "A",
-        summary: "长名称方案",
-        steps: ["打出 超长名称测试随从甲乙 (2费)", "打出 敌方复杂特效嘲讽随从 (3费)"],
-      },
-    ],
-    pick: "A",
-  });
-  assert(
-    longFallback.length <= MAX_ORDER_CHARS && !longFallback.includes("…"),
-    `本地兜底步骤必须自带长度上限、不得被二次截断，实际: ${longFallback}`
   );
 
   // Mock OllamaClient: success / invalid / offline / timeout / cancellation

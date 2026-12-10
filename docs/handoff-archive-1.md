@@ -1,4 +1,13 @@
-# HANDOFF 归档 1：D17–D38 明细（2026-12-08 ~ 2026-12-11）
+# HANDOFF 归档 1：D17–D39 明细（2026-12-08 ~ 2026-12-11）
+
+## 黑暗帝国「拼装」随从解析 + Prompt 注入（2026-12-11，D39）
+
+- **为什么必须做**：拼装产物（如 鸭妈妈 `EDR_492`）的 `cardId` 不变，但**牌面效果被组件替换/叠加**。教练只按 `cardId` 查文本，就会按原卡规划，实际效果可能完全不同。
+- **日志三 tag 互为兜底**（实测）：`ASSEMBLED_MINION=1`（是拼装产物）+ `CRAFTABLE_SECOND_HALF_DBID=126892`（组件 dbfId → 暮光神锤 `CORE_OG_031`）+ `4973=169`（组件实体 ID）。**dbfId 优先**——组件实体打出就离场，dbfId 一直印在产物身上。
+- **链路**：`tagApplier` 落 `assembledMinion`/`craftableSecondHalfDbId`/`assembledComponentId` → `parserViews` 挂 `assembled{dbId, componentId, componentCardId}`（手牌 + 场上随从）→ `compactAssembled()` 用 `dbfIdIndex` 反查 `{dbId, cardId, name}` → `formatCardDynamicState()` 输出 `[拼装:暮光神锤/亡语：召唤一个4…]`。
+- **降级**：查不到就输出 `[拼装]`，**绝不塞牌号**（`CORE_OG_031` 对模型没意义），但保留「这牌是拼出来的」这条信息。`MAX_DYNAMIC_STATE_CHARS` 25 → **30**（拼装标注单独就 20 字）。
+- **`text` 在格式化层补**：快照只带 `{dbId, cardId, name}`；`buildBoardSnapshot` 跑在 `trackerEngine` 里拿不到 `cardTextIndex`，硬透传会让 core 反向依赖文本库。
+- **测试**：新增 `sections/18d-ai-coach-assembled.js`（18c 加完就 20.1KB 破线，拆出守红线）。
 
 ## AI 教练手牌三修：拆步 / 效果完整度 / 动态状态（2026-12-11，D38）
 

@@ -2,18 +2,20 @@
 
 const {
   buildMacroContextLine,
-  sanitizeCoachOrder,
   trimNatural,
   MAX_ORDER_CHARS,
   COACH_PERSONA,
   buildCoachToneLines,
   clipText,
-  fitOrderText,
   isPlaceholderReason,
   trimEllipsis,
-  fallbackOrderFromAlternatives,
   formatCardDynamicState,
 } = require("./coachContext");
+const {
+  sanitizeCoachSteps,
+  fitStepsText,
+  fallbackStepsFromAlternatives,
+} = require("./coachSteps");
 const { getCardEffectText } = require("./cardTextIndex");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
@@ -32,11 +34,15 @@ const COACH_JSON_SCHEMA = {
   type: "object",
   properties: {
     pick: { type: "string", enum: COACH_PICKS },
-    order: { type: "string" },
+    // D41：`order` 单字符串 + `→` 拼接退役，改成一条命令一个元素的数组
+    steps: { type: "array", items: { type: "string" } },
     reason: { type: "string" },
   },
-  required: ["pick", "order", "reason"],
+  required: ["pick", "steps", "reason"],
 };
+
+// 敌方空场时不许出现的「针对敌方随从」话术（7B 特别爱套「冻结高攻怪保命」）
+const OPP_MINION_TALK_RE = /高攻怪|解怪|解掉|白吃|清场|解嘲讽|冻怪|冻结.*怪/;
 
 /**
  * Compute a stable board signature so unchanged board states do not re-trigger Ollama.
@@ -188,13 +194,13 @@ function formatOptionsBlock(tactical) {
       .map((opt, idx) => {
         const lbl = opt.label || (idx === 0 ? "A" : "B");
         const tag = idx === 0 ? "(本地推荐)" : "(备选)";
-        const route = (opt.steps && opt.steps.length ? opt.steps.slice(0, 4).join(" → ") : opt.summary) || "空过";
+        const route = (opt.steps && opt.steps.length ? opt.steps.slice(0, 4).join("；") : opt.summary) || "空过";
         return `${lbl}${tag}: ${trimEllipsis(route, 72)}`;
       })
       .join("\n");
   }
   if (sug) {
-    const route = (sug.steps && sug.steps.length ? sug.steps.slice(0, 4).join(" → ") : sug.summary) || "空过";
+    const route = (sug.steps && sug.steps.length ? sug.steps.slice(0, 4).join("；") : sug.summary) || "空过";
     return `A(本地推荐): ${trimEllipsis(route, 72)}`;
   }
   return "A(本地推荐): 空过 / 结束回合";
@@ -225,7 +231,11 @@ function buildCoachPrompt({
   const locTxt = readyLocs.length ? readyLocs.join(",") : "无";
 
   const myBoard = (me.minions || []).slice(0, 7).map((m) => formatMinionTags(m, true)).join("; ") || "空场";
-  const oppBoard = (opp.minions || []).slice(0, 7).map((m) => formatMinionTags(m, false)).join("; ") || "空场";
+  // 空场必须显式写「空(无随从)」：只写「空场」时 7B 仍会脑补对面有怪
+  const oppMinionCount = (opp.minions || []).length;
+  const oppBoard = oppMinionCount
+    ? (opp.minions || []).slice(0, 7).map((m) => formatMinionTags(m, false)).join("; ")
+    : "空(无随从)";
 
   const handList = (me.hand || []).slice(0, 10);
   const { budget } = handManaBudget(mana, me.hand);
@@ -237,11 +247,15 @@ function buildCoachPrompt({
 
   const header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
-    "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌只有1张的牌不许重复列，不许编不存在的牌。",
-    "按牌面效果配合：先过牌/发现再花剩余法力、冻结高攻怪保命、战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
+    "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
+    "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
+    oppMinionCount === 0
+      ? "敌方场上没有任何随从：只谈站场、抢脸、留解牌、过牌，严禁出现「高攻怪、解怪、解掉、白吃、清场、解嘲讽、冻怪」这类针对敌方随从的话。"
+      : "对面有随从时再谈解怪，解不掉就别硬撞。",
+    "当前水晶够用时，不要空打激活或幸运币浪费手牌；只有确实差这1费才能打出关键牌时才跳。",
     "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",
-    ...buildCoachToneLines("先把嘲讽过掉再铺，下回合防对面扫场 / 别解了直接抢脸，对面没奶"),
-    '仅输出JSON：{"pick":"A"|"B"|"C","order":"34字内中文牌名顺序","reason":"22字内一句大白话"}',
+    ...buildCoachToneLines("能打满就打满，打不满留牌等下回合 / 血线压不住了先站场"),
+    '仅输出JSON：{"pick":"A"|"B"|"C","steps":["打出 牌名","点英雄技能"],"reason":"22字内一句大白话"}',
     "",
   ].join("\n");
 
@@ -286,7 +300,7 @@ function buildCoachPrompt({
  * 总花费超过「剩余水晶 + 幸运币 1 费」即判超费。
  * 只校验「明确出现的手牌」，不猜隐含动作 —— 宁可放过，也不误杀模型的好方案。
  */
-function planCostWithinBudget(order, { boardSnapshot = null } = {}) {
+function planCostWithinBudget(steps, { boardSnapshot = null } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const { budget } = handManaBudget(snap.mana, me.hand);
@@ -301,14 +315,12 @@ function planCostWithinBudget(order, { boardSnapshot = null } = {}) {
   }
   const names = [...pool.keys()].sort((a, b) => b.length - a.length);
 
-  const steps = String(order || "")
-    .split(/\s*(?:→|->)\s*/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const list = Array.isArray(steps) ? steps : String(steps || "").split(/\s*(?:→|->)\s*/);
+  const parsed = list.map((s) => String(s || "").trim()).filter(Boolean);
 
   let spent = 0;
   let heroPowerCounted = false;
-  for (const step of steps) {
+  for (const step of parsed) {
     if (!heroPowerCounted && /英雄技能/.test(step)) {
       heroPowerCounted = true;
       spent += Number(me.heroPower && me.heroPower.cost) || 0;
@@ -357,33 +369,44 @@ function parseCoachResponse(
   const rawPick = String(obj.pick || "").trim();
   const pick = COACH_PICKS.includes(rawPick) ? rawPick : "custom";
 
-  let order = String(obj.order || "").replace(/\s+/g, " ").trim();
+  // 新协议读 steps 数组；模型偶发退回旧的 order 字符串也接住（D41 兼容）
+  const rawSteps = Array.isArray(obj.steps)
+    ? obj.steps
+    : obj.order != null
+      ? String(obj.order)
+      : "";
   let reason = String(obj.reason || "").replace(/\s+/g, " ").trim();
-  if (!order) return null;
+  const hasRaw = Array.isArray(rawSteps) ? rawSteps.length > 0 : Boolean(rawSteps.trim());
+  if (!hasRaw) return null;
   // 模型把模板占位说明当理由返回时，宁可不显示理由，也不展示"22字内一句大白话"
   if (isPlaceholderReason(reason)) reason = "";
 
-  order = sanitizeCoachOrder(order, { boardSnapshot, alternatives, pick });
-  if (!order) return null;
-
-  // 超长先压缩（剥「打出」/身材/费用、英雄技能归一），再按 → 边界收，避免半截「…」
-  order = fitOrderText(order, MAX_ORDER_CHARS);
+  let steps = sanitizeCoachSteps(rawSteps, { boardSnapshot, alternatives, pick });
+  if (!steps.length) return null;
+  steps = fitStepsText(steps);
+  if (!steps.length) return null;
 
   // 自主方案 C 超费就静默降级回本地方案 A：理由一并清空，
   // 否则会出现「A 的步骤配 C 的说法」，比不给理由更误导。
   if (pick === "C") {
-    const cost = planCostWithinBudget(order, { boardSnapshot });
+    const cost = planCostWithinBudget(steps, { boardSnapshot });
     if (!cost.ok) {
-      const fallback = fallbackOrderFromAlternatives(alternatives, "A");
-      if (!fallback) return null;
-      return { pick: "A", order: fitOrderText(fallback, MAX_ORDER_CHARS), reason: "" };
+      const fallback = fitStepsText(fallbackStepsFromAlternatives(alternatives, "A"));
+      if (!fallback.length) return null;
+      return { pick: "A", steps: fallback, reason: "" };
     }
   }
 
-  const remainBudget = Math.max(8, maxTotalChars - order.length);
+  // 空场反幻觉兜底：敌方没有随从时，「解怪/清场/冻怪」这类话一定是模型脑补的，
+  // 整句清空比留着误导强（宁可少一行理由，也不给错理由）。
+  const oppCount = boardSnapshot ? ((boardSnapshot.opp && boardSnapshot.opp.minions) || []).length : -1;
+  if (oppCount === 0 && OPP_MINION_TALK_RE.test(reason)) reason = "";
+
+  const usedChars = steps.join("").length;
+  const remainBudget = Math.max(8, maxTotalChars - usedChars);
   reason = trimNatural(reason, Math.min(MAX_REASON_CHARS, remainBudget));
 
-  return { pick, order, reason };
+  return { pick, steps, reason };
 }
 
 module.exports = {
@@ -407,6 +430,7 @@ module.exports = {
   planCostWithinBudget,
   handManaBudget,
   buildMacroContextLine,
-  sanitizeCoachOrder,
+  sanitizeCoachSteps,
+  fitStepsText,
   trimNatural,
 };

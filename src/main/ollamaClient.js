@@ -117,7 +117,8 @@ class OllamaClient {
             temperature: 0.35,
             top_p: 0.85,
             num_predict: numPredict,
-            num_ctx: 1024,
+            // 手牌带效果文本后 Prompt 常规已过 1000 字，1024 上下文会把【备选】截掉
+            num_ctx: 2048,
           },
         }),
       });

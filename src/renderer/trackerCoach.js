@@ -109,7 +109,13 @@
       : "";
 
     if (enabled && coach && coach.status === "ready") {
-      const pickTag = coach.pick && coach.pick !== "custom" ? `方案${coach.pick}` : "微调";
+      // C = 模型自己提的方案（不走本地 A/B），标题要和「选方案」区分开
+      const pickTag =
+        coach.pick === "C"
+          ? "自主方案"
+          : coach.pick && coach.pick !== "custom"
+            ? `方案${coach.pick}`
+            : "微调";
       const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
       const flashKey = `${coach.signature || ""}|${coach.order || ""}|${coach.latencyMs || ""}`;
       const shouldFlash = flashKey !== lastFlashKey;

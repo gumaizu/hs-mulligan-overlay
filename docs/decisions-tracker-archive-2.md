@@ -49,3 +49,28 @@
 **D25 实施修正（2026-12-10 第二轮）**：条上新增发现胜率与增益（见 D28），但**仍不给推荐结论**——显示的是「历史统计」，不是「这一手该拿哪张」。
 
 **D28 实施修正（第三~六轮演进结论）**：曾试验全服兜底表（`discover_global.js`），因跨卡组均值无法反映当前卡组选牌价值于第五轮撤除；最终与站点 **方案 A1**（前 80 原样 + 第 81~600 名保留 `≥30` 次，`discover_sources.js` 零膨胀）联动定稿为纯本卡组三档：`normalizeCardId()` 双向剥 `CORE_` 前缀后匹配，**`≥100`** 出 `发现 XX%`（`≥300` 附增益），**`30~99`** 出小样本档 `发现 XX%·N`（`.disc-low` 次级色，不出增益），**`<30` 或查不到**显灰字 `无统计`（不留白）。同轮通过 `FULL_ENTITY - Updating` + 优先 `tracked.cardId` 修复「回溯（Rewind）」复用 ID 导致旧牌名滞留 Bug（2026-12-10 02:39 真实日志）。
+
+
+### D29 本地实时出牌建议 Phase 1：完整战局快照 + `tacticalEngine` 拆分（2026-12-10）
+
+- **目标**：补全 `Power.log` 盘面与资源字段，产出 `< 3KB` 精简 `boardSnapshot` 供后续本机 Ollama 3B/4B 复用；同时将超标豁免中的 `tacticalEngine.js`（35.9 KB）按职责拆回 `≤ 20 KB` 红线内并增强剧毒/复生/地标战术逻辑。
+- **实现边界**：
+  1. `powerParser.js` / `tagApplier.js` / `parserViews.js` 补齐 `DURABILITY`、`OVERLOAD_OWED`、对手可用/最大水晶、`opponentHeroPower`、`friendlyWeapon` / `opponentWeapon`、`friendlyLocations` / `opponentLocations`、以及 `LIFESTEAL` / `POISONOUS` / `REBORN` / `ELUSIVE` / `SILENCED` / `LOCATION_ACTION_COOLDOWN`；
+  2. 新增 `src/core/boardSnapshot.js` 输出精简 `boardSnapshot`，通过 `trackerEngine.buildSnapshot({ boardState })` 挂载；
+  3. 拆出 `src/core/lethalSolver.js`（剧毒过嘲讽与复生嘲讽求解）与 `src/core/playAdvisor.js`（剧毒/吸血/复生交换权重 + 地标占格扣除 `7 - minions - locations` + 就绪地标提醒不污染 `plan.plays`）；`tacticalEngine.js` 保留原导出契约并新增 `boardContext` 与 `buildBoardSnapshot` 转发，摘除 `LEGACY_OVERSIZE` 豁免；
+  4. UI 复用 `#tacticalBar` / `#tacticalStepsBox`，在展开步骤顶部显示 `.tactical-context` 摘要行，不新增独立窗口；回归用例 `17-board-snapshot.js`。
+
+### D30 本地实时出牌建议 Phase 2：本机 Ollama（`qwen2.5:3b`）教练（2026-12-10）
+
+- **定位**：「本地规则算死账 + 本地模型当教练」——只要 `lethalSolver` 判定当前回合可斩杀，`shouldSkipAiCoach()` 一票否决直接跳过，**绝不调用 Ollama**，防止小模型漏斩或算错数。
+- **架构拆分**（单文件 `≤ 20KB` / `src/core/` 零 Electron）：
+  1. `src/core/aiCoach.js`：盘面指纹 `buildBoardSignature`、选择题型 Prompt 拼装 `buildCoachPrompt`（结合 `boardSnapshot` + `playAdvisor.alternatives` A/B 方案，硬控 `≤ 1200` 字符）、容错 JSON 解析与展示总字数 `≤ 60` 截断；
+  2. `src/main/ollamaClient.js`：调用本机 `http://127.0.0.1:11434/api/generate`（`format` JSON Schema + `keep_alive: "10m"` + `num_ctx: 1024`），`AbortController` 6000ms 超时与新请求取消旧请求，超时/离线均静默回退；
+  3. `src/main/coachController.js`：我方回合 600ms 防抖自动触发 + 手动按钮/`Alt+A` 触发 + 同盘面签名缓存；
+  4. UI 复用 `#tacticalStepsBox` 内新增 `#aiCoachBox` 与设置抽屉 Ollama 配置项，零新增窗口；离线 mock 单测 `18-ai-coach.js`。
+  5. **方案 1 增强（大局观 + 防复读）**：新增 `src/core/coachContext.js`，注入攻守角色定位（`inferTacticalRole`）与对手下回合费用段关键牌/AOE 预警（`buildOppWarning` 优先复用 `opponentPredictor.keyCards`、缺失回退职业曲线表）；`sanitizeCoachOrder()` 按实际手牌张数与可攻击随从数折叠小模型单张复读，并保留真 2 张手牌与「场上进攻 + 手牌打出」的合法同牌名步骤。
+
+### D31 Phase 2 方案 2：「发现 / 抉择」实时 AI 推荐（2026-12-10）
+
+- **选牌事件分轨**：`choiceParser.js` 保持原有 `discoverCards`（仅 3 张用于贴牌条）零回归，同时为 2~4 张 `ChoiceType=GENERAL`（发现/抉择/探底，严格排除 `MULLIGAN`）发射 `choice:start` / `choice:end`，并在 `TURN` 切换时强制清理。
+- **模块与竞态优先级**：新增纯 Node `src/core/discoverCoach.js`（剥离 HTML 标签 `≤ 30` 字效果、复用 `coachContext` 大局观、Prompt `≤ 900` 字、整数 `pick` 范围校验、`num_predict: 64`）；`CoachController.onDiscoverStart()` 触发瞬间立即 `abort()` 在途普通出牌请求，选完后立即恢复原普通建议或斩杀展示；`#trackerCoachCard` 用亮青色 `#38bdf8` 区分发现态，离线测试见 `19-discover-coach.js`。

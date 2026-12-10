@@ -22,6 +22,7 @@ const { PowerLogWatcher } = require("../core/logWatcher");
 const { PowerLogParser } = require("../core/powerParser");
 const { DataClient } = require("../core/dataClient");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
+const { loadCardTextIndex } = require("../core/cardTextIndex");
 const {
   DecksLogParser,
   matchDeckByCode,
@@ -366,6 +367,7 @@ function flushTrackerPush() {
         deckName,
         oppArchetype,
         oppKeyCards,
+        cardTextIndex: state.cardTextIndex || null,
       });
     } catch {
       // AI coach must never block 100ms push
@@ -1914,8 +1916,7 @@ async function runSmokeTest() {
       reason: "优先启动任务进度并打满费用",
       latencyMs: 410,
       model: "qwen2.5:3b",
-    };
-    state.windowManager.send("overlay:ai-coach", readyCoachMock);
+    };    state.windowManager.send("overlay:ai-coach", readyCoachMock);
     state.windowManager.sendTrackerSide("player", "overlay:ai-coach", readyCoachMock);
     await new Promise((r) => setTimeout(r, 100));
     const pCoachReadyDom = await pWin.webContents.executeJavaScript(`(() => {
@@ -1938,6 +1939,19 @@ async function runSmokeTest() {
       !pCoachReadyDom.text.includes("英雄技能")
     ) {
       throw new Error(`Player tracker AI Coach ready DOM mismatch: ${JSON.stringify(pCoachReadyDom)}`);
+    }
+
+    // 方案 C（模型自主提的方案）标题必须与 A/B 区分开
+    const autoCoachMock = { ...readyCoachMock, pick: "C", order: "寒冰箭 → 英雄技能" };
+    state.windowManager.send("overlay:ai-coach", autoCoachMock);
+    state.windowManager.sendTrackerSide("player", "overlay:ai-coach", autoCoachMock);
+    await new Promise((r) => setTimeout(r, 100));
+    const pCoachAutoDom = await pWin.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('trackerCoachCard');
+      return { text: card ? card.textContent.trim() : '' };
+    })()`);
+    if (!pCoachAutoDom.text.includes("AI 教练 · 自主方案")) {
+      throw new Error(`AI Coach 方案C 标题应为「自主方案」: ${JSON.stringify(pCoachAutoDom)}`);
     }
 
     // Smoke check Discover -> Normal card switch on right-side player tracker
@@ -2269,18 +2283,22 @@ app.whenReady().then(async () => {
       }
     },
   });
+  // 兄弟仓库本地 payload 目录：显式配置优先，否则按默认布局探测；smoke 不碰真实仓库。
+  const localDirs = CLI.smokeTest
+    ? []
+    : state.configStore.get("localDataDir")
+      ? [state.configStore.get("localDataDir")]
+      : defaultLocalDataDirs();
   state.dataClient = new DataClient({
     origin: SITE_ORIGIN,
     cacheDir: path.join(userDataDir, "data-cache"),
     // Read-only consumption of the sibling scraper repo. An explicit
     // `localDataDir` config wins; otherwise probe the default sibling layout.
     // Smoke stays hermetic: no probing of the real repo during tests.
-    localSourceDirs: CLI.smokeTest
-      ? []
-      : state.configStore.get("localDataDir")
-        ? [state.configStore.get("localDataDir")]
-        : defaultLocalDataDirs(),
+    localSourceDirs: localDirs,
   });
+  // 卡牌效果文本只用于 AI 教练 Prompt，缺文件就是空 Map（教练退化成只看身材），绝不阻塞启动。
+  state.cardTextIndex = localDirs.length ? loadCardTextIndex({ dirs: localDirs }).map : new Map();
 
   state.windowManager = new WindowManager({
     configStore: state.configStore,

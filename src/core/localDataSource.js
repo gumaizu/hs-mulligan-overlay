@@ -21,19 +21,23 @@ const PAYLOAD_FILENAME = "mulligan_data.js";
 const VAR_MARKER = "window.FIRESTONE_MULLIGAN_DATA";
 
 /**
- * Parse `window.FIRESTONE_MULLIGAN_DATA = {...};` without eval/new Function.
+ * Parse `window.<X> = {...};` without eval/new Function.
  * Brace matching is depth-aware and string-aware so JSON content containing
  * braces (card text, deck names) cannot terminate the scan early.
+ *
+ * Shared by every `window.*` payload (mulligan data / card texts) so the scan
+ * rules only exist once.
  */
-function parseMulliganDataJs(jsText) {
+function parseWindowAssignment(jsText, marker) {
   const text = String(jsText || "");
-  const markerIdx = text.indexOf(VAR_MARKER);
+  const label = String(marker || "").replace(/^window\./, "");
+  const markerIdx = text.indexOf(marker);
   if (markerIdx === -1) {
-    throw new Error("Invalid mulligan_data.js: missing FIRESTONE_MULLIGAN_DATA assignment");
+    throw new Error(`missing ${label} assignment`);
   }
   const startBrace = text.indexOf("{", markerIdx);
   if (startBrace === -1) {
-    throw new Error("Invalid mulligan_data.js: missing opening brace");
+    throw new Error("missing opening brace");
   }
 
   let depth = 0;
@@ -64,11 +68,23 @@ function parseMulliganDataJs(jsText) {
   }
 
   if (endBrace === -1) {
-    throw new Error("Invalid mulligan_data.js: unbalanced braces");
+    throw new Error("unbalanced braces");
   }
 
   return JSON.parse(text.slice(startBrace, endBrace + 1));
 }
+
+/**
+ * Parse `window.FIRESTONE_MULLIGAN_DATA = {...};` without eval/new Function.
+ */
+function parseMulliganDataJs(jsText) {
+  try {
+    return parseWindowAssignment(jsText, VAR_MARKER);
+  } catch (err) {
+    throw new Error(`Invalid mulligan_data.js: ${err && err.message ? err.message : "parse failed"}`);
+  }
+}
+
 
 /** Default probe list, in priority order. `__dirname` is `<repo>/src/core`. */
 function defaultCandidateDirs() {
@@ -183,6 +199,7 @@ function compareTimestamps(a, b) {
 }
 
 module.exports = {
+  parseWindowAssignment,
   parseMulliganDataJs,
   defaultCandidateDirs,
   resolveLocalPayload,

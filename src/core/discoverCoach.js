@@ -9,6 +9,8 @@ const {
   buildCoachToneLines,
   clipText,
   isPlaceholderReason,
+  trimEllipsis,
+  stripCardText,
 } = require("./coachContext");
 
 const MAX_DISCOVER_PROMPT_CHARS = 900;
@@ -27,27 +29,6 @@ const TYPE_LABEL_MAP = {
   HERO: "英雄",
   LOCATION: "地标",
 };
-
-function trimEllipsis(str, maxLen) {
-  const s = String(str || "").replace(/\s+/g, " ").trim();
-  if (s.length <= maxLen) return s;
-  if (maxLen <= 1) return s.slice(0, maxLen);
-  return `${s.slice(0, maxLen - 1)}…`;
-}
-
-/**
- * Strip HTML tags and Hearthstone formatting markers cleanly.
- */
-function stripCardText(rawText, maxLen = MAX_EFFECT_CHARS) {
-  const cleaned = String(rawText || "")
-    .replace(/<[^>]+>/g, "")
-    .replace(/\[x\]/gi, "")
-    .replace(/[$#]/g, "")
-    .replace(/\\n/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return trimEllipsis(cleaned, maxLen);
-}
 
 function buildDiscoverSchema(count = 3) {
   const n = Math.max(2, Math.min(4, Number(count) || 3));

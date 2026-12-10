@@ -179,6 +179,34 @@ const ACTION_KEYWORD_RE =
 const DIGIT_CHAIN_RE =
   /(?:\d+\s*[-–—~]\s*\d+|\d+\s*[-–—~_/\\]\s*\d+\s*[-–—~_/\\]\s*\d+)/;
 
+/**
+ * 单行截断（会把换行压成空格）。Prompt 分段场景请用 clipText。
+ * 从 discoverCoach 下沉到此处：手牌效果与发现候选共用同一份清洗规则。
+ */
+function trimEllipsis(str, maxLen) {
+  const s = String(str || "").replace(/\s+/g, " ").trim();
+  if (s.length <= maxLen) return s;
+  if (maxLen <= 1) return s.slice(0, maxLen);
+  return `${s.slice(0, maxLen - 1)}…`;
+}
+
+// 手牌效果的单张上限：20~24 字，一行放得下又足够让模型认出机制。
+const MAX_HAND_EFFECT_CHARS = 22;
+
+/**
+ * 剥掉炉石卡牌的 HTML 标签与格式标记（<b>、[x]、$、#、转义换行）。
+ */
+function stripCardText(rawText, maxLen = MAX_HAND_EFFECT_CHARS) {
+  const cleaned = String(rawText || "")
+    .replace(/<[^>]+>/g, "")
+    .replace(/\[x\]/gi, "")
+    .replace(/[$#]/g, "")
+    .replace(/\\n/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return trimEllipsis(cleaned, maxLen);
+}
+
 function trimNatural(str, maxLen) {
   const s = String(str || "").replace(/\s+/g, " ").trim();
   if (s.length <= maxLen) return s;
@@ -362,13 +390,17 @@ function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = nul
 module.exports = {
   CLASS_AOE_BREAKPOINTS,
   MAX_ORDER_CHARS,
+  MAX_HAND_EFFECT_CHARS,
   COACH_PERSONA,
   BANNED_TONE_PHRASES,
   buildCoachToneLines,
   clipText,
+  trimEllipsis,
+  stripCardText,
   compactOrderStep,
   compactOrderText,
   fitOrderText,
+  fallbackOrderFromAlternatives,
   isPlaceholderReason,
   inferDeckStyle,
   inferTacticalRole,

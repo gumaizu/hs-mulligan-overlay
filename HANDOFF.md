@@ -9,9 +9,19 @@
 - **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`；**`tacticalEngine`（Phase 1）拆出 `boardSnapshot.js` / `lethalSolver.js` / `playAdvisor.js`（已摘除体积豁免）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`（18 的用例较多，`18b-ai-coach-hand.js` 由 18 调用，守住单文件 20KB）。
-- 历史细节查 `docs/decisions-tracker.md`（D29–D34 全文 + D17–D28 速查）、`decisions-tracker-archive.md`（D1–D16 全文）、`decisions-tracker-archive-2.md`（D24–D28 全文）、`git log`；本文只留还在影响代码的东西。
+- 历史细节查 `docs/decisions-tracker*.md`（D29–D37 全文、D1–D28 归档）与 `git log`；本文只留还在影响代码的东西。
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
+
+**AI 教练读懂手牌效果 + 自主方案 C（2026-12-11，D37）**
+
+- **效果注入**：新增 `src/core/cardTextIndex.js` 读兄弟仓库 `deploy/output/card_texts.js`（627 张），键按 `normalizeCardId` 归一（`CORE_CS2_024`→`CS2_024`），值经 `stripCardText` 剥标签/`$` 后压到 22 字。**只读、零网络**；缺文件/坏文件一律降级成空 Map（教练退回只看身材），smoke 走空 Map 保持 hermetic。
+- **只给打得起的牌补效果**：`aiCoach.handManaBudget()` = `mana.avail + (手牌有幸运币 ? 1 : 0)`，`formatHandCard()` 只对 `cost <= budget` 的牌追加 `：效果`。这个预算同时喂「补不补效果」和「方案 C 超没超费」，规则只写一处。
+- **Prompt 上限**：常规 `MAX_PROMPT_CHARS` 1200 → **1350**，极端 `MAX_PROMPT_CHARS_EXTREME` = **1600**；超 1350 先走压缩路径（**砍效果文本**、保住场面与【备选】），仍超才 `clipText` 到 1600。新增「按牌面效果配合：先过牌/发现再花剩余法力、冻结高攻怪保命、战吼与法术联动，别只看身材拍怪」。
+- **方案 C**：Schema `pick` 枚举 `["A","B","C"]`（`custom` 仍兼容旧输出 → UI「微调」）。`planCostWithinBudget()` 按「order 点名的手牌各算一张」计费（编重复牌不重复计），英雄技能就绪也算它的费用；超费 → **静默回退方案 A 并清空理由**（否则「A 的步骤配 C 的说法」）。UI 标题 `AI 教练 · 自主方案 (x.xs)`。
+- **`num_ctx` 1024 → 2048**：Prompt 常规已过 600 字，1024 会把【备选】截掉；`ollama ps` 仍 5.0GB，热延迟未变差。**超时 10s → 12s**：冷加载实测 9.3s，10s 只剩 0.7s 余量，开炉石必然误杀。
+- **实测（7B）**：热延迟 0.8~1.5s（median ≈1.1s）；**9 次采样 0 次 pick C** —— 本地 A/B 已给出具体步骤，模型倾向在框架内微调。C 的价值是「模型真给出不同打法时不被判废」，不指望它天天给。
+- **测试**：`18b` 四条（效果注入且打不起的牌不补 / 索引归一与降级 / C 合法+超费回退+幸运币容差 / `num_ctx=2048`）；smoke 断言 `pick:"C"` 标题含「自主方案」；`18` 只改超时那一个断言。
 
 **英雄技能降权 + 出牌步骤竖排（2026-12-11，D36）**
 
@@ -32,7 +42,6 @@
 - **人设**：`coachContext.COACH_PERSONA`（坐在旁边看牌的炉石老哥、说大白话、用炉石黑话）+ `BANNED_TONE_PHRASES`（有效解决/减少敌方威胁/同时留有后续/合理利用/提升胜率）写进两个 Prompt，**共用一处常量**；各带 2 句范例（出牌：先把嘲讽过掉再铺 / 别解了直接抢脸；发现：拿火球留着偷鸡 / 拿寒冰箭保命）。
 - **温度**：`ollamaClient` 0.15 → **0.35**（JSON Schema 锁结构，抬温只改措辞）。
 - **顺带修**：`order` 超长先 `compactOrderStep`（剥「打出」/身材 `4/3`/费用括号、英雄技能归一）再 `fitOrderText` 按 `→` 边界收；模型把模板占位符当 `reason` 返回时 `isPlaceholderReason()` 判空；发现 Prompt 改 `clipText` 保留换行（原来被压成一行）。
-- **实测**（本机 3B，同一盘面）：旧「B方案利用4费火球术直接对嘲讽怪造成大量伤…」→ 新「先把嘲讽解了再打脸，留火球防对面AOE」。
 
 **AI 教练回合内「新牌入脑」重算（2026-12-11，D33）**
 
@@ -40,29 +49,20 @@
 - **控制器**：换回合第一帧只建基线（该帧归 600ms 回合初触发）；之后新牌入脑 **500ms 合并防抖** → `_execute({ silent: true })`：不推 `loading`，保留上一条建议直到新结果回来，出结果照常触发 420ms flash。`!this._debounceTimer` 保证回合初窗口内的抽牌不重复排队。
 - **门槛与开关**：`mana.avail > 0` 或新牌是**已知 0 费**牌才重算；`aiCoachEnabled && aiCoachAutoTrigger` 任一关闭即不生效；盘面指纹照旧去重（同手牌组合命中缓存不重发）。
 - **优先级**：斩杀 `shouldSkipAiCoach` 先短路（红卡、不调 Ollama）；发现弹窗期间 `onDiscoverStart` 清掉待发重算并冻结基线，选完 `onDiscoverEnd` 后新牌进手自然触发一次。
-- **测试**：`18b-ai-coach-hand.js`（由 18 调用）覆盖普通打牌不触发 / 连抽合并 1 次 / 0 费门槛两向 / 斩杀短路 / 关开关 / 发现衔接。
 
-**AI 教练输出防胡说（2026-12-11，D32）**
+**更早的 AI 教练批次（D29–D32，全文见 `docs/decisions-tracker.md`）**
 
-- `sanitizeCoachOrder()` 三道判废：连续数字链（`1-3-2-4`）、去掉数字/标点/空格后中文 `< 2` 字、既不含手牌/场上/地标名也不含动作词（英雄技能/解/打脸/地标/空过…）→ **一律换成对应 `pick` 的本地 `alternatives` 中文步骤**，模型原文不展示。
-- 兜底步骤自带 `MAX_ORDER_CHARS(22)` 上限（拼 3 步 → 剥「打出/费用」压缩 → 仍超则退回 `summary`），不会被下游再切成半截 `…`；该常量只在 `coachContext` 定义一处，`aiCoach` 引用。
-- Prompt 明令 `order` 写牌名 + `→`、禁数字序号；`reason` 收 22 字，超长由 `trimNatural()` 从尾部找 `。！？；，` 收口，找不到标点才留 `…`。
-- 回归：`18-ai-coach.js` 覆盖纯数字、中文含糊、动作词不误杀、兜底长度上限。
+- **链路**：`lethalSolver` 判斩杀 → `shouldSkipAiCoach()` 一票否决绝不调 Ollama → 非斩杀我方回合把 `playAdvisor.alternatives` 做成 A/B 选择题；发现/抉择另走 `discoverCoach`（`GENERAL` 2~4 选 1），触发瞬间 `abort()` 在途普通请求。
+- **模块**：`aiCoach`（守门/指纹/Prompt/解析）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ `discoverCoach`；`ollamaClient`（`format` JSON Schema + `keep_alive:"10m"`）+ `coachController`（600/500/120ms 三档防抖）。
+- **防胡说**：`sanitizeCoachOrder()` 三道判废（数字链 `1-3-2-4` / 去数字标点后中文 <2 字 / 既无牌名也无动作词）→ 一律回退对应 `pick` 的本地 `alternatives` 中文步骤，模型原文不展示；兜底自带 `MAX_ORDER_CHARS` 上限，不会被二次切成半截 `…`；`reason` 22 字由 `trimNatural()` 在标点收口。
+- **UI**：`#trackerCoachCard` 在右侧己方记牌窗顶部（斩杀红卡置顶 / 发现亮青 `#38bdf8` / 普通琥珀 + 420ms flash / offline 灰标）；`#tacticalStepsBox` 顶部一行 `.tactical-context`。
 
-**本地实时出牌建议 Phase 1–2（2026-12-10，D29–D31）**
+**已收口批次（D17–D28 + 体积债，全文见 `decisions-tracker-archive-2.md`）**
 
-- **链路**：`lethalSolver` 判可斩杀 → `shouldSkipAiCoach()` 一票否决、绝不调 Ollama；非斩杀我方回合把 `playAdvisor.alternatives` 做成 A/B 选择题给 `qwen2.5:3b`；发现/抉择另走 `discoverCoach`（`ChoiceType=GENERAL`、2~4 选 1），触发瞬间 `abort()` 在途普通请求。
-- **模块**：`src/core/aiCoach.js`（守门/指纹/Prompt/解析）+ `coachContext.js`（人设、攻守定位、下回合 AOE 预警、防复读）+ `discoverCoach.js`；`src/main/ollamaClient.js`（6000ms `AbortController` + `format` JSON Schema + `keep_alive:"10m"`）+ `coachController.js`（600ms 回合初 / 500ms 新牌 / 120ms 发现三档防抖）。
-- **盘面**：`boardSnapshot.js` 产出 `<3KB` 快照（武器/地标/英雄技能/剧毒复生等），经 `trackerEngine.buildSnapshot` 挂 `snapshot.boardSnapshot`；`tacticalEngine` 拆出 `lethalSolver` / `playAdvisor` / `boardSnapshot` 后已摘除体积豁免。
-- **UI**：`#trackerCoachCard` 在右侧己方记牌窗顶部（斩杀红卡置顶 / 发现亮青 `#38bdf8` / 普通琥珀 + 420ms flash / offline 灰标）；`#tacticalStepsBox` 顶部一行 `.tactical-context`。取舍细节见 D29–D31。
-
-**已收口批次（D24–D28 + 体积债，细节见 `decisions-tracker-archive-2.md`）**
-
-- **贴牌条**（D24–D25）：第四个窗口 `slotStrip`（`AGENTS.md:10` 一次性特批），`focusable:false` + 鼠标穿透常开；槽位比例按 1920×1080 截图量出（常量在 `choiceSlots.js`，**勿凭感觉改**）；窗口矩形 = 首尾卡外沿，底边 = 卡顶上方 `CARD_GAP(6)+FRAME_OVERHANG(20)` DIP，上限 80，**主进程定高度、渲染层 `bottom:0` 对齐**；拿不到炉石窗口矩形 → 主屏 bounds + `config.slotStripOffset{dx,dy}`；起手不自动展开主面板；发现要 `GENERAL` + `CountMin=1 CountMax=1` + 正好 3 个带 `cardId`。
-- **可读性 / 去重 / 发现胜率**（D26–D28）：字号 17/13px + 胶囊底框；`MAX_STRIP_HEIGHT` 保持 80（真正瓶颈是「横幅下沿到卡顶」，1080p 71 DIP / 125% 51 / 150% 38），`COMPACT_STRIP_HEIGHT=48` 以下下发 `compact`（CSS 回 11/10px、去底框，150% 不降级会被裁）；条显示起手时隐藏并清空 `#mulliganGrid`（判据是「条真的在显示」，不是配置开关）；发现胜率只查本卡组，`≥100` 出胜率、`≥300` 出增益、`30~99` 小样本档 `发现 XX%·N`、`<30` 灰字 `无统计`（跨职业「6 张全空」是 top-80 截断，别再当 bug 查）。
-- **回溯（Rewind）**（D28 第五轮）：`RESET_GAME` 复用实体 ID，靠 `FULL_ENTITY - Updating` 覆写，并让 `tracked.cardId` 优先于行内 `cardId`，否则旧牌名/旧 ID 会灌进选牌。
-- **体积债**（纯结构）：`powerParser` 41.5→16.1KB、`trackerEngine` 19.8→11.8KB，`installMethods()` 用 `defineProperty` 装回原型、函数体逐字保留；`cardRowBuilder` 的 `playedCards`（已出）与 `revealedCards`（已露面）是两个口径，**别合并**。
-- **奥秘**（D17–D23）：候选 = 原型构筑 > 职业池，触发过剔除，费用对不上放宽不清空；`applySecretCandidates` 必须在 `predictOpponent` 之后。
+- **贴牌条**（D24–D25）：第四个窗口 `slotStrip`（`AGENTS.md:10` 一次性特批），`focusable:false` + 鼠标穿透常开；槽位比例按 1920×1080 截图量出（`choiceSlots.js` 里的常量**勿凭感觉改**）；窗口矩形 = 首尾卡外沿，底边 = 卡顶上方 `CARD_GAP(6)+FRAME_OVERHANG(20)` DIP、上限 80，**主进程定高度、渲染层 `bottom:0` 对齐**；拿不到炉石窗口矩形 → 主屏 bounds + `config.slotStripOffset{dx,dy}`；发现要 `GENERAL` + `CountMin=1 CountMax=1` + 正好 3 个带 `cardId`。
+- **可读性 / 发现胜率**（D26–D28）：字号 17/13px + 胶囊底框；`MAX_STRIP_HEIGHT` 保持 80（瓶颈是「横幅下沿到卡顶」，1080p 71 DIP / 125% 51 / 150% 38），`< COMPACT_STRIP_HEIGHT(48)` 下发 `compact`；条显示起手时隐藏并清空 `#mulliganGrid`（判据是「条真的在显示」）；发现胜率只查本卡组，`≥100` 出胜率、`≥300` 出增益、`30~99` 小样本、`<30` 灰字 `无统计`（跨职业「6 张全空」是 top-80 截断，别再当 bug 查）。
+- **回溯**：`RESET_GAME` 复用实体 ID，靠 `FULL_ENTITY - Updating` 覆写，`tracked.cardId` 优先于行内 `cardId`，否则旧牌名/旧 ID 会灌进选牌。
+- **口径**：`cardRowBuilder` 的 `playedCards`（已出）与 `revealedCards`（已露面）**别合并**；奥秘候选 = 原型构筑 > 职业池，触发过剔除，费用对不上放宽不清空，`applySecretCandidates` 必须在 `predictOpponent` 之后。
 
 **其余仍在生效的旧规矩**：`logLocator` 按盘符枚举 `{C..G}:\Battle.net\Hearthstone\Logs`（注册表是单点）；记牌器 `consumed` 与 `knownHand` 必须拆开（否则明牌被当已出、`remaining` 归零后整行消失），行数上限 活跃 ≤6 + 已出 ≤2 + `+N`，`oppDiscardCount` 只在 `cardId` 为空时计数；关键牌概率取整写进行内（`title` 在穿透窗口里弹不出来）；原型锁定 `confidence !== low` 时建立、换原型需 `hits ≥ 3` 且高出 2、`phase !== IN_GAME` 清空。
 

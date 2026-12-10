@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D28 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。本文保留 D29–D34。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D31 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。本文保留 D32–D37。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -16,29 +16,9 @@
 
 贴牌条窗口与槽位（D24）、发现选牌判据（D25）、面板去重（D26）、字号放大与 `compact` 降级（D27）、发现牌胜率与样本门槛（D28）——全文见 [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
-### D29 本地实时出牌建议 Phase 1：完整战局快照 + `tacticalEngine` 拆分（2026-12-10）
+### D29–D31 已归档
 
-- **目标**：补全 `Power.log` 盘面与资源字段，产出 `< 3KB` 精简 `boardSnapshot` 供后续本机 Ollama 3B/4B 复用；同时将超标豁免中的 `tacticalEngine.js`（35.9 KB）按职责拆回 `≤ 20 KB` 红线内并增强剧毒/复生/地标战术逻辑。
-- **实现边界**：
-  1. `powerParser.js` / `tagApplier.js` / `parserViews.js` 补齐 `DURABILITY`、`OVERLOAD_OWED`、对手可用/最大水晶、`opponentHeroPower`、`friendlyWeapon` / `opponentWeapon`、`friendlyLocations` / `opponentLocations`、以及 `LIFESTEAL` / `POISONOUS` / `REBORN` / `ELUSIVE` / `SILENCED` / `LOCATION_ACTION_COOLDOWN`；
-  2. 新增 `src/core/boardSnapshot.js` 输出精简 `boardSnapshot`，通过 `trackerEngine.buildSnapshot({ boardState })` 挂载；
-  3. 拆出 `src/core/lethalSolver.js`（剧毒过嘲讽与复生嘲讽求解）与 `src/core/playAdvisor.js`（剧毒/吸血/复生交换权重 + 地标占格扣除 `7 - minions - locations` + 就绪地标提醒不污染 `plan.plays`）；`tacticalEngine.js` 保留原导出契约并新增 `boardContext` 与 `buildBoardSnapshot` 转发，摘除 `LEGACY_OVERSIZE` 豁免；
-  4. UI 复用 `#tacticalBar` / `#tacticalStepsBox`，在展开步骤顶部显示 `.tactical-context` 摘要行，不新增独立窗口；回归用例 `17-board-snapshot.js`。
-
-### D30 本地实时出牌建议 Phase 2：本机 Ollama（`qwen2.5:3b`）教练（2026-12-10）
-
-- **定位**：「本地规则算死账 + 本地模型当教练」——只要 `lethalSolver` 判定当前回合可斩杀，`shouldSkipAiCoach()` 一票否决直接跳过，**绝不调用 Ollama**，防止小模型漏斩或算错数。
-- **架构拆分**（单文件 `≤ 20KB` / `src/core/` 零 Electron）：
-  1. `src/core/aiCoach.js`：盘面指纹 `buildBoardSignature`、选择题型 Prompt 拼装 `buildCoachPrompt`（结合 `boardSnapshot` + `playAdvisor.alternatives` A/B 方案，硬控 `≤ 1200` 字符）、容错 JSON 解析与展示总字数 `≤ 60` 截断；
-  2. `src/main/ollamaClient.js`：调用本机 `http://127.0.0.1:11434/api/generate`（`format` JSON Schema + `keep_alive: "10m"` + `num_ctx: 1024`），`AbortController` 6000ms 超时与新请求取消旧请求，超时/离线均静默回退；
-  3. `src/main/coachController.js`：我方回合 600ms 防抖自动触发 + 手动按钮/`Alt+A` 触发 + 同盘面签名缓存；
-  4. UI 复用 `#tacticalStepsBox` 内新增 `#aiCoachBox` 与设置抽屉 Ollama 配置项，零新增窗口；离线 mock 单测 `18-ai-coach.js`。
-  5. **方案 1 增强（大局观 + 防复读）**：新增 `src/core/coachContext.js`，注入攻守角色定位（`inferTacticalRole`）与对手下回合费用段关键牌/AOE 预警（`buildOppWarning` 优先复用 `opponentPredictor.keyCards`、缺失回退职业曲线表）；`sanitizeCoachOrder()` 按实际手牌张数与可攻击随从数折叠小模型单张复读，并保留真 2 张手牌与「场上进攻 + 手牌打出」的合法同牌名步骤。
-
-### D31 Phase 2 方案 2：「发现 / 抉择」实时 AI 推荐（2026-12-10）
-
-- **选牌事件分轨**：`choiceParser.js` 保持原有 `discoverCards`（仅 3 张用于贴牌条）零回归，同时为 2~4 张 `ChoiceType=GENERAL`（发现/抉择/探底，严格排除 `MULLIGAN`）发射 `choice:start` / `choice:end`，并在 `TURN` 切换时强制清理。
-- **模块与竞态优先级**：新增纯 Node `src/core/discoverCoach.js`（剥离 HTML 标签 `≤ 30` 字效果、复用 `coachContext` 大局观、Prompt `≤ 900` 字、整数 `pick` 范围校验、`num_predict: 64`）；`CoachController.onDiscoverStart()` 触发瞬间立即 `abort()` 在途普通出牌请求，选完后立即恢复原普通建议或斩杀展示；`#trackerCoachCard` 用亮青色 `#38bdf8` 区分发现态，离线测试见 `19-discover-coach.js`。
+出牌建议 Phase 1 战局快照与 `tacticalEngine` 拆分（D29）、本机 Ollama 教练与 A/B 选择题（D30）、发现/抉择实时推荐（D31）——全文见 [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。结论仍在生效，操作红线见 `HANDOFF.md` §1。
 
 ### D32 AI 教练输出防胡说：数字天书一律判废、理由在标点处收尾（2026-12-11）
 
@@ -107,3 +87,16 @@
   - 改 JSON 协议让模型直接输出数组——多一层结构模型更容易吐坏，且 `sanitizeCoachOrder` 的整条清洗链要重写；
   - 卡片整体加高——顶栏是贴边悬浮的，变高会盖住手牌；
   - 按字数硬切 `order`——会切出「寒冰…」这种半截牌名，必须按 `→` 边界丢整步。
+
+### D37 AI 教练读牌面效果 + 自主方案 C（2026-12-11）
+
+- **问题**：教练只看到「2费寒冰箭」这种牌名与费用，本质是在本地算好的 A/B 里做选择题。手牌里有冻结、过牌、战吼配合时它读不出来，只会按身材拍怪；本地 A/B 都算错时也没有第三条路。
+- **效果文本来源**：兄弟仓库 `deploy/output/card_texts.js`（`window.CARD_TEXTS = {cardId: [名, 费, 文本]}`，627 张）。**不新开网络请求**——与 `mulligan_data.js` 同目录、同一套只读消费方式，符合「纯本地、零额外网络请求」。键按 `normalizeCardId` 归一，值用 `stripCardText` 剥标签/`$` 后压到 22 字。**只覆盖爬虫抓到的卡**；缺文件/坏文件一律空 Map，教练退回只看身材——可选数据文件不能拖垮启动或一局游戏。smoke 用空 Map 保持 hermetic。
+- **只给打得起的牌补效果**：`handManaBudget()` = `mana.avail + (手牌有幸运币 ? 1 : 0)`。打不起的牌补效果只会诱导模型规划打不出的线。同一个预算函数既决定「补不补效果」又决定「方案 C 超没超费」，规则只写一处。
+- **Prompt 上限 1350 / 极端 1600**：常规带效果约 650~700 字。超 1350 先压缩：**先砍效果文本**、保住场面与【备选】——效果是锦上添花，备选是判废兜底的地基。仍超才 `clipText` 到 1600。
+- **方案 C**：Schema 枚举 `["A","B","C"]`。合法性仍走 `sanitizeCoachOrder()`（牌名真实性 + 防复读），再加一道轻量费用闸 `planCostWithinBudget()`：order 点名的手牌按「同名第 N 张」计费（编重复牌不重复计），英雄技能就绪也算它的费用，超预算 → **静默回退方案 A**。`custom` 仍被接受（旧输出兼容 → UI「微调」）。回退时**清空理由**：C 的 `reason` 描述 C 的思路，配 A 的步骤比不给理由更误导。
+- **`num_ctx` 1024 → 2048**：Prompt 常规已过 600 字，1024 会把尾部【备选】截掉，那正是判废兜底。`ollama ps` 仍 5.0GB，热延迟未变差。
+- **超时 10s → 12s**：`ollama stop` 后实测冷加载 **9295ms**（`num_ctx 2048`），10s 只剩 0.7s 余量，开炉石同时跑必然误杀第一条建议。
+- **实测（7B）**：热延迟 785 / 892 / 1036 / 1078 / 1086 / 1143 / 1277 / 1518 ms，与 D35 的 1.05s 同档，`num_ctx` 翻倍没有代价。**9 次采样 0 次 pick C**——本地 A/B 已给出具体步骤，模型倾向在框架内微调。C 的价值是「模型真给出不同打法时不被判废」，不是指望它天天给；把本地步骤删掉能逼出 C，但那等于拆掉判废兜底。
+- **被否**：新开卡牌文本接口（违反零额外网络请求）；给所有手牌补效果（诱导打不出的线且 Prompt 超长）；只靠 Prompt 让模型自己别超费（7B 数不清费用，必须硬校验）；C 超费直接判废整条建议（本地 A/B 明明可用，判废等于白等 1 秒）；用本地数值分比 C 与 A（两套算分口径对不齐，只会打起来）。
+- **已知残留**：627 张覆盖率意味着多数手牌仍无效果文本；模型偶尔给出与自身 order 不符的 reason（说「先过牌」但顺序里没有过牌）；`pick` 说 B 而 order 不是 B 的步骤这类松散仍在，属既有行为。

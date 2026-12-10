@@ -1,7 +1,17 @@
 "use strict";
 
 const { assert } = require("../helpers");
-const { detectNewHandCards, hasNewKnownHandCard } = require("../../../src/core/aiCoach");
+const {
+  detectNewHandCards,
+  hasNewKnownHandCard,
+  buildCoachPrompt,
+  parseCoachResponse,
+  planCostWithinBudget,
+  COACH_JSON_SCHEMA,
+  MAX_PROMPT_CHARS,
+  MAX_PROMPT_CHARS_EXTREME,
+} = require("../../../src/core/aiCoach");
+const { loadCardTextIndex, buildCardTextMap } = require("../../../src/core/cardTextIndex");
 const { evaluateBoard } = require("../../../src/core/tacticalEngine");
 const { OllamaClient } = require("../../../src/main/ollamaClient");
 const { CoachController } = require("../../../src/main/coachController");
@@ -222,6 +232,173 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
     assert(
       emptyHand.playSuggestion.steps.some((s) => s.includes("英雄技能")),
       `空手时技能应填补剩余法力，实际: ${JSON.stringify(emptyHand.playSuggestion.steps)}`
+    );
+  }
+
+  // 9) D37：可打手牌注入精简效果；打不起的牌不补效果；无索引时静默退化
+  {
+    const spellHand = [
+      { id: 701, cardId: "CS2_024", name: "寒冰箭", cost: 2 },
+      { id: 702, cardId: "CS2_029", name: "火球术", cost: 4 },
+      { id: 703, cardId: "GAME_005", name: "幸运币", cost: 0, isCoin: true },
+    ];
+    const textIndex = new Map([
+      ["CS2_024", "对一个角色造成3点伤害，并使其冻结。"],
+      ["CS2_029", "造成6点伤害。"],
+    ]);
+    const promptSnap = { ...snap, mana: { ...snap.mana, avail: 2 }, me: { ...snap.me, hand: spellHand } };
+    const withEffects = buildCoachPrompt({ boardSnapshot: promptSnap, tactical: tac, cardTextIndex: textIndex });
+
+    assert(
+      withEffects.includes("2费寒冰箭：对一个角色造成3点伤害"),
+      `可打手牌应带上精简效果，实际: ${withEffects.split("\n").find((l) => l.includes("【手牌】"))}`
+    );
+    // 2 费 + 手牌有幸运币 → 预算 3，4 费火球术打不起，不该补效果
+    assert(
+      !withEffects.includes("火球术："),
+      `打不起的牌不得补效果，实际: ${withEffects.split("\n").find((l) => l.includes("【手牌】"))}`
+    );
+    assert(
+      withEffects.includes("按牌面效果配合") && withEffects.includes("别只看身材拍怪"),
+      "Prompt 必须引导模型按效果与机制配合，而不是只按身材拍怪"
+    );
+    assert(
+      withEffects.length <= MAX_PROMPT_CHARS,
+      `带效果 Prompt 应 <= ${MAX_PROMPT_CHARS} 字，实际 ${withEffects.length}`
+    );
+    assert(MAX_PROMPT_CHARS_EXTREME > MAX_PROMPT_CHARS, "极端上限必须高于常规上限");
+
+    const withoutIndex = buildCoachPrompt({ boardSnapshot: promptSnap, tactical: tac });
+    assert(
+      !withoutIndex.includes("2费寒冰箭："),
+      "无卡牌文本索引时应静默退化成只报牌名，不得报错或留空冒号"
+    );
+
+    // 卡牌文本解析：归一 CORE_ 前缀 + 剥 HTML/`$` + 压到 22 字内
+    const parsedMap = buildCardTextMap({
+      CORE_CS2_024: ["寒冰箭", 2, "对一个角色造成$3点伤害，<b>并使其冻结</b>。"],
+      EMPTY_1: ["空文本", 1, ""],
+    });
+    assert(
+      parsedMap.get("CS2_024") === "对一个角色造成3点伤害，并使其冻结。",
+      `卡牌文本应剥标签与 $ 并归一 CORE_ 前缀，实际 ${parsedMap.get("CS2_024")}`
+    );
+    assert(!parsedMap.has("EMPTY_1"), "无效果文本的牌不应进索引");
+  }
+
+  // 10) D37：卡牌文本索引读本地文件，缺文件/坏文件都降级成空 Map（不抛）
+  {
+    const os = require("os");
+    const fs = require("fs");
+    const path = require("path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-mulligan-cardtext-"));
+    try {
+      fs.writeFileSync(
+        path.join(dir, "card_texts.js"),
+        'window.CARD_TEXTS = {"CORE_CS2_032":["烈焰风暴",7,"对所有敌方随从造成$5点伤害。"]};',
+        "utf8"
+      );
+      const loaded = loadCardTextIndex({ dirs: [dir] });
+      assert(loaded.size === 1, `应读到 1 张牌文本，实际 ${loaded.size}`);
+      assert(
+        loaded.map.get("CS2_032") === "对所有敌方随从造成5点伤害。",
+        `索引值应为剥标记后的效果，实际 ${loaded.map.get("CS2_032")}`
+      );
+
+      fs.writeFileSync(path.join(dir, "card_texts.js"), "window.CARD_TEXTS = {broken", "utf8");
+      assert(loadCardTextIndex({ dirs: [dir] }).size === 0, "损坏的 card_texts.js 必须降级成空 Map");
+
+      const missing = loadCardTextIndex({ dirs: [path.join(dir, "nope")] });
+      assert(missing.size === 0 && missing.filePath === null, "文件缺失时必须返回空 Map 且不抛");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  // 11) D37：方案 C 合法通过 / 超费静默回退方案 A / 幸运币 1 费容差
+  {
+    const pickIdx = new Map([
+      ["CS2_024", { name: "寒冰箭", cost: 2, type: "S", isDamage: true }],
+      ["TEST_M1", { name: "迅猛龙先锋", cost: 2, type: "M" }],
+    ]);
+    const costHand = [
+      { id: 801, cardId: "CS2_024", name: "寒冰箭", cost: 2 },
+      { id: 802, cardId: "TEST_M1", name: "迅猛龙先锋", cost: 2 },
+    ];
+    const costSnap = { ...snap, mana: { ...snap.mana, avail: 3 }, me: { ...snap.me, hand: costHand } };
+    const alts = [
+      { label: "A", summary: "只打寒冰箭", steps: ["寒冰箭 (2费)"] },
+      { label: "B", summary: "只下随从", steps: ["迅猛龙先锋 (2费)"] },
+    ];
+
+    assert(
+      Array.isArray(COACH_JSON_SCHEMA.properties.pick.enum) &&
+        COACH_JSON_SCHEMA.properties.pick.enum.includes("C"),
+      "JSON Schema 的 pick 必须允许 C"
+    );
+
+    const overCost = planCostWithinBudget("寒冰箭 → 迅猛龙先锋", { boardSnapshot: costSnap });
+    assert(
+      overCost.ok === false && overCost.spent === 4 && overCost.budget === 3,
+      `3 费打 4 费必须判超费，实际 ${JSON.stringify(overCost)}`
+    );
+
+    const legalC = parseCoachResponse(
+      '{"pick":"C","order":"寒冰箭 → 英雄技能","reason":"先冻住再补刀"}',
+      { boardSnapshot: { ...costSnap, mana: { ...costSnap.mana, avail: 4 } }, alternatives: alts }
+    );
+    assert(
+      legalC && legalC.pick === "C" && legalC.order.includes("寒冰箭"),
+      `费用够时方案 C 应原样通过，实际 ${JSON.stringify(legalC)}`
+    );
+
+    const overC = parseCoachResponse(
+      '{"pick":"C","order":"寒冰箭 → 迅猛龙先锋","reason":"两费都打出去"}',
+      { boardSnapshot: costSnap, alternatives: alts }
+    );
+    assert(
+      overC && overC.pick === "A" && overC.order === "寒冰箭",
+      `方案 C 超费应静默回退到方案 A，实际 ${JSON.stringify(overC)}`
+    );
+    assert(overC.reason === "", "回退到 A 时必须清空 C 的理由，避免步骤与说法对不上");
+
+    const coinSnap = {
+      ...costSnap,
+      me: { ...costSnap.me, hand: [...costHand, { id: 803, cardId: "GAME_005", cost: 0, isCoin: true }] },
+    };
+    const coinC = parseCoachResponse(
+      '{"pick":"C","order":"幸运币 → 寒冰箭 → 迅猛龙先锋","reason":"跳币铺满"}',
+      { boardSnapshot: coinSnap, alternatives: alts }
+    );
+    assert(
+      coinC && coinC.pick === "C",
+      `手牌有幸运币应放宽 1 费，实际 ${JSON.stringify(coinC)}`
+    );
+
+    assert(
+      parseCoachResponse('{"pick":"C","order":"寒冰箭 → 迅猛龙先锋","reason":"两费都打"}', {
+        boardSnapshot: costSnap,
+      }) === null,
+      "超费且没有本地备选可回退时应判非法返回 null"
+    );
+  }
+
+  // 12) D37：Prompt 变长后 num_ctx 必须抬到 2048，否则上下文会把【备选】截掉
+  {
+    let sentBody = null;
+    const ctxClient = new OllamaClient({
+      fetchImpl: async (_url, opts) => {
+        sentBody = JSON.parse(opts.body);
+        return {
+          ok: true,
+          json: async () => ({ response: '{"pick":"A","order":"寒冰箭","reason":"先冻住"}' }),
+        };
+      },
+    });
+    await ctxClient.generateCoachAdvice("p");
+    assert(
+      sentBody && sentBody.options && sentBody.options.num_ctx === 2048,
+      `num_ctx 应为 2048，实际 ${sentBody && sentBody.options && sentBody.options.num_ctx}`
     );
   }
 

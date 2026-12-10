@@ -10,31 +10,31 @@ const {
   clipText,
   fitOrderText,
   isPlaceholderReason,
+  trimEllipsis,
+  fallbackOrderFromAlternatives,
 } = require("./coachContext");
+const { getCardEffectText } = require("./cardTextIndex");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
-const DEFAULT_TIMEOUT_MS = 10000;
-const MAX_PROMPT_CHARS = 1200;
+// 冷加载实测 9.3s（num_ctx 2048），10s 只剩 0.7s 余量，开炉石必然误杀 → 12s
+const DEFAULT_TIMEOUT_MS = 12000;
+// 手牌带上效果文本后 Prompt 明显变长：常规放宽到 1350，极端（满场满手）硬顶 1600。
+const MAX_PROMPT_CHARS = 1350;
+const MAX_PROMPT_CHARS_EXTREME = 1600;
 const MAX_REASON_CHARS = 22;
 const MAX_TOTAL_DISPLAY_CHARS = 60;
+const COACH_PICKS = ["A", "B", "C"];
 
 const COACH_JSON_SCHEMA = {
   type: "object",
   properties: {
-    pick: { type: "string", enum: ["A", "B", "custom"] },
+    pick: { type: "string", enum: COACH_PICKS },
     order: { type: "string" },
     reason: { type: "string" },
   },
   required: ["pick", "order", "reason"],
 };
-
-function trimEllipsis(str, maxLen) {
-  const s = String(str || "").replace(/\s+/g, " ").trim();
-  if (s.length <= maxLen) return s;
-  if (maxLen <= 1) return s.slice(0, maxLen);
-  return `${s.slice(0, maxLen - 1)}…`;
-}
 
 /**
  * Compute a stable board signature so unchanged board states do not re-trigger Ollama.
@@ -139,6 +139,31 @@ function formatMinionTags(m, includeRem) {
   return `${m.atk}/${m.hp} ${trimEllipsis(m.name || "随从", 8)}${tagTxt}`;
 }
 
+/**
+ * 可支配法力：剩余水晶 + 手牌里有一张幸运币就 +1（币本身 0 费，产出 1 费）。
+ * 预算同时用于「哪些手牌补效果文本」和「方案 C 是否超费」，规则只在这里写一次。
+ */
+function handManaBudget(mana, hand) {
+  const avail = Number(mana && mana.avail) || 0;
+  const hasCoin = (Array.isArray(hand) ? hand : []).some((c) => c && c.isCoin);
+  return { avail, budget: avail + (hasCoin ? 1 : 0), hasCoin };
+}
+
+/**
+ * 单张手牌一行：`2费寒冰箭：对一个角色造成3点伤害…`。
+ * 只有当前法力打得出的牌才补效果（打不出的牌模型不该规划它）；
+ * `budget` 传 -1 即「全部不补」，压缩路径复用它，避免第二份格式化逻辑。
+ */
+function formatHandCard(c, budget, cardTextIndex) {
+  const costNum = Number(c.cost);
+  const cost = c.cost == null || !Number.isFinite(costNum) ? "?" : costNum;
+  const name = trimEllipsis(c.name || c.cardId, 9);
+  const tail = c.quest ? "[任务]" : "";
+  const playable = Number.isFinite(costNum) && costNum <= budget;
+  const effect = playable ? getCardEffectText(c.cardId, cardTextIndex) : "";
+  return `${cost}费${name}${tail}${effect ? `：${effect}` : ""}`;
+}
+
 function formatOptionsBlock(tactical) {
   const sug = tactical && tactical.playSuggestion;
   const alts = sug && Array.isArray(sug.alternatives) ? sug.alternatives : [];
@@ -169,6 +194,7 @@ function buildCoachPrompt({
   deckName = "",
   oppArchetype = "",
   oppKeyCards = [],
+  cardTextIndex = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -185,19 +211,26 @@ function buildCoachPrompt({
 
   const myBoard = (me.minions || []).slice(0, 7).map((m) => formatMinionTags(m, true)).join("; ") || "空场";
   const oppBoard = (opp.minions || []).slice(0, 7).map((m) => formatMinionTags(m, false)).join("; ") || "空场";
-  const handTxt =
-    (me.hand || [])
-      .slice(0, 10)
-      .map((c) => `${c.cost == null ? "?" : c.cost}费${trimEllipsis(c.name || c.cardId, 9)}${c.quest ? "[任务]" : ""}`)
-      .join(", ") || "空手牌";
+
+  const handList = (me.hand || []).slice(0, 10);
+  const { budget } = handManaBudget(mana, me.hand);
+  const handTxt = handList.length
+    ? handList.map((c) => formatHandCard(c, budget, cardTextIndex)).join(", ")
+    : "空手牌";
+  // 压缩路径用不带效果的版本：极端局面先砍效果文本，保住场面与备选
+  const handPlain = handList.length
+    ? handList.map((c) => formatHandCard(c, -1, null)).join(", ")
+    : "空手牌";
+
   const optionsTxt = formatOptionsBlock(tactical);
   const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
 
   const header = [
-    `你是${COACH_PERSONA}。本地已排除斩杀，从备选里挑一个或微调顺序。`,
-    "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；优先打高效手牌，非补刀或空过不要硬点英雄技能；手牌只有1张的牌不许重复列，不许编不存在的牌。",
+    `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
+    "order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌只有1张的牌不许重复列，不许编不存在的牌。",
+    "按牌面效果配合：先过牌/发现再花剩余法力、冻结高攻怪保命、战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
     ...buildCoachToneLines("先把嘲讽过掉再铺，下回合防对面扫场 / 别解了直接抢脸，对面没奶"),
-    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"34字内中文牌名顺序","reason":"22字内一句大白话"}',
+    '仅输出JSON：{"pick":"A"|"B"|"C","order":"34字内中文牌名顺序","reason":"22字内一句大白话"}',
     "",
   ].join("\n");
 
@@ -217,12 +250,58 @@ function buildCoachPrompt({
       trimEllipsis(macroLine, 100),
       `【我方场】${trimEllipsis(myBoard, 140)}`,
       `【敌方场】${trimEllipsis(oppBoard, 140)}`,
-      `【手牌】${trimEllipsis(handTxt, 200)}`,
+      `【手牌】${trimEllipsis(handPlain, 200)}`,
       bodyLines[5],
     ].join("\n");
-    prompt = clipText(header + shrunkBody, MAX_PROMPT_CHARS);
+    prompt = clipText(header + shrunkBody, MAX_PROMPT_CHARS_EXTREME);
   }
   return prompt;
+}
+
+/**
+ * 方案 C 的费用闸。
+ *
+ * order 里点名的手牌按「同名的第 N 张」计费（编重复牌不重复计），英雄技能就绪也算它自己的费用；
+ * 总花费超过「剩余水晶 + 幸运币 1 费」即判超费。
+ * 只校验「明确出现的手牌」，不猜隐含动作 —— 宁可放过，也不误杀模型的好方案。
+ */
+function planCostWithinBudget(order, { boardSnapshot = null } = {}) {
+  const snap = boardSnapshot || {};
+  const me = snap.me || {};
+  const { budget } = handManaBudget(snap.mana, me.hand);
+
+  const pool = new Map();
+  for (const c of me.hand || []) {
+    const name = String((c && c.name) || "").trim();
+    if (!name) continue;
+    const cost = Number(c.cost);
+    if (!pool.has(name)) pool.set(name, { costs: [], used: 0 });
+    pool.get(name).costs.push(Number.isFinite(cost) ? cost : 0);
+  }
+  const names = [...pool.keys()].sort((a, b) => b.length - a.length);
+
+  const steps = String(order || "")
+    .split(/\s*(?:→|->)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  let spent = 0;
+  let heroPowerCounted = false;
+  for (const step of steps) {
+    if (!heroPowerCounted && /英雄技能/.test(step)) {
+      heroPowerCounted = true;
+      spent += Number(me.heroPower && me.heroPower.cost) || 0;
+      continue;
+    }
+    const name = names.find((n) => step.includes(n));
+    if (!name) continue;
+    const slot = pool.get(name);
+    if (slot.used >= slot.costs.length) continue;
+    spent += slot.costs[slot.used];
+    slot.used += 1;
+  }
+
+  return { ok: spent <= budget, spent, budget };
 }
 
 /**
@@ -255,7 +334,7 @@ function parseCoachResponse(
 
   if (!obj || typeof obj !== "object") return null;
   const rawPick = String(obj.pick || "").trim();
-  const pick = rawPick === "A" || rawPick === "B" || rawPick === "custom" ? rawPick : "custom";
+  const pick = COACH_PICKS.includes(rawPick) ? rawPick : "custom";
 
   let order = String(obj.order || "").replace(/\s+/g, " ").trim();
   let reason = String(obj.reason || "").replace(/\s+/g, " ").trim();
@@ -268,6 +347,18 @@ function parseCoachResponse(
 
   // 超长先压缩（剥「打出」/身材/费用、英雄技能归一），再按 → 边界收，避免半截「…」
   order = fitOrderText(order, MAX_ORDER_CHARS);
+
+  // 自主方案 C 超费就静默降级回本地方案 A：理由一并清空，
+  // 否则会出现「A 的步骤配 C 的说法」，比不给理由更误导。
+  if (pick === "C") {
+    const cost = planCostWithinBudget(order, { boardSnapshot });
+    if (!cost.ok) {
+      const fallback = fallbackOrderFromAlternatives(alternatives, "A");
+      if (!fallback) return null;
+      return { pick: "A", order: fitOrderText(fallback, MAX_ORDER_CHARS), reason: "" };
+    }
+  }
+
   const remainBudget = Math.max(8, maxTotalChars - order.length);
   reason = trimNatural(reason, Math.min(MAX_REASON_CHARS, remainBudget));
 
@@ -279,15 +370,19 @@ module.exports = {
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
+  MAX_PROMPT_CHARS_EXTREME,
   MAX_TOTAL_DISPLAY_CHARS,
   MAX_ORDER_CHARS,
   COACH_JSON_SCHEMA,
+  COACH_PICKS,
   buildBoardSignature,
   detectNewHandCards,
   hasNewKnownHandCard,
   shouldSkipAiCoach,
   buildCoachPrompt,
   parseCoachResponse,
+  planCostWithinBudget,
+  handManaBudget,
   buildMacroContextLine,
   sanitizeCoachOrder,
   trimNatural,

@@ -283,6 +283,34 @@ module.exports = async function runSection18() {
     `清洗为空时应回退到本地备选步骤，实际: ${emptySanitized}`
   );
 
+  // Numeric gibberish ("1-3-2-4-5-6") blocked -> automatically uses pick B's Chinese steps
+  const gibberishFixed = parseCoachResponse(
+    '{"pick":"B","order":"1-3-2-4-5-6","reason":"先稳住当前场面，避免被对手五费扫场反杀，后面再慢慢抢回来。"}',
+    {
+      boardSnapshot: singleCopySnap,
+      alternatives: [
+        { label: "A", summary: "挂禁忌序列", steps: ["挂任务：禁忌序列 (1费)"] },
+        { label: "B", summary: "迅猛龙+寒冰箭", steps: ["打出 迅猛龙先锋 (2费)", "打出 寒冰箭 (2费)"] },
+      ],
+    }
+  );
+  assert(
+    gibberishFixed &&
+      gibberishFixed.pick === "B" &&
+      !/1-3-2/.test(gibberishFixed.order) &&
+      gibberishFixed.order.includes("迅猛龙先锋"),
+    `纯数字废话必须回退到方案 B 中文步骤，实际: ${JSON.stringify(gibberishFixed)}`
+  );
+  assert(
+    !gibberishFixed.reason.endsWith("…") && gibberishFixed.order.length + gibberishFixed.reason.length <= 60,
+    `长理由应尽量在标点处完整收尾且不留半截省略号，实际: ${gibberishFixed.reason}`
+  );
+
+  assert(
+    parseCoachResponse('{"pick":"A","order":"1 2 3","reason":"测试"}') === null,
+    "无备选兜底时纯数字 order 应判非法返回 null"
+  );
+
   // Mock OllamaClient: success / invalid / offline / timeout / cancellation
   const okClient = new OllamaClient({
     fetchImpl: async () => ({

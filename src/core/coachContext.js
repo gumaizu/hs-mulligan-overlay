@@ -136,21 +136,95 @@ function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchety
   return `【大局观】定位: ${role} | 预警: ${warning}`;
 }
 
+const ACTION_KEYWORD_RE =
+  /(英雄技能|技能|打脸|解场|解|换怪|白吃|撞|挂任务|幸运币|跳币|地标|空过|结束回合|站场|打出|攻击|武器)/;
+const DIGIT_CHAIN_RE =
+  /(?:\d+\s*[-–—~]\s*\d+|\d+\s*[-–—~_/\\]\s*\d+\s*[-–—~_/\\]\s*\d+)/;
+
+function trimNatural(str, maxLen) {
+  const s = String(str || "").replace(/\s+/g, " ").trim();
+  if (s.length <= maxLen) return s;
+  if (maxLen <= 1) return s.slice(0, maxLen);
+  const head = s.slice(0, maxLen);
+  const minCut = Math.max(4, Math.floor(maxLen * 0.45));
+  let cutIdx = -1;
+  for (let i = head.length - 1; i >= minCut; i--) {
+    if ("。！？；，,.;!?".includes(head[i])) {
+      cutIdx = i;
+      break;
+    }
+  }
+  if (cutIdx !== -1) {
+    const ch = head[cutIdx];
+    const clean = "。！？.!?".includes(ch) ? head.slice(0, cutIdx + 1) : head.slice(0, cutIdx);
+    return clean.trim();
+  }
+  return `${s.slice(0, maxLen - 1)}…`;
+}
+
 function fallbackOrderFromAlternatives(alternatives, pick) {
   const alts = Array.isArray(alternatives) ? alternatives : [];
   if (!alts.length) return "";
   const chosen = pick === "B" && alts[1] ? alts[1] : alts[0];
   if (!chosen) return "";
   if (Array.isArray(chosen.steps) && chosen.steps.length > 0) {
-    return chosen.steps.slice(0, 3).join(" → ");
+    const raw = chosen.steps.slice(0, 3).join(" → ");
+    if (raw.length <= 24) return raw;
+    const compact = chosen.steps
+      .slice(0, 3)
+      .map((s) => s.replace(/^打出\s+/, "").replace(/\s*\(\d+费[^)]*\)/g, "").trim())
+      .filter(Boolean)
+      .join(" → ");
+    if (compact.length <= 24) return compact;
   }
   return String(chosen.summary || "").trim();
 }
 
+function isSuspiciousOrder(rawOrder, cleaned, knownNames) {
+  if (DIGIT_CHAIN_RE.test(String(rawOrder || ""))) return true;
+  const zhChars = String(cleaned || "").match(/[\u4e00-\u9fff]/g) || [];
+  if (zhChars.length < 2) return true;
+  if (
+    knownNames.length > 0 &&
+    !knownNames.some((n) => cleaned.includes(n)) &&
+    !ACTION_KEYWORD_RE.test(cleaned)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Deduplicate hallucinated repeated plays against real hand counts & board attackers.
+ * Deduplicate hallucinated repeated plays against real hand counts & board attackers,
+ * and block pure-number/ungrounded gibberish by falling back to local alternatives.
  */
 function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = null, pick = "A" } = {}) {
+  const snap = boardSnapshot || {};
+  const handCountByName = new Map();
+  for (const c of (snap.me && snap.me.hand) || []) {
+    const n = String((c && c.name) || "").trim();
+    if (n) handCountByName.set(n, (handCountByName.get(n) || 0) + 1);
+  }
+  const boardAtkByName = new Map();
+  for (const m of (snap.me && snap.me.minions) || []) {
+    const n = String((m && m.name) || "").trim();
+    const rem = Number(m && m.rem) || 0;
+    if (n && rem > 0) boardAtkByName.set(n, (boardAtkByName.get(n) || 0) + 1);
+  }
+  const locNames = [];
+  for (const l of (snap.me && snap.me.locations) || []) {
+    const n = String((l && l.name) || "").trim();
+    if (n) locNames.push(n);
+  }
+
+  const allNames = [...new Set([...handCountByName.keys(), ...boardAtkByName.keys(), ...locNames])].sort(
+    (a, b) => b.length - a.length
+  );
+
+  if (DIGIT_CHAIN_RE.test(String(rawOrder || ""))) {
+    return fallbackOrderFromAlternatives(alternatives, pick);
+  }
+
   const normalized = String(rawOrder || "")
     .replace(/\s+\d+[.)、]\s*/g, "\n")
     .replace(/^\d+[.)、]\s*/, "")
@@ -164,23 +238,6 @@ function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = nul
   if (!rawSteps.length) {
     return fallbackOrderFromAlternatives(alternatives, pick);
   }
-
-  const snap = boardSnapshot || {};
-  const handCountByName = new Map();
-  for (const c of (snap.me && snap.me.hand) || []) {
-    const n = String((c && c.name) || "").trim();
-    if (n) handCountByName.set(n, (handCountByName.get(n) || 0) + 1);
-  }
-  const boardAtkByName = new Map();
-  for (const m of (snap.me && snap.me.minions) || []) {
-    const n = String((m && m.name) || "").trim();
-    const rem = Number(m && m.rem) || 0;
-    if (n && rem > 0) boardAtkByName.set(n, (boardAtkByName.get(n) || 0) + 1);
-  }
-
-  const allNames = [...new Set([...handCountByName.keys(), ...boardAtkByName.keys()])].sort(
-    (a, b) => b.length - a.length
-  );
 
   const usedHand = new Map();
   const usedBoard = new Map();
@@ -226,7 +283,11 @@ function sanitizeCoachOrder(rawOrder, { boardSnapshot = null, alternatives = nul
   if (kept.length === 0) {
     return fallbackOrderFromAlternatives(alternatives, pick);
   }
-  return kept.join(" → ");
+  const cleaned = kept.join(" → ");
+  if (isSuspiciousOrder(rawOrder, cleaned, allNames)) {
+    return fallbackOrderFromAlternatives(alternatives, pick);
+  }
+  return cleaned;
 }
 
 module.exports = {
@@ -236,4 +297,5 @@ module.exports = {
   buildOppWarning,
   buildMacroContextLine,
   sanitizeCoachOrder,
+  trimNatural,
 };

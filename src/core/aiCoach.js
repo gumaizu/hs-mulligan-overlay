@@ -3,6 +3,7 @@
 const {
   buildMacroContextLine,
   sanitizeCoachOrder,
+  trimNatural,
 } = require("./coachContext");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
@@ -153,8 +154,8 @@ function buildCoachPrompt({
   const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
 
   const header = [
-    "你是炉石传说实战教练。本地已排除斩杀，请从备选方案择优或微调顺序；手牌仅1张的牌禁止在order中重复列出，禁止编造手牌/场上不存在的牌。",
-    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"20字内出牌顺序","reason":"35字内局势理由"}',
+    "你是炉石传说实战教练。本地已排除斩杀，请从备选方案择优或微调顺序；order必须写具体中文牌名并用→连接，严禁输出1-2-3这种纯数字序号；手牌仅1张的牌禁止重复列出，禁止编造不存在的牌。",
+    '仅输出JSON：{"pick":"A"|"B"|"custom","order":"20字内中文牌名顺序","reason":"22字内完整一句话大白话"}',
     "",
   ].join("\n");
 
@@ -223,7 +224,7 @@ function parseCoachResponse(
 
   order = trimEllipsis(order, MAX_ORDER_CHARS);
   const remainBudget = Math.max(8, maxTotalChars - order.length);
-  reason = trimEllipsis(reason, Math.min(MAX_REASON_CHARS, remainBudget));
+  reason = trimNatural(reason, Math.min(MAX_REASON_CHARS, remainBudget));
 
   return { pick, order, reason };
 }
@@ -241,4 +242,5 @@ module.exports = {
   parseCoachResponse,
   buildMacroContextLine,
   sanitizeCoachOrder,
+  trimNatural,
 };

@@ -72,6 +72,10 @@
     mulliganGrid: $("mulliganGrid"),
     stripHint: $("stripHint"),
     showGridBtn: $("showGridBtn"),
+    postgameCard: $("postgameCard"),
+    postgameTitle: $("postgameTitle"),
+    postgameBody: $("postgameBody"),
+    postgameDismissBtn: $("postgameDismissBtn"),
     idleView: $("idleView"),
     idleStatusText: $("idleStatusText"),
     idleDeckStats: $("idleDeckStats"),
@@ -332,6 +336,45 @@
     }
   }
 
+  /**
+   * 局后复盘卡片（D40）。只有 `aiCoach.postgame` 存在时才出现：
+   * loading 期间给一句轻提示，ready 后按「回合号 / 建议 vs 实际 / 下次怎么办」三段渲染。
+   * 模型挂了会走本地兜底（source === "local"），标题里标出来，别冒充 AI 的话。
+   */
+  function renderPostgame(pg) {
+    if (!els.postgameCard) return;
+    if (!pg || pg.mode !== "postgame") {
+      if (!els.postgameCard.hidden) {
+        els.postgameCard.hidden = true;
+        els.postgameBody.innerHTML = "";
+      }
+      return;
+    }
+    els.postgameCard.hidden = false;
+    if (pg.status === "loading") {
+      els.postgameTitle.textContent = "局后复盘 · 回看中...";
+      els.postgameBody.innerHTML = `<div class="postgame-hint">正在回看这局的关键回合…</div>`;
+      return;
+    }
+    const resultZh = pg.result === "win" ? "胜" : pg.result === "loss" ? "负" : pg.result === "tie" ? "平" : "";
+    const srcTag = pg.source === "local" ? " · 本地" : "";
+    const sec = pg.latencyMs != null ? ` (${(Number(pg.latencyMs) / 1000).toFixed(1)}s)` : "";
+    els.postgameTitle.textContent = `局后复盘${resultZh ? ` · ${resultZh}` : ""}${srcTag}${sec}`;
+    const items = Array.isArray(pg.items) ? pg.items : [];
+    els.postgameBody.innerHTML = items.length
+      ? items
+          .map(
+            (it) =>
+              `<div class="postgame-item">` +
+              `<span class="postgame-turn">T${esc(it.turn)}</span>` +
+              `<span class="postgame-diff">${esc(it.diff)}</span>` +
+              (it.takeaway ? `<span class="postgame-takeaway">${esc(it.takeaway)}</span>` : "") +
+              `</div>`
+          )
+          .join("")
+      : `<div class="postgame-hint">这局没抓到明显分歧</div>`;
+  }
+
   function render(st) {
     if (!st) return;
     latestState = st;
@@ -459,6 +502,7 @@
     els.statsToggleBtn.classList.toggle("active", statsDrawerOpen);
     renderMatchStats(st.matchStats);
     if (st.aiCoach) latestAiCoach = st.aiCoach;
+    renderPostgame(st.aiCoach && st.aiCoach.postgame);
     renderTactical(st.tactical);
     renderSetupDrawer(st);
     if (deckDrawerOpen) {
@@ -883,6 +927,15 @@
   els.collapseBtn.addEventListener("click", () => api.setMode("mini"));
   els.pinBtn.addEventListener("click", () => api.togglePin());
 
+  if (els.postgameDismissBtn) {
+    els.postgameDismissBtn.addEventListener("click", () => {
+      // 先本地收起再通知主进程：主进程会顺手把窗口缩回迷你条
+      els.postgameCard.hidden = true;
+      els.postgameBody.innerHTML = "";
+      if (typeof api.dismissPostgame === "function") api.dismissPostgame().catch(() => {});
+    });
+  }
+
   els.deckPickerBtn.addEventListener("click", () => {
     setOpenDrawer(deckDrawerOpen ? null : "deck");
   });
@@ -1046,6 +1099,9 @@
   if (typeof api.onAiCoach === "function") {
     api.onAiCoach((coach) => {
       syncAiCoachBtn(coach);
+      // 局后复盘只走这条通道（局中教练状态与它同包），到货后重算窗口高度
+      renderPostgame(coach && coach.postgame);
+      syncWindowHeight();
     });
   }
   api.getState().then((st) => render(st));

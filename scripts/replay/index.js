@@ -29,6 +29,7 @@ const testDiscover = require("./sections/15-discover");
 const testDiscoverRewind = require("./sections/16-discover-rewind");
 const testBoardSnapshot = require("./sections/17-board-snapshot");
 const testAiCoach = require("./sections/18-ai-coach");
+const testPostgameReview = require("./sections/18e-postgame-review");
 const testDiscoverCoach = require("./sections/19-discover-coach");
 
 async function runTests() {
@@ -52,6 +53,8 @@ async function runTests() {
   await testBoardSnapshot();
   // 18: Phase 2 本机 Ollama AI 教练离线单测
   await testAiCoach();
+  // 18e: D40 局后关键分歧回合复盘（局中记录 → 筛选 → 单次请求 → 兜底）
+  await testPostgameReview();
   // 19: Phase 2 方案 2：「发现 / 抉择」实时 AI 推荐与抢占竞态离线单测
   await testDiscoverCoach();
 

@@ -11,6 +11,11 @@ const {
   buildDiscoverSchema,
   parseDiscoverResponse,
 } = require("../core/discoverCoach");
+const {
+  POSTGAME_JSON_SCHEMA,
+  POSTGAME_TIMEOUT_MS,
+  parsePostgameResponse,
+} = require("../core/postgameReview");
 
 function normalizeBaseUrl(url) {
   const raw = String(url || "").trim() || DEFAULT_OLLAMA_URL;
@@ -75,10 +80,22 @@ class OllamaClient {
     });
   }
 
-  async _requestJson({ prompt, format, numPredict, parseFn }) {
+  // 局后复盘：不占出牌时间，超时放宽到 18s（3 条要点比单条建议长得多）
+  async generatePostgameReview(prompt, { turns = [] } = {}) {
+    return this._requestJson({
+      prompt,
+      format: POSTGAME_JSON_SCHEMA,
+      numPredict: 320,
+      timeoutMs: POSTGAME_TIMEOUT_MS,
+      parseFn: (raw) => parsePostgameResponse(raw, { turns }),
+    });
+  }
+
+  async _requestJson({ prompt, format, numPredict, parseFn, timeoutMs = null }) {
     this.cancelInFlight();
     const seq = ++this._seq;
     const startedAt = Date.now();
+    const limitMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : this.timeoutMs;
     const fetchFn = this._fetch;
     if (typeof fetchFn !== "function") {
       return {
@@ -100,7 +117,7 @@ class OllamaClient {
       } catch {
         // Ignore
       }
-    }, this.timeoutMs);
+    }, limitMs);
 
     try {
       const res = await fetchFn(`${this.baseUrl}/api/generate`, {
@@ -159,7 +176,7 @@ class OllamaClient {
         return {
           ok: false,
           status: "timeout",
-          error: `timeout after ${this.timeoutMs}ms`,
+          error: `timeout after ${limitMs}ms`,
           latencyMs,
           model: this.model,
         };

@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("hsOverlay", {
   getDeviationReport: () => ipcRenderer.invoke("deviation:get"),
   clearDeviationLog: () => ipcRenderer.invoke("deviation:clear"),
   requestAiCoach: () => ipcRenderer.invoke("ai-coach:request"),
+  dismissPostgame: () => ipcRenderer.invoke("postgame:dismiss"),
   updateAiCoachConfig: (patch) => ipcRenderer.invoke("ai-coach:update-config", patch),
   checkAiCoachHealth: () => ipcRenderer.invoke("ai-coach:check"),
   onAiCoach: (listener) => {

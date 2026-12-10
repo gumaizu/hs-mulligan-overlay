@@ -1,4 +1,19 @@
-# HANDOFF 归档 1：D17–D36 明细（2026-12-08 ~ 2026-12-11）
+# HANDOFF 归档 1：D17–D38 明细（2026-12-08 ~ 2026-12-11）
+
+## AI 教练手牌三修：拆步 / 效果完整度 / 动态状态（2026-12-11，D38）
+
+- **带逗号卡名不再被切碎**：`sanitizeCoachOrder` 拆步前先 `protectCommasInNames()`，把落在**完整牌名**（手牌 / 可攻击随从 / 地标）内的 `,`/`，` 换成哨兵 `\u0001`/`\u0002`，拆完还原。逗号兜底仍保留（模型偶尔用「，」连步骤），但 `伊瑟拉，翡翠守护巨龙` 永远是一步。渲染层 `renderOrder()` 本来就只按箭头拆，未改。
+- **效果 22 → 58 字 + 全手牌注入**：`MAX_HAND_EFFECT_CHARS` 22 → **58**（22 字会把「消耗过 4 点法力值」这类触发条件整段砍掉）；`stripCardText` 另剥 `（还剩{0}点！）` 占位。`formatHandCard` 改为**给所有已知手牌补效果**（打不起的牌也可能是「先减费再打」的配合），`budget` 只决定压缩优先级；新增 `buildHandText(..., "all"|"playable"|"none")` 三档。Prompt 加「效果里写了触发条件就照做」。
+- **数据源双轨**：主源 `card_texts.js`（627 张，覆盖不全）+ 兜底 `.preview/cards.latest.json`（8342 张，**只补缺的**，`text` 按 `@` 取第一段）。实测命中 **627 → 6652 张**，启动多花 ~120ms。`loadCardTextIndex` 返回 `{map, baseStats, ...}`；印刷身材由 `applyCardBaseStats()` 在 `loadOnlineData` 后补进 `dbf-map`（只补缺字段）。
+- **Prompt 上限**：1350 → **1600**，极端 1600 → **1800**。超 1600 两级阶梯：①只砍「当前法力打不起」的效果；②效果全砍 + 压场面；最后 `clipText` 到 1800。实测满场满手（10×58 字）约 1500 字，**通常不触发**，纯安全阀。
+- **手牌动态状态**：`tagApplier` 补 `ATTACHED`；`parserViews` 按 `CARDTYPE=ENCHANTMENT && ATTACHED=<目标ID>` 归堆挂 `enchantments`，并把附魔实体**剔出手牌区**。`compactHandCard` 增出 `atk`/`hp`/词条/`base{cost,atk,hp}`/`enchantments`。新纯函数 `formatCardDynamicState()` 只输出差量：`2费(原4费)`、`5/6(原3/4)`、`[圣盾/嘲讽]`、`[强化:黑暗之赐]`（附魔解析不出中文名就退化成 `[强化]`，绝不塞牌号），整体压 25 字，**无变化返回空串**。
+- **测试**：新增 `sections/18c-ai-coach-state.js` 10 组；`18b` 第 9 组断言**反转为「打不起也要补效果」**。
+
+## AI 教练读懂手牌效果 + 自主方案 C（2026-12-11，D37）
+
+- **效果注入**：`cardTextIndex` 读 `card_texts.js`（键归一 `CORE_` 前缀，值剥标签/`$`），只读零网络、缺文件降级空 Map。`handManaBudget()` = `mana.avail + (手牌有幸运币 ? 1 : 0)`，同一预算同时喂「效果注入优先级」和「方案 C 超没超费」。
+- **方案 C**：Schema `pick` 枚举 `["A","B","C"]`（`custom` 兼容旧输出 → UI「微调」）。`planCostWithinBudget()` 按「order 点名的手牌各算一张」计费，英雄技能就绪也算；超费 → **静默回退 A 并清空理由**（否则「A 的步骤配 C 的说法」）。UI 标题 `AI 教练 · 自主方案 (x.xs)`。
+- **`num_ctx` 1024 → 2048**（1024 会把【备选】截掉；`ollama ps` 仍 5.0GB）；**超时 10s → 12s**（冷加载 9.3s）。**实测（7B）**：热延迟 0.8~1.5s；**9 次采样 0 次 pick C** —— 本地 A/B 已给具体步骤，模型倾向框架内微调；C 的价值是「模型真给出不同打法时不被判废」。
 
 > `HANDOFF.md` 主文件只留「架构快照 + D37–D38 明细 + 仍在生效的红线 + 未闭环待办」；更早批次的明细原文按时间倒序收在这里，**内容未改写**。
 > 决策全文见 `docs/decisions-tracker.md`（D32–D38）与 `decisions-tracker-archive.md`（D1–D23）、`decisions-tracker-archive-2.md`（D24–D31）。

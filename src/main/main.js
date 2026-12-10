@@ -31,6 +31,7 @@ const {
 const { TrackerEngine } = require("../core/trackerEngine");
 const { MatchHistoryStore } = require("../core/matchHistory");
 const { DeviationTracker } = require("../core/deviationTracker");
+const { PostgameReviewTracker } = require("../core/postgameReview");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { evaluateMulligan, getDeckOverviewTips } = require("../core/matcher");
 const {
@@ -105,6 +106,7 @@ const state = {
   pendingDecksLogPayload: null,
   matchHistory: null,
   deviationTracker: null,
+  postgameTracker: null,
   ollamaClient: null,
   coachController: null,
   lastOppArchetype: null,
@@ -371,6 +373,19 @@ function flushTrackerPush() {
       });
     } catch {
       // AI coach must never block 100ms push
+    }
+  }
+  if (state.postgameTracker) {
+    try {
+      state.postgameTracker.onState({
+        boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+        tactical,
+        coachState: state.coachController ? state.coachController.getState() : null,
+        // 原始盘面才有 numAttacksThisTurn（判「有没有攻击过」要用）
+        board: state.parser.getBoardState(),
+      });
+    } catch {
+      // 局后记录同样不能影响 100ms 推送
     }
   }
   if (state.windowManager) {
@@ -669,12 +684,26 @@ function setupParserEvents() {
         // Ignore bookkeeping errors
       }
     }
+    if (state.postgameTracker) {
+      try {
+        state.postgameTracker.onCardPlayed(payload);
+      } catch {
+        // Ignore bookkeeping errors
+      }
+    }
   });
 
   state.parser.on("hero:power-used", () => {
     if (state.deviationTracker) {
       try {
         state.deviationTracker.onHeroPowerUsed();
+      } catch {
+        // Ignore bookkeeping errors
+      }
+    }
+    if (state.postgameTracker) {
+      try {
+        state.postgameTracker.onHeroPowerUsed();
       } catch {
         // Ignore bookkeeping errors
       }
@@ -775,6 +804,8 @@ function setupParserEvents() {
 
   state.parser.on("game:end", (payload) => {
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
+    let postgameTurns = null;
+    let postgameDeckName = "";
     if (
       state.matchHistory &&
       !isCatchup &&
@@ -839,19 +870,47 @@ function setupParserEvents() {
           // Ignore bookkeeping errors
         }
       }
+
+      if (state.postgameTracker) {
+        try {
+          postgameTurns = state.postgameTracker.endGame({
+            result: payload.result,
+            finalBoard: state.parser.getBoardState(),
+          }).turns;
+        } catch {
+          postgameTurns = null;
+        }
+      }
+      postgameDeckName = deckName;
     }
 
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
     recomputeMulliganAdvice();
-    if (!state.configStore.get("pinned") && state.windowManager) {
+    const hasPostgame = Boolean(postgameTurns && postgameTurns.length);
+    if (hasPostgame && state.windowManager) {
+      // 有复盘就展开：卡片在面板里，缩成迷你条等于没给看
+      state.windowManager.setMode("expanded", { inactive: true });
+    } else if (!state.configStore.get("pinned") && state.windowManager) {
       state.windowManager.setMode("mini", { inactive: true });
     }
     if (state.windowManager) {
       state.windowManager.hideTrackers();
     }
-    if (state.coachController) state.coachController.reset();
+    if (state.coachController) {
+      state.coachController.reset();
+      if (hasPostgame) {
+        state.coachController
+          .startPostgameReview({
+            turns: postgameTurns,
+            result: payload ? payload.result : "",
+            deckName: postgameDeckName,
+            oppClassZh: (payload && payload.oppClassZh) || "",
+          })
+          .catch(() => {});
+      }
+    }
     pushStateToRenderer();
     flushTrackerPush();
   });
@@ -861,6 +920,13 @@ function setupParserEvents() {
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     if (state.coachController) state.coachController.reset();
+    if (state.postgameTracker) {
+      try {
+        state.postgameTracker.reset();
+      } catch {
+        // Ignore bookkeeping errors
+      }
+    }
     if (state.deviationTracker) {
       try {
         state.deviationTracker.reset();
@@ -1214,6 +1280,15 @@ function registerIpcHandlers() {
   ipcMain.handle("ai-coach:check", async () =>
     state.ollamaClient ? state.ollamaClient.checkHealth() : { ok: false, status: "offline" }
   );
+
+  // 局后复盘卡片的「收起」：清状态 + 缩回迷你条（置顶时保持展开）
+  ipcMain.handle("postgame:dismiss", () => {
+    const next = state.coachController ? state.coachController.clearPostgame() : null;
+    if (!state.configStore.get("pinned") && state.windowManager) {
+      state.windowManager.setMode("mini", { inactive: true });
+    }
+    return next;
+  });
 
   ipcMain.handle("stats:delete", (_ev, id) => {
     if (!state.matchHistory) return null;
@@ -2251,8 +2326,72 @@ async function runSmokeTest() {
       throw new Error(`Expected mini stats badge reset to '今日 0场', got '${statsAfterDelete}'`);
     }
 
+    // 局后复盘（D40）：真实管线走一遍 —— 记录漏斩回合 → 单次请求（smoke 是离线 stub）
+    // → 静默降级成本地兜底卡片 → 收起后缩回迷你条。
+    state.postgameTracker.reset();
+    const pgSnap = {
+      active: true,
+      isMyTurn: true,
+      turn: 15,
+      displayTurn: 8,
+      mana: { avail: 8, max: 8 },
+      availableMana: 8,
+      me: { hp: 12, armor: 0, hand: [], minions: [] },
+      opp: { hp: 5, armor: 0, minions: [] },
+    };
+    state.postgameTracker.onState({
+      boardSnapshot: pgSnap,
+      tactical: { hasLethal: true, lethalSteps: ["火球术打脸"] },
+      coachState: null,
+    });
+    state.postgameTracker.onState({
+      boardSnapshot: { ...pgSnap, isMyTurn: false },
+      tactical: null,
+      coachState: null,
+    });
+    const smokePostgameTurns = state.postgameTracker.endGame({ result: "loss" }).turns;
+    if (!smokePostgameTurns.length) {
+      throw new Error("Postgame tracker 应记下漏斩回合");
+    }
+    state.windowManager.setMode("expanded", { inactive: true });
+    await state.coachController.startPostgameReview({
+      turns: smokePostgameTurns,
+      result: "loss",
+      deckName: "任务法",
+      oppClassZh: "星舰法",
+    });
+    pushStateToRenderer();
+    await new Promise((r) => setTimeout(r, 220));
+    const postgameDom = await win.webContents.executeJavaScript(`(() => {
+      const card = document.getElementById('postgameCard');
+      return {
+        visible: Boolean(card && !card.hidden),
+        title: document.getElementById('postgameTitle')?.textContent?.trim() || '',
+        text: card ? card.textContent.trim() : '',
+        items: card ? card.querySelectorAll('.postgame-item').length : 0,
+      };
+    })()`);
+    if (
+      !postgameDom.visible ||
+      !postgameDom.title.includes("局后复盘") ||
+      !postgameDom.title.includes("本地") ||
+      !postgameDom.text.includes("T8") ||
+      postgameDom.items < 1
+    ) {
+      throw new Error(`Postgame card DOM mismatch: ${JSON.stringify(postgameDom)}`);
+    }
+    await win.webContents.executeJavaScript(`document.getElementById('postgameDismissBtn').click()`);
+    await new Promise((r) => setTimeout(r, 220));
+    const postgameAfter = await win.webContents.executeJavaScript(`(() => ({
+      cardHidden: Boolean(document.getElementById('postgameCard')?.hidden),
+      miniVisible: !document.getElementById('miniBar')?.hidden,
+    }))()`);
+    if (!postgameAfter.cardHidden || !postgameAfter.miniVisible) {
+      throw new Error(`Postgame dismiss should hide card and collapse to mini: ${JSON.stringify(postgameAfter)}`);
+    }
+
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) + deck-only/rewind | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) + deck-only/rewind | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | Postgame review OK (${postgameDom.items} 条, 本地兜底) | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {
@@ -2282,6 +2421,8 @@ app.whenReady().then(async () => {
   state.deviationTracker = new DeviationTracker({
     filePath: path.join(userDataDir, "deviation-log.jsonl"),
   });
+  // 局后复盘只活在内存里（每局一份），不落盘：下一局 game:create 直接丢。
+  state.postgameTracker = new PostgameReviewTracker();
   state.ollamaClient = new OllamaClient({
     baseUrl: state.configStore.get("aiCoachUrl"),
     model: state.configStore.get("aiCoachModel"),

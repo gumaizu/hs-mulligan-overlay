@@ -422,6 +422,63 @@ body {
   gap: 8px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+
+/* 局后复盘（D40）：紧凑三行式，回合号 + 建议 vs 实际 + 下次怎么办 */
+.postgame-card {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-left: 2px solid var(--warn);
+  border-radius: var(--radius-inner);
+  background: var(--bg-card);
+}
+
+.postgame-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.postgame-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.postgame-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 0;
+}
+
+.postgame-item {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.postgame-turn {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.postgame-diff {
+  flex: 1 1 auto;
+  color: var(--text-main);
+}
+
+.postgame-takeaway {
+  flex: 0 0 auto;
+  max-width: 46%;
+  color: var(--warn);
+  text-align: right;
+}
 .card-grid.cols-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

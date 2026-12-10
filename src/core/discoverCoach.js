@@ -11,9 +11,11 @@ const {
   isPlaceholderReason,
   trimEllipsis,
   stripCardText,
+  lethalSearchContext,
 } = require("./coachContext");
 
-const MAX_DISCOVER_PROMPT_CHARS = 900;
+// D42：斩杀找牌要额外塞费用硬约束，900 → 1000（num_ctx 2048 仍有余量）
+const MAX_DISCOVER_PROMPT_CHARS = 1000;
 const MAX_EFFECT_CHARS = 30;
 const MAX_DISCOVER_REASON_CHARS = 34;
 
@@ -153,6 +155,7 @@ function buildDiscoverPrompt({
   deckName = "",
   oppArchetype = "",
   oppKeyCards = [],
+  tactical = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -170,6 +173,18 @@ function buildDiscoverPrompt({
     .map((c, idx) => `${idx + 1}. [${c.cost}费] ${c.name}(${c.typeLabel})：${c.effect}`)
     .join("\n");
 
+  // D42 斩杀找牌：三选一时如果已经在斩杀射程内，选牌标准要从「质量」切成「当回合破局」。
+  // 费用是硬闸（含手牌跳费），超费的一律不许推荐——7B 最容易在这里编「本回合斩杀」。
+  const killCtx = lethalSearchContext(snap, tactical);
+  const budget = killCtx.mana + killCtx.tempMana;
+  const killBlock = killCtx.near
+    ? [
+        `【斩杀找牌 · 剩 ${killCtx.mana} 费${killCtx.tempMana > 0 ? ` +${killCtx.tempMana}跳费` : ""}】敌 ${killCtx.oppHp} 血${killCtx.taunts > 0 ? ` · ${killCtx.taunts} 个嘲讽` : ""}，能本回合破局就选：`,
+        `① 费用必须 ≤ ${budget} 费，超费的一律不选；${killCtx.taunts > 0 ? "被墙挡优先找过墙（沉默/变形/消灭/回手/破盾补刀）；" : ""}差伤优先找当回合补伤（直伤/冲锋/武器/加攻/风怒/法强）。`,
+        "② 三张都当回合打不出，就选低费下回合补伤或护脸，别选超费慢速大哥；严禁推荐打不出的牌还谎称本回合斩杀；三张都跟斩杀无关就照常按质量选。",
+      ].join("\n")
+    : "";
+
   const header = [
     `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
     ...buildCoachToneLines("拿火球留着偷鸡，7费太卡手 / 拿寒冰箭保命，下回合就能解"),
@@ -181,6 +196,7 @@ function buildDiscoverPrompt({
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 剩法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`,
     macroLine,
     `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}`,
+    ...(killBlock ? [killBlock] : []),
     `【候选】\n${candLines}`,
   ].join("\n");
 

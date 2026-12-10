@@ -12,6 +12,7 @@ const {
   resolveHeroPowerAction,
   collectHandActions,
   optimizeSpendableDamage,
+  searchLethal,
 } = require("./lethalSolver");
 const { planTurnPlay } = require("./playAdvisor");
 
@@ -212,10 +213,10 @@ function evaluateBoard(boardState, { cardIdIndex = null } = {}) {
     chosenPlan = bypassPlan;
   }
 
-  const maxTotalDamage = boardFaceDamage + chosenPlan.damage;
-  const hasLethal = oppEffectiveHp > 0 && maxTotalDamage >= oppEffectiveHp;
+  let maxTotalDamage = boardFaceDamage + chosenPlan.damage;
+  let hasLethal = oppEffectiveHp > 0 && maxTotalDamage >= oppEffectiveHp;
 
-  const lethalSteps = [];
+  let lethalSteps = [];
   if (useBoard) {
     for (const ts of clearRes.tradeSteps) lethalSteps.push(ts);
     if (boardFaceDamage > 0) {
@@ -236,6 +237,22 @@ function evaluateBoard(boardState, { cardIdIndex = null } = {}) {
       lethalSteps.push(`拍下冲锋 ${act.name} 打脸 (${act.effectiveDamage}伤)`);
     } else {
       lethalSteps.push(`${act.name} 打脸 (${act.effectiveDamage}伤)`);
+    }
+  }
+
+  // D42：两段式（先清墙→再补伤）算不出时，用有界 DFS 把「贴 Buff / 下法强 / 跳费 / 解墙」
+  // 和攻击交错着再搜一次。只有真的构造出一条能赢的线才覆盖结果；
+  // 预算（3000 节点 / 15ms）耗尽时按「没找到」处理，不阻塞 100ms 推送。
+  if (bs.isMyTurn && !hasLethal && oppEffectiveHp > 0) {
+    try {
+      const found = searchLethal(bs, { cardIdIndex, oppEffectiveHp });
+      if (found && found.found && found.steps.length) {
+        hasLethal = true;
+        lethalSteps = found.steps;
+        maxTotalDamage = Math.max(maxTotalDamage, oppEffectiveHp);
+      }
+    } catch {
+      // 搜索失败绝不能把战术面板带崩
     }
   }
 

@@ -790,6 +790,8 @@ function setupParserEvents() {
         cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
         entities: state.parser.entities,
         deck: state.selectedDeckFull,
+        // D42：发现找牌要判「是不是在斩杀射程内」，必须带上战术态
+        tactical: buildTacticalState(),
       });
     } catch {
       // Discover coach failure must never break overlay

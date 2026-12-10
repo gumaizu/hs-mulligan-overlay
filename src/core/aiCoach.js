@@ -10,6 +10,8 @@ const {
   isPlaceholderReason,
   trimEllipsis,
   formatCardDynamicState,
+  isNearLethal,
+  buildLethalWatchLine,
 } = require("./coachContext");
 const {
   sanitizeCoachSteps,
@@ -245,6 +247,18 @@ function buildCoachPrompt({
   const optionsTxt = formatOptionsBlock(tactical);
   const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
 
+  // D42 斩杀警戒：本地没算出必斩但已经够得着时，逼模型把「过墙 / 补伤 / 先找牌」算一遍。
+  // 手牌里有发现/过牌时，额外提醒先找牌——这是 7B 最容易漏的一步。
+  const nearLethal = isNearLethal(snap, tactical);
+  const canDig = handList.some((c) => /发现|抽/.test(getCardEffectText(c.cardId, cardTextIndex)));
+  const watchLine = nearLethal
+    ? `【斩杀警戒】${buildLethalWatchLine(snap, tactical)}。先把手牌效果、过墙手段、Buff/法强/跳费全算一遍，能本回合斩杀就别拖；${
+        canDig
+          ? "手牌有发现/过牌，先打它找过墙或补伤，别先把随从全撞在墙上。"
+          : "别先把随从全撞在墙上，留够补伤。"
+      }`
+    : "";
+
   const header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
@@ -255,6 +269,7 @@ function buildCoachPrompt({
     "当前水晶够用时，不要空打激活或幸运币浪费手牌；只有确实差这1费才能打出关键牌时才跳。",
     "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",
     ...buildCoachToneLines("能打满就打满，打不满留牌等下回合 / 血线压不住了先站场"),
+    ...(watchLine ? [watchLine] : []),
     '仅输出JSON：{"pick":"A"|"B"|"C","steps":["打出 牌名","点英雄技能"],"reason":"22字内一句大白话"}',
     "",
   ].join("\n");

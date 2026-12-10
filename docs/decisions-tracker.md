@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D37 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)。本文保留 D39–D41。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。本文保留 D40–D42。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -28,25 +28,9 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 输出防胡说（数字天书判废 / 理由在标点收尾）全文见 [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)；结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
-### D39 黑暗帝国「拼装」随从解析与 Prompt 注入（2026-12-11）
+### D39 黑暗帝国「拼装」随从解析与 Prompt 注入（已归档）
 
-- **问题**：`拼装` 是黑暗帝国的关键词——打出的随从会把**另一张随从牌的效果**拼到自身上（「F3TCH3R 寻回机：战吼：拼装一张法力值消耗为（4）的随从牌」）。拼完之后，随从的 `cardId` 还是原卡的，**牌面文本却不再是原卡的**。教练只看 `cardId` → 效果文本，就会按「鸭妈妈 = 召唤三只小鸭子」来规划，实际它可能已经是「暮光神锤 = 亡语召唤 4/2 元素」。
-- **日志证据（实测 `Hearthstone_2026_12_11_00_36_42`）**：产物 鸭妈妈 `EDR_492` 身上同时出现三条 tag——
-  - `ASSEMBLED_MINION=1`（是拼装产物）
-  - `CRAFTABLE_SECOND_HALF_DBID=126892`（组件的 **dbfId**，反查确认是「暮光神锤 `CORE_OG_031`」）
-  - `4973=169`（组件的**实体 ID**，169 就是那张暮光神锤）
-  三条指向同一个组件，所以互为兜底，不是三选一。
-- **解析链路**：`tagApplier` 落三个字段（`assembledMinion` / `craftableSecondHalfDbId` / `assembledComponentId`）→ `parserViews` 把 `4973` 指向的组件实体 `cardId` 也带上，挂成 `assembled: { dbId, componentId, componentCardId }` → `boardSnapshot.compactAssembled()` 用 `dbfIdIndex`（站点 dbf-map，`dbfId -> {cardId, name}`）反查出 `{ dbId, cardId, name }`。
-- **优先级**：`CRAFTABLE_SECOND_HALF_DBID` 优先于 `4973`。原因很实际——组件实体打出后就离场了，`4973` 指向的实体可能已经查不到 `cardId`，而 dbfId 是印在产物身上的，一直在。
-- **降级**：两个都拿不到就留空，展示层输出 `[拼装]`。**不塞牌号**（`CORE_OG_031` 对模型没有意义），但「这牌是拼出来的」本身是决策信息，不能整段丢掉。
-- **`text` 在哪一层解析**：快照只带 `{dbId, cardId, name}`，效果摘要由 `formatCardDynamicState()` 的 `effectOf(cardId)` 在格式化时补。原因：`buildBoardSnapshot` 跑在 `trackerEngine` 里，拿不到 `cardTextIndex`，硬透传会让 core 层的 `boardSnapshot` 反过来依赖文本库，破坏分层。
-- **Prompt 形态**：`[拼装:暮光神锤/亡语：召唤一个4…]`。`MAX_DYNAMIC_STATE_CHARS` 25 → **30**：拼装标注单独就要 20 字上下，25 字会和词条互相截断。展示顺序 cost → 身材 → 词条 → 拼装 → 附魔，拼装排在词条之后（词条最多 3 个短标签，先保住）。
-- **测试**：新增 `sections/18d-ai-coach-assembled.js`（从 18c 拆出，18c 加完就 20.1KB 破线）：日志三 tag 落库 + `4973` 兜底 cardId / dbfId 反查中文名 / `[拼装:名/效果]` 标注与 30 字上限 / 缺词库降级 `[拼装]` / Prompt 手牌行真的带上标注。
-- **被否**：
-  - 用 `4973` 当主键——组件实体离场就查不到，dbfId 才是稳定标识；
-  - 把组件效果**替换**原卡效果文本——拼装是「原卡 + 组件」的叠加语义，替换会丢掉原卡的战吼/亡语；
-  - 在 `parserViews` 里直接查中文名——那里没有 `dbfIdIndex`，只能搬原始事实。
-- **已知残留**：站点 dbf-map 若没有该 dbfId（新卡首日），会退到 `4973`；组件实体也查不到就只剩 `[拼装]`。多个组件（多段拼装）只显示第一个。
+三 tag 互为兜底（`ASSEMBLED_MINION` / `CRAFTABLE_SECOND_HALF_DBID` 优先 / `4973`）→ 快照挂 `assembled` → `[拼装:组件名/效果]`，查不到降级 `[拼装]` 绝不塞牌号。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
 ### D40 局后关键分歧回合复盘（2026-12-11）
 
@@ -101,3 +85,21 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
   - 让模型自己输出编号（「1. 打出A」）——序号是位置指代，模型编号错位时无法还原；
   - 空场时只靠 Prompt 约束不做解析兜底——实测 7B 仍会在 reason 里带一句解怪话术；
   - 把跳费牌从手牌候选里直接删掉——那样「差 1 费」的场景就永远看不到跳费打法了。
+
+### D42 复杂过墙斩杀搜索 + 特效/发现牌斩杀找牌闭环（2026-12-11）
+
+- **问题**：`lethalSolver.solveTauntClear` 是两段式——先把墙全清掉，再算手里还能补多少伤，**顺序写死**。真实对局里更省资源的打法恰恰是交错：先贴 Buff 再撞、先下法强再放法术、先跳费再解墙、用直伤补掉最后 1 血嘲讽后随从全打脸。两段式一律算不出来，红卡就漏报。
+- **方案**：新开 `src/core/lethalSearch.js`，把「攻击」和「花法力」放进**同一棵搜索树**做有界 DFS。手牌→动作池的建模单独放 `src/core/lethalActions.js`（硬解/沉默/变形/回手、AOE、法强、Buff、冲锋、直伤、跳费、英雄技能），伤害表直接复用 `lethalSolver`，不维护第二份卡牌数据。
+- **预算**：`MAX_NODES = 3000` / `MAX_MS = 15`。超预算返回 `aborted: "nodes" | "time"`，语义是**「没找到」而不是「不可能」**——这条区分必须保住，否则「搜索没跑完」会被下游当成「这局斩不掉」。
+- **剪枝**：`upperBound(state) < oppHp` 立刻剪。上界要把法强算进去（分两段：先累加手里所有法强，再乘上还没打的直伤张数），否则「先下法强才够斩」的局面在根节点就被误剪——这是实现期真踩到的坑。
+- **建模细节**：圣盾嘲讽要**先破盾再算血**（描述写「破」不是「撞」），复生嘲讽要**连杀两次**，AOE 只按「打到敌方嘲讽」算（折算打脸会凭空造出斩杀），跳费牌识别复用 `constants.isCoinCardId`。
+- **`isNearLethal`**（`coachContext`）：本地没算出必斩但 ①敌有效血（血+甲）≤ 15 / ②明面总伤 ≥ 敌血 - 4 / ③场攻够斩杀却被嘲讽挡住，任一即触发。`hasLethal` 为真时不进这条线——那是红卡短路的活。
+- **出牌 Prompt【斩杀警戒】**：标明剩余有效血量、嘲讽数、差多少伤，要求先把手牌效果/过墙/Buff/法强/跳费全算一遍；手牌里有发现/过牌时额外提醒先找牌（7B 最容易漏的一步）。
+- **发现 Prompt【斩杀找牌 · 剩 X 费】**：费用是**硬闸**（`mana + tempMana`，标题标 `+N跳费`），被墙挡优先找过墙、差伤优先找当回合补伤；底线「严禁推荐打不出的牌还谎称本回合斩杀；三张都跟斩杀无关就照常按质量选」。`MAX_DISCOVER_PROMPT_CHARS` 900 → **1000**。
+- **测试**：`18g-lethal-search.js`（搜索本体：破盾文案 / 复生补刀 / 随从不够不报斩 / 法强·Buff·跳费顺序斩杀 / 用不上跳费牌就不许塞 / 节点与时间预算 `aborted` / 根节点剪枝 / 战术引擎接入）+ `18h-lethal-watch.js`（`isNearLethal` 三类触发与三种不触发 / 警戒文案含甲与墙数 / 出牌 Prompt 注入与远离时不注入 / 发现 Prompt 的 `+N跳费` 与 `≤N 费` 硬闸）。原计划单节，写到 20.5KB 破线，按 `18b/18c/18d` 惯例拆两节。
+- **被否**：
+  - 在 `solveTauntClear` 里加「先 Buff 再清墙」的特例分支——特例会越长越多，本质是顺序问题，得让搜索自己找顺序；
+  - 无界 DFS / 让 AI 直接算斩杀——前者会卡住 100ms 推送，后者 7B 算数本来就不可靠，还多一次网络请求；
+  - 用「上界够斩」直接判斩杀——红卡玩家会照着打，错一次就废掉教练可信度，必须真构造出可行线；
+  - AOE 折算成打脸伤害——会把「扫场」误算成「打脸」，凭空造出斩杀；
+  - 斩杀警戒也用 `hasLethal` 一个字段表达——「已确定能斩」和「可能够得着」混在一起，渲染层就没法区分红卡和提醒。

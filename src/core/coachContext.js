@@ -139,6 +139,108 @@ function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchety
   return `【大局观】定位: ${role} | 预警: ${warning}`;
 }
 
+// 斩杀警戒阈值（D42）：本地没算出确定必斩，但已经「够得着」时提醒模型别漏
+const NEAR_LETHAL_HP = 15;
+const NEAR_LETHAL_GAP = 4;
+
+function toNumOr(value, fallback = 0) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/** 我方场面理论场攻（只算还能动的随从；风怒按剩余次数算）。 */
+function boardAttackPotential(snapshot) {
+  let total = 0;
+  for (const m of (snapshot && snapshot.me && snapshot.me.minions) || []) {
+    if (!m) continue;
+    const rem = m.rem == null ? 1 : toNumOr(m.rem, 0);
+    if (rem <= 0) continue;
+    total += Math.max(0, toNumOr(m.atk)) * rem;
+  }
+  return total;
+}
+
+function countOppTaunts(snapshot) {
+  return ((snapshot && snapshot.opp && snapshot.opp.minions) || []).filter((m) => m && m.taunt).length;
+}
+
+/** 手牌里 0 费跳费牌（幸运币 / 激活）的张数：发现找牌的费用上限要把它们算进去。 */
+function countTempMana(snapshot) {
+  let n = 0;
+  for (const c of (snapshot && snapshot.me && snapshot.me.hand) || []) {
+    if (!c) continue;
+    const id = String(c.cardId || "");
+    const name = String(c.name || "");
+    if (c.isCoin || c.isCoinCard || /(?:^|_)COIN\d*[a-z]?$/i.test(id) || name === "激活" || /EX1_169/.test(id)) {
+      n += 1;
+    }
+  }
+  return n;
+}
+
+/**
+ * 斩杀警戒（D42）。返回 true 表示「本地没算出必斩，但很接近，教练该多算一遍」。
+ *
+ * 三类触发（任一）：
+ *   ① 敌方有效血量（血 + 甲）≤ 15；
+ *   ② 明面总伤（场面 + 手牌直伤）≥ 敌方有效血量 - 4；
+ *   ③ 场面理论场攻已经够斩杀，但被敌方嘲讽挡住。
+ *
+ * 注意 `tactical.hasLethal` 为 true 时不进这条线——那是红卡短路的活，不是「警戒」。
+ */
+function isNearLethal(boardSnapshot, tactical) {
+  const snap = boardSnapshot || {};
+  const tac = tactical || {};
+  if (!snap.active || !snap.isMyTurn) return false;
+  if (tac.hasLethal) return false;
+
+  const opp = snap.opp || {};
+  const oppHp = Math.max(0, toNumOr(opp.hp)) + Math.max(0, toNumOr(opp.armor));
+  if (oppHp <= 0) return false;
+  if (oppHp <= NEAR_LETHAL_HP) return true;
+
+  const total = Math.max(
+    toNumOr(tac.maxTotalDamage),
+    toNumOr(tac.boardFaceDamage) + toNumOr(tac.handAndPowerDamage)
+  );
+  if (total >= oppHp - NEAR_LETHAL_GAP) return true;
+
+  return countOppTaunts(snap) > 0 && boardAttackPotential(snap) >= oppHp;
+}
+
+/** 【斩杀警戒】一行的正文（不含前缀），供出牌 Prompt 复用。 */
+function buildLethalWatchLine(boardSnapshot, tactical) {
+  const snap = boardSnapshot || {};
+  const opp = snap.opp || {};
+  const oppHp = Math.max(0, toNumOr(opp.hp)) + Math.max(0, toNumOr(opp.armor));
+  const taunts = countOppTaunts(snap);
+  const total = Math.max(
+    toNumOr(tactical && tactical.maxTotalDamage),
+    toNumOr(tactical && tactical.boardFaceDamage) + toNumOr(tactical && tactical.handAndPowerDamage)
+  );
+  const gap = Math.max(0, oppHp - total);
+  const parts = [`敌 ${oppHp} 血(含甲)`];
+  if (taunts > 0) parts.push(`${taunts} 个嘲讽`);
+  parts.push(gap > 0 ? `明面 ${total} 伤，差 ${gap}` : `明面 ${total} 伤已够，看能不能过墙`);
+  return parts.join(" · ");
+}
+
+/**
+ * 把「局面/场攻/剩余法力」压成一组数字，供发现找牌的费用闸使用。
+ */
+function lethalSearchContext(boardSnapshot, tactical) {
+  const snap = boardSnapshot || {};
+  const opp = snap.opp || {};
+  return {
+    oppHp: Math.max(0, toNumOr(opp.hp)) + Math.max(0, toNumOr(opp.armor)),
+    taunts: countOppTaunts(snap),
+    boardAtk: boardAttackPotential(snap),
+    mana: Math.max(0, toNumOr(snap.mana && snap.mana.avail)),
+    tempMana: countTempMana(snap),
+    near: isNearLethal(snap, tactical),
+  };
+}
+
 // Display cap for order text. The local fallback must respect the same cap, otherwise a
 // fallback one char over would be re-cut into a half "…" downstream.
 // 2026-12-11：卡片改成竖排编号后放宽到 36，多一步也能完整显示。
@@ -367,6 +469,14 @@ module.exports = {
   inferTacticalRole,
   buildOppWarning,
   buildMacroContextLine,
+  NEAR_LETHAL_HP,
+  NEAR_LETHAL_GAP,
+  boardAttackPotential,
+  countOppTaunts,
+  countTempMana,
+  isNearLethal,
+  buildLethalWatchLine,
+  lethalSearchContext,
   sanitizeCoachOrder,
   trimNatural,
 };

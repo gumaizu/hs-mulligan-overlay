@@ -31,6 +31,8 @@ const testBoardSnapshot = require("./sections/17-board-snapshot");
 const testAiCoach = require("./sections/18-ai-coach");
 const testPostgameReview = require("./sections/18e-postgame-review");
 const testCoachSteps = require("./sections/18f-coach-steps");
+const testLethalSearch = require("./sections/18g-lethal-search");
+const testLethalWatch = require("./sections/18h-lethal-watch");
 const testDiscoverCoach = require("./sections/19-discover-coach");
 
 async function runTests() {
@@ -58,6 +60,10 @@ async function runTests() {
   await testPostgameReview();
   // 18f: D41 steps 操作命令协议（空格连牌拆分 / 空场反幻觉 / 旧 order 兼容）
   await testCoachSteps();
+  // 18g: D42 有界 DFS 过墙斩杀搜索（圣盾/复生过墙、顺序斩杀、预算退出、斩杀警戒与找牌）
+  await testLethalSearch();
+  // 18h: D42 斩杀警戒（isNearLethal 三类触发）+ 出牌/发现 Prompt 的斩杀找牌注入
+  await testLethalWatch();
   // 19: Phase 2 方案 2：「发现 / 抉择」实时 AI 推荐与抢占竞态离线单测
   await testDiscoverCoach();
 

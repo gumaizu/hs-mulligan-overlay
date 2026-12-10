@@ -375,6 +375,14 @@ function optimizeSpendableDamage(actions, { manaBudget, freeBoardSlots, heroFace
   return { damage: bestDmg, spentMana: bestSpent, chosen: bestChosen };
 }
 
+/**
+ * D42：复杂过墙顺序的有界 DFS。实现在 `lethalSearch.js`，
+ * 这里用延迟 require 保持「lethalSearch → lethalSolver（取伤害表）」单向依赖。
+ */
+function searchLethal(boardState, opts) {
+  return require("./lethalSearch").searchLethal(boardState, opts);
+}
+
 module.exports = {
   HERO_POWER_EFFECTS,
   HERO_POWER_BY_ID,
@@ -385,4 +393,5 @@ module.exports = {
   resolveHeroPowerAction,
   collectHandActions,
   optimizeSpendableDamage,
+  searchLethal,
 };

@@ -11,6 +11,11 @@
     })[c]);
   }
 
+  // D44：两位补零序号是印刷排版的视觉锚点（01 / 02 / 03），不改文案本身。
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
   // D41：服务端直接给「一条命令一个元素」的 steps 数组，这里只负责竖排编号。
   // 仍保留箭头兜底：万一拿到旧缓存/旧形态的字符串，也不至于整段糊成一行。
   function renderSteps(steps) {
@@ -19,13 +24,19 @@
       .map((s) => s.trim())
       .filter(Boolean);
     if (!list.length) return "";
-    if (list.length === 1) return `<div class="coach-order">${esc(list[0])}</div>`;
+    if (list.length === 1) {
+      return (
+        `<div class="coach-order coach-order-list">` +
+        `<div class="coach-order-step"><span class="coach-order-idx">${pad2(1)}</span><span>${esc(list[0])}</span></div>` +
+        `</div>`
+      );
+    }
     return (
       `<div class="coach-order-list">` +
       list
         .map(
           (s, idx) =>
-            `<div class="coach-order-step"><span class="coach-order-idx">${idx + 1}.</span><span>${esc(s)}</span></div>`
+            `<div class="coach-order-step"><span class="coach-order-idx">${pad2(idx + 1)}</span><span>${esc(s)}</span></div>`
         )
         .join("") +
       `</div>`
@@ -47,7 +58,7 @@
         .slice(0, 6)
         .map(
           (s, idx) =>
-            `<div class="coach-step"><span class="coach-step-idx">${idx + 1}.</span><span>${esc(s)}</span></div>`
+            `<div class="coach-step"><span class="coach-step-idx">${pad2(idx + 1)}</span><span>${esc(s)}</span></div>`
         )
         .join("");
       cardEl.hidden = false;
@@ -83,7 +94,8 @@
         cardEl.className = "tracker-coach-card discover no-drag";
         cardEl.innerHTML =
           `<div class="coach-head">` +
-          `<span class="coach-tag discover">AI 发现${sec ? ` (${esc(sec)})` : ""}</span>` +
+          `<span class="coach-tag discover">AI 发现</span>` +
+          (sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
           `</div>` +
           `<div class="coach-order">推荐选第 ${esc(coach.pick)} 张 · ${esc(coach.cardName || "")}</div>` +
           (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
@@ -124,7 +136,8 @@
       cardEl.className = "tracker-coach-card ready no-drag";
       cardEl.innerHTML =
         `<div class="coach-head">` +
-        `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}${sec ? ` (${esc(sec)})` : ""}</span>` +
+        `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}</span>` +
+        (sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
         refreshBtn +
         `</div>` +
         renderSteps(coach.steps) +

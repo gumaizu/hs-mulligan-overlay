@@ -19,3 +19,10 @@
 - **出牌 Prompt 注入【斩杀警戒】**：标明剩余有效血量、嘲讽数、差多少伤，要求先把手牌效果/过墙/Buff/法强/跳费全算一遍；手牌有发现/过牌时额外提醒先找牌。
 - **发现 Prompt 注入【斩杀找牌 · 剩 X 费】**：费用是**硬闸**（含手牌跳费，标题标 `+N跳费`），被墙挡优先找过墙、差伤优先找当回合补伤；底线「严禁推荐打不出的牌还谎称本回合斩杀」。`MAX_DISCOVER_PROMPT_CHARS` 900 → 1000。
 - **测试**：`18g` 搜索本体 + `18h` Prompt 侧（细目见 §4）。
+
+**全套图标统一为瑞士暗黑印刷风（2026-12-11，D43）**
+
+- **一套资产三处复用**：`scripts/gen-icons.js` 纯 Node 零依赖（zlib + 自写 CRC32 / ICO 目录）生成 `assets/icon.png`（256×256）与 `assets/icon.ico`（256 + 32 两帧 PNG-in-ICO），`npm run gen:icons` 可重生成。零网络请求。
+- **视觉契约**：`#0E0E0F` 深炭实底 + `#E8E4D9` 纸白几何卡牌（圆角卡框 / 内嵌菱形 / 文本横杠）+ 右下 `#D93829` 朱红圆点；4× 超采样抗锯齿，缩到 32×32 仍可辨。
+- **托盘空白修复**：弃用旧的 16×16 data URL，`main.js` 改 `nativeImage.createFromPath(ICON_PATH)`，`isEmpty()` 直接抛错；三个 `BrowserWindow`（主窗 / 双记牌窗 / 贴牌条）全部带 `icon`。
+- **验收**：smoke 增断言 PNG 与 ICO 都能被 `nativeImage` 解码且非空。

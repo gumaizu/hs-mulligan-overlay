@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D40 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。本文保留 D41–D43。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。本文保留 D42–D44。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -36,34 +36,9 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 局中轻量记录 → 四类分歧判定 → 3 条上限筛选 → 单次 18000ms 请求 → 本地兜底，**不进任何统计口径**。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
-### D41 steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（2026-12-11）
+### D41 steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（已归档）
 
-- **问题（三件事其实是一件事：模型说的和牌面不符）**：
-  ① `order` 是单字符串 + `→` 拼接，卡片要靠箭头拆步，模型一写「打出A，打出B」或「A B」就糊成一条；
-  ② `→` 对 7B 是弱信号，它经常只写牌名不写动作，卡片读起来像牌名清单；
-  ③ 敌方空场时它照样说「冻结高攻怪保命」，因为 Prompt 里就有这句例句，照抄最省事。
-- **协议换血**：Schema 从 `order: string` 改成 `steps: string[]`，每条一句「动词 + 牌名/目标」。`num_predict` 96 → **150**（3 条命令 + JSON 结构，96 会被截成半个数组）。
-- **为什么是数组而不是「用逗号分隔的字符串」**：数组是**结构性**约束，模型必须自己决定「哪几步」；字符串不管用什么分隔符，都得靠猜。渲染层也不需要再解析，直接遍历。
-- **退化输出的归一（`coachSteps.sanitizeCoachSteps`）**：输入可能是数组、旧 `order` 字符串、甚至「多张牌用空格连一条」。拆分顺序：箭头（硬分隔）→ 编号（`1.` `2、`，最强分步信号）→ 牌名内逗号上哨兵 → 牌名外逗号/分号 → **已知牌名空格切分**。
-- **空格切分的判据是「两个已知牌名之间只隔空白或一个纯动词」**：
-  - `滑行者巨怪 柳牙的腿 纳拉雷克斯，龙群先锋` → 3 条（gap 是纯空白）；
-  - `打出 滑行者巨怪 打出 柳牙的腿` → 2 条（gap 是「打出」，动词留给下一条）；
-  - `迅猛龙先锋 解 嘲讽怪` → **1 条**（gap 是「解 嘲讽怪」，这是一条命令）。
-  - **被否**：无条件按空格切——「随从 解 目标」会被切成两半，比糊成一条更糟。
-- **旧入口不删**：`coachContext.sanitizeCoachOrder` 变成 `sanitizeCoachSteps(...).join(" → ")` 的包装（函数内延迟 require 打断循环依赖）。理由：18c 的逗号保护用例与旧渲染路径还在调，删了要连改三处测试，收益为零。
-- **禁空打跳费牌**：`playAdvisor` 把 `幸运币` / `激活`（`EX1_169`，核心/经典/怀旧同 baseId）统一当**费用来源**，不再当一张 0 费牌占名额——原来「激活」是 0 费候选，评分 2.8、零代价，只要名额没满就必被塞进方案。
-- **硬规则**：`coinNeeded = planWithCoin.spentMana > availableMana`，不满足就**不许**用这张牌。等价说法就是「去掉它之后其余牌的总费用没超过基础水晶 = 白打」。搜索里本来有 `validCoinUse`（`curMana > baseMana`）兜着，这次把它提到决策点并写死，避免备选方案从旁路漏出去。
-- **文案跟着牌名走**：步骤不再写死「打出幸运币」，而是 `打出 ${tempManaName} (+1费)`；`激活` 跳费时理由改成「跳费提前打出关键牌」，不再一律叫「跳币」。
-- **空场反幻觉三层**：
-  1. **Prompt**：删掉「冻结高攻怪保命」与「先把嘲讽过掉再铺 / 对面没奶」两句范例（7B 会整句照抄），换成不带敌方随从的范例；敌场为空时**追加一条硬约束**，点名禁用「高攻怪 / 解怪 / 解掉 / 白吃 / 清场 / 解嘲讽 / 冻怪」。
-  2. **盘面**：`【敌方场】` 空的时候写 `空(无随从)`，不写「空场」——「空场」在中文里可以被读成「场面空旷」，7B 真会脑补。
-  3. **解析兜底**：`oppCount === 0` 且理由命中 `OPP_MINION_TALK_RE` → **整句清空**。不改成「空场站场/抢节奏」是刻意的：那句话对控制卡组可能就是错的，宁可少一行理由，也不给一个错理由。
-- **测试**：新节 `18f-coach-steps.js` 九组（数组直出 / 空格连牌 / 带动词连写 / 旧协议兼容 / 空场拦截与放行 / 去重兜底 / 展示收口 / 跳费两档）；`18` 的旧 `order` 断言整段迁出（18 从 19,990B 降到 12KB，正好脱离红线），`18b`/`18e` 改到 `steps`。
-- **被否**：
-  - 保留 `order` 作为输出字段（`steps.join("→")`）——两个字段同时存在，渲染层迟早用错那个；
-  - 让模型自己输出编号（「1. 打出A」）——序号是位置指代，模型编号错位时无法还原；
-  - 空场时只靠 Prompt 约束不做解析兜底——实测 7B 仍会在 reason 里带一句解怪话术；
-  - 把跳费牌从手牌候选里直接删掉——那样「差 1 费」的场景就永远看不到跳费打法了。
+`steps: string[]` 替代 `→` 拼接 / `coachSteps` 收任意形态 / 幸运币与激活改当费用来源且禁止白打 / 空场写「空(无随从)」并两道拦截解怪话术。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
 ### D42 复杂过墙斩杀搜索 + 特效/发现牌斩杀找牌闭环（2026-12-11）
 
@@ -97,3 +72,17 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
   - 用 AI 生成图——图标是纯几何，需要像素级 determinism 和可复现脚本，AI 出图无法保证三处一致；
   - 引入 `pngjs` / `sharp` 之类的依赖——违反零依赖红线，且为几个矩形拉一整套原生依赖不划算；
   - ICO 里只放一张 256 帧——小图标缩放质量差，必须带 32×32 帧。
+
+### D44 视觉升级：瑞士暗黑印刷风（2026-12-11）
+
+- **问题**：现有教练卡是圆角 + 半透明底 + 彩色胶囊 + flash 动画，四态靠整块背景色区分；和 D43 的图标语言脱节，也有毛玻璃/渐变抢显存的顾虑。
+- **方案**：独立 `src/renderer/coach-theme.css`（13.5KB，未膨胀已豁免的 `styles.css`），在 `index.html` 的 `styles.css` 之后、`tracker.html` 的 `tracker.css` 之后引入。用 `--sd-*` 变量把色板字阶收在一处；布局改用直角 + 1px 发丝线切割，去掉卡片阴影与整块彩底。
+- **性能硬约束**：`* { backdrop-filter:none; box-shadow:none; background-image:none !important }`，覆盖旧样式里漏下的毛玻璃与两处渐变。唯一动画是 loading 顶部 1px 纸白条的 `transform: translateX`，`prefers-reduced-motion` 下退成静态满宽线；没有呼吸/闪烁循环。
+- **排版层级**：`#0E0E0F` 底 / `#141415` 次级 / `#E8E4D9` 纸白正文 / `#8C8980` 辅助；步骤序号两位补零、22px / 300 / `tabular-nums` 居左，右侧紧跟紧凑命令，步骤间只留 1px 线；理由前 5px 朱红点，不套胶囊；刷新/收起改文字按钮 + hover 1px 下划线。
+- **四态**：常规全灰，只留理由前的朱红点；必斩顶部 2px `#D93829` + 标题与序号切红；发现顶部 2px `#5FA8B8` + 直角细线标签；复盘按目录排版，左侧等宽 `T08`，`max-height:136px` + 3px 暗滚动条。
+- **兼容取舍**：smoke 断言复盘卡文本含 `T8`，而视觉要求 `T08`。**不改测试**——DOM 文本保留 `T8`，补零用 CSS `content:"T" attr(data-pad)` 的 `::before` 生成；`textContent` 不变，屏幕上是 `T08`。同理步骤序号只改字符串（`1.` → `01`），`.coach-order-step` / `.postgame-item` 等选择器一个没动。
+- **被否**：
+  - 直接改 `styles.css` / `tracker.css`——前者 22KB 已是豁免文件，继续膨胀只会加深体积债；
+  - 用 `backdrop-filter: blur()` 做层级——抢显存，和零额外资源占用的目标冲突；
+  - 引入外部字体或图标字体——违反零外部请求，且中文字形回退仍要看系统；
+  - 把 smoke 的 `T8` 断言改成 `T08`——那是用改测试换通过，不是兼容。

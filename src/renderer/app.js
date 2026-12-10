@@ -114,6 +114,11 @@
     })[c]);
   }
 
+  // D44：印刷目录索引与步骤序号统一两位补零；纯展示改动，不动任何选择器。
+  function pad2(n) {
+    return String(n == null ? "" : n).padStart(2, "0");
+  }
+
   function formatBeijing(iso) {
     if (!iso) return "";
     const d = new Date(iso);
@@ -344,6 +349,7 @@
   function renderPostgame(pg) {
     if (!els.postgameCard) return;
     if (!pg || pg.mode !== "postgame") {
+      els.postgameCard.classList.remove("loading");
       if (!els.postgameCard.hidden) {
         els.postgameCard.hidden = true;
         els.postgameBody.innerHTML = "";
@@ -351,6 +357,7 @@
       return;
     }
     els.postgameCard.hidden = false;
+    els.postgameCard.classList.toggle("loading", pg.status === "loading");
     if (pg.status === "loading") {
       els.postgameTitle.textContent = "局后复盘 · 回看中...";
       els.postgameBody.innerHTML = `<div class="postgame-hint">正在回看这局的关键回合…</div>`;
@@ -366,7 +373,7 @@
           .map(
             (it) =>
               `<div class="postgame-item">` +
-              `<span class="postgame-turn">T${esc(it.turn)}</span>` +
+              `<span class="postgame-turn" data-pad="${pad2(it.turn)}">T${esc(it.turn)}</span>` +
               `<span class="postgame-diff">${esc(it.diff)}</span>` +
               (it.takeaway ? `<span class="postgame-takeaway">${esc(it.takeaway)}</span>` : "") +
               `</div>`
@@ -624,7 +631,7 @@
         stepsToShow
           .map(
             (step, i) =>
-              `<div class="tactical-step-item"><span class="tactical-step-idx">${i + 1}.</span><span>${esc(step)}</span></div>`
+              `<div class="tactical-step-item"><span class="tactical-step-idx">${pad2(i + 1)}</span><span>${esc(step)}</span></div>`
           )
           .join("");
     } else {

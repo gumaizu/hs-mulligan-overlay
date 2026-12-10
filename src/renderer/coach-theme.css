@@ -1,0 +1,517 @@
+/* D44 瑞士暗黑印刷风（Swiss Dark Editorial）——覆盖层。
+ *
+ * 引入顺序：index.html 在 styles.css 之后、tracker.html 在 tracker.css 之后。
+ * 只做视觉，不改任何 DOM 选择器契约（smoke / replay 的断言全在旧类名上）。
+ *
+ * 硬约束：
+ *   - 零 backdrop-filter、零渐变、零 box-shadow、零外部字体/图标；
+ *   - 唯一动画是 loading 顶部 1px 的 transform 流光，不呼吸、不循环变色；
+ *   - 95% 黑白灰 + 5% 朱红 #D93829 / 冰灰青 #5FA8B8 精准点色。
+ */
+
+:root {
+  /* 色板 */
+  --sd-ink: #0e0e0f;
+  --sd-ink-2: #141415;
+  --sd-paper: #e8e4d9;
+  --sd-gray: #8c8980;
+  --sd-red: #d93829;
+  --sd-cyan: #5fa8b8;
+  --sd-hair: rgba(232, 228, 217, 0.14);
+  --sd-hair-2: rgba(232, 228, 217, 0.28);
+  --sd-scroll: #2a2a2b;
+
+  /* 字阶 */
+  --sd-sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --sd-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --sd-fs-num: 22px;
+  --sd-fs-step: 13px;
+  --sd-fs-meta: 11px;
+  --sd-fs-note: 10px;
+
+  /* 兼容旧变量：让未改名的旧样式也落到同一套色板上 */
+  --bg-surface: #0e0e0f;
+  --bg-header: #141415;
+  --bg-card: #141415;
+  --bg-elevated: #1a1a1b;
+  --border-outer: var(--sd-hair);
+  --border-subtle: var(--sd-hair);
+  --text-main: var(--sd-paper);
+  --text-sub: var(--sd-gray);
+  --text-muted: var(--sd-gray);
+  --drop: var(--sd-red);
+  --warn: var(--sd-red);
+  --primary: var(--sd-cyan);
+  --radius-outer: 2px;
+  --radius-inner: 1px;
+}
+
+/* 全局禁毛玻璃 / 禁投影 / 禁渐变：即使旧样式里漏了也不会漏到屏幕上。
+   loading 流光是纯 transform，不受这里影响。 */
+* {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  background-image: none !important;
+}
+
+html,
+body {
+  font-family: var(--sd-sans);
+  color: var(--sd-paper);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+/* 旧的两处渐变改为哑光实色，避免卡片文字靠渐变才看得清 */
+.card-art-shade,
+.row-shade {
+  background: rgba(14, 14, 15, 0.55) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * 容器：直角 / 发丝线切割，不靠阴影和圆角划定边界
+ * ------------------------------------------------------------------------- */
+.mini-bar,
+.panel,
+.tracker-shell,
+.drawer,
+.tactical-steps-box,
+.tactical-bar,
+.mismatch-banner,
+.stats-drawer,
+.opp-threats-panel {
+  border: 1px solid var(--sd-hair) !important;
+  border-radius: 1px !important;
+  background: var(--sd-ink) !important;
+}
+
+.panel-header,
+.panel-footer,
+.tracker-header,
+.tracker-footer {
+  background: var(--sd-ink-2) !important;
+  border-color: var(--sd-hair) !important;
+}
+
+.panel-header,
+.tracker-header {
+  border-bottom: 1px solid var(--sd-hair) !important;
+}
+.panel-footer,
+.tracker-footer {
+  border-top: 1px solid var(--sd-hair) !important;
+}
+
+.panel-body {
+  padding: 10px 12px;
+}
+
+/* ---------------------------------------------------------------------------
+ * 排版原子：纸白主文 / 静谧灰辅文 / 等宽数字
+ * ------------------------------------------------------------------------- */
+.postgame-title,
+.coach-tag.ready,
+.coach-order,
+.coach-order-step,
+.coach-fallback,
+.card-tile-name {
+  color: var(--sd-paper) !important;
+  font-weight: 400 !important;
+}
+
+.coach-tag.muted,
+.coach-meta,
+.coach-latency,
+.postgame-turn,
+.footer-hint,
+.tracker-sub {
+  color: var(--sd-gray) !important;
+  font-family: var(--sd-mono) !important;
+  font-weight: 400 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------------
+ * 印刷体文字按钮：无底色、无圆角，hover 纸白 + 1px 下划线
+ * ------------------------------------------------------------------------- */
+.coach-refresh-btn,
+.link-btn,
+.icon-btn,
+.tactical-steps-btn,
+.mini-action-btn,
+.quick-btn,
+.t-btn,
+.stats-tab-btn {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--sd-gray) !important;
+  font-weight: 400 !important;
+  font-size: var(--sd-fs-meta) !important;
+  padding: 2px 4px !important;
+  text-decoration: none;
+}
+
+.coach-refresh-btn:hover,
+.link-btn:hover,
+.icon-btn:hover,
+.tactical-steps-btn:hover,
+.mini-action-btn:hover,
+.quick-btn:hover,
+.t-btn:hover,
+.stats-tab-btn:hover {
+  color: var(--sd-paper) !important;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.stats-tab-btn.active {
+  color: var(--sd-paper) !important;
+  border-bottom: 1px solid var(--sd-paper) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * 步骤区：两位补零序号是视觉锚点，步骤之间只用发丝线切割
+ * ------------------------------------------------------------------------- */
+.coach-order-list,
+.coach-steps,
+.tactical-steps-list,
+#tacticalStepsList {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+
+.coach-order-step,
+.coach-step,
+.tactical-step-item {
+  display: flex !important;
+  align-items: baseline !important;
+  gap: 8px !important;
+  padding: 4px 0 !important;
+  border-bottom: 1px solid var(--sd-hair) !important;
+  color: var(--sd-paper) !important;
+  font-family: var(--sd-sans) !important;
+  font-size: var(--sd-fs-step) !important;
+  font-weight: 400 !important;
+  line-height: 1.35 !important;
+  word-break: break-word;
+}
+
+.coach-order-step:last-child,
+.coach-step:last-child,
+.tactical-step-item:last-child {
+  border-bottom: 0 !important;
+}
+
+.coach-order-idx,
+.coach-step-idx,
+.tactical-step-idx {
+  flex: 0 0 auto !important;
+  min-width: 26px;
+  color: var(--sd-gray) !important;
+  font-family: var(--sd-mono) !important;
+  font-size: var(--sd-fs-num) !important;
+  font-weight: 300 !important;
+  line-height: 1 !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+
+.coach-order {
+  font-size: var(--sd-fs-step) !important;
+  line-height: 1.4 !important;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--sd-hair);
+}
+
+.tactical-context {
+  color: var(--sd-gray) !important;
+  font-size: var(--sd-fs-meta) !important;
+  font-family: var(--sd-mono) !important;
+  font-weight: 400 !important;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--sd-hair);
+}
+
+/* 理由区：句首 5px 朱红实点，不用彩色胶囊 */
+.coach-reason,
+.tactical-reason {
+  position: relative;
+  padding: 4px 0 2px 11px !important;
+  margin: 2px 0 0 !important;
+  color: var(--sd-gray) !important;
+  font-size: var(--sd-fs-meta) !important;
+  font-weight: 400 !important;
+  line-height: 1.45 !important;
+  border-top: 1px solid var(--sd-hair) !important;
+}
+.coach-reason::before,
+.tactical-reason::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--sd-red);
+}
+
+/* ---------------------------------------------------------------------------
+ * 记牌窗教练卡：四态克制用色
+ * ------------------------------------------------------------------------- */
+.tracker-coach-card {
+  position: relative;
+  overflow: hidden;
+  gap: 3px !important;
+  padding: 8px 10px !important;
+  background: var(--sd-ink-2) !important;
+  border: 0 !important;
+  border-top: 1px solid var(--sd-hair) !important;
+  border-bottom: 1px solid var(--sd-hair) !important;
+  border-radius: 0 !important;
+  transition: none !important;
+}
+
+.tracker-coach-card.ready.flash,
+.tracker-coach-card.discover.flash {
+  animation: none !important;
+}
+
+/* 常规：全黑白灰，只有理由前的朱红点是唯一暖色 */
+.tracker-coach-card.ready {
+  border-top-color: var(--sd-hair-2) !important;
+}
+
+/* 必斩：顶部 2px 朱红实线，标题与序号切朱红 */
+.tracker-coach-card.lethal {
+  border-top: 2px solid var(--sd-red) !important;
+  background: var(--sd-ink-2) !important;
+}
+.tracker-coach-card.lethal .coach-tag.lethal,
+.tracker-coach-card.lethal .coach-step-idx {
+  color: var(--sd-red) !important;
+}
+.tracker-coach-card.lethal .coach-step {
+  color: var(--sd-paper) !important;
+}
+
+/* 发现三选一：顶部 2px 冰灰青，细线直角标签 */
+.tracker-coach-card.discover {
+  border-top: 2px solid var(--sd-cyan) !important;
+  background: var(--sd-ink-2) !important;
+}
+.tracker-coach-card.discover .coach-tag.discover {
+  color: var(--sd-cyan) !important;
+  border: 1px solid var(--sd-hair) !important;
+  border-radius: 0 !important;
+  padding: 1px 6px;
+  font-weight: 400 !important;
+}
+.coach-discover-label {
+  display: inline-block;
+  border: 1px solid var(--sd-hair);
+  border-radius: 0;
+  padding: 1px 6px;
+  color: var(--sd-gray);
+  font-family: var(--sd-mono);
+  font-size: var(--sd-fs-note);
+}
+
+.tracker-coach-card.loading,
+.tracker-coach-card.offline {
+  background: var(--sd-ink) !important;
+  border-top-color: var(--sd-hair) !important;
+}
+
+.coach-head {
+  gap: 8px !important;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--sd-hair);
+}
+
+.coach-tag {
+  font-size: var(--sd-fs-meta) !important;
+  letter-spacing: 0.06em;
+}
+
+.coach-latency {
+  margin-left: 6px;
+  font-size: var(--sd-fs-note) !important;
+}
+
+.coach-meta,
+.coach-latency {
+  white-space: nowrap;
+}
+
+.coach-fallback {
+  font-size: var(--sd-fs-meta) !important;
+  color: var(--sd-gray) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * 局后复盘：印刷目录排版 + 受控高度 + 3px 暗色滚动条
+ * ------------------------------------------------------------------------- */
+.postgame-card {
+  position: relative;
+  overflow: hidden;
+  margin: 0 0 10px !important;
+  padding: 8px 10px !important;
+  background: var(--sd-ink-2) !important;
+  border: 0 !important;
+  border-top: 1px solid var(--sd-hair-2) !important;
+  border-bottom: 1px solid var(--sd-hair) !important;
+  border-radius: 0 !important;
+}
+
+.postgame-head {
+  margin-bottom: 5px !important;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--sd-hair);
+}
+
+.postgame-title {
+  font-family: var(--sd-mono) !important;
+  font-size: var(--sd-fs-meta) !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.postgame-body {
+  max-height: 136px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sd-scroll) transparent;
+}
+.postgame-body::-webkit-scrollbar {
+  width: 3px;
+}
+.postgame-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.postgame-body::-webkit-scrollbar-thumb {
+  background: var(--sd-scroll);
+  border-radius: 0;
+}
+
+.postgame-item {
+  gap: 10px !important;
+  padding: 5px 0 !important;
+  border-bottom: 1px solid var(--sd-hair) !important;
+  font-size: var(--sd-fs-meta) !important;
+  line-height: 1.5 !important;
+}
+.postgame-item:last-child {
+  border-bottom: 0;
+}
+
+/* 补零用 CSS 生成内容做：DOM 文本仍是旧的 T8，smoke 的文本断言原样保留；
+   屏幕上看到的是 T08，印刷目录的等宽索引效果不变。 */
+.postgame-turn {
+  flex: 0 0 34px !important;
+  font-size: 0 !important;
+}
+.postgame-turn::before {
+  content: "T" attr(data-pad);
+  font-family: var(--sd-mono);
+  font-size: var(--sd-fs-meta);
+  color: var(--sd-gray);
+  font-variant-numeric: tabular-nums;
+}
+
+.postgame-diff {
+  flex: 1 1 auto !important;
+  color: var(--sd-paper) !important;
+}
+
+.postgame-takeaway {
+  flex: 0 0 38% !important;
+  max-width: 38% !important;
+  padding-left: 8px;
+  border-left: 1px solid var(--sd-hair);
+  color: var(--sd-gray) !important;
+  text-align: left !important;
+}
+
+.postgame-hint {
+  color: var(--sd-gray) !important;
+  font-size: var(--sd-fs-meta) !important;
+}
+
+/* ---------------------------------------------------------------------------
+ * Loading：卡片顶部 1px 纸白细流光（唯一允许的动画，纯 transform）
+ * ------------------------------------------------------------------------- */
+.tracker-coach-card.loading::before,
+.postgame-card.loading::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 32%;
+  height: 1px;
+  background: var(--sd-paper);
+  animation: sd-stream 1.15s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes sd-stream {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tracker-coach-card.loading::before,
+  .postgame-card.loading::before {
+    animation: none;
+    width: 100%;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 其余高频区块压到同一套发丝线与直角上，避免局部还留旧圆角/彩底
+ * ------------------------------------------------------------------------- */
+.tactical-bar {
+  padding: 5px 10px !important;
+}
+.tactical-warning-chip,
+.matchup-badge,
+.auto-match-badge,
+.mini-tactical-pill,
+.mini-stats-pill,
+.setup-health-pill,
+.deck-pill,
+.hand-pill,
+.secret-tag {
+  border: 1px solid var(--sd-hair) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--sd-gray) !important;
+  font-weight: 400 !important;
+}
+
+.tactical-warning-chip.lethal,
+.mini-tactical-pill.lethal,
+.tactical-bar.lethal .tactical-summary {
+  color: var(--sd-red) !important;
+  border-color: var(--sd-red) !important;
+}
+
+.card-tile,
+.deck-row,
+.stats-kpi,
+.setup-row {
+  border: 1px solid var(--sd-hair) !important;
+  border-radius: 1px !important;
+  background: var(--sd-ink-2) !important;
+}

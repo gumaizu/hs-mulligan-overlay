@@ -11,18 +11,18 @@
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 
-## 1. 近期核心改动（D41–D42；更早见 §6）
+## 1. 近期核心改动（D41–D43；更早见 §6）
+
+**全套图标统一为瑞士暗黑印刷风（2026-12-11，D43）**
+
+- **一套资产三处复用**：`scripts/gen-icons.js` 纯 Node 零依赖（zlib + 自写 CRC32 / ICO 目录）生成 `assets/icon.png`（256×256）与 `assets/icon.ico`（256 + 32 两帧 PNG-in-ICO），`npm run gen:icons` 可重生成。零网络请求。
+- **视觉契约**：`#0E0E0F` 深炭实底 + `#E8E4D9` 纸白几何卡牌（圆角卡框 / 内嵌菱形 / 文本横杠）+ 右下 `#D93829` 朱红圆点；4× 超采样抗锯齿，缩到 32×32 仍可辨。
+- **托盘空白修复**：弃用旧的 16×16 data URL，`main.js` 改 `nativeImage.createFromPath(ICON_PATH)`，`isEmpty()` 直接抛错；三个 `BrowserWindow`（主窗 / 双记牌窗 / 贴牌条）全部带 `icon`。
+- **验收**：smoke 增断言 PNG 与 ICO 都能被 `nativeImage` 解码且非空。
 
 **复杂过墙斩杀搜索 + 斩杀找牌闭环（2026-12-11，D42）**
 
-- **为什么要新开搜索**：`solveTauntClear` 是「先清墙 → 再算手里补多少伤」两段式，顺序写死。实战更省资源的是交错：先贴 Buff 再撞、先下法强再放法术、先跳费再解墙、用直伤补掉最后 1 血嘲讽后随从全打脸。
-- **`lethalSearch.js`（有界 DFS）**：攻击与花法力放进同一棵搜索树，`MAX_NODES=3000` / `MAX_MS=15` 双预算，超了返回 `aborted:"nodes"|"time"` 表示「没找到」而**不是「不可能」**；根节点上界不够直接 `pruned`。命中返回精确中文步骤（`甲 破 盾墙(圣盾)` / `力量祝福 贴 步兵 (+3攻)`），沿用红色斩杀卡并短路 AI 教练。
-- **`lethalActions.js`**：手牌 → 动作池（硬解/沉默/变形/回手、AOE、法强、Buff、冲锋、直伤、跳费、英雄技能），伤害表复用 `lethalSolver`，不维护第二份卡牌数据。从 `lethalSearch` 拆出是为守 20KB 红线。
-- **建模红线**：**只有真构造出一条能赢的线才 `found:true`**，宁可漏报（旧两段式结果还在），绝不报一个打不出来的斩杀。
-- **`isNearLethal`（`coachContext`）**：本地没算出必斩但 ①敌有效血 ≤15 / ②明面总伤 ≥ 敌血-4 / ③场攻够斩杀却被墙挡住，任一即触发。
-- **出牌 Prompt 注入【斩杀警戒】**：标明剩余有效血量、嘲讽数、差多少伤，要求先把手牌效果/过墙/Buff/法强/跳费全算一遍；手牌有发现/过牌时额外提醒先找牌。
-- **发现 Prompt 注入【斩杀找牌 · 剩 X 费】**：费用是**硬闸**（含手牌跳费，标题标 `+N跳费`），被墙挡优先找过墙、差伤优先找当回合补伤；底线「严禁推荐打不出的牌还谎称本回合斩杀」。`MAX_DISCOVER_PROMPT_CHARS` 900 → 1000。
-- **测试**：`18g` 搜索本体 + `18h` Prompt 侧（细目见 §4）。
+- 明细见 [`handoff-archive-2.md` §D42](./docs/handoff-archive-2.md)：有界 DFS 过墙斩杀（圣盾破盾/复生补刀/Buff·法强·跳费交错）+ `isNearLethal` 三类触发 + 出牌【斩杀警戒】与发现【斩杀找牌 · 剩 X 费】费用硬闸。
 
 **steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（2026-12-11，D41）**
 
@@ -43,6 +43,7 @@
 ## 2. 真实未闭环待办
 
 - **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受。
+- **桌面快捷方式图标待手动生效**：仓库原本没有创建 `.lnk` 的脚本，`package.json` 也没有打包图标配置；本机安全策略拦截了 COM 调用，现有 `炉石留牌助手.lnk` 的 `IconLocation` 尚未改写。需在本机手动执行一次（命令见 §5）。
 - **7B 实战延迟未验证**：实测都是关掉炉石跑的（5.0GB/6G、`16%/84% CPU/GPU`），开游戏后 VRAM 争用可能把更多层推到 CPU，必要时改回 3b。
 - **`main.js` 89.8KB（豁免中）**：`seedSmokeFixtureData` + `runSmokeTest` 约 35KB 可整体搬走；其余豁免 `app.js` / `deviationTracker.js` / `styles.css`。
 - **兜底后 `reason` 与 `steps` 不同源**：步骤被换成本地版时理由仍是模型原话，可能对不上（只影响措辞）。
@@ -77,20 +78,22 @@
 ## 4. 测试状态
 
 - `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见 §6 归档；**`18g` D42 搜索本体**：破盾文案 / 复生补刀 / 随从不够不报斩 / 法强·Buff·跳费顺序斩杀 / 不用跳费就不许塞 / 预算 `aborted` / 根节点剪枝 / 战术引擎接入；**`18h` D42 Prompt 侧**：`isNearLethal` 三类触发与三种不触发 / 警戒文案含甲与墙数 / 出牌 Prompt 注入与远离时不注入 / 发现 Prompt 的 `+N跳费` 与 `≤N 费` 硬闸；`19` 发现解析与抢占竞态）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
-- `npm run check:size`：**PASS**，103 个文件全部 `≤ 20000` 字节（豁免中的 4 个历史超标文件见 §2；`lethalSearch` 19.5KB 时已拆出 `lethalActions`，现 14.2 / 6.0KB）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（**D43 起**先断言 `assets/icon.png` 与 `assets/icon.ico` 都能被 `nativeImage` 解码且非空；随后含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
+- `npm run check:size`：**PASS**，107 个文件全部 `≤ 20000` 字节（豁免中的 4 个历史超标文件见 §2；`lethalSearch` 19.5KB 时已拆出 `lethalActions`，现 14.2 / 6.0KB）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）；那 7 局是旧进程写的，`boardRefresh` 一条都没有属正常。**赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
 
 - `npm run replay:test` 离线回归 / `npm run replay:stream` 实时流模拟；`npm run check:size` 体积钩子（提交时自动跑暂存区）
 - `env -u ELECTRON_RUN_AS_NODE npm run smoke` 冒烟（本机必须带前缀）
+- `npm run gen:icons` 重生成 PNG/ICO 资产（纯 Node，无网络）
 - `node scripts/gen-{aoe,secret}-spec.js --review` 规格表核对，只打印不写盘
+- 桌面快捷方式图标（本机 COM 被安全策略拦截，需手动一次）：`$sh = New-Object -ComObject WScript.Shell; $p = Join-Path ([Environment]::GetFolderPath('Desktop')) '炉石留牌助手.lnk'; $s = $sh.CreateShortcut($p); $s.IconLocation = "$((Resolve-Path './assets/icon.ico').Path),0"; $s.Save()`；再重启 explorer 刷新缓存。
 - 本地备份 remote `local` → `D:/backups/hs-mulligan-overlay.git`（裸仓库，`master` 已设 upstream）；提交完顺手 `git push local`
 
 ## 6. 历史归档索引
 
 - **`docs/handoff-archive-1.md`**：D17–D40 明细原文（贴牌条 / 体积债 / 可读性 / 回溯 / 奥秘 / AI 教练 D29–D40）+ 日志解析坑点（含「拼装」Tag 特征）+ 批次表 A–N。
-- **`docs/handoff-archive-2.md`**：D41 steps 协议明细（`coachSteps` / 禁空打跳费 / 空场反幻觉 / 18f）。
-- **`docs/decisions-tracker.md`**：D39–D42 决策全文（含被否方案）；`archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38。
+- **`docs/handoff-archive-2.md`**：D41 steps 协议明细 + D42 斩杀搜索明细。
+- **`docs/decisions-tracker.md`**：D41–D43 决策全文（含被否方案）；`archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D40。
 - 更早的一切查 `git log`。

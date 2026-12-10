@@ -3,6 +3,9 @@
 const path = require("path");
 const { BrowserWindow, screen } = require("electron");
 
+// D43：主窗 / 双记牌窗 / 贴牌条共用同一套图标，任务栏与 ALT+TAB 不再显示 Electron 默认图标。
+const ICON_PATH = path.join(__dirname, "../../assets/icon.png");
+
 const MINI_SIZE = { width: 520, height: 40 };
 const EXPANDED_SIZE = { width: 640, height: 360 };
 const MIN_EXPANDED_HEIGHT = 250;
@@ -132,6 +135,7 @@ class WindowManager {
       y: pos.y,
       width: MINI_SIZE.width,
       height: MINI_SIZE.height,
+      icon: ICON_PATH,
       frame: false,
       transparent: true,
       hasShadow: false,
@@ -287,6 +291,7 @@ class WindowManager {
         y: pos.y,
         width: TRACKER_WIDTH,
         height: pos.height,
+        icon: ICON_PATH,
         frame: false,
         transparent: true,
         hasShadow: false,
@@ -453,6 +458,7 @@ class WindowManager {
       y: 0,
       width: 1,
       height: 1,
+      icon: ICON_PATH,
       frame: false,
       transparent: true,
       hasShadow: false,

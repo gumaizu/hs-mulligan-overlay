@@ -46,12 +46,10 @@ const { WindowManager } = require("./windowManager");
 const { OllamaClient } = require("./ollamaClient");
 const { CoachController } = require("./coachController");
 
-// Minimal 16x16 gold-on-navy PNG icon (programmatic, zero external asset dependency)
-const TRAY_ICON_DATA_URL =
-  "data:image/png;base64," +
-  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVR42mNgGGjACOQ/gPg/" +
-  "EBNS+J+QBhK0/0diYzMYGxuR+WQaMGwAmYajGg5oGAbx/yMGcFQTg+f8v5gB/yHxkRgMDM" +
-  "gG4HQAMX6g1gBKAwMAAA6tJhH7+3bSAAAAAElFTkSuQmCC";
+// D43：托盘 / 窗口 / 桌面快捷方式共用一套图标资产（纯 Node 生成，零网络请求）。
+// 旧的 16x16 data URL 在部分 Windows 托盘上会渲染成空白，换成 256x256 实体文件。
+const ICON_PATH = path.join(__dirname, "../../assets/icon.png");
+const ICON_ICO_PATH = path.join(__dirname, "../../assets/icon.ico");
 
 function parseCliArgs(argv) {
   const args = argv.slice(1);
@@ -1031,7 +1029,8 @@ function setupLogWatcher() {
 }
 
 function setupTray() {
-  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+  const icon = nativeImage.createFromPath(ICON_PATH);
+  if (icon.isEmpty()) throw new Error(`Tray icon is empty: ${ICON_PATH}`);
   state.tray = new Tray(icon);
   state.tray.setToolTip("炉石留牌悬浮窗 (hs-mulligan-overlay)");
 
@@ -1554,6 +1553,13 @@ async function runSmokeTest() {
   }, 15000);
 
   try {
+    // 0. D43 图标资产：PNG 与 ICO 都必须能被 nativeImage 真正解码（托盘空白回归）
+    for (const iconPath of [ICON_PATH, ICON_ICO_PATH]) {
+      if (!fs.existsSync(iconPath)) throw new Error(`Missing icon asset: ${iconPath}`);
+      const img = nativeImage.createFromPath(iconPath);
+      if (img.isEmpty()) throw new Error(`nativeImage cannot decode icon: ${iconPath}`);
+    }
+
     // 1. Isolated log.config inspect/write/backup test
     const tmpLogConfig = path.join(smokeTempDir, "log.config");
     fs.writeFileSync(tmpLogConfig, "[Zone]\r\nLogLevel=1\r\nFilePrinting=true\r\n", "utf8");
@@ -2393,7 +2399,7 @@ async function runSmokeTest() {
     }
 
     console.log(
-      `[SMOKE] PASS: log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) + deck-only/rewind | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | Postgame review OK (${postgameDom.items} 条, 本地兜底) | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+      `[SMOKE] PASS: icons PNG+ICO decoded OK | log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${mulliganStripDom.count} slots (panel deduped: ${domCheck.cardCount} cards, hint=${domCheck.hintVisible}, override -> ${domAfterOverride.cardCount} cards) | SendChoices collapsed | Tracker player=${playerDom.rows} rows, opp=${oppDom.rows} played & ${oppDom.handBadges.length} hand (${oppDom.handBadges.join(",")}) | Secret candidates (${secretDom.cands[0]}) -> triggered (${secretAfterDom.text}) | Discover strip (${stripDom.count} slots @ ${stripBounds.width}x${stripBounds.height}) + deck-only/rewind | Play suggestion & Tactical lethal/mill warn OK | Stats recorded & deleted | Deviation review OK | Postgame review OK (${postgameDom.items} 条, 本地兜底) | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
     clearTimeout(failsafe);
     try {

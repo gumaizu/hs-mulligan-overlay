@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。本文保留 D40–D42。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D40 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。本文保留 D41–D43。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -32,30 +32,9 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 三 tag 互为兜底（`ASSEMBLED_MINION` / `CRAFTABLE_SECOND_HALF_DBID` 优先 / `4973`）→ 快照挂 `assembled` → `[拼装:组件名/效果]`，查不到降级 `[拼装]` 绝不塞牌号。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
-### D40 局后关键分歧回合复盘（2026-12-11）
+### D40 局后关键分歧回合复盘（已归档）
 
-- **问题**：`deviationTracker` 只能回答「这局有没有客观错」，回答不了「我当时为什么没按建议打、到底错在哪」。玩家要的是**局后一两句话的点拨**，不是又一张统计表。
-- **为什么不能复用 `deviationTracker`**：它的四类判据（pass / coin / trade / missed_lethal）是刻意只留「可客观核对」的，且明令不许拿引擎方案当正确答案（单方案 vs 多解法）。复盘恰恰要拿「当时的建议」当参照系，判据天然带主观色彩。两套口径混在一起，偏差率就会被污染。
-- **落点**：新 `src/core/postgameReview.js`（纯 Node），局中记录 + 分歧判定 + Prompt/解析/兜底全在这里；`coachController` 只多一个 `postgame` 字段与 `startPostgameReview()`；`main.js` 在 `flushTrackerPush` 里喂数据、在 `game:end` 里触发。
-- **记录什么**：每回合一行盘面简报（回合/法力/双方血量/双方场面/手牌数）+ 当时建议（AI 或斩杀）+ 实际打出的牌序列。**不存完整快照**——一局十来个回合，全量快照几 MB，且复盘只需要「看得出局势」的粒度。
-- **建议怎么认**：`coachController` 的状态是异步的，且静默重算不推 loading（旧 `ready` 会滞留到下一回合）。所以记录时校验 `signature` 是否以 `T<本回合原始 turn>|` 开头，对不上就丢弃。**这条不做，复盘会把上一回合的建议安到这一回合头上**，比不做还糟。
-- **四类分歧**（每回合只取一条，按序判，避免同一回合报三条）：
-  - `missed_lethal`：本回合出现过斩杀且没赢；
-  - `pass`：有建议、但没打牌 / 没点技能 / 没有随从攻击过；
-  - `core_missed`：建议的第一步没打（且确实打了别的牌）；
-  - `off_plan`：打的牌和建议完全对不上，且建议至少两步（一步的建议对不上不算「偏离」，只算没听话）。
-- **优先级与上限**：`漏斩 > 中后期高费（T≥6 且当回合≥6 费）> 前期`；同档**靠后的回合优先**——越接近胜负手越值得复盘。去重后最多 3 条：3 条是卡片高度和模型注意力共同的上限，再多就是流水账。
-- **赢局不误判漏斩**：赢在自己回合时，回合可能先被「对手回合开始」的 tick 收口（`gameEnded=false`），此时 `missed_lethal` 必然是误判。`endGame` 按 `result === "win"` 清掉**最后一回合**的漏斩，不动更早回合（T6 漏斩、T8 赢下来，T6 仍该报）。
-- **局后单次请求**：1~3 个回合打包成**一个** Prompt（不是每回合一个请求），超时放宽到 **18000ms**——局后不占出牌时间，宁等不超时；`num_predict` 320。Schema 锁 `{turns:[{turn,diff,takeaway}]}`。
-- **解析宁严不宽**：只认给过的回合号（模型爱自己编号），`diff` 40 字 / `takeaway` 30 字，最多 3 条。**全部对不上就返回 null 走兜底**，绝不「凑一条」。
-- **兜底是本地版不是空白**：超时/离线/不合格时用记录里的「建议 / 实际」拼一条（`source:"local"`），标题标「本地」。理由：复盘的事实部分（建议是什么、你打了什么）本来就是本地记录，模型只负责措辞；模型挂了不该连事实一起丢。
-- **UI 零新窗口**：主悬浮窗展开面板顶部一张卡（T 号 + 建议 vs 实际 + 要点 + 「收起」）。**有复盘就不缩回迷你条**——缩了等于没给看；「收起」清状态并缩回迷你条，下一局 `game:create` 自动清空。
-- **被否**：
-  - 用 `deviationTracker` 的 records 直接生成复盘——那里面只有「客观错」，没有盘面简报，也拿不到「当时建议原文」；
-  - 每回合存完整 `boardSnapshot` 供局后重算——内存与序列化成本不划算，且复盘不需要重算；
-  - 局后每回合发一次请求——3 次 × 最长 18s，模型上下文还要各自重建，浪费且慢；
-  - 无分歧也出一张「这局打得不错」——没有信息量的卡就是噪声，静默跳过更好。
-- **测试**：新增 `sections/18e-postgame-review.js` 11 组（由 `index.js` 直接挂载，不动已贴 20KB 红线的 18 节）：三类分歧判定 + 优先级/3 条上限/去重 + 无分歧静默跳过 + 赢局不误判漏斩 + 旧签名不串回合 + Prompt 拼装 + 严格解析 + 本地兜底 + 控制器降级/收起/下一局清空 + 简报与拆步。smoke 另跑一遍真实管线的本地兜底卡片（可见 / 标题带「本地」/ 收起后缩回迷你条）。
+局中轻量记录 → 四类分歧判定 → 3 条上限筛选 → 单次 18000ms 请求 → 本地兜底，**不进任何统计口径**。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
 ### D41 steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（2026-12-11）
 
@@ -103,3 +82,18 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
   - 用「上界够斩」直接判斩杀——红卡玩家会照着打，错一次就废掉教练可信度，必须真构造出可行线；
   - AOE 折算成打脸伤害——会把「扫场」误算成「打脸」，凭空造出斩杀；
   - 斩杀警戒也用 `hasLethal` 一个字段表达——「已确定能斩」和「可能够得着」混在一起，渲染层就没法区分红卡和提醒。
+
+### D43 全套图标统一为瑞士暗黑印刷风（2026-12-11）
+
+- **问题**：托盘原先是代码里的 16×16 data URL，部分 Windows 托盘会渲染成空白；窗口和任务栏用 Electron 默认图标；桌面快捷方式另有一套。三处视觉不一致，且托盘空白是可见故障。
+- **方案**：先定一套视觉契约，再让三处共用同一份资产——`#0E0E0F` 深炭实底（深浅背景都高对比）+ `#E8E4D9` 纸白几何卡牌（圆角卡框 / 内嵌菱形 / 文本横杠）+ 右下 `#D93829` 朱红圆点。不用渐变、不用描边、不用拟物。
+- **为什么自己写 PNG/ICO 编码器**：`scripts/gen-icons.js` 零依赖（只用 Node 自带 `zlib`），CRC32 表和 ICO 目录自己拼。项目红线是零新增依赖、零额外网络请求，引一个图像库只为了画几个矩形不值得。4× 超采样保证 32×32 下边缘不糊。
+- **输出**：`assets/icon.png`（256×256，RGBA PNG）+ `assets/icon.ico`（标准 ICO，256 与 32 两帧 PNG-in-ICO）。ICO 里 256 按规范写成宽高字节 0。`npm run gen:icons` 可重生成，改视觉只改这一处。
+- **托盘**：`nativeImage.createFromDataURL` → `createFromPath(ICON_PATH)`，`isEmpty()` 直接抛错而不是静默挂一个空图标。三个 `BrowserWindow`（主窗 / 双记牌窗 / 贴牌条）统一带 `icon: ICON_PATH`。
+- **桌面快捷方式**：仓库原本没有创建 `.lnk` 的脚本，`package.json` 也没有打包图标配置，所以「改脚本里的 IconLocation」这条无对象可改；若日后引入打包配置，icon 一律指 `assets/icon.ico`。本机安全策略拦截了 COM 实例化，未能直接改写现有 `炉石留牌助手.lnk`，命令留在 `HANDOFF.md` §5 手动执行。
+- **验收**：smoke 增断言两个文件都存在且 `nativeImage.createFromPath(...).isEmpty()` 为 false（托盘空白回归）；replay / check:size 同时跑绿。
+- **被否**：
+  - 继续用 data URL——部分 Windows 托盘渲染空白，且 16×16 放大到任务栏糊成一团；
+  - 用 AI 生成图——图标是纯几何，需要像素级 determinism 和可复现脚本，AI 出图无法保证三处一致；
+  - 引入 `pngjs` / `sharp` 之类的依赖——违反零依赖红线，且为几个矩形拉一整套原生依赖不划算；
+  - ICO 里只放一张 256 帧——小图标缩放质量差，必须带 32×32 帧。

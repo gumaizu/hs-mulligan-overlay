@@ -41,6 +41,8 @@ const {
 const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
+const { OllamaClient } = require("./ollamaClient");
+const { CoachController } = require("./coachController");
 
 // Minimal 16x16 gold-on-navy PNG icon (programmatic, zero external asset dependency)
 const TRAY_ICON_DATA_URL =
@@ -102,10 +104,15 @@ const state = {
   pendingDecksLogPayload: null,
   matchHistory: null,
   deviationTracker: null,
+  ollamaClient: null,
+  coachController: null,
   lastOppArchetype: null,
   gameSeq: 0,
   _trackerPushTimer: null,
   _refreshTrayMenu: null,
+  hotkeyRegistered: false,
+  trackerHotkeyRegistered: false,
+  aiCoachHotkeyRegistered: false,
   // 贴牌条：上一帧的签名，用来避免每来一次 state 就重设窗口（会闪）。
   slotStripKey: null,
   // 当前贴在卡上的是哪一类（mulligan / discover），null = 没贴。
@@ -162,6 +169,7 @@ function buildRendererState() {
     deckOverview: state.deckOverview,
     matchStats: state.matchHistory ? state.matchHistory.getStats() : null,
     tactical: buildTacticalState(),
+    aiCoach: state.coachController ? state.coachController.getState() : null,
     // 贴牌条是否正在卡上显示：面板据此避免把同一批卡片再渲染一遍（只有 mulligan 有重复）。
     slotStrip: {
       enabled: Boolean(cfg.slotStripEnabled),
@@ -340,8 +348,32 @@ function flushTrackerPush() {
       // Bookkeeping must never break the overlay
     }
   }
+  const trackerSnapshot = buildTrackerState();
+  if (state.coachController) {
+    try {
+      const deckName =
+        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+        (state.autoMatch && state.autoMatch.userDeckName) ||
+        "";
+      const oppArchetype =
+        (trackerSnapshot &&
+          trackerSnapshot.opponent &&
+          trackerSnapshot.opponent.prediction &&
+          trackerSnapshot.opponent.prediction.best &&
+          trackerSnapshot.opponent.prediction.best.archetype) ||
+        "";
+      state.coachController.onBoardUpdate({
+        boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+        tactical,
+        deckName,
+        oppArchetype,
+      });
+    } catch {
+      // AI coach must never block 100ms push
+    }
+  }
   if (state.windowManager) {
-    state.windowManager.sendTracker("tracker:state", buildTrackerState());
+    state.windowManager.sendTracker("tracker:state", trackerSnapshot);
     state.windowManager.send("overlay:tactical", tactical);
   }
 }
@@ -765,6 +797,7 @@ function setupParserEvents() {
     if (state.windowManager) {
       state.windowManager.hideTrackers();
     }
+    if (state.coachController) state.coachController.reset();
     pushStateToRenderer();
     flushTrackerPush();
   });
@@ -773,6 +806,7 @@ function setupParserEvents() {
     state.gameSeq += 1;
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
+    if (state.coachController) state.coachController.reset();
     if (state.deviationTracker) {
       try {
         state.deviationTracker.reset();
@@ -992,6 +1026,17 @@ function registerHotkey() {
   } catch {
     state.trackerHotkeyRegistered = false;
   }
+
+  const aiCoachHotkey = state.configStore.get("aiCoachHotkey") || "Alt+A";
+  try {
+    state.aiCoachHotkeyRegistered = globalShortcut.register(aiCoachHotkey, () => {
+      if (state.coachController) {
+        state.coachController.requestManual().catch(() => {});
+      }
+    });
+  } catch {
+    state.aiCoachHotkeyRegistered = false;
+  }
 }
 
 function registerIpcHandlers() {
@@ -1088,6 +1133,32 @@ function registerIpcHandlers() {
     pushStateToRenderer();
     return state.deviationTracker.getReport();
   });
+
+  ipcMain.handle("ai-coach:request", async () =>
+    state.coachController ? state.coachController.requestManual() : null
+  );
+
+  ipcMain.handle("ai-coach:update-config", (_ev, patch) => {
+    if (!state.configStore) return null;
+    const clean = {};
+    if (patch && typeof patch === "object") {
+      if (typeof patch.enabled === "boolean") clean.aiCoachEnabled = patch.enabled;
+      if (typeof patch.autoTrigger === "boolean") clean.aiCoachAutoTrigger = patch.autoTrigger;
+      if (typeof patch.url === "string") clean.aiCoachUrl = patch.url.trim();
+      if (typeof patch.model === "string") clean.aiCoachModel = patch.model.trim();
+    }
+    state.configStore.set(clean);
+    const coachState = state.coachController ? state.coachController.syncConfig() : null;
+    pushStateToRenderer();
+    if (state.windowManager && coachState) {
+      state.windowManager.send("overlay:ai-coach", coachState);
+    }
+    return coachState;
+  });
+
+  ipcMain.handle("ai-coach:check", async () =>
+    state.ollamaClient ? state.ollamaClient.checkHealth() : { ok: false, status: "offline" }
+  );
 
   ipcMain.handle("stats:delete", (_ev, id) => {
     if (!state.matchHistory) return null;
@@ -1800,6 +1871,42 @@ async function runSmokeTest() {
     if (!sugBarDom.barVisible || !sugBarDom.stepsVisible || !sugBarDom.stepsText.includes("禁忌序列")) {
       throw new Error(`Suggest bar/steps DOM mismatch: ${JSON.stringify(sugBarDom)}`);
     }
+
+    // Smoke check AI Coach ready & offline rendering without hitting live Ollama
+    state.windowManager.send("overlay:ai-coach", {
+      status: "ready",
+      enabled: true,
+      pick: "A",
+      order: "挂任务 → 英雄技能",
+      reason: "优先启动任务进度并打满费用",
+      latencyMs: 680,
+      model: "qwen2.5:3b",
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const coachReadyDom = await win.webContents.executeJavaScript(`(() => ({
+      btnVisible: !document.getElementById('aiCoachBtn')?.hidden,
+      boxVisible: !document.getElementById('aiCoachBox')?.hidden,
+      text: document.getElementById('aiCoachBox')?.textContent?.trim() || '',
+    }))()`);
+    if (!coachReadyDom.btnVisible || !coachReadyDom.boxVisible || !coachReadyDom.text.includes("挂任务 → 英雄技能")) {
+      throw new Error(`AI Coach ready DOM mismatch: ${JSON.stringify(coachReadyDom)}`);
+    }
+
+    state.windowManager.send("overlay:ai-coach", {
+      status: "offline",
+      enabled: true,
+      reason: "offline",
+      model: "qwen2.5:3b",
+    });
+    await new Promise((r) => setTimeout(r, 80));
+    const coachOffDom = await win.webContents.executeJavaScript(`(() => ({
+      boxVisible: !document.getElementById('aiCoachBox')?.hidden,
+      text: document.getElementById('aiCoachBox')?.textContent?.trim() || '',
+    }))()`);
+    if (!coachOffDom.boxVisible || !coachOffDom.text.includes("未连接")) {
+      throw new Error(`AI Coach offline DOM mismatch: ${JSON.stringify(coachOffDom)}`);
+    }
+
     state.parser.feedLine("D 11:47:49.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=899 tag=ZONE value=SECRET");
     await state.windowManager.setMode("mini", { inactive: true });
 
@@ -1859,8 +1966,17 @@ async function runSmokeTest() {
       stepsVisible: !document.getElementById('tacticalStepsBox')?.hidden,
       stepsText: document.getElementById('tacticalStepsBox')?.textContent?.trim() || '',
       warnText: document.getElementById('tacticalWarnings')?.textContent?.trim() || '',
+      coachBtnHidden: Boolean(document.getElementById('aiCoachBtn')?.hidden),
+      coachBoxHidden: Boolean(document.getElementById('aiCoachBox')?.hidden),
     }))()`);
-    if (!tacBarDom.barVisible || !tacBarDom.stepsVisible || !tacBarDom.stepsText.includes("火球术") || !tacBarDom.warnText.includes("9张防爆牌")) {
+    if (
+      !tacBarDom.barVisible ||
+      !tacBarDom.stepsVisible ||
+      !tacBarDom.stepsText.includes("火球术") ||
+      !tacBarDom.warnText.includes("9张防爆牌") ||
+      !tacBarDom.coachBtnHidden ||
+      !tacBarDom.coachBoxHidden
+    ) {
       throw new Error(`Tactical bar/steps DOM mismatch: ${JSON.stringify(tacBarDom)}`);
     }
     await state.windowManager.setMode("mini", { inactive: true });
@@ -2012,6 +2128,24 @@ app.whenReady().then(async () => {
   state.deviationTracker = new DeviationTracker({
     filePath: path.join(userDataDir, "deviation-log.jsonl"),
   });
+  state.ollamaClient = new OllamaClient({
+    baseUrl: state.configStore.get("aiCoachUrl"),
+    model: state.configStore.get("aiCoachModel"),
+    fetchImpl: CLI.smokeTest
+      ? async () => {
+          throw new Error("smoke offline stub");
+        }
+      : null,
+  });
+  state.coachController = new CoachController({
+    configStore: state.configStore,
+    ollamaClient: state.ollamaClient,
+    onStateChange: (coachState) => {
+      if (state.windowManager) {
+        state.windowManager.send("overlay:ai-coach", coachState);
+      }
+    },
+  });
   state.dataClient = new DataClient({
     origin: SITE_ORIGIN,
     cacheDir: path.join(userDataDir, "data-cache"),
@@ -2055,6 +2189,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
+  if (state.coachController) state.coachController.dispose();
   if (state.watcher) state.watcher.stop();
   if (state.decksWatcher) state.decksWatcher.stop();
   if (state.localDataTimer) clearInterval(state.localDataTimer);

@@ -8,10 +8,16 @@
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **大文件的模块归属（2026-12-10 拆分）**：`powerParser` 只剩行管线/实体表/块解析——选牌状态机 `choiceParser.js`、tag 落库 `tagApplier.js`、阶段与结算 `gameLifecycle.js`、对外投影 `parserViews.js`（装配回 `PowerLogParser` 原型）；`trackerEngine` 的实体归类/卡牌行/元信息在 `entityScan.js` / `cardRowBuilder.js` / `cardMeta.js`；**`tacticalEngine`（Phase 1）拆出 `boardSnapshot.js` / `lethalSolver.js` / `playAdvisor.js`（已摘除体积豁免）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..17`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..18`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 - 历史细节查 `docs/decisions-tracker.md`（D17–D28 + D1–D16 速查）、`decisions-tracker-archive.md`（D1–D16 全文）、`git log`；本文只留还在影响代码的东西。
 
 ## 1. 近期核心改动（更早批次见 §6 与 `git log`）
+
+**本地实时出牌建议 Phase 2：本机 Ollama 教练（2026-12-10，D30）**
+
+- **定位**：`lethalSolver` 判可斩杀时 `shouldSkipAiCoach()` 一票否决直接跳过，绝不调 Ollama；非斩杀我方回合给 `qwen2.5:3b` 做 `playAdvisor.alternatives` A/B 选择题，输出 `≤ 60` 字顺序+理由。
+- **模块**：`src/core/aiCoach.js`（守门/指纹/Prompt/JSON 截断）+ `src/main/ollamaClient.js`（`6000ms` `AbortController` 超时 + `format` JSON Schema + `keep_alive: "10m"`）+ `src/main/coachController.js`（600ms 防抖自动触发 / `Alt+A` 手动 / 缓存去重）。
+- **UI & 降级**：复用 `#tacticalStepsBox` 内 `#aiCoachBox` 与 `#setupDrawer` 配置项；Ollama 未启动/超时/非法输出均静默灰标回退本地建议。
 
 **本地实时出牌建议 Phase 1（2026-12-10，D29）**
 
@@ -86,8 +92,8 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~17 节全通过（含 `17-board-snapshot.js` 武器/地标/剧毒/复生与 `boardSnapshot` 断言）。
-- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`。
+- `npm run replay:test`：退出码 **0**，1~18 节全通过（含 `18-ai-coach.js` 守门/Prompt/Mock Ollama 断言）。
+- `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（含 `#aiCoachBox` 就绪/离线渲染及斩杀隐身断言）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）；`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。
 - **`boardRefresh` 在真实数据里一条都没有**：那 7 局是旧进程写的，重启后新局才带，别当 bug 查。
 - **赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。

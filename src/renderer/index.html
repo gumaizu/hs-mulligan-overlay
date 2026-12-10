@@ -54,9 +54,15 @@
         <span id="tacticalSummaryText" class="tactical-summary"></span>
         <div id="tacticalWarnings" class="tactical-warnings"></div>
       </div>
-      <button id="tacticalStepsToggle" class="tactical-steps-btn" hidden>斩杀步骤 ▾</button>
+      <div class="tactical-bar-actions">
+        <button id="aiCoachBtn" class="tactical-steps-btn ai-coach-btn" title="调用本机 Ollama 教练建议 (Alt+A)" hidden>AI教练</button>
+        <button id="tacticalStepsToggle" class="tactical-steps-btn" hidden>斩杀步骤 ▾</button>
+      </div>
     </div>
-    <div id="tacticalStepsBox" class="tactical-steps-box no-drag" hidden></div>
+    <div id="tacticalStepsBox" class="tactical-steps-box no-drag" hidden>
+      <div id="tacticalStepsList"></div>
+      <div id="aiCoachBox" class="ai-coach-card" hidden></div>
+    </div>
 
     <!-- Class Mismatch Warning -->
     <div id="mismatchBanner" class="mismatch-banner no-drag" hidden>
@@ -95,6 +101,20 @@
             <div id="logWatchDetail" class="setup-desc">未定位 Logs 目录</div>
           </div>
           <button id="chooseLogsDirBtn" class="mini-action-btn">选择目录</button>
+        </div>
+        <div class="setup-row setup-row-col">
+          <div class="setup-head-inline">
+            <div class="setup-title">本地 AI 教练 (Ollama)</div>
+            <span id="aiCoachHealthText" class="setup-health-pill">未检测</span>
+          </div>
+          <div class="setup-ai-controls">
+            <label class="setup-chk"><input id="aiCoachEnabledChk" type="checkbox" checked /> 启用</label>
+            <label class="setup-chk"><input id="aiCoachAutoChk" type="checkbox" checked /> 回合初自动</label>
+            <input id="aiCoachUrlInput" type="text" class="setup-input setup-input-url" placeholder="http://127.0.0.1:11434" />
+            <input id="aiCoachModelInput" type="text" class="setup-input setup-input-model" placeholder="qwen2.5:3b" />
+            <button id="aiCoachSaveBtn" class="mini-action-btn">保存</button>
+            <button id="aiCoachTestBtn" class="mini-action-btn">测试</button>
+          </div>
         </div>
         <div class="setup-tip">
           首次写入 log.config 需重启炉石生效，显示模式请设为无边框窗口或窗口模式。

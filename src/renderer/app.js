@@ -31,8 +31,11 @@
     tacticalBar: $("tacticalBar"),
     tacticalSummaryText: $("tacticalSummaryText"),
     tacticalWarnings: $("tacticalWarnings"),
+    aiCoachBtn: $("aiCoachBtn"),
     tacticalStepsToggle: $("tacticalStepsToggle"),
     tacticalStepsBox: $("tacticalStepsBox"),
+    tacticalStepsList: $("tacticalStepsList"),
+    aiCoachBox: $("aiCoachBox"),
 
     mismatchBanner: $("mismatchBanner"),
     mismatchText: $("mismatchText"),
@@ -48,6 +51,13 @@
     fixLogConfigBtn: $("fixLogConfigBtn"),
     logWatchDetail: $("logWatchDetail"),
     chooseLogsDirBtn: $("chooseLogsDirBtn"),
+    aiCoachHealthText: $("aiCoachHealthText"),
+    aiCoachEnabledChk: $("aiCoachEnabledChk"),
+    aiCoachAutoChk: $("aiCoachAutoChk"),
+    aiCoachUrlInput: $("aiCoachUrlInput"),
+    aiCoachModelInput: $("aiCoachModelInput"),
+    aiCoachSaveBtn: $("aiCoachSaveBtn"),
+    aiCoachTestBtn: $("aiCoachTestBtn"),
 
     statsDrawer: $("statsDrawer"),
     statsTabOverview: $("statsTabOverview"),
@@ -76,6 +86,7 @@
 
   let latestState = null;
   let latestTactical = null;
+  let latestAiCoach = null;
   let latestDeviation = null;
   let deviationDirty = true;
   let deviationLoading = false;
@@ -310,6 +321,16 @@
       els.logWatchDetail.textContent = "未自动定位到炉石 Logs 目录，请手动选择";
       els.logWatchDetail.className = "setup-desc warn";
     }
+
+    const ac = st.aiCoach || {};
+    els.aiCoachEnabledChk.checked = ac.enabled !== false;
+    els.aiCoachAutoChk.checked = ac.autoTrigger !== false;
+    if (document.activeElement !== els.aiCoachUrlInput) {
+      els.aiCoachUrlInput.value = ac.url || "http://127.0.0.1:11434";
+    }
+    if (document.activeElement !== els.aiCoachModelInput) {
+      els.aiCoachModelInput.value = ac.model || "qwen2.5:3b";
+    }
   }
 
   function render(st) {
@@ -438,6 +459,7 @@
     els.setupToggleBtn.classList.toggle("active", setupDrawerOpen);
     els.statsToggleBtn.classList.toggle("active", statsDrawerOpen);
     renderMatchStats(st.matchStats);
+    if (st.aiCoach) latestAiCoach = st.aiCoach;
     renderTactical(st.tactical);
     renderSetupDrawer(st);
     if (deckDrawerOpen) {
@@ -481,6 +503,8 @@
       els.tacticalStepsBox.hidden = true;
       els.tacticalStepsBox.classList.remove("suggest");
       els.tacticalStepsToggle.classList.remove("suggest");
+      els.aiCoachBtn.hidden = true;
+      els.aiCoachBox.hidden = true;
       tacticalStepsOpen = false;
       syncWindowHeight();
       return;
@@ -535,6 +559,8 @@
     els.tacticalStepsToggle.hidden = !hasSteps;
     els.tacticalStepsToggle.classList.toggle("suggest", isSuggestMode);
     els.tacticalStepsBox.classList.toggle("suggest", isSuggestMode);
+    const coachEnabled = !latestAiCoach || latestAiCoach.enabled !== false;
+    els.aiCoachBtn.hidden = Boolean(tac.hasLethal) || !coachEnabled;
 
     if (hasSteps) {
       if (tac.hasLethal) {
@@ -550,7 +576,7 @@
         isSuggestMode && sug.reason
           ? `<div class="tactical-reason">思路：${esc(sug.reason)}</div>`
           : "";
-      els.tacticalStepsBox.innerHTML =
+      els.tacticalStepsList.innerHTML =
         contextHtml +
         reasonHtml +
         stepsToShow
@@ -564,7 +590,48 @@
       els.tacticalStepsBox.hidden = true;
     }
 
+    renderAiCoach(latestAiCoach);
     syncWindowHeight();
+  }
+
+  function renderAiCoach(coach) {
+    latestAiCoach = coach || latestAiCoach;
+    const tac = latestTactical;
+    const c = latestAiCoach;
+    if (
+      !tac ||
+      !tac.active ||
+      !tac.isMyTurn ||
+      tac.hasLethal ||
+      !c ||
+      c.enabled === false ||
+      c.status === "idle" ||
+      c.status === "disabled" ||
+      c.status === "skipped"
+    ) {
+      els.aiCoachBox.hidden = true;
+      els.aiCoachBox.innerHTML = "";
+      els.aiCoachBox.classList.remove("offline", "loading");
+      return;
+    }
+
+    els.aiCoachBox.hidden = false;
+    els.aiCoachBox.classList.toggle("loading", c.status === "loading");
+    els.aiCoachBox.classList.toggle("offline", c.status === "offline" || c.status === "error");
+
+    if (c.status === "loading") {
+      els.aiCoachBox.innerHTML = `<div class="ai-coach-head"><span>AI 教练 (${esc(c.model || "qwen2.5:3b")})</span><span>思考中...</span></div>`;
+    } else if (c.status === "ready") {
+      const sec = c.latencyMs != null ? `${(Number(c.latencyMs) / 1000).toFixed(1)}s` : "";
+      const pickTag = c.pick && c.pick !== "custom" ? `方案${c.pick}` : "微调建议";
+      els.aiCoachBox.innerHTML =
+        `<div class="ai-coach-head"><span>AI 教练 · ${esc(pickTag)}</span><span>${esc(sec)}</span></div>` +
+        `<div class="ai-coach-order">${esc(c.order || "")}</div>` +
+        `<div class="ai-coach-reason">${esc(c.reason || "")}</div>`;
+    } else {
+      const hint = c.reason === "timeout" ? "响应超时（已回退本地建议）" : "未连接（已回退本地建议）";
+      els.aiCoachBox.innerHTML = `<div class="ai-coach-head"><span>AI 教练</span><span>${esc(hint)}</span></div>`;
+    }
   }
 
   function fmtWr(wr) {
@@ -825,6 +892,15 @@
       renderTactical(latestTactical);
     }
   });
+  els.aiCoachBtn.addEventListener("click", async () => {
+    if (!tacticalStepsOpen) {
+      tacticalStepsOpen = true;
+      if (latestTactical) renderTactical(latestTactical);
+    }
+    if (typeof api.requestAiCoach === "function") {
+      await api.requestAiCoach();
+    }
+  });
   els.showGridBtn.addEventListener("click", () => {
     gridOverride = true;
     if (latestState) render(latestState);
@@ -954,6 +1030,42 @@
     await api.chooseLogsDir();
   });
 
+  if (els.aiCoachSaveBtn && typeof api.updateAiCoachConfig === "function") {
+    els.aiCoachSaveBtn.addEventListener("click", async () => {
+      els.aiCoachSaveBtn.textContent = "已保存";
+      await api.updateAiCoachConfig({
+        enabled: els.aiCoachEnabledChk.checked,
+        autoTrigger: els.aiCoachAutoChk.checked,
+        url: els.aiCoachUrlInput.value,
+        model: els.aiCoachModelInput.value,
+      });
+      setTimeout(() => {
+        els.aiCoachSaveBtn.textContent = "保存";
+      }, 1000);
+    });
+  }
+
+  if (els.aiCoachTestBtn && typeof api.checkAiCoachHealth === "function") {
+    els.aiCoachTestBtn.addEventListener("click", async () => {
+      els.aiCoachHealthText.textContent = "检测中...";
+      els.aiCoachHealthText.className = "setup-health-pill";
+      await api.updateAiCoachConfig({
+        enabled: els.aiCoachEnabledChk.checked,
+        autoTrigger: els.aiCoachAutoChk.checked,
+        url: els.aiCoachUrlInput.value,
+        model: els.aiCoachModelInput.value,
+      });
+      const res = await api.checkAiCoachHealth();
+      if (res && res.ok) {
+        els.aiCoachHealthText.textContent = res.hasModel ? `已就绪 (${res.latencyMs}ms)` : "在线(缺模型)";
+        els.aiCoachHealthText.className = res.hasModel ? "setup-health-pill ok" : "setup-health-pill";
+      } else {
+        els.aiCoachHealthText.textContent = "未启动";
+        els.aiCoachHealthText.className = "setup-health-pill";
+      }
+    });
+  }
+
   els.mismatchQuickSwitch.addEventListener("click", async () => {
     if (quickSwitchDeckCode) {
       await api.selectDeck(quickSwitchDeckCode);
@@ -967,6 +1079,12 @@
   api.onState((st) => render(st));
   if (typeof api.onTactical === "function") {
     api.onTactical((tac) => renderTactical(tac));
+  }
+  if (typeof api.onAiCoach === "function") {
+    api.onAiCoach((coach) => {
+      renderAiCoach(coach);
+      syncWindowHeight();
+    });
   }
   api.getState().then((st) => render(st));
 })();

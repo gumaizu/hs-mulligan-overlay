@@ -20,6 +20,15 @@ contextBridge.exposeInMainWorld("hsOverlay", {
   clearAllMatches: () => ipcRenderer.invoke("stats:clear-all"),
   getDeviationReport: () => ipcRenderer.invoke("deviation:get"),
   clearDeviationLog: () => ipcRenderer.invoke("deviation:clear"),
+  requestAiCoach: () => ipcRenderer.invoke("ai-coach:request"),
+  updateAiCoachConfig: (patch) => ipcRenderer.invoke("ai-coach:update-config", patch),
+  checkAiCoachHealth: () => ipcRenderer.invoke("ai-coach:check"),
+  onAiCoach: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("overlay:ai-coach", wrapped);
+    return () => ipcRenderer.removeListener("overlay:ai-coach", wrapped);
+  },
   onState: (listener) => {
     if (typeof listener !== "function") return () => {};
     const wrapped = (_event, payload) => listener(payload);

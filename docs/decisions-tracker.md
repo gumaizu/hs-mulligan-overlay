@@ -99,3 +99,12 @@
   2. 新增 `src/core/boardSnapshot.js` 输出精简 `boardSnapshot`，通过 `trackerEngine.buildSnapshot({ boardState })` 挂载；
   3. 拆出 `src/core/lethalSolver.js`（剧毒过嘲讽与复生嘲讽求解）与 `src/core/playAdvisor.js`（剧毒/吸血/复生交换权重 + 地标占格扣除 `7 - minions - locations` + 就绪地标提醒不污染 `plan.plays`）；`tacticalEngine.js` 保留原导出契约并新增 `boardContext` 与 `buildBoardSnapshot` 转发，摘除 `LEGACY_OVERSIZE` 豁免；
   4. UI 复用 `#tacticalBar` / `#tacticalStepsBox`，在展开步骤顶部显示 `.tactical-context` 摘要行，不新增独立窗口；回归用例 `17-board-snapshot.js`。
+
+### D30 本地实时出牌建议 Phase 2：本机 Ollama（`qwen2.5:3b`）教练（2026-12-10）
+
+- **定位**：「本地规则算死账 + 本地模型当教练」——只要 `lethalSolver` 判定当前回合可斩杀，`shouldSkipAiCoach()` 一票否决直接跳过，**绝不调用 Ollama**，防止小模型漏斩或算错数。
+- **架构拆分**（单文件 `≤ 20KB` / `src/core/` 零 Electron）：
+  1. `src/core/aiCoach.js`：盘面指纹 `buildBoardSignature`、选择题型 Prompt 拼装 `buildCoachPrompt`（结合 `boardSnapshot` + `playAdvisor.alternatives` A/B 方案，硬控 `≤ 1200` 字符）、容错 JSON 解析与展示总字数 `≤ 60` 截断；
+  2. `src/main/ollamaClient.js`：调用本机 `http://127.0.0.1:11434/api/generate`（`format` JSON Schema + `keep_alive: "10m"` + `num_ctx: 1024`），`AbortController` 6000ms 超时与新请求取消旧请求，超时/离线均静默回退；
+  3. `src/main/coachController.js`：我方回合 600ms 防抖自动触发 + 手动按钮/`Alt+A` 触发 + 同盘面签名缓存；
+  4. UI 复用 `#tacticalStepsBox` 内新增 `#aiCoachBox` 与设置抽屉 Ollama 配置项，零新增窗口；离线 mock 单测 `18-ai-coach.js`。

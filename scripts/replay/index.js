@@ -28,6 +28,7 @@ const testChoiceSlots = require("./sections/14-slots");
 const testDiscover = require("./sections/15-discover");
 const testDiscoverRewind = require("./sections/16-discover-rewind");
 const testBoardSnapshot = require("./sections/17-board-snapshot");
+const testAiCoach = require("./sections/18-ai-coach");
 
 async function runTests() {
   const ctx = {};
@@ -48,6 +49,8 @@ async function runTests() {
   await testDiscoverRewind();
   // 17: Phase 1 完整盘面字段解析 + boardSnapshot + 拆分战术引擎回归
   await testBoardSnapshot();
+  // 18: Phase 2 本机 Ollama AI 教练离线单测
+  await testAiCoach();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

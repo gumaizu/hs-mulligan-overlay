@@ -6,8 +6,8 @@ const {
   getCardMetaName,
   getCardCost,
   calcDurability,
-  unitDisplayName,
 } = require("./boardSnapshot");
+const { suggestBoardTrades } = require("./boardTrades");
 const {
   HERO_POWER_EFFECTS,
   HERO_POWER_BY_ID,
@@ -18,136 +18,6 @@ function trimSummary(text, maxLen = 18) {
   const s = String(text || "").trim();
   if (s.length <= maxLen) return s;
   return `${s.slice(0, maxLen - 1)}…`;
-}
-
-/**
- * Evaluate high-value board trades ("白吃" / "剧毒换大" / "解威胁").
- */
-function suggestBoardTrades(attackers, opponentMinions, cardIdIndex) {
-  const enemies = [];
-  for (const om of opponentMinions || []) {
-    if (!om || om.stealth || om.immune || om.dormant) continue;
-    const hp = (Number(om.health) || 0) - (Number(om.damage) || 0);
-    if (hp <= 0) continue;
-    enemies.push({
-      id: om.id,
-      name: getCardMetaName(om, cardIdIndex) || `${Number(om.atk) || 0}/${hp}随从`,
-      atk: Number(om.atk) || 0,
-      hp,
-      shield: Boolean(om.divineShield),
-      taunt: Boolean(om.taunt),
-      poisonous: Boolean(om.poisonous),
-      lifesteal: Boolean(om.lifesteal),
-      reborn: Boolean(om.reborn),
-      spellPower: Number(om.spellPower) || 0,
-      killed: false,
-    });
-  }
-  if (!enemies.length || !(attackers || []).length) {
-    return { tradeSteps: [], killedEnemyIds: new Set() };
-  }
-
-  enemies.sort(
-    (a, b) =>
-      b.atk +
-      (b.taunt ? 2 : 0) +
-      b.spellPower * 2 +
-      (b.lifesteal ? 1.5 : 0) +
-      (b.poisonous ? 1.5 : 0) -
-      (b.reborn ? 0.5 : 0) -
-      (a.atk +
-        (a.taunt ? 2 : 0) +
-        a.spellPower * 2 +
-        (a.lifesteal ? 1.5 : 0) +
-        (a.poisonous ? 1.5 : 0) -
-        (a.reborn ? 0.5 : 0))
-  );
-
-  const unitLeft = (attackers || []).map((a) => ({ ...a }));
-  const tradeSteps = [];
-  const killedEnemyIds = new Set();
-
-  for (const enemy of enemies) {
-    if (tradeSteps.length >= 2 || enemy.killed || enemy.shield) continue;
-
-    let bestValueIdx = -1;
-    let bestValueScore = -1;
-    let bestThreatIdx = -1;
-    let bestThreatScore = -1;
-
-    const isThreat =
-      enemy.atk >= 4 || enemy.spellPower > 0 || enemy.taunt || enemy.poisonous || enemy.lifesteal;
-    const isMeaningful =
-      enemy.atk >= 2 ||
-      enemy.hp >= 3 ||
-      enemy.taunt ||
-      enemy.spellPower > 0 ||
-      enemy.poisonous ||
-      enemy.lifesteal;
-
-    for (let i = 0; i < unitLeft.length; i++) {
-      const a = unitLeft[i];
-      if (a.rem <= 0 || a.atk <= 0) continue;
-      const canKill = a.atk >= enemy.hp || Boolean(a.poisonous);
-      if (!canKill) continue;
-      if (a.isHero && (enemy.atk > 2 || enemy.poisonous)) continue;
-
-      const enemyPoisonKills = Boolean(enemy.poisonous && enemy.atk > 0);
-      const survives = a.shield || (!enemyPoisonKills && enemy.atk < a.hp);
-      if (survives && isMeaningful) {
-        const poisonBonus = a.poisonous && enemy.hp > a.atk ? 25 : 0;
-        const rebornPenalty = enemy.reborn ? -5 : 0;
-        const s =
-          (a.canHitFace ? 0 : 50) + (100 - a.atk) + enemy.atk * 2 + poisonBonus + rebornPenalty;
-        if (s > bestValueScore) {
-          bestValueScore = s;
-          bestValueIdx = i;
-        }
-      } else if (
-        !a.isHero &&
-        isThreat &&
-        (!a.canHitFace ||
-          Boolean(a.poisonous && enemy.hp > a.atk) ||
-          a.atk + a.hp <= enemy.atk + enemy.hp + 1)
-      ) {
-        const poisonTradeUpBonus = a.poisonous && enemy.hp > a.atk ? 35 : 0;
-        const preservePenalty = (a.lifesteal ? -10 : 0) + (a.reborn ? 6 : 0);
-        const s =
-          (a.canHitFace ? 0 : 60) +
-          (40 - a.atk) +
-          enemy.atk * 2 +
-          poisonTradeUpBonus +
-          preservePenalty;
-        if (s > bestThreatScore) {
-          bestThreatScore = s;
-          bestThreatIdx = i;
-        }
-      }
-    }
-
-    const chosenIdx = bestValueIdx !== -1 ? bestValueIdx : bestThreatIdx;
-    if (chosenIdx === -1) continue;
-
-    const att = unitLeft[chosenIdx];
-    const isValue = bestValueIdx !== -1;
-    att.rem -= 1;
-    if (!att.isHero) {
-      if (att.shield) att.shield = false;
-      else {
-        att.hp -= enemy.atk;
-        if ((enemy.poisonous && enemy.atk > 0) || att.hp <= 0) {
-          att.hp = 0;
-          att.rem = 0;
-        }
-      }
-    }
-    enemy.killed = true;
-    killedEnemyIds.add(enemy.id);
-    const verb = isValue ? "白吃" : att.poisonous && enemy.hp > att.atk ? "剧毒换" : "解";
-    tradeSteps.push(`${unitDisplayName(att)} ${verb} ${enemy.name}`);
-  }
-
-  return { tradeSteps, killedEnemyIds };
 }
 
 function scoreComboItem(item, { survivingEnemies }) {
@@ -162,6 +32,12 @@ function scoreComboItem(item, { survivingEnemies }) {
   return 2.8 + item.cost * 0.4;
 }
 
+function comboSignature(chosen) {
+  return (chosen || [])
+    .map((x) => `${x.isHeroPower ? "HP" : x.cardId || x.name}:${x.cost}`)
+    .join("|");
+}
+
 function searchBestCombo(
   items,
   manaBudget,
@@ -169,6 +45,7 @@ function searchBestCombo(
   { handCount = 0, survivingEnemies = 0, usedCoin = false, baseMana = 0, maxCount = 3 } = {}
 ) {
   let best = { score: 0, spentMana: 0, chosen: [] };
+  let secondBest = null;
 
   function dfs(startIdx, remMana, remSlots, curMana, chosen, curItemValue) {
     const validCoinUse =
@@ -180,12 +57,29 @@ function searchBestCombo(
       const fullManaBonus = curMana === manaBudget && manaBudget >= 2 ? 1.5 : 0;
       const coinPenalty = usedCoin ? (handCount >= 9 ? -2.5 : -6.5) : 0;
       const totalScore = curMana * 3.0 + fullManaBonus + curItemValue + millBonus + coinPenalty;
+      const sig = comboSignature(chosen);
+      const bestSig = comboSignature(best.chosen);
 
       if (
         totalScore > best.score ||
         (totalScore === best.score && curMana > best.spentMana)
       ) {
+        if (best.chosen.length > 0 && sig !== bestSig) {
+          secondBest = best;
+        }
         best = {
+          score: totalScore,
+          spentMana: curMana,
+          chosen: [...chosen],
+        };
+      } else if (
+        totalScore > 0 &&
+        sig !== bestSig &&
+        (!secondBest ||
+          totalScore > secondBest.score ||
+          (totalScore === secondBest.score && curMana > secondBest.spentMana))
+      ) {
+        secondBest = {
           score: totalScore,
           spentMana: curMana,
           chosen: [...chosen],
@@ -233,7 +127,30 @@ function searchBestCombo(
   }
 
   dfs(0, manaBudget, freeBoardSlots, 0, [], 0);
-  return best;
+  return { ...best, secondBest };
+}
+
+function formatAltOption(label, chosen, { usedCoin = false, tradeSteps = [], locSteps = [] } = {}) {
+  const ordered = [...(chosen || [])].sort(
+    (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
+  );
+  const steps = [...locSteps, ...tradeSteps];
+  if (usedCoin) steps.push("打出幸运币 (+1费)");
+  for (const it of ordered) steps.push(formatPlayStep(it));
+  let rawSummary;
+  if (usedCoin && ordered.length > 0) {
+    rawSummary =
+      ordered.length >= 2
+        ? `跳币 → ${ordered[0].shortName}+${ordered[1].shortName}`
+        : `跳币 → ${ordered[0].shortName}`;
+  } else {
+    rawSummary = ordered.map((c) => c.shortName).join(" + ");
+  }
+  return {
+    label,
+    summary: trimSummary(rawSummary, 18),
+    steps,
+  };
 }
 
 function formatPlayStep(it) {
@@ -423,11 +340,33 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       orderedFollow.length > 0
         ? trimSummary(`挂任务：${playableQuest.name}+${orderedFollow[0].shortName}`, 18)
         : trimSummary(`挂任务：${playableQuest.name}`, 18);
+    const alternatives = [{ label: "A", summary, steps }];
+    const altFollow = useCoinAfterQuest
+      ? followNoCoin.chosen && followNoCoin.chosen.length > 0
+        ? { chosen: followNoCoin.chosen, coin: false }
+        : followWithCoin.secondBest && followWithCoin.secondBest.chosen.length > 0
+          ? { chosen: followWithCoin.secondBest.chosen, coin: true }
+          : null
+      : hasCoin && followWithCoin.chosen && followWithCoin.chosen.length > 0
+        ? { chosen: followWithCoin.chosen, coin: true }
+        : followNoCoin.secondBest && followNoCoin.secondBest.chosen.length > 0
+          ? { chosen: followNoCoin.secondBest.chosen, coin: false }
+          : null;
+    if (altFollow) {
+      alternatives.push(
+        formatAltOption("B", [playableQuest, ...altFollow.chosen], {
+          usedCoin: altFollow.coin,
+          tradeSteps,
+          locSteps,
+        })
+      );
+    }
     return {
       summary,
       steps,
       reason: "优先挂任务启动进度",
       plan: buildPlan([playableQuest, ...orderedFollow], useCoinAfterQuest, tradeSteps),
+      alternatives,
     };
   }
 
@@ -456,19 +395,24 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
 
   if (orderedChosen.length === 0) {
     if (tradeSteps.length > 0) {
+      const summary = trimSummary(`换怪：${tradeSteps[0]}`, 18);
+      const steps = [...locSteps, ...tradeSteps];
       return {
-        summary: trimSummary(`换怪：${tradeSteps[0]}`, 18),
-        steps: [...locSteps, ...tradeSteps],
+        summary,
+        steps,
         reason: "场面优势交换 / 解掉威胁",
         plan: buildPlan([], false, tradeSteps),
+        alternatives: [{ label: "A", summary, steps }],
       };
     }
     if (readyLocations.length > 0) {
+      const summary = trimSummary(`点地标：${readyLocations[0]}`, 18);
       return {
-        summary: trimSummary(`点地标：${readyLocations[0]}`, 18),
+        summary,
         steps: locSteps,
         reason: "场上地标冷却就绪可免费激活",
         plan: buildPlan([], false, []),
+        alternatives: [{ label: "A", summary, steps: locSteps }],
       };
     }
     return {
@@ -476,6 +420,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       steps: ["当前费用无可打出的牌或技能，建议结束回合"],
       reason: "费用不足或暂无可打动作",
       plan: buildPlan([], false, []),
+      alternatives: [],
     };
   }
 
@@ -507,11 +452,32 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     reason = "打满当前费用最大化节奏";
   }
 
+  const summary = trimSummary(rawSummary, 18);
+  const alternatives = [{ label: "A", summary, steps }];
+  let altBSource = null;
+  if (usedCoin && planNoCoin.chosen && planNoCoin.chosen.length > 0) {
+    altBSource = { chosen: planNoCoin.chosen, coin: false };
+  } else if (!usedCoin && hasCoin && planWithCoin.chosen && planWithCoin.chosen.length > 0) {
+    altBSource = { chosen: planWithCoin.chosen, coin: true };
+  } else if (bestPlan.secondBest && bestPlan.secondBest.chosen && bestPlan.secondBest.chosen.length > 0) {
+    altBSource = { chosen: bestPlan.secondBest.chosen, coin: usedCoin };
+  }
+  if (altBSource) {
+    alternatives.push(
+      formatAltOption("B", altBSource.chosen, {
+        usedCoin: altBSource.coin,
+        tradeSteps,
+        locSteps,
+      })
+    );
+  }
+
   return {
-    summary: trimSummary(rawSummary, 18),
+    summary,
     steps,
     reason,
     plan: buildPlan(orderedChosen, usedCoin, tradeSteps),
+    alternatives,
   };
 }
 

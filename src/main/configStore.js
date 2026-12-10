@@ -28,6 +28,12 @@ const DEFAULT_CONFIG = {
   // 贴牌条校准偏移（DIP）：炉石不是无边框全屏时，卡片实际位置会和屏幕比例有偏差，
   // 用这两个值微调，改完下一局生效。
   slotStripOffset: { dx: 0, dy: 0 },
+  // 本地 AI 教练 (Ollama) 配置
+  aiCoachEnabled: true,
+  aiCoachAutoTrigger: true,
+  aiCoachUrl: "http://127.0.0.1:11434",
+  aiCoachModel: "qwen2.5:3b",
+  aiCoachHotkey: "Alt+A",
 };
 
 class ConfigStore {

@@ -1,0 +1,272 @@
+"use strict";
+
+const { assert } = require("../helpers");
+const { evaluateBoard, buildBoardSnapshot } = require("../../../src/core/tacticalEngine");
+const {
+  DEFAULT_TIMEOUT_MS,
+  MAX_PROMPT_CHARS,
+  buildBoardSignature,
+  shouldSkipAiCoach,
+  buildCoachPrompt,
+  parseCoachResponse,
+} = require("../../../src/core/aiCoach");
+const { OllamaClient } = require("../../../src/main/ollamaClient");
+const { CoachController } = require("../../../src/main/coachController");
+
+function createStubConfig(overrides = {}) {
+  let data = {
+    aiCoachEnabled: true,
+    aiCoachAutoTrigger: true,
+    aiCoachUrl: "http://127.0.0.1:11434",
+    aiCoachModel: "qwen2.5:3b",
+    aiCoachHotkey: "Alt+A",
+    ...overrides,
+  };
+  return {
+    getAll: () => ({ ...data }),
+    get: (k) => data[k],
+    set: (patch) => {
+      data = { ...data, ...patch };
+      return { ...data };
+    },
+  };
+}
+
+/**
+ * 18. Phase 2 本机 Ollama AI 教练离线单测（守门 / 指纹 / Prompt 长度 / 解析 / Mock 客户端与控制器）。
+ */
+module.exports = async function runSection18() {
+  console.log("[18] 检查 AI Coach 守门、Prompt 长度、响应截断与 Mock Ollama 链路...");
+
+  assert(DEFAULT_TIMEOUT_MS === 6000, `默认超时应为 6000ms，实际 ${DEFAULT_TIMEOUT_MS}`);
+
+  const cardIdIndex = new Map([
+    ["SW_450", { name: "禁忌序列", cost: 1, type: "S", isQuest: true }],
+    ["CS2_024", { name: "寒冰箭", cost: 2, type: "S", isDamage: true }],
+    ["GAME_005", { name: "幸运币", cost: 0, type: "S" }],
+    ["TEST_M1", { name: "迅猛龙先锋", cost: 2, type: "M" }],
+  ]);
+
+  const rawBoard = {
+    active: true,
+    isMyTurn: true,
+    turn: 5,
+    displayTurn: 3,
+    availableMana: 3,
+    resources: 3,
+    spellPower: 0,
+    handCount: 3,
+    friendlyHero: { id: 1, health: 26, damage: 0, armor: 0, atk: 0 },
+    opponentHero: { id: 2, health: 28, damage: 0, armor: 0, atk: 0 },
+    friendlyHeroPower: { id: 10, cardId: "HERO_08bp", cost: 2, exhausted: false },
+    friendlyMinions: [{ id: 101, atk: 3, health: 2, damage: 0, entityName: "迅猛龙先锋" }],
+    opponentMinions: [{ id: 201, atk: 2, health: 3, damage: 0, taunt: true, entityName: "嘲讽怪" }],
+    friendlyLocations: [],
+    friendlyHand: [
+      { id: 301, cardId: "SW_450", cardType: "SPELL", cost: 1, isQuest: true },
+      { id: 302, cardId: "TEST_M1", cardType: "MINION", cost: 2 },
+      { id: 303, cardId: "GAME_005", cardType: "SPELL", cost: 0, isCoinCard: true },
+    ],
+  };
+
+  const tac = evaluateBoard(rawBoard, { cardIdIndex });
+  assert(tac.hasLethal === false, "测试盘面应为非斩杀");
+  assert(
+    tac.playSuggestion &&
+      Array.isArray(tac.playSuggestion.alternatives) &&
+      tac.playSuggestion.alternatives.length >= 1,
+    "playSuggestion 应附带备选方案 alternatives"
+  );
+
+  const snap = buildBoardSnapshot(rawBoard, { cardIdIndex });
+  const guardNormal = shouldSkipAiCoach(snap, tac);
+  assert(guardNormal.skip === false, "我方非斩杀回合不应跳过 AI 教练");
+  assert(
+    shouldSkipAiCoach(snap, { ...tac, hasLethal: true }).reason === "lethal_local",
+    "斩杀回合必须一票否决跳过 Ollama"
+  );
+  assert(
+    shouldSkipAiCoach({ ...snap, isMyTurn: false }, tac).reason === "not_my_turn",
+    "非我方回合必须跳过 Ollama"
+  );
+
+  const sig1 = buildBoardSignature(snap, tac);
+  const sig2 = buildBoardSignature({ ...snap }, tac);
+  const sigChanged = buildBoardSignature({ ...snap, mana: { ...snap.mana, avail: 2 } }, tac);
+  assert(sig1 === sig2 && sig1 !== sigChanged, "同盘面指纹应一致，法力变化应刷新指纹");
+
+  const normalPrompt = buildCoachPrompt({
+    boardSnapshot: snap,
+    tactical: tac,
+    deckName: "任务法",
+    oppArchetype: "萨满",
+  });
+  assert(normalPrompt.length <= 900, `常规局面 Prompt 应 <= 900 字，实际 ${normalPrompt.length}`);
+  assert(
+    normalPrompt.includes("【局面】") && normalPrompt.includes("【备选】") && normalPrompt.includes("A(本地推荐):"),
+    "Prompt 应包含局面和备选方案"
+  );
+
+  // Extreme 7v7 + 10-card hand prompt length cap check
+  const extremeBoard = {
+    ...rawBoard,
+    handCount: 10,
+    friendlyMinions: Array.from({ length: 7 }, (_, i) => ({
+      id: 400 + i,
+      atk: 4,
+      health: 5,
+      damage: 0,
+      taunt: true,
+      divineShield: true,
+      spellPower: 1,
+      entityName: `超长名称测试随从甲乙丙丁${i}`,
+    })),
+    opponentMinions: Array.from({ length: 7 }, (_, i) => ({
+      id: 500 + i,
+      atk: 5,
+      health: 6,
+      damage: 0,
+      taunt: true,
+      reborn: true,
+      poisonous: true,
+      entityName: `敌方复杂特效嘲讽随从${i}`,
+    })),
+    friendlyHand: Array.from({ length: 10 }, (_, i) => ({
+      id: 600 + i,
+      cardId: `LONG_CARD_ID_${i}`,
+      cardType: "SPELL",
+      cost: i % 8,
+      entityName: `极长描述的手牌名称测试条目${i}`,
+    })),
+  };
+  const extremeTac = evaluateBoard(extremeBoard, { cardIdIndex });
+  const extremeSnap = buildBoardSnapshot(extremeBoard, { cardIdIndex });
+  const extremePrompt = buildCoachPrompt({ boardSnapshot: extremeSnap, tactical: extremeTac });
+  assert(
+    extremePrompt.length <= MAX_PROMPT_CHARS,
+    `极端满场满手 Prompt 必须 <= ${MAX_PROMPT_CHARS}，实际 ${extremePrompt.length}`
+  );
+
+  // Response parser tests
+  const parsedClean = parseCoachResponse('{"pick":"A","order":"挂禁忌序列 → 下迅猛龙","reason":"先挂任务并站场抢节奏"}');
+  assert(parsedClean && parsedClean.pick === "A" && parsedClean.order.includes("禁忌序列"), "应解析标准 JSON");
+
+  const parsedFenced = parseCoachResponse(
+    "```json\n" +
+      JSON.stringify({
+        pick: "B",
+        order: "一二三四五六七八九十一二三四五六七八九十一二三四五六七八九十",
+        reason: "这是一段刻意写得很长很长用来验证六十字符上限自动截断是否生效的局势理由说明文字",
+      }) +
+      "\n```"
+  );
+  assert(
+    parsedFenced && parsedFenced.order.length + parsedFenced.reason.length <= 60,
+    `展示总长度应 <= 60 字，实际 ${parsedFenced.order.length + parsedFenced.reason.length}`
+  );
+  assert(parseCoachResponse("not valid json") === null, "非法输出应返回 null");
+
+  // Mock OllamaClient: success / invalid / offline / timeout / cancellation
+  const okClient = new OllamaClient({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        response: '{"pick":"A","order":"挂禁忌序列 → 迅猛龙","reason":"一费任务启动最优"}',
+      }),
+    }),
+  });
+  const okRes = await okClient.generateCoachAdvice(normalPrompt);
+  assert(okRes.ok === true && okRes.status === "ready" && okRes.advice.pick === "A", "Mock 正常返回应解析成功");
+
+  const offlineClient = new OllamaClient({
+    fetchImpl: async () => {
+      throw new Error("ECONNREFUSED");
+    },
+  });
+  const offRes = await offlineClient.generateCoachAdvice(normalPrompt);
+  assert(offRes.ok === false && offRes.status === "offline", "连接拒绝应静默返回 offline");
+
+  const timeoutClient = new OllamaClient({
+    timeoutMs: 30,
+    fetchImpl: (_url, opts) =>
+      new Promise((_resolve, reject) => {
+        opts.signal.addEventListener("abort", () => {
+          const e = new Error("Aborted");
+          e.name = "AbortError";
+          reject(e);
+        });
+      }),
+  });
+  const timeoutRes = await timeoutClient.generateCoachAdvice(normalPrompt);
+  assert(timeoutRes.ok === false && timeoutRes.status === "timeout", "超时应触发 AbortController 并返回 timeout");
+
+  // Concurrent second call aborts first call
+  let firstSignal = null;
+  let callNum = 0;
+  const raceClient = new OllamaClient({
+    timeoutMs: 1000,
+    fetchImpl: (_url, opts) => {
+      callNum += 1;
+      if (callNum === 1) {
+        firstSignal = opts.signal;
+        return new Promise((_resolve, reject) => {
+          opts.signal.addEventListener("abort", () => {
+            const e = new Error("Aborted");
+            e.name = "AbortError";
+            reject(e);
+          });
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          response: '{"pick":"B","order":"直接打满法力","reason":"抢占场面节奏"}',
+        }),
+      });
+    },
+  });
+  const p1 = raceClient.generateCoachAdvice("p1");
+  const p2 = raceClient.generateCoachAdvice("p2");
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert(firstSignal && firstSignal.aborted === true, "新请求必须取消上一条未完成请求");
+  assert(r1.status === "cancelled" && r2.ok === true, "并发竞争中旧请求应标记 cancelled，新请求成功");
+
+  // CoachController integration: lethal skips (0 fetch calls), non-lethal caches
+  let controllerFetchCount = 0;
+  const ctrlClient = new OllamaClient({
+    fetchImpl: async () => {
+      controllerFetchCount += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          response: '{"pick":"A","order":"挂禁忌序列 → 迅猛龙","reason":"稳定推进任务"}',
+        }),
+      };
+    },
+  });
+  const emitted = [];
+  const ctrl = new CoachController({
+    configStore: createStubConfig(),
+    ollamaClient: ctrlClient,
+    onStateChange: (s) => emitted.push(s),
+    autoDelayMs: 5,
+  });
+
+  // Lethal check -> 0 calls
+  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: { ...tac, hasLethal: true } });
+  await ctrl.requestManual();
+  assert(controllerFetchCount === 0, "斩杀回合触发 0 次 Ollama 请求");
+
+  // Non-lethal check -> 1st manual triggers fetch, cached on repeat
+  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: tac });
+  await new Promise((r) => setTimeout(r, 30));
+  assert(controllerFetchCount === 1, `我方回合自动触发应请求 1 次，实际 ${controllerFetchCount}`);
+  assert(emitted.some((s) => s.status === "ready"), "控制器应推送 ready 状态");
+
+  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: tac });
+  await new Promise((r) => setTimeout(r, 20));
+  assert(controllerFetchCount === 1, "同盘面签名命中缓存后不得重复请求");
+  ctrl.dispose();
+
+  console.log("[18] 通过!");
+};

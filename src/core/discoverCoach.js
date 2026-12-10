@@ -13,6 +13,7 @@ const {
   stripCardText,
   lethalSearchContext,
 } = require("./coachContext");
+const { derivePosture, buildPostureLine } = require("./tacticalPosture");
 
 // D42：斩杀找牌要额外塞费用硬约束，900 → 1000（num_ctx 2048 仍有余量）
 const MAX_DISCOVER_PROMPT_CHARS = 1000;
@@ -185,8 +186,14 @@ function buildDiscoverPrompt({
       ].join("\n")
     : "";
 
+  // D45 战术定调：三选一也要按姿态选 —— 保命优先选解场/护脸，抢血优先选补伤。
+  // 只出「标签 + 动作」一句，不重复职业预警（发现 Prompt 只有 1000 字预算）。
+  const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype });
+  const postureLine = posture ? buildPostureLine(posture) : "";
+
   const header = [
     `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
+    ...(postureLine ? [postureLine] : []),
     ...buildCoachToneLines("拿火球留着偷鸡，7费太卡手 / 拿寒冰箭保命，下回合就能解"),
     `仅输出JSON：{"pick":1到${count}整数,"reason":"30字内一句大白话"}`,
     "",

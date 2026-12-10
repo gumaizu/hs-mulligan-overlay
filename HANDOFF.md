@@ -7,17 +7,19 @@
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **模块归属**：`powerParser` 只剩行管线/实体表/块解析（`choiceParser` 选牌状态机 / `tagApplier` 落库 / `gameLifecycle` 结算 / `parserViews` 投影）；`trackerEngine` 的归类与卡牌行在 `entityScan` / `cardRowBuilder` / `cardMeta`；`tacticalEngine` 拆出 `boardSnapshot` / `lethalSolver` / `lethalSearch`（有界 DFS）/ `lethalActions`（手牌→动作池）/ `playAdvisor`。
-- **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ `coachSteps`（steps 命令清洗）+ `cardDynamicState`（手牌差量：减费 / 身材 / 词条 / 拼装 / 附魔）+ `discoverCoach` + `cardTextIndex`（双源词库）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
+- **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ **`tacticalPosture`（D45 四态定调 + 防关键回合）** + `coachSteps`（steps 命令清洗）+ `cardDynamicState`（手牌差量：减费 / 身材 / 词条 / 拼装 / 附魔）+ `discoverCoach` + `cardTextIndex`（双源词库）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 
-## 1. 近期核心改动（D41–D44；更早见 §6）
+## 1. 近期核心改动（D42–D45；更早见 §6）
+
+**自主战术定调 + 两回合叫杀 + 防对手关键回合（2026-12-11，D45）**
+
+- 明细见 [`handoff-archive-2.md` §D45](./docs/handoff-archive-2.md)：`core/tacticalPosture.js`（13.8KB，纯 Node）本地自动判四态 **保命/叫杀/抢血/运营**，无手动按钮；姿态 + 防关键回合注入出牌与发现 Prompt，`main.js` 挂 `tactical.posture` / `key_turn` 供横幅。
 
 **视觉升级：瑞士暗黑印刷风（2026-12-11，D44）**
 
-- 新增 `renderer/coach-theme.css`（13.5KB）：两窗各自原样式之后引入，`--sd-*` 统一炭底 / 次级 / 纸白 / 灰 / 朱红 / 冰青；全局禁毛玻璃、渐变、投影，直角 1px 发丝线切割。
-- 步骤序号两位补零（22px / 300 / tabular-nums）、步骤间只留发丝线；理由前 5px 朱红点；按钮改文字下划线。红卡顶部 2px 朱红、发现卡 2px 冰青、复盘按目录排版 + 3px 暗滚动条；loading 顶部 1px transform 流光。
-- 兼容：只加 `pad2` 与 `coach-latency`；复盘 DOM 文本仍 `T8`，补零由 CSS `::before` 生成，smoke 断言未动。
+- 明细见 [`handoff-archive-2.md` §D44](./docs/handoff-archive-2.md)：`renderer/coach-theme.css`（13.5KB）统一炭底/纸白/发丝线，零毛玻璃零渐变零阴影；序号补零、四态克制用色。
 
 **全套图标统一为瑞士暗黑印刷风（2026-12-11，D43）**
 
@@ -25,7 +27,7 @@
 
 **复杂过墙斩杀搜索 + 斩杀找牌闭环（2026-12-11，D42）**
 
-- 明细见 [`handoff-archive-2.md` §D42](./docs/handoff-archive-2.md)：有界 DFS 过墙斩杀（圣盾破盾/复生补刀/Buff·法强·跳费交错）+ `isNearLethal` 三类触发 + 出牌【斩杀警戒】与发现【斩杀找牌 · 剩 X 费】费用硬闸。
+- 明细见 [`handoff-archive-2.md` §D42](./docs/handoff-archive-2.md)：有界 DFS 过墙斩杀（破盾/复生/Buff·法强·跳费交错）+ `isNearLethal` 三类触发 + 出牌【斩杀警戒】与发现【斩杀找牌】费用硬闸。
 
 **steps 操作命令协议 + 禁空打跳费牌 + 空场反幻觉（2026-12-11，D41）**
 
@@ -35,20 +37,16 @@
 
 - 明细见 [`handoff-archive-1.md` §D40](./docs/handoff-archive-1.md)：`postgameReview` 局中轻量记录 → 四类分歧判定 → 3 条上限筛选 → 单次 18000ms 请求 → 本地兜底；复盘口径**不进任何统计**。
 
-**黑暗帝国「拼装」随从解析 + Prompt 注入（2026-12-11，D39）**
+**黑暗帝国「拼装」随从解析（2026-12-11，D39）／ AI 教练手牌三修（2026-12-11，D38）**
 
-- 明细见 [`handoff-archive-1.md` §D39](./docs/handoff-archive-1.md)：三 tag 互为兜底（`ASSEMBLED_MINION` / `CRAFTABLE_SECOND_HALF_DBID` 优先 / `4973`）→ 快照挂 `assembled` → `[拼装:组件名/效果]`，查不到降级 `[拼装]` 绝不塞牌号。
-
-**AI 教练手牌三修：拆步 / 效果完整度 / 动态状态（2026-12-11，D38）**
-
-- 明细见 [`handoff-archive-1.md` §D38](./docs/handoff-archive-1.md)：逗号拆步占位保护 / 效果 22→58 字 + 全手牌注入 / 双源词库 627→6652 张 / `formatCardDynamicState()` 只输出差量 / 附魔实体剔出 `friendlyHand`。
+- 明细见 [`handoff-archive-1.md`](./docs/handoff-archive-1.md) §D39（三 tag 兜底 → `[拼装:组件名/效果]`，查不到降级 `[拼装]`）、§D38（逗号拆步保护 / 效果 22→58 字 / 词库 627→6652 / 只输出差量 / 附魔剔出 `friendlyHand`）。
 
 ## 2. 真实未闭环待办
 
-- **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受。
-- **桌面快捷方式图标待手动生效**：仓库无 `.lnk` 脚本、`package.json` 无打包图标配置；本机安全策略拦截 COM，现有 `炉石留牌助手.lnk` 的 `IconLocation` 尚未改写（命令见 §5）。
+- **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受。**D45 新增**：横幅上姿态标签（两字）与「防关键回合」chip 同现时会不会换行挤掉斩杀摘要。
 - **7B 实战延迟未验证**：实测都是关掉炉石跑的（5.0GB/6G、`16%/84% CPU/GPU`），开游戏后 VRAM 争用可能把更多层推到 CPU，必要时改回 3b。
 - **`main.js` 89.8KB（豁免中）**：`seedSmokeFixtureData` + `runSmokeTest` 约 35KB 可整体搬走；其余豁免 `app.js` / `deviationTracker.js` / `styles.css`。
+- **`tacticalPosture` 的阈值是手感值**：`MY_HP_DANGER=12` / `OPP_ATK_PRESSURE=6`（保命要 `敌场攻 ≥ 我场攻×2+5`）/ `TWO_TURN_LETHAL_RATIO=0.6` / `BURN_PER_MANA=1.6` 全是估值，`estimateBurn` 只认卡面写死的「造成 N 点伤害」与「冲锋」，带条件/随机/成长的一律不算（宁可少算不叫杀）。真机打几局觉得偏了就调常量，别加特例分支。
 - **兜底后 `reason` 与 `steps` 不同源**：步骤被换成本地版时理由仍是模型原话，可能对不上（只影响措辞）。
 - **发现牌胜率的覆盖上限（已知边界）**：只查当前卡组（站点 A1 已扩到前 80 + 81~600 中 `≥30` 次），`30~99` 小样本档，`<30` 或查不到显示 `无统计`。两项待观测口径见 [`handoff-archive-1.md` §验收口径](./docs/handoff-archive-1.md)。
 - **手牌差量依赖 `dbf-map` 补字段**：`applyCardBaseStats()` 只在 `loadOnlineData` 成功后执行，且只补 `atk`/`hp`；离线/拉取失败时 `5/6(原3/4)` 这类差量会静默不显示（`2费(原4费)` 不受影响，`cost` 本来就有）。
@@ -80,9 +78,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见 §6 归档；**`18g` D42 搜索本体**：破盾文案 / 复生补刀 / 随从不够不报斩 / 法强·Buff·跳费顺序斩杀 / 不用跳费就不许塞 / 预算 `aborted` / 根节点剪枝 / 战术引擎接入；**`18h` D42 Prompt 侧**：`isNearLethal` 三类触发与三种不触发 / 警戒文案含甲与墙数 / 出牌 Prompt 注入与远离时不注入 / 发现 Prompt 的 `+N跳费` 与 `≤N 费` 硬闸；`19` 发现解析与抢占竞态）。
+- `npm run replay:test`：退出码 **0**，1~19 节全通过（`18` 防胡说 + Prompt 语气/长度/协议；`18b`–`18f` 见 §6 归档；**`18g` D42 搜索本体**：破盾文案 / 复生补刀 / 随从不够不报斩 / 法强·Buff·跳费顺序斩杀 / 不用跳费就不许塞 / 预算 `aborted` / 根节点剪枝 / 战术引擎接入；**`18h` D42 Prompt 侧**：`isNearLethal` 三类触发与三种不触发 / 警戒文案含甲与墙数 / 出牌 Prompt 注入与远离时不注入 / 发现 Prompt 的 `+N跳费` 与 `≤N 费` 硬闸；**`18i` D45 定调**：四态各自命中与优先级（双方都能叫杀时判我方）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合（明牌优先、已出不算、无职业返回空）/ 双 Prompt 透传与发现 1000 字上限；`19` 发现解析与抢占竞态）。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`（**D43 起**先断言 `assets/icon.png` 与 `assets/icon.ico` 都能被 `nativeImage` 解码且非空；随后含 `#trackerCoachCard` 发现态↔普通态、竖排 2 行、方案 C 标题、离线渲染、斩杀置顶；**D40 起**再跑「记录漏斩 → 离线 stub → 本地兜底卡片」，断言 `#postgameCard` 可见、标题带「本地」、有 T 号条目，点「收起」后隐藏并缩回迷你条）。
-- `npm run check:size`：**PASS**，108 个文件全部 `≤ 20000` 字节（豁免 4 个历史超标文件见 §2；`coach-theme.css` 13.5KB）。
+- `npm run check:size`：**PASS**，110 个文件全部 `≤ 20000` 字节（豁免 4 个历史超标文件见 §2；`coach-theme.css` 13.5KB、`tacticalPosture.js` 13.8KB）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）；那 7 局是旧进程写的，`boardRefresh` 一条都没有属正常。**赛制钉死标准**（D23）：`dataClient` 没有模式字段，狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -91,12 +89,11 @@
 - `env -u ELECTRON_RUN_AS_NODE npm run smoke` 冒烟（本机必须带前缀）
 - `npm run gen:icons` 重生成 PNG/ICO 资产（纯 Node，无网络）
 - `node scripts/gen-{aoe,secret}-spec.js --review` 规格表核对，只打印不写盘
-- 桌面快捷方式图标（COM 被安全策略拦截，需手动一次）：`$sh = New-Object -ComObject WScript.Shell; $p = Join-Path ([Environment]::GetFolderPath('Desktop')) '炉石留牌助手.lnk'; $s = $sh.CreateShortcut($p); $s.IconLocation = "$((Resolve-Path './assets/icon.ico').Path),0"; $s.Save()`；再重启 explorer。
 - 本地备份 remote `local` → `D:/backups/hs-mulligan-overlay.git`（裸仓库，`master` 已设 upstream）；提交完顺手 `git push local`
 
 ## 6. 历史归档索引
 
 - **`docs/handoff-archive-1.md`**：D17–D40 明细原文（贴牌条 / 体积债 / 可读性 / 回溯 / 奥秘 / AI 教练 D29–D40）+ 日志解析坑点（含「拼装」Tag 特征）+ 批次表 A–N。
-- **`docs/handoff-archive-2.md`**：D41 steps 协议 + D42 斩杀搜索 + D43 图标明细。
-- **`docs/decisions-tracker.md`**：D42–D44 决策全文（含被否方案）；`archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41。
+- **`docs/handoff-archive-2.md`**：D41 steps 协议 + D42 斩杀搜索 + D43 图标 + D44 视觉 + D45 战术定调明细。
+- **`docs/decisions-tracker.md`**：D45 决策全文（含被否方案）；`archive.md` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44。
 - 更早的一切查 `git log`。

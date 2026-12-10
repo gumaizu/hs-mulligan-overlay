@@ -26,3 +26,23 @@
 - **视觉契约**：`#0E0E0F` 深炭实底 + `#E8E4D9` 纸白几何卡牌（圆角卡框 / 内嵌菱形 / 文本横杠）+ 右下 `#D93829` 朱红圆点；4× 超采样抗锯齿，缩到 32×32 仍可辨。
 - **托盘空白修复**：弃用旧的 16×16 data URL，`main.js` 改 `nativeImage.createFromPath(ICON_PATH)`，`isEmpty()` 直接抛错；三个 `BrowserWindow`（主窗 / 双记牌窗 / 贴牌条）全部带 `icon`。
 - **验收**：smoke 增断言 PNG 与 ICO 都能被 `nativeImage` 解码且非空。
+
+**视觉升级：瑞士暗黑印刷风（2026-12-11，D44）**
+
+- **独立主题层**：新建 `src/renderer/coach-theme.css`（13.5KB），`index.html` 在 `styles.css` 之后、`tracker.html` 在 `tracker.css` 之后引入；`--sd-*` 变量收口色板（`#0E0E0F` 底 / `#141415` 次级 / `#E8E4D9` 纸白 / `#8C8980` 灰 / `#D93829` 朱红 / `#5FA8B8` 冰青）。
+- **性能硬约束**：`*` 级 `backdrop-filter:none` / `box-shadow:none` / `background-image:none !important`；唯一动画是 loading 顶部 1px 纸白条 `translateX`，`prefers-reduced-motion` 下降级为静态满宽线。
+- **排版**：直角 + 1px 发丝线切割；步骤序号两位补零（22px / 300 / tabular-nums）；理由前 5px 朱红点；刷新/收起改文字下划线按钮；红卡顶部 2px 朱红、发现卡 2px 冰青、复盘按目录排版 + 3px 暗滚动条。
+- **兼容取舍**：不改 smoke 的 `T8` 断言——DOM 文本仍是 `T8`，`T08` 由 CSS `::before` 的 `content:"T" attr(data-pad)` 生成，`textContent` 不变；`.coach-order-step` / `.postgame-item` 选择器一个没动。
+
+**自主战术定调 + 两回合叫杀 + 防对手关键回合（2026-12-11，D45）**
+
+- **新模块 `src/core/tacticalPosture.js`**（13.8KB，纯 Node，零 Electron 依赖）：`derivePosture()` 本地自动判四态，**无手动切换按钮**。
+  - `DEFEND 保命`：血 + 甲 ≤ 12，或敌方场攻 ≥ 6 且 `敌场攻 ≥ 我场攻×2+5` 且我打不死他。
+  - `TWO_TURN_LETHAL 叫杀`：本回合明面伤 ≥ 敌有效血 60%，且 `明面伤 + 下回合可补直伤 ≥ 敌有效血`。
+  - `RACE 抢血`：对手下回合反杀线（`敌场攻×2 + 敌下回合法力×1.6 ≥ 我血×0.6`）成立；或对面残血（≤18）+ 我血线健康（≥18）+ 我场攻不落下风；或对面是组合技。
+  - `TEMPO 运营`：其余兜底。
+- **`estimateBurn()`**：只认卡面写死的「造成 N 点伤害」与「冲锋」，按法力预算（含幸运币/激活）从**伤害最高**开始装，最多 3 张、封顶 20 点；装不下两张时优先保证高伤那张——避免「先塞两张小伤害把预算占满」导致少算成不叫杀。
+- **防关键回合 `buildKeyTurnWarning()`**：对手明牌解牌优先（`state !== "played"` 且费用 ≤ 下回合法力），否则按 `CLASS_KEY_TURNS` 的 11 职业费用段报固定回合（法师 6 费烈焰风暴 / 战士 5 费乱斗 / 术士 4 费亵渎…），再兜底报嘲讽数；都没有就返回空串（不写废话）。
+- **Prompt 注入**：出牌 Prompt 把 `【战术 · 标签】一句动作 + 防关键回合` 放在 header 第 2 行（紧跟人设，先于 steps 规则）；发现 Prompt 只注入「标签 + 一句动作」（1000 字预算不重复职业预警）。
+- **渲染**：`main.js` 的 `withPosture()` 把 `tactical.posture = {code,label,reason}` 挂上并把 `key_turn` 并进 `warnings`；`app.js` 横幅新增 `#tacticalPosture`（两字标签 + `data-posture` 点色），本地已算出必斩时让位给红卡；`coach-theme.css` 只加直角 + 左侧 2px 点色（保命/叫杀朱红、抢血纸白、运营灰）。
+- **测试**：`18i-tactical-posture.js`（17.4KB）——四态命中与优先级（双方都能叫杀时判我方叫杀）/ 两回合叫杀口径与三条不触发 / 反杀抢血 / 三种不出姿态 / 防关键回合四类分支 / 双 Prompt 透传与 1000 字上限 / `attachPosture` 只留三字段。

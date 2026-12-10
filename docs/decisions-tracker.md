@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。本文保留 D42–D44。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)。本文保留 D45 及以后。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -40,49 +40,19 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 `steps: string[]` 替代 `→` 拼接 / `coachSteps` 收任意形态 / 幸运币与激活改当费用来源且禁止白打 / 空场写「空(无随从)」并两道拦截解怪话术。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
-### D42 复杂过墙斩杀搜索 + 特效/发现牌斩杀找牌闭环（2026-12-11）
+### D45 自主战术定调：四态 + 两回合叫杀 + 防关键回合（2026-12-11）
 
-- **问题**：`lethalSolver.solveTauntClear` 是两段式——先把墙全清掉，再算手里还能补多少伤，**顺序写死**。真实对局里更省资源的打法恰恰是交错：先贴 Buff 再撞、先下法强再放法术、先跳费再解墙、用直伤补掉最后 1 血嘲讽后随从全打脸。两段式一律算不出来，红卡就漏报。
-- **方案**：新开 `src/core/lethalSearch.js`，把「攻击」和「花法力」放进**同一棵搜索树**做有界 DFS。手牌→动作池的建模单独放 `src/core/lethalActions.js`（硬解/沉默/变形/回手、AOE、法强、Buff、冲锋、直伤、跳费、英雄技能），伤害表直接复用 `lethalSolver`，不维护第二份卡牌数据。
-- **预算**：`MAX_NODES = 3000` / `MAX_MS = 15`。超预算返回 `aborted: "nodes" | "time"`，语义是**「没找到」而不是「不可能」**——这条区分必须保住，否则「搜索没跑完」会被下游当成「这局斩不掉」。
-- **剪枝**：`upperBound(state) < oppHp` 立刻剪。上界要把法强算进去（分两段：先累加手里所有法强，再乘上还没打的直伤张数），否则「先下法强才够斩」的局面在根节点就被误剪——这是实现期真踩到的坑。
-- **建模细节**：圣盾嘲讽要**先破盾再算血**（描述写「破」不是「撞」），复生嘲讽要**连杀两次**，AOE 只按「打到敌方嘲讽」算（折算打脸会凭空造出斩杀），跳费牌识别复用 `constants.isCoinCardId`。
-- **`isNearLethal`**（`coachContext`）：本地没算出必斩但 ①敌有效血（血+甲）≤ 15 / ②明面总伤 ≥ 敌血 - 4 / ③场攻够斩杀却被嘲讽挡住，任一即触发。`hasLethal` 为真时不进这条线——那是红卡短路的活。
-- **出牌 Prompt【斩杀警戒】**：标明剩余有效血量、嘲讽数、差多少伤，要求先把手牌效果/过墙/Buff/法强/跳费全算一遍；手牌里有发现/过牌时额外提醒先找牌（7B 最容易漏的一步）。
-- **发现 Prompt【斩杀找牌 · 剩 X 费】**：费用是**硬闸**（`mana + tempMana`，标题标 `+N跳费`），被墙挡优先找过墙、差伤优先找当回合补伤；底线「严禁推荐打不出的牌还谎称本回合斩杀；三张都跟斩杀无关就照常按质量选」。`MAX_DISCOVER_PROMPT_CHARS` 900 → **1000**。
-- **测试**：`18g-lethal-search.js`（搜索本体：破盾文案 / 复生补刀 / 随从不够不报斩 / 法强·Buff·跳费顺序斩杀 / 用不上跳费牌就不许塞 / 节点与时间预算 `aborted` / 根节点剪枝 / 战术引擎接入）+ `18h-lethal-watch.js`（`isNearLethal` 三类触发与三种不触发 / 警戒文案含甲与墙数 / 出牌 Prompt 注入与远离时不注入 / 发现 Prompt 的 `+N跳费` 与 `≤N 费` 硬闸）。原计划单节，写到 20.5KB 破线，按 `18b/18c/18d` 惯例拆两节。
+- **问题**：`inferTacticalRole` 只会给一句中文定位（保血解场/主动抢血/控场防返场），颗粒太粗——「血 10 但对面空场」和「血 28 但对面 15 场攻」都给「保血解场」；而且这条定位只在【大局观】里出现，7B 读到第 5 条规则时早忘了。更关键的是没有「我这两回合能不能收」这个概念：明明 10 场攻 + 手里火球够杀，模型还在换怪。
+- **方案**：新增 `core/tacticalPosture.js`，本地把局面压成**四态**：`DEFEND 保命` / `TWO_TURN_LETHAL 叫杀` / `RACE 抢血` / `TEMPO 运营`。四态各自对应一句「这回合第一优先级」，放在出牌 Prompt 的 header 第 2 行（紧跟人设、先于所有 steps 规则）——7B 一次只记得住一句，位置比措辞重要。
+- **两回合叫杀的口径**（用户选定「明面伤 + 下回合预估」）：本回合明面伤 ≥ 敌有效血 60%，且 `明面伤 + 下回合可补直伤 ≥ 敌有效血`。不建模对手回血/叠甲/嘲讽，因为那会让判定变成「猜」，而这只是定调不是斩杀结论——真斩杀仍归 `lethalSearch` 的 `found:true`。
+- **优先级顺序踩过的坑**：第一版把「对面残血抢脸」放在「两回合叫杀」之前，导致 `10 场攻 + 火球 6 vs 16 血`（标准叫杀）被判成抢血。现在顺序是 **保命 → 叫杀 → 抢血 → 运营**，且抢血内部先判「对手反杀线」再判「对面残血」——已经叫杀的回合不能被「对面血少」抢走。
+- **保命阈值改过一次**：原 `敌场攻 ≥ 我场攻 + 3` 会把 `8 vs 12` 这种还能换回来的场面判成保命，7B 于是整回合只解场不敢抢。改成 `≥ 我场攻×2 + 5`，只抓真正压不住的局。
+- **`estimateBurn` 排序改过一次**：原按「便宜优先」装预算，4 费预算时先塞 2 费寒冰箭(3) 就塞不下 4 费火球(6)，算出 3 伤 → 漏叫杀。改成**伤害高的先装**：装不下两张时，宁可只算一张高伤。
+- **防关键回合**：与 `coachContext.buildOppWarning` 分工——那条讲「具体某张解牌」（明牌在手的暴风雪），这条讲「这个职业这个费用段的固定回合」（法师 6 费必防烈焰风暴）。两者互补，都在 Prompt 里，但发现 Prompt 只留姿态（1000 字预算）。
+- **测试**：`18i-tactical-posture.js` 九组。写测试时撞到三个既有实现口径，都记在这里免得下轮再踩：① `compactHero` 的 `Number(h.health) || 30` 会把 0 血兜成 30，验「对手已死」只能直接喂快照形态；② `snap.mana.oppMax` 为 0 时下回合法力回落到 `我方 max + 1`，测职业模板要显式设 `oppMax`；③ 常规 Prompt 的 950 字预算很紧，姿态文案每态必须压在 30 字内（初版 60+ 字把 Prompt 顶到 954）。
 - **被否**：
-  - 在 `solveTauntClear` 里加「先 Buff 再清墙」的特例分支——特例会越长越多，本质是顺序问题，得让搜索自己找顺序；
-  - 无界 DFS / 让 AI 直接算斩杀——前者会卡住 100ms 推送，后者 7B 算数本来就不可靠，还多一次网络请求；
-  - 用「上界够斩」直接判斩杀——红卡玩家会照着打，错一次就废掉教练可信度，必须真构造出可行线；
-  - AOE 折算成打脸伤害——会把「扫场」误算成「打脸」，凭空造出斩杀；
-  - 斩杀警戒也用 `hasLethal` 一个字段表达——「已确定能斩」和「可能够得着」混在一起，渲染层就没法区分红卡和提醒。
-
-### D43 全套图标统一为瑞士暗黑印刷风（2026-12-11）
-
-- **问题**：托盘原先是代码里的 16×16 data URL，部分 Windows 托盘会渲染成空白；窗口和任务栏用 Electron 默认图标；桌面快捷方式另有一套。三处视觉不一致，且托盘空白是可见故障。
-- **方案**：先定一套视觉契约，再让三处共用同一份资产——`#0E0E0F` 深炭实底（深浅背景都高对比）+ `#E8E4D9` 纸白几何卡牌（圆角卡框 / 内嵌菱形 / 文本横杠）+ 右下 `#D93829` 朱红圆点。不用渐变、不用描边、不用拟物。
-- **为什么自己写 PNG/ICO 编码器**：`scripts/gen-icons.js` 零依赖（只用 Node 自带 `zlib`），CRC32 表和 ICO 目录自己拼。项目红线是零新增依赖、零额外网络请求，引一个图像库只为了画几个矩形不值得。4× 超采样保证 32×32 下边缘不糊。
-- **输出**：`assets/icon.png`（256×256，RGBA PNG）+ `assets/icon.ico`（标准 ICO，256 与 32 两帧 PNG-in-ICO）。ICO 里 256 按规范写成宽高字节 0。`npm run gen:icons` 可重生成，改视觉只改这一处。
-- **托盘**：`nativeImage.createFromDataURL` → `createFromPath(ICON_PATH)`，`isEmpty()` 直接抛错而不是静默挂一个空图标。三个 `BrowserWindow`（主窗 / 双记牌窗 / 贴牌条）统一带 `icon: ICON_PATH`。
-- **桌面快捷方式**：仓库原本没有创建 `.lnk` 的脚本，`package.json` 也没有打包图标配置，所以「改脚本里的 IconLocation」这条无对象可改；若日后引入打包配置，icon 一律指 `assets/icon.ico`。本机安全策略拦截了 COM 实例化，未能直接改写现有 `炉石留牌助手.lnk`，命令留在 `HANDOFF.md` §5 手动执行。
-- **验收**：smoke 增断言两个文件都存在且 `nativeImage.createFromPath(...).isEmpty()` 为 false（托盘空白回归）；replay / check:size 同时跑绿。
-- **被否**：
-  - 继续用 data URL——部分 Windows 托盘渲染空白，且 16×16 放大到任务栏糊成一团；
-  - 用 AI 生成图——图标是纯几何，需要像素级 determinism 和可复现脚本，AI 出图无法保证三处一致；
-  - 引入 `pngjs` / `sharp` 之类的依赖——违反零依赖红线，且为几个矩形拉一整套原生依赖不划算；
-  - ICO 里只放一张 256 帧——小图标缩放质量差，必须带 32×32 帧。
-
-### D44 视觉升级：瑞士暗黑印刷风（2026-12-11）
-
-- **问题**：现有教练卡是圆角 + 半透明底 + 彩色胶囊 + flash 动画，四态靠整块背景色区分；和 D43 的图标语言脱节，也有毛玻璃/渐变抢显存的顾虑。
-- **方案**：独立 `src/renderer/coach-theme.css`（13.5KB，未膨胀已豁免的 `styles.css`），在 `index.html` 的 `styles.css` 之后、`tracker.html` 的 `tracker.css` 之后引入。用 `--sd-*` 变量把色板字阶收在一处；布局改用直角 + 1px 发丝线切割，去掉卡片阴影与整块彩底。
-- **性能硬约束**：`* { backdrop-filter:none; box-shadow:none; background-image:none !important }`，覆盖旧样式里漏下的毛玻璃与两处渐变。唯一动画是 loading 顶部 1px 纸白条的 `transform: translateX`，`prefers-reduced-motion` 下退成静态满宽线；没有呼吸/闪烁循环。
-- **排版层级**：`#0E0E0F` 底 / `#141415` 次级 / `#E8E4D9` 纸白正文 / `#8C8980` 辅助；步骤序号两位补零、22px / 300 / `tabular-nums` 居左，右侧紧跟紧凑命令，步骤间只留 1px 线；理由前 5px 朱红点，不套胶囊；刷新/收起改文字按钮 + hover 1px 下划线。
-- **四态**：常规全灰，只留理由前的朱红点；必斩顶部 2px `#D93829` + 标题与序号切红；发现顶部 2px `#5FA8B8` + 直角细线标签；复盘按目录排版，左侧等宽 `T08`，`max-height:136px` + 3px 暗滚动条。
-- **兼容取舍**：smoke 断言复盘卡文本含 `T8`，而视觉要求 `T08`。**不改测试**——DOM 文本保留 `T8`，补零用 CSS `content:"T" attr(data-pad)` 的 `::before` 生成；`textContent` 不变，屏幕上是 `T08`。同理步骤序号只改字符串（`1.` → `01`），`.coach-order-step` / `.postgame-item` 等选择器一个没动。
-- **被否**：
-  - 直接改 `styles.css` / `tracker.css`——前者 22KB 已是豁免文件，继续膨胀只会加深体积债；
-  - 用 `backdrop-filter: blur()` 做层级——抢显存，和零额外资源占用的目标冲突；
-  - 引入外部字体或图标字体——违反零外部请求，且中文字形回退仍要看系统；
-  - 把 smoke 的 `T8` 断言改成 `T08`——那是用改测试换通过，不是兼容。
+  - 加手动切换姿态的按钮——用户明确要求「无手动切换」，且实战中切按钮本身就是分心；
+  - 让 7B 自己判断姿态——多一轮推理、多一次请求，且四态判定是纯数值，本地算更稳；
+  - 把姿态写进 `tacticalEngine`——那是数值引擎（场攻/斩杀/费用），姿态是「怎么用这些数值」的语义层，混进去会让 `evaluateBoard` 变成什么都管；
+  - 两回合叫杀建模对手回血/嘲讽——变成猜，且与「定调不是结论」的定位冲突；
+  - 姿态标签用「守势/竞速/节奏」等术语——字长会挤掉横幅里的预警文字，两字最省。

@@ -507,6 +507,34 @@ body {
   border-color: var(--sd-red) !important;
 }
 
+/* D45 战术定调标签：直角 + 1px 发丝线，只有左侧 2px 点色区分四态。
+ * 保命/叫杀用朱红（危险），抢血用纸白（进攻），运营全灰（默认不抢眼）。 */
+.tactical-posture {
+  flex-shrink: 0;
+  padding: 0 6px 0 5px;
+  border: 1px solid var(--sd-hair);
+  border-left-width: 2px;
+  border-left-color: var(--sd-gray);
+  border-radius: 0;
+  background: transparent;
+  color: var(--sd-gray);
+  font-family: var(--sd-sans);
+  font-size: var(--sd-fs-meta);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tactical-posture[data-posture="DEFEND"],
+.tactical-posture[data-posture="TWO_TURN_LETHAL"] {
+  border-left-color: var(--sd-red);
+  color: var(--sd-red);
+}
+.tactical-posture[data-posture="RACE"] {
+  border-left-color: var(--sd-paper);
+  color: var(--sd-paper);
+}
+
 .card-tile,
 .deck-row,
 .stats-kpi,

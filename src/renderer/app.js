@@ -29,6 +29,7 @@
     collapseBtn: $("collapseBtn"),
 
     tacticalBar: $("tacticalBar"),
+    tacticalPosture: $("tacticalPosture"),
     tacticalSummaryText: $("tacticalSummaryText"),
     tacticalWarnings: $("tacticalWarnings"),
     aiCoachBtn: $("aiCoachBtn"),
@@ -550,6 +551,8 @@
       els.miniTacticalBadge.classList.remove("lethal", "suggest");
       els.tacticalBar.hidden = true;
       els.tacticalBar.classList.remove("lethal");
+      els.tacticalPosture.hidden = true;
+      els.tacticalPosture.textContent = "";
       els.tacticalStepsBox.hidden = true;
       els.tacticalStepsBox.classList.remove("suggest");
       els.tacticalStepsToggle.classList.remove("suggest");
@@ -577,6 +580,21 @@
 
     els.tacticalBar.hidden = false;
     els.tacticalBar.classList.toggle("lethal", Boolean(tac.hasLethal));
+
+    // D45 战术定调：只显示两字标签（保命/叫杀/抢血/运营），完整理由留在 Prompt 里。
+    // 本地已算出必斩时红卡是主角，姿态标签让位，避免一个条上两个「叫杀」。
+    const posture = tac.hasLethal ? null : tac.posture || null;
+    if (posture && posture.label) {
+      els.tacticalPosture.hidden = false;
+      els.tacticalPosture.textContent = posture.label;
+      els.tacticalPosture.dataset.posture = posture.code || "";
+      els.tacticalPosture.title = posture.reason || "";
+    } else {
+      els.tacticalPosture.hidden = true;
+      els.tacticalPosture.textContent = "";
+      delete els.tacticalPosture.dataset.posture;
+      els.tacticalPosture.removeAttribute("title");
+    }
     if (tac.hasLethal) {
       const breakdown =
         tac.handAndPowerDamage > 0

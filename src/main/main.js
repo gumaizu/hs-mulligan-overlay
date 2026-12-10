@@ -33,6 +33,7 @@ const { MatchHistoryStore } = require("../core/matchHistory");
 const { DeviationTracker } = require("../core/deviationTracker");
 const { PostgameReviewTracker } = require("../core/postgameReview");
 const { evaluateBoard } = require("../core/tacticalEngine");
+const { derivePosture, buildKeyTurnWarning, attachPosture } = require("../core/tacticalPosture");
 const { evaluateMulligan, getDeckOverviewTips } = require("../core/matcher");
 const {
   layoutFor,
@@ -185,6 +186,34 @@ function buildTacticalState() {
   return evaluateBoard(board, {
     cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
   });
+}
+
+/**
+ * D45 战术定调：把本地四态挂到 tactical 上给横幅用，同时把「防关键回合」并进 warnings。
+ * 只读快照，不写任何状态；异常一律吞掉，绝不阻塞 100ms 推送。
+ */
+function withPosture(tactical, { boardSnapshot, deckName, oppArchetype, oppKeyCards }) {
+  if (!tactical || !tactical.active || !tactical.isMyTurn || !boardSnapshot) return tactical;
+  try {
+    const posture = derivePosture({
+      boardSnapshot,
+      tactical,
+      deckName,
+      oppArchetype,
+      cardTextIndex: state.cardTextIndex || null,
+    });
+    attachPosture(tactical, posture);
+    const warn = buildKeyTurnWarning({ boardSnapshot, oppKeyCards });
+    if (posture && warn) {
+      tactical.warnings = [
+        ...(tactical.warnings || []),
+        { code: "key_turn", severity: "warn", label: warn },
+      ];
+    }
+  } catch {
+    // 姿态只是加分项，算不出来就当没有
+  }
+  return tactical;
 }
 
 function pushStateToRenderer() {
@@ -341,6 +370,22 @@ function flushTrackerPush() {
     state._trackerPushTimer = null;
   }
   const tactical = buildTacticalState();
+  const trackerSnapshot = buildTrackerState();
+  // 姿态 / 防关键回合要在三处消费（偏差统计、教练 Prompt、渲染横幅）看到同一份结果，
+  // 所以先挂到 tactical 上，再统一用这一份。
+  const deckName =
+    (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+    (state.autoMatch && state.autoMatch.userDeckName) ||
+    "";
+  const oppPred = trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
+  const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
+  const oppKeyCards = (oppPred && oppPred.keyCards) || [];
+  withPosture(tactical, {
+    boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+    deckName,
+    oppArchetype,
+    oppKeyCards,
+  });
   if (state.deviationTracker) {
     try {
       state.deviationTracker.onState({
@@ -351,16 +396,8 @@ function flushTrackerPush() {
       // Bookkeeping must never break the overlay
     }
   }
-  const trackerSnapshot = buildTrackerState();
   if (state.coachController) {
     try {
-      const deckName =
-        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-        (state.autoMatch && state.autoMatch.userDeckName) ||
-        "";
-      const oppPred = trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
-      const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
-      const oppKeyCards = (oppPred && oppPred.keyCards) || [];
       state.coachController.onBoardUpdate({
         boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
         tactical,

@@ -19,6 +19,7 @@ const {
   fallbackStepsFromAlternatives,
 } = require("./coachSteps");
 const { getCardEffectText } = require("./cardTextIndex");
+const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -259,8 +260,14 @@ function buildCoachPrompt({
       }`
     : "";
 
+  // D45 战术定调：本地四态（保命/叫杀/抢血/运营）决定这一回合的第一优先级，
+  // 并附一条「对手下回合到费就要防的那一手」。7B 一次只记得住一句，所以放 header 最前。
+  const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
+  const postureLine = buildPostureLine(posture, buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards }));
+
   const header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
+    ...(postureLine ? [postureLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
     "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
     oppMinionCount === 0

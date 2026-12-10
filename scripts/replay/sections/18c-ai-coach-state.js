@@ -259,6 +259,11 @@ module.exports = async function runSection18c({ snap, tac, cardIdIndex }) {
     enchTxt.length <= MAX_DYNAMIC_STATE_CHARS,
     `动态状态整体不得超过 ${MAX_DYNAMIC_STATE_CHARS} 字，实际 ${enchTxt.length}`
   );
+  // 附魔解析不出中文名（附魔 cardId 通常不在卡池里）时只留「强化」，别把牌号塞进 Prompt
+  assert(
+    formatCardDynamicState({ enchantments: [{ cardId: "END_007e1", name: "END_007e1" }] }, {}) === "[强化]",
+    "无中文名的附魔应退化成「[强化]」"
+  );
 
   // 10) 日志级：附魔挂到手牌、附魔不被当成手牌、离场后不留残影
   {

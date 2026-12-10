@@ -241,9 +241,11 @@ function compactHandCard(c, cardIdIndex) {
   if (enchants.length > 0) {
     out.enchantments = enchants.map((en) => {
       const eid = String((en && en.cardId) || "").trim();
+      // 解析不出中文名就留空：附魔 cardId（如 END_007e1）塞进 Prompt 只是噪声，
+      // 展示层会退化成「[强化]」，仍然能提示「这牌被强化过」。
       return {
         cardId: eid,
-        name: (en && en.name) || getCardMetaName({ cardId: eid }, cardIdIndex) || eid,
+        name: (en && en.name) || getCardMetaName({ cardId: eid }, cardIdIndex) || "",
       };
     });
   }

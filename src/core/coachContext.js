@@ -272,12 +272,17 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
   const enchants = Array.isArray(card.enchantments) ? card.enchantments : [];
   if (enchants.length > 0) {
     const first = enchants[0] || {};
-    const enName = trimEllipsis(first.name || first.cardId || "强化", 8);
+    const rawName = String(first.name || "").trim();
+    const rawId = String(first.cardId || "").trim();
+    // 附魔 cardId（END_007e1 这类）解析不出中文名时不要塞进 Prompt，只留「强化」二字：
+    // 模型看不懂牌号，但「这牌被强化过」本身就是决策信息。
+    const named = rawName && rawName !== rawId && /[\u4e00-\u9fff]/.test(rawName);
     let enText = "";
     if (typeof effectOf === "function" && first.cardId) {
       enText = trimEllipsis(effectOf(first.cardId) || "", 10);
     }
-    parts.push(`[强化:${enName}${enText ? `/${enText}` : ""}]`);
+    const label = named ? `强化:${trimEllipsis(rawName, 8)}` : "强化";
+    parts.push(`[${label}${enText ? `/${enText}` : ""}]`);
   }
 
   if (parts.length === 0) return "";

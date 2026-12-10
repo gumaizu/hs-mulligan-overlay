@@ -17,9 +17,9 @@
 
 - **带逗号卡名不再被切碎**：`sanitizeCoachOrder` 拆步前先 `protectCommasInNames()`，把落在**完整牌名**（手牌 / 可攻击随从 / 地标）内的 `,`/`，` 换成哨兵 `\u0001`/`\u0002`，拆完还原。逗号兜底仍保留（模型偶尔用「，」连步骤），但 `伊瑟拉，翡翠守护巨龙` 永远是一步。渲染层 `renderOrder()` 本来就只按箭头拆，未改。
 - **效果 22 → 58 字 + 全手牌注入**：`MAX_HAND_EFFECT_CHARS` 22 → **58**（22 字会把「消耗过 4 点法力值」这类触发条件整段砍掉）；`stripCardText` 另剥 `（还剩{0}点！）` 占位。`formatHandCard` 改为**给所有已知手牌补效果**（打不起的牌也可能是「先减费再打」的配合），`budget` 只决定压缩优先级；新增 `buildHandText(..., "all"|"playable"|"none")` 三档。Prompt 加「效果里写了触发条件就照做」。
-- **数据源双轨**：主源 `card_texts.js`（627 张，覆盖不全）+ 兜底 `.preview/cards.latest.json`（8342 张，**只补缺的**，`text` 按 `@` 取第一段）。`loadCardTextIndex` 返回 `{map, baseStats, ...}`；印刷身材由 `applyCardBaseStats()` 在 `loadOnlineData` 后补进 `dbf-map`（只补缺字段）。
+- **数据源双轨**：主源 `card_texts.js`（627 张，覆盖不全）+ 兜底 `.preview/cards.latest.json`（8342 张，**只补缺的**，`text` 按 `@` 取第一段）。实测命中 **627 → 6652 张**，启动多花 ~120ms。`loadCardTextIndex` 返回 `{map, baseStats, ...}`；印刷身材由 `applyCardBaseStats()` 在 `loadOnlineData` 后补进 `dbf-map`（只补缺字段）。
 - **Prompt 上限**：1350 → **1600**，极端 1600 → **1800**。超 1600 两级阶梯：①只砍「当前法力打不起」的效果；②效果全砍 + 压场面；最后 `clipText` 到 1800。实测满场满手（10×58 字）约 1500 字，**通常不触发**，纯安全阀。
-- **手牌动态状态**：`tagApplier` 补 `ATTACHED`；`parserViews` 按 `CARDTYPE=ENCHANTMENT && ATTACHED=<目标ID>` 归堆挂 `enchantments`，并把附魔实体**剔出手牌区**。`compactHandCard` 增出 `atk`/`hp`/词条/`base{cost,atk,hp}`/`enchantments`。新纯函数 `formatCardDynamicState()` 只输出差量：`2费(原4费)`、`5/6(原3/4)`、`[圣盾/嘲讽]`、`[强化:黑暗之赐]`，整体压 25 字，**无变化返回空串**。
+- **手牌动态状态**：`tagApplier` 补 `ATTACHED`；`parserViews` 按 `CARDTYPE=ENCHANTMENT && ATTACHED=<目标ID>` 归堆挂 `enchantments`，并把附魔实体**剔出手牌区**。`compactHandCard` 增出 `atk`/`hp`/词条/`base{cost,atk,hp}`/`enchantments`。新纯函数 `formatCardDynamicState()` 只输出差量：`2费(原4费)`、`5/6(原3/4)`、`[圣盾/嘲讽]`、`[强化:黑暗之赐]`（附魔解析不出中文名就退化成 `[强化]`，绝不塞牌号），整体压 25 字，**无变化返回空串**。
 - **测试**：新增 `sections/18c-ai-coach-state.js` 10 组；`18b` 第 9 组断言**反转为「打不起也要补效果」**。
 
 **AI 教练读懂手牌效果 + 自主方案 C（2026-12-11，D37）**

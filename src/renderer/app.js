@@ -328,7 +328,7 @@
       els.aiCoachUrlInput.value = ac.url || "http://127.0.0.1:11434";
     }
     if (document.activeElement !== els.aiCoachModelInput) {
-      els.aiCoachModelInput.value = ac.model || "qwen2.5:3b";
+      els.aiCoachModelInput.value = ac.model || "qwen2.5:7b";
     }
   }
 

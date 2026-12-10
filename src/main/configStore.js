@@ -32,9 +32,14 @@ const DEFAULT_CONFIG = {
   aiCoachEnabled: true,
   aiCoachAutoTrigger: true,
   aiCoachUrl: "http://127.0.0.1:11434",
-  aiCoachModel: "qwen2.5:3b",
+  aiCoachModel: "qwen2.5:7b",
   aiCoachHotkey: "Alt+A",
 };
+
+// 2026-12-11：默认模型 3b → 7b。已落盘的旧默认值只迁移一次，
+// 迁移后用户在设置抽屉手改回 3b 不会被下次启动覆盖。
+const MODEL_UPGRADE_FLAG = "aiCoachModelUpgraded7b";
+const LEGACY_DEFAULT_MODEL = "qwen2.5:3b";
 
 class ConfigStore {
   constructor(filePath) {
@@ -54,6 +59,19 @@ class ConfigStore {
     } catch {
       this.data = { ...DEFAULT_CONFIG };
     }
+    return this.migrateModelDefault();
+  }
+
+  /**
+   * 旧默认值（3b）只顶一次：用户手改过的值原样保留，迁移标记保证不会反复覆盖。
+   */
+  migrateModelDefault() {
+    if (this.data[MODEL_UPGRADE_FLAG]) return this.data;
+    if (this.data.aiCoachModel === LEGACY_DEFAULT_MODEL) {
+      this.data.aiCoachModel = DEFAULT_CONFIG.aiCoachModel;
+    }
+    this.data[MODEL_UPGRADE_FLAG] = true;
+    this.save();
     return this.data;
   }
 

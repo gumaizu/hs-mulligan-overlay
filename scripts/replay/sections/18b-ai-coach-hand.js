@@ -158,5 +158,31 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
     h.ctrl.dispose();
   }
 
+  // 7) 默认模型 3b → 7b 的一次性迁移（D35）
+  {
+    const os = require("os");
+    const fs = require("fs");
+    const path = require("path");
+    const { ConfigStore } = require("../../../src/main/configStore");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-mulligan-config-"));
+    const file = path.join(dir, "config.json");
+    try {
+      fs.writeFileSync(file, JSON.stringify({ aiCoachModel: "qwen2.5:3b", hotkey: "Alt+M" }), "utf8");
+      const first = new ConfigStore(file);
+      assert(
+        first.get("aiCoachModel") === "qwen2.5:7b",
+        `旧默认 3b 应迁移到 7b，实际 ${first.get("aiCoachModel")}`
+      );
+      assert(first.get("hotkey") === "Alt+M", "迁移不得改动其他配置");
+      first.set({ aiCoachModel: "qwen2.5:3b" });
+      const second = new ConfigStore(file);
+      assert(second.get("aiCoachModel") === "qwen2.5:3b", "手改回 3b 后不得被再次迁移");
+      const fresh = new ConfigStore(path.join(dir, "fresh.json"));
+      assert(fresh.get("aiCoachModel") === "qwen2.5:7b", "全新安装默认应为 7b");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
   console.log("[18b] 通过!");
 };

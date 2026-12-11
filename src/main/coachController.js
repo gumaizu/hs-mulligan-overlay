@@ -304,7 +304,8 @@ class CoachController {
     }
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
 
-    const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck });
+    // D57：必须把本地文本索引一起传下去 —— 候选的效果文本只有这一个可靠来源
+    const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck, cardTextIndex });
     this._activeDiscover = {
       choiceId,
       candidates,

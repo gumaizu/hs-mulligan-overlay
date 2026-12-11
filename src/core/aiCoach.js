@@ -34,8 +34,10 @@ const COLD_TIMEOUT_MS = 25000;
 // 超过 1600 就开始按「先砍高费不可打牌的效果」逐级压缩，压缩到底再硬顶 1800。
 const MAX_PROMPT_CHARS = 1600;
 const MAX_PROMPT_CHARS_EXTREME = 1800;
-/** 常规局面的 Prompt 硬预算：超过这个数 7B 就开始丢后半段的 steps 规则。 */
-const NORMAL_PROMPT_BUDGET = 950;
+/** 常规局面的 Prompt 硬预算：超过这个数 7B 就开始丢后半段的 steps 规则。
+ *  D57：950 → 1200。950 时实测常规局面已经 968 字（手牌全带效果 + 姿态 + 大局观），
+ *  D55 的习惯锚点每次都被预算守卫丢掉；1200 既容得下场上随从效果，也仍远低于 1600 压缩阶梯。 */
+const NORMAL_PROMPT_BUDGET = 1200;
 const MAX_REASON_CHARS = 22;
 const MAX_TOTAL_DISPLAY_CHARS = 60;
 const COACH_PICKS = ["A", "B", "C"];
@@ -61,6 +63,16 @@ const {
   hasNewKnownHandCard,
 } = require("./boardSignature");
 
+// D57：一张牌一行的格式化拆到 `cardLineFormat.js`，这里 re-export 保持旧引用可用。
+const {
+  MINION_EFFECT_CHARS,
+  UNKNOWN_EFFECT_LABEL,
+  handManaBudget,
+  formatMinionTags,
+  formatHandCard,
+  buildHandText,
+} = require("./cardLineFormat");
+
 /**
  * Local lethal ALWAYS takes precedence over LLM advice to prevent missed lethal.
  */
@@ -77,58 +89,6 @@ function shouldSkipAiCoach(boardSnapshot, tactical) {
   return { skip: false, reason: null };
 }
 
-function formatMinionTags(m, includeRem) {
-  const tags = [];
-  if (m.taunt) tags.push("嘲讽");
-  if (m.shield) tags.push("圣盾");
-  if (m.poisonous) tags.push("剧毒");
-  if (m.lifesteal) tags.push("吸血");
-  if (m.reborn) tags.push("复生");
-  if (m.stealth) tags.push("潜行");
-  if (m.dormant) tags.push("休眠");
-  if (m.sp) tags.push(`法强+${m.sp}`);
-  if (includeRem && m.rem > 0) tags.push(m.canHitFace ? "可打脸" : "仅解场");
-  const tagTxt = tags.length ? `(${tags.slice(0, 3).join(",")})` : "";
-  return `${m.atk}/${m.hp} ${trimEllipsis(m.name || "随从", 8)}${tagTxt}`;
-}
-
-/**
- * 可支配法力：剩余水晶 + 手牌里有一张幸运币就 +1（币本身 0 费，产出 1 费）。
- * 预算同时用于「哪些手牌补效果文本」和「方案 C 是否超费」，规则只在这里写一次。
- */
-function handManaBudget(mana, hand) {
-  const avail = Number(mana && mana.avail) || 0;
-  const hasCoin = (Array.isArray(hand) ? hand : []).some((c) => c && c.isCoin);
-  return { avail, budget: avail + (hasCoin ? 1 : 0), hasCoin };
-}
-
-/**
- * 单张手牌一行：`2费寒冰箭：对一个角色造成3点伤害，并使其冻结。[减费 1费(原2费)]`。
- *
- * D38：效果文本改为**给所有已知手牌都补**。原因：打不起的牌不等于没用 ——
- * 「这回合先花 4 费把它减到 1 费」这类配合，只有模型知道它有什么效果才想得出来。
- * `effectMode` 只在 Prompt 超长时降级用：
- *   all      → 全部补（默认）
- *   playable → 只补当前法力打得出的（先砍高费不可打牌的）
- *   none     → 全部不补（兜底）
- */
-function formatHandCard(c, cardTextIndex, { effectMode = "all", budget = -1 } = {}) {
-  const costNum = Number(c.cost);
-  const cost = c.cost == null || !Number.isFinite(costNum) ? "?" : costNum;
-  const name = trimEllipsis(c.name || c.cardId, 9);
-  const tail = c.quest ? "[任务]" : "";
-  const playable = Number.isFinite(costNum) && costNum <= budget;
-  const wantEffect = effectMode === "all" || (effectMode === "playable" && playable);
-  const effect = wantEffect ? getCardEffectText(c.cardId, cardTextIndex) : "";
-  const dyn = formatCardDynamicState(c, c.base, (id) => getCardEffectText(id, cardTextIndex));
-  return `${cost}费${name}${tail}${dyn ? ` ${dyn}` : ""}${effect ? `：${effect}` : ""}`;
-}
-
-/** 整排手牌一行；`effectMode` 见 formatHandCard。 */
-function buildHandText(handList, cardTextIndex, budget, effectMode) {
-  if (!handList.length) return "空手牌";
-  return handList.map((c) => formatHandCard(c, cardTextIndex, { effectMode, budget })).join(", ");
-}
 
 function formatOptionsBlock(tactical) {
   const sug = tactical && tactical.playSuggestion;
@@ -176,11 +136,11 @@ function buildCoachPrompt({
   const readyLocs = (me.locations || []).filter((l) => l.ready).map((l) => trimEllipsis(l.name, 8));
   const locTxt = readyLocs.length ? readyLocs.join(",") : "无";
 
-  const myBoard = (me.minions || []).slice(0, 7).map((m) => formatMinionTags(m, true)).join("; ") || "空场";
+  const myBoard = (me.minions || []).slice(0, 7).map((m) => formatMinionTags(m, true, cardTextIndex)).join("; ") || "空场";
   // 空场必须显式写「空(无随从)」：只写「空场」时 7B 仍会脑补对面有怪
   const oppMinionCount = (opp.minions || []).length;
   const oppBoard = oppMinionCount
-    ? (opp.minions || []).slice(0, 7).map((m) => formatMinionTags(m, false)).join("; ")
+    ? (opp.minions || []).slice(0, 7).map((m) => formatMinionTags(m, false, cardTextIndex)).join("; ")
     : "空(无随从)";
 
   const handList = (me.hand || []).slice(0, 10);
@@ -189,7 +149,16 @@ function buildCoachPrompt({
   const handTxt = buildHandText(handList, cardTextIndex, budget, "all");
 
   const optionsTxt = formatOptionsBlock(tactical);
-  const macroLine = buildMacroContextLine({ boardSnapshot: snap, deckName, oppArchetype, oppKeyCards });
+  // D57：预警去重。`buildOppWarning`（大局观）与 `buildKeyTurnWarning`（防关键回合）
+  // 讲的是同一件事，德鲁伊那回合两条都是「横扫」——同一回合只留一处，优先留更具体的后者。
+  const keyWarning = buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards });
+  const macroLine = buildMacroContextLine({
+    boardSnapshot: snap,
+    deckName,
+    oppArchetype,
+    oppKeyCards,
+    includeWarning: !keyWarning,
+  });
 
   // D42 斩杀警戒：本地没算出必斩但已经够得着时，逼模型把「过墙 / 补伤 / 先找牌」算一遍。
   // 手牌里有发现/过牌时，额外提醒先找牌——这是 7B 最容易漏的一步。
@@ -206,7 +175,7 @@ function buildCoachPrompt({
   // D45 战术定调：本地四态（保命/叫杀/抢血/运营）决定这一回合的第一优先级，
   // 并附一条「对手下回合到费就要防的那一手」。7B 一次只记得住一句，所以放 header 最前。
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
-  const postureLine = buildPostureLine(posture, buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards }));
+  const postureLine = buildPostureLine(posture, keyWarning);
 
   // D46 敌方持续效果：对面头上的法强、挂着的奥秘、场上的光环随从。
   // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
@@ -227,6 +196,7 @@ function buildCoachPrompt({
       : "对面有随从时再谈解怪，解不掉就别硬撞。",
     "当前水晶够用时，不要空打激活或幸运币浪费手牌；只有确实差这1费才能打出关键牌时才跳。",
     "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",
+    "效果以牌面给出的为准；标了[效果未知]或没写效果的牌，只谈费用、身材和类型，严禁自己编效果。",
     ...buildCoachToneLines("能打满就打满，打不满留牌等下回合 / 血线压不住了先站场"),
     ...(watchLine ? [watchLine] : []),
     '仅输出JSON：{"pick":"A"|"B"|"C","steps":["打出 牌名","点英雄技能"],"reason":"22字内一句大白话"}',
@@ -409,6 +379,7 @@ module.exports = {
   buildCoachPrompt,
   buildHandText,
   formatHandCard,
+  formatMinionTags,
   parseCoachResponse,
   planCostWithinBudget,
   handManaBudget,

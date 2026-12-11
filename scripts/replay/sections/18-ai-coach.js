@@ -5,6 +5,7 @@ const { evaluateBoard, buildBoardSnapshot } = require("../../../src/core/tactica
 const {
   DEFAULT_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
+  NORMAL_PROMPT_BUDGET,
   buildBoardSignature,
   shouldSkipAiCoach,
   buildCoachPrompt,
@@ -104,7 +105,11 @@ module.exports = async function runSection18() {
     deckName: "任务法",
     oppArchetype: "萨满",
   });
-  assert(normalPrompt.length <= 950, `常规局面 Prompt 应 <= 950 字，实际 ${normalPrompt.length}`);
+  // D57：950 → 1200（场上随从补效果 + 手牌全带效果），常规局面仍不许顶破
+  assert(
+    normalPrompt.length <= NORMAL_PROMPT_BUDGET,
+    `常规局面 Prompt 应 <= ${NORMAL_PROMPT_BUDGET} 字，实际 ${normalPrompt.length}`
+  );
   assert(
     normalPrompt.includes("【局面】") &&
       normalPrompt.includes("【大局观】") &&

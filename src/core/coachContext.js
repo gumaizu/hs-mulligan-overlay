@@ -134,8 +134,22 @@ function buildOppWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
   return `对手下回合${nextMana}费，留后手防解牌`;
 }
 
-function buildMacroContextLine({ boardSnapshot = null, deckName = "", oppArchetype = "", oppKeyCards = [] } = {}) {
+/**
+ * 【大局观】一行：定位 + 职业预警。
+ *
+ * D57：`includeWarning=false` 时只留定位。发现（三选一）侧用它 —— 三选一的 Prompt 里
+ * 再复读一次「留意横扫」会让 7B 不管拿到什么牌都往「保命防横扫」上套；
+ * 出牌侧若已经注入更具体的「防关键回合」，也要把这里的通用预警让位（同一回合最多一处）。
+ */
+function buildMacroContextLine({
+  boardSnapshot = null,
+  deckName = "",
+  oppArchetype = "",
+  oppKeyCards = [],
+  includeWarning = true,
+} = {}) {
   const role = inferTacticalRole({ boardSnapshot, deckName, oppArchetype });
+  if (!includeWarning) return `【大局观】定位: ${role}`;
   const warning = buildOppWarning({ boardSnapshot, oppKeyCards });
   return `【大局观】定位: ${role} | 预警: ${warning}`;
 }

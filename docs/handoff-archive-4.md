@@ -1,6 +1,6 @@
-# HANDOFF 归档 4：D55–D56 明细（2026-12-11）
+# HANDOFF 归档 4：D55–D57 明细（2026-12-11）
 
-> 承接 [`handoff-archive-3.md`](./handoff-archive-3.md)。该卷已到 17.6KB，D56 明细放不下，按规矩新开本卷；同时把 `HANDOFF.md` §1 的 D55 摘要与「更早批次」索引整段迁入本卷，只留一行指针。
+> 承接 [`handoff-archive-3.md`](./handoff-archive-3.md)。该卷已到 17.6KB，D56 明细放不下，按规矩新开本卷；D57 收尾时 `HANDOFF.md` 再次顶线，D56 摘要压成指针、D57 明细顺延进本卷。同时把 §1 的「更早批次」索引整段迁入本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 **教练卡「思考中…」永久残留 + 冷启动超时（2026-12-11，D56）**
@@ -32,3 +32,37 @@
 - **D54** 样式拆两块与体积豁免归零 / **D53** 渲染层拆六块 / **D52** core 层清债 / **D51** 渲染态·记牌推送·卡组选择 / **D50** 解析事件与 IPC 路由 —— 见 [`handoff-archive-3.md`](./handoff-archive-3.md)。
 - **D49** 日志监听·热键·贴牌条落位 / **D48** main.js 第一刀 / **D47** tidy 大扫除 / **D46** 敌方持续 / **D45** 战术定调 / **D44** 视觉 / **D43** 图标 / **D42** 斩杀搜索 / **D41** steps 协议 —— 见 [`handoff-archive-2.md`](./handoff-archive-2.md)。
 - **D40** 局后复盘 / **D39** 拼装解析 / **D38** 手牌三修 —— 见 [`handoff-archive-1.md`](./handoff-archive-1.md)。
+
+---
+
+**Prompt 提智：把已有的卡牌效果真正喂进去 + 拆掉模板复读（2026-12-11，D57）**
+
+- **症状**：真机对局里模型按牌名瞎编效果（「皎洁月光」硬套「保命防横扫」）。**不是模型不听话，是三处喂料断了。**
+- **断点一 · 发现三选一完全没喂效果**：`enrichDiscoverCandidates` 的签名是 `{ cardIdIndex, entities, deck }`——**没有 `cardTextIndex`**。它取文本靠 `c.text || meta.text`：
+  - `c` 来自 `choice:start`，payload 只有 `{entityId, zonePos, zone, cardId, entityName, isQuest, isSideQuest}`；
+  - `meta` 来自线上 dbf-map，`buildCardIdIndex` 只建 `{dbfId, cardId, name, cost, type, isDamage, isQuest}`，**没有 `text` 字段**。
+  - 两者都没有 → `rawText` 永远是 `""` → 全部落到 `buildSynthesizedEffect`，每个候选都渲染成「通用牌」。实测连索引里文本完整的费伍德树人、月光指引也全是「通用牌」。
+- **断点二 · 场上随从没有效果**：`formatMinionTags` 只输出 `3/3 名字(词条)`。模型看得见「3/3 树人」却不知道它有战吼，光环/亡语/回合结束触发这类「不在身材上的信息」全部丢失。
+- **断点三 · 模板复读**：发现 Prompt 也走 `buildMacroContextLine`，于是三选一里也塞了「留意横扫」；示例还预置了「拿寒冰箭保命，下回合就能解」。小模型直接照抄成结论。
+- **修法**：
+  - `enrichDiscoverCandidates` 接 `cardTextIndex`，`rawText` 优先取 `getCardEffectText(cardId, cardTextIndex)`；`coachController.onDiscoverStart` 同步传下去。
+  - `MAX_EFFECT_CHARS` 30 → **60**。实测三选一 Prompt 只有 436/1000 字，30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」砍成「…消耗过…」，模型只能把后半句编出来。
+  - `formatMinionTags` 为我方/敌方场上随从补 **≤30 字**效果（复用同一份索引）。
+  - 一张牌一行的格式化整块拆到 `cardLineFormat.js`（`handManaBudget` / `formatMinionTags` / `formatHandCard` / `buildHandText`），`aiCoach` re-export 保持旧引用可用 —— 它只随「模型看得懂什么」变化，与守门/预算/压缩阶梯的变更频率不同。拆分同时也把 `aiCoach.js` 从 20,569B 拉回 16,990B。
+  - `NORMAL_PROMPT_BUDGET` 950 → **1200**。950 时常规局面已经 968 字（手牌全带效果 + 姿态 + 大局观），D55 的习惯锚点每次都被预算守卫丢掉；1200 既容得下场上随从效果，也仍远低于 1600 压缩阶梯。
+  - 预警去重：发现侧 `buildMacroContextLine({ includeWarning: false })` 只留定位；出牌侧若 `buildKeyTurnWarning` 有值，大局观也闭嘴——**同一回合最多一处，优先留更具体的「防关键回合」**。
+  - 发现侧 tone 示例改中性（「这张能补伤害 / 这张太卡手」）。
+  - 两侧各加一条硬规则：「效果以牌面给出的为准；标了 `[效果未知]` 或没写效果的牌，只谈费用、身材和类型，严禁自己编效果」。
+- **`[效果未知]` 的判据**：索引查不到，且类型必然是法术/武器/地标/英雄 → 标注；随从可能是白板（淡水鳄之类），**无法区分「白板」与「新卡缺数据」，宁少标不误标**。
+- **顺带确认的两件事**：
+  - 本地索引覆盖率 **7,430 / 7,497** 张可打牌（99.1%），未命中的 67 张全是白板随从，**属正确行为**；清洗残留 HTML / `{0}` / `$` 均为 0。
+  - 费伍德树人 `CATA_131` 的索引文本是正确的「战吼：获得一个临时的法力水晶…」—— 模型说「多一个临时水晶」**不是编的，是卡面原文**。
+- **数据新鲜度（未解决）**：「皎洁月光」在两份本地源里都查不到（8,342 张里连「皎」字都没有），`.preview` dump 时间 2026-12-03。这类新卡现在会显式标 `[效果未知]`，但要让模型真看得懂，得刷新兄弟仓库的 dump（只读消费，需手动跑爬虫）。
+- **测试第 `30` 节（11.7KB）**：发现候选命中真实文本（不再「通用牌」）、缺卡标未知、场上随从带 ≤30 字效果、发现侧无横扫且示例中性、出牌侧「横扫」只出现 1 次、1200 预算下 D55 锚点可注入、`includeWarning:false` 只留定位。
+- **被否**：
+  - 把 `cardTextIndex` 塞进 `cardIdIndex`（后者是线上 dbf-map 的投影，混进本地数据源会让「线上/本地」两套来源分不清，且 dbf-map 每次刷新都会丢）。
+  - 场上随从也给 60 字效果（7 只随从 × 60 字会把 Prompt 顶到 1600 触发压缩阶梯，反而把效果全砍掉）。
+  - 随从缺文本也标 `[效果未知]`（白板随从会被误标成「信息缺失」，模型反而不敢拍怪）。
+  - 发现侧保留预警、只改示例（预警是最强的模板信号，光改示例治不了复读）。
+  - 出牌侧删掉 `buildOppWarning` 只留 `buildKeyTurnWarning`（前者能吃到 `oppKeyCards` 里确认的解牌，更准；后者是职业模板。两者都要，只是不许同时出现）。
+  - 把 `NORMAL_PROMPT_BUDGET` 直接提到 1600（等于取消常规预算，压缩阶梯失去意义）。

@@ -29,7 +29,7 @@ const { createPanelViews } = require("../../../src/renderer/panelViews");
  *
  * 这本账只记做对的，所以断言的重点是**克制**：
  *   同类单局只算 1 次、累计不到 2 次不许出话、锚点 ≤25 字、
- *   锚点不许把常规 Prompt 顶破 950 字、复盘卡没命中就整块不渲染。
+ *   锚点不许把常规 Prompt 顶破预算、复盘卡没命中就整块不渲染。
  * 负面路径（失误）一律不在这里出现 —— 那是 deviationTracker 的账。
  */
 
@@ -289,13 +289,17 @@ function testPromptBudget() {
     "锚点只多一行（含换行）"
   );
 
-  // 3) 空间不够时宁可丢锚点，也不能顶破 950：满手六张时 base 已 944，再加一行就超。
+  // 3) 空间不够时宁可丢锚点：D57 把预算提到 1200 后，用「满手十张 + 长效果文本」把 base 顶到线外。
+  const fatTexts = new Map();
+  for (let i = 1; i <= 10; i++) {
+    fatTexts.set(`TEST_S${i}`, "造成3点伤害并抽一张牌，如果你的手牌里有龙则改为造成6点伤害并抽两张牌");
+  }
   const fatBoard = Object.assign({}, compactBoard, {
-    handCount: 6,
-    friendlyHand: Array.from({ length: 6 }, (_, i) => ({
+    handCount: 10,
+    friendlyHand: Array.from({ length: 10 }, (_, i) => ({
       id: 300 + i,
-      cardId: `TEST_M${i + 1}`,
-      cardType: "MINION",
+      cardId: `TEST_S${i}`,
+      cardType: "SPELL",
       cost: 2,
     })),
   });
@@ -306,16 +310,18 @@ function testPromptBudget() {
     tactical: fatTac,
     deckName: "法师",
     oppArchetype: "萨满",
+    cardTextIndex: fatTexts,
   });
   const fatWith = buildCoachPrompt({
     boardSnapshot: fatSnap,
     tactical: fatTac,
     deckName: "法师",
     oppArchetype: "萨满",
+    cardTextIndex: fatTexts,
     habitAnchor: ANCHOR_TEXTS.DISCIPLINED_DEFEND,
   });
-  assert(fatBase.length > NORMAL_PROMPT_BUDGET - 30, `临界夹具要贴着预算（实际 ${fatBase.length}）`);
-  assert(fatWith.length <= NORMAL_PROMPT_BUDGET, "满手时也不许超预算");
+  const anchorLen = "【习惯】".length + ANCHOR_TEXTS.DISCIPLINED_DEFEND.length + 1;
+  assert(fatBase.length + anchorLen > NORMAL_PROMPT_BUDGET, `临界夹具要足够满（实际 ${fatBase.length}）`);
   assert(fatWith.length === fatBase.length, "空间不够时锚点被丢掉，Prompt 回到原样");
   assert(!fatWith.includes("【习惯】"), "丢掉就是真丢掉，不留空行");
 
@@ -391,5 +397,5 @@ module.exports = async function testHabitMemory() {
   testTrackerIntegration();
   testPromptBudget();
   testPostgameCard();
-  console.log("  [PASS] 四类只记正面 + 单局去重 + 累计<2 不出话 + 损坏 JSON 回退 + Prompt 950 预算 + 复盘两态");
+  console.log("  [PASS] 四类只记正面 + 单局去重 + 累计<2 不出话 + 损坏 JSON 回退 + Prompt 预算守卫 + 复盘两态");
 };

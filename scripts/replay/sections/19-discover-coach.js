@@ -151,13 +151,17 @@ module.exports = async function runSection19() {
   });
   assert(prompt.length <= MAX_DISCOVER_PROMPT_CHARS, `发现 Prompt 应 <= 900 字符，实际 ${prompt.length}`);
   assert(prompt.includes("【大局观】") && prompt.includes("1. [2费] 寒冰箭"), "发现 Prompt 应含大局观与 3 候选");
+  // D57：示例改成中性（原来预置的「拿寒冰箭保命」会被小模型当结论抄）
   assert(
     prompt.includes("炉石老哥") &&
       prompt.includes("严禁书面套话") &&
-      prompt.includes("拿火球留着偷鸡") &&
-      prompt.includes("拿寒冰箭保命"),
-    "发现 Prompt 必须带人设、禁用套话与 2 句口语范例"
+      prompt.includes("这张能补伤害") &&
+      prompt.includes("这张太卡手") &&
+      !prompt.includes("保命"),
+    "发现 Prompt 必须带人设、禁用套话与 2 句中性口语范例"
   );
+  // D57：三选一里不再复读职业预警
+  assert(!prompt.includes("预警:"), "发现 Prompt 不许再带职业预警（避免硬套防横扫）");
   assert(prompt.split("\n").length >= 5, "发现 Prompt 必须保留换行分段（不能被压成一行）");
 
   const validPick = parseDiscoverResponse('```json\n{"pick":1,"reason":"费用匹配当前剩余3费，可立即解场"}\n```', {

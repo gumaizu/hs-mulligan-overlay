@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。本文保留 D52 摘要与 D55 及以后。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D56 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。本文保留 D52 摘要与 D57。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -76,23 +76,33 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 正向稳健习惯记忆：四类正面命中 / 两本账分离 / 三道闸锚点 / Prompt 950 预算守卫 / 复盘卡「稳健亮点」——全文见 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。结论仍在生效。
 
-### D56 教练卡「思考中…」永久残留 + 冷启动超时（2026-12-11）
+### D56 已归档
 
-- **问题**：真机对局时教练卡一直停在「AI 教练 · 思考中...」，底下本地兜底建议照常刷新（它走 tactical 推送，与 coach 状态无关，所以看起来像「模型还在算」）。查下来是**两个互不相干的原因**同时成立。
-- **原因一 · 状态机**：`_execute` 拿到 `res.status === "cancelled"` 就静默 `return`，`_state` 里的 `loading` 原样留着；`onDiscoverStart` 又把 `cancelInFlight()` 写在合法性判断**之前**——一次「1 张牌的选择」（`cards.length < 2`）会先把在飞的出牌请求打掉，然后自己直接 return，没有任何人接盘。`onDiscoverEnd` 清掉 `_discoverState` 后，`getState()` 回落到的正是那条残留的 `loading`。
-- **为什么不会自愈**：`_lastTurnKey` 已记下本回合，`onBoardUpdate` 不再触发；手牌增量重算又被 `_handRecomputeWorthIt`（0 费时只认 0 费新牌）挡掉 —— 于是整回合卡死，下一回合才可能恢复。
-- **原因二 · 环境**（实测）：`ollama ps` 初次为空（未常驻）；冷启动首个请求 **72,347ms**（`load_duration` 36.7s）；热态 150 token / 1169 token prompt 为 4.4~6.4s；`SIZE 5.0GB / PROCESSOR 16%/84% CPU/GPU` —— 6GB 卡空闲 4,548 MiB 装不下 5.0GB，**必然有 16% 的层甩到 CPU**。`num_ctx` 降到 1024 只省约 250MB，仍不够；能 100% GPU 的只有 3B（`SIZE 2.1GB / 100% GPU`，热态 2.5s）。
-- **修法一 · 状态机防残留**：
-  - `_execute` 增加 `_runToken` 自增令牌（只在真正发请求时推进，缓存命中 / 跳过不算）。`cancelled` 且令牌仍是自己时，回落到该 signature 的缓存 `ready` 或 `{status:"idle"}` 并正常发事件；令牌过期说明新请求已接管，不许踩它的状态。
-  - `onDiscoverStart` 把 `cancelInFlight()` 移到 guard 之后：确认是合法发现（2~4 张）再打断出牌请求。
-  - `onDiscoverEnd` 清掉 `_discoverState` 后，若 `_state.status === "loading"` 就地置 `idle`。
-- **修法二 · 预热与保活**：新增 `OllamaClient.warmup()`（`prompt:"ok"` / `num_predict:1` / `keep_alive:"30m"` / `num_ctx:2048` / 90s 超时，**任何失败一律静默**）；在**应用启动数据加载完**与 **`game:create`** 各异步触发一次（不 await、不阻塞对局），把 36~72s 的加载藏进起手换牌那 30~60 秒空窗。`keep_alive` 由 `10m` 提到 `30m`（一局可能打超过 10 分钟）。预热用的 `num_ctx` 必须与常规请求一致，否则 Ollama 会按不同上下文再加载一遍。
-- **修法三 · 超时分档**：`DEFAULT_TIMEOUT_MS` 12s → **15s**；未预热（`!this._warmed`）的首次请求给 **25s**（`COLD_TIMEOUT_MS`），预热命中或跑完一次真实请求后回到 15s。`configure()` 换模型时复位 `_warmed`。
-- **为什么超时态回退没坏**：实测 12s 超时会在 12,020ms 返回 `{status:"timeout"}` → 映射成 `{status:"offline", reason:"timeout"}` → 卡片渲染「AI 超时」+ 重试。**漏的不是超时态，是「被取消」这条路径。**
-- **测试第 `29` 节（12.6KB）**：取消后不留 loading、非法选择不误杀在飞请求、过期取消不踩新状态、预热三种失败（抛错 / 5xx / 无 fetch）静默与失败后可重试、15s/25s 分档与显式 timeoutMs 优先、请求体 `keep_alive` 与 `num_ctx` 一致。
+教练卡「思考中…」残留（`_runToken` + 取消回退 + 发现顺序）+ 冷启动预热与超时分档 15s/25s——全文见 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。结论仍在生效。
+
+### D57 Prompt 提智：把已有的卡牌效果真正喂进去 + 拆掉模板复读（2026-12-11）
+
+- **问题**：真机对局里模型按牌名瞎编效果（「皎洁月光」硬套「保命防横扫」）。查下来**不是模型不听话，是三处喂料断了**。
+- **断点一 · 发现三选一完全没喂效果**：`enrichDiscoverCandidates` 的签名是 `{ cardIdIndex, entities, deck }`——**没有 `cardTextIndex`**。它取文本靠 `c.text || meta.text`，而 `c` 来自 `choice:start`（payload 只有 `{entityId, zonePos, zone, cardId, entityName, isQuest, isSideQuest}`）、`meta` 来自线上 dbf-map（`buildCardIdIndex` 只建 `{dbfId, cardId, name, cost, type, isDamage, isQuest}`）——**两者都没有 `text` 字段**。于是 `rawText` 永远是空串，全部落到 `buildSynthesizedEffect`，每个候选都渲染成「通用牌」。
+- **断点二 · 场上随从没有效果**：`formatMinionTags` 只输出 `3/3 名字(词条)`，光环/亡语/回合结束触发这类「不在身材上的信息」全丢。
+- **断点三 · 模板复读**：发现 Prompt 也走 `buildMacroContextLine`，三选一里同样塞「留意横扫」；示例还预置「拿寒冰箭保命，下回合就能解」。小模型照抄成结论。
+- **修法**：
+  - `enrichDiscoverCandidates` 接 `cardTextIndex`，`rawText` 优先取 `getCardEffectText(cardId, cardTextIndex)`；`coachController.onDiscoverStart` 同步传下去。
+  - `MAX_EFFECT_CHARS` 30 → **60**。实测三选一 Prompt 只有 436/1000 字，30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」砍成「…消耗过…」，模型只能把后半句编出来。
+  - `formatMinionTags` 为我方/敌方场上随从补 **≤30 字**效果（复用同一份索引）。
+  - 一张牌一行的格式化整块拆到 `cardLineFormat.js`，`aiCoach` re-export 保持旧引用可用。理由与 D52 同一条：它只随「模型看得懂什么」变化，与守门/预算/压缩阶梯的变更频率不同。拆分顺带把 `aiCoach.js` 从 20,569B 拉回 16,990B。
+  - `NORMAL_PROMPT_BUDGET` 950 → **1200**。950 时常规局面已经 968 字，D55 的习惯锚点每次都被预算守卫丢掉；1200 容得下场上随从效果，仍远低于 1600 压缩阶梯。
+  - 预警去重：发现侧 `buildMacroContextLine({ includeWarning: false })` 只留定位；出牌侧若 `buildKeyTurnWarning` 有值，大局观也闭嘴——**同一回合最多一处，优先留更具体的「防关键回合」**。
+  - 发现侧 tone 示例改中性（「这张能补伤害 / 这张太卡手」）。
+  - 两侧各加一条硬规则：「效果以牌面给出的为准；标了 `[效果未知]` 或没写效果的牌，只谈费用、身材和类型，严禁自己编效果」。
+- **`[效果未知]` 的判据**：索引查不到且类型必然是法术/武器/地标/英雄 → 标注；随从可能是白板，**分不清「白板」与「新卡缺数据」，宁少标不误标**。
+- **顺带确认的两件事**：本地索引覆盖率 **7,430 / 7,497**（99.1%），未命中的 67 张全是白板随从，属正确行为；费伍德树人 `CATA_131` 的索引文本正确，模型说「多一个临时水晶」**不是编的，是卡面原文**。
+- **数据新鲜度（未解决）**：「皎洁月光」两份本地源都查不到（8,342 张里连「皎」字都没有），`.preview` dump 时间 2026-12-03。这类新卡现在显式标 `[效果未知]`，要真看懂需刷新兄弟仓库 dump。
+- **测试第 `30` 节（11.7KB）**：发现候选命中真实文本、缺卡标未知、场上随从带 ≤30 字效果、发现侧无横扫且示例中性、出牌侧「横扫」只出现 1 次、1200 预算下锚点可注入、`includeWarning:false` 只留定位。
 - **被否**：
-  - 渲染层加「loading 超过 N 秒就本地降级」的计时器 —— 治标，且会在真的慢（而非卡死）时误报；状态机修好后属于冗余。
-  - 把 `DEFAULT_TIMEOUT_MS` 直接拉到 30s —— 冷启动仍是 72s，救不了；且热态超时会把「模型真挂了」拖成半分钟无反馈。分档才是对的。
-  - 开局前用 `/api/tags` 代替 `/api/generate` 做预热 —— `/api/tags` 不加载权重，`checkHealth()` 一直就是这么做的，等于没预热。
-  - 靠降 `num_ctx` 让 7B 全进显存 —— 差 450MB，降上下文只省约 250MB，仍然混合推理；真要全 GPU 只能换 3B。
-  - 预热用 `await` 串进启动流程 —— 会把 36~72s 的加载变成启动卡顿，本末倒置。
+  - 把 `cardTextIndex` 塞进 `cardIdIndex` —— 后者是线上 dbf-map 的投影，混进本地数据会让「线上/本地」两套来源分不清，且 dbf-map 每次刷新都会丢。
+  - 场上随从也给 60 字效果 —— 7 只随从 × 60 字会把 Prompt 顶到 1600 触发压缩阶梯，反而把效果全砍掉。
+  - 随从缺文本也标 `[效果未知]` —— 白板随从会被误标成「信息缺失」，模型反而不敢拍怪。
+  - 发现侧保留预警、只改示例 —— 预警是最强的模板信号，光改示例治不了复读。
+  - 出牌侧删掉 `buildOppWarning` 只留 `buildKeyTurnWarning` —— 前者能吃到 `oppKeyCards` 里确认的解牌，更准；后者是职业模板。两者都要，只是不许同时出现。
+  - 把 `NORMAL_PROMPT_BUDGET` 直接提到 1600 —— 等于取消常规预算，压缩阶梯失去意义。

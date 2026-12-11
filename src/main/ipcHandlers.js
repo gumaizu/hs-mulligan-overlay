@@ -1,13 +1,13 @@
 "use strict";
 
 /**
- * IPC 路由装配（D50）。
+ * IPC 路由装配（D50，D73 收窄）。
  *
- * 渲染层 → 主进程的全部通道都在这一张表里：面板状态、卡组选择、日志目录、窗口控制、
- * 统计与偏差、AI 教练、双记牌窗。原来长在 `main.js` 里 180 行，与启动流程混在一起，
- * 想知道「某个按钮点了走哪条路」必须翻主进程。
+ * 渲染层 → 主进程的全部通道都在这一张表里。D73 下线主悬浮窗后，
+ * `overlay:*` 那批「主窗窗口控制」通道（set-mode / toggle-pin / set-height / hide /
+ * open-external）全部删除，剩下的通道统一以 `panel:` 开头，服务我方记牌窗的面板。
  *
- * 依赖全部由外层注入（`ipcMain` / `dialog` / `shell` 都是参数），本文件不 require electron，
+ * 依赖全部由外层注入（`ipcMain` / `dialog` 都是参数），本文件不 require electron，
  * 也不 require 任何 core 模块，因此可以用一个假的 `ipcMain` 把每个通道单独打一遍。
  */
 
@@ -15,62 +15,61 @@
  * @param {object} ctx
  * @param {object} ctx.ipcMain                  Electron `ipcMain`（或同形桩：只需 `handle`）
  * @param {object} ctx.dialog                   Electron `dialog`（选择目录）
- * @param {object} ctx.shell                    Electron `shell`（打开外链）
  * @param {object} ctx.state                    主进程共享状态
- * @param {Function} ctx.buildRendererState     主面板状态投影
+ * @param {Function} ctx.buildPanelState        面板状态投影（战绩 / 设置 / 卡组）
  * @param {Function} ctx.buildTrackerState      记牌器状态投影
  * @param {Function} ctx.selectDeckByCode       手动切卡组
  * @param {Function} ctx.loadOnlineData         重新拉数据
  * @param {Function} ctx.inspectLogConfig       读 log.config 现状
  * @param {Function} ctx.ensurePowerLogConfig   修 log.config
  * @param {Function} ctx.locateLogsDir          定位 Logs 目录
- * @param {Function} ctx.pushStateToRenderer    主面板状态推送
+ * @param {Function} ctx.pushPanelState         面板状态推送
  * @param {Function} ctx.flushTrackerPush       立刻推一帧记牌器
  */
 function registerIpcHandlers(ctx) {
   const {
     ipcMain,
     dialog,
-    shell,
     state,
-    buildRendererState,
+    buildPanelState,
     buildTrackerState,
     selectDeckByCode,
     loadOnlineData,
     inspectLogConfig,
     ensurePowerLogConfig,
     locateLogsDir,
-    pushStateToRenderer,
+    pushPanelState,
     flushTrackerPush,
   } = ctx;
 
-  ipcMain.handle("overlay:get-state", () => buildRendererState());
+  ipcMain.handle("panel:get-state", () => buildPanelState());
 
-  ipcMain.handle("overlay:select-deck", async (_ev, deckCode) => {
+  ipcMain.handle("panel:select-deck", async (_ev, deckCode) => {
     await selectDeckByCode(deckCode, { isManual: true });
-    return buildRendererState();
+    return buildPanelState();
   });
 
-  ipcMain.handle("overlay:refresh-data", async () => {
+  ipcMain.handle("panel:refresh-data", async () => {
     await loadOnlineData({ force: true });
-    return buildRendererState();
+    return buildPanelState();
   });
 
-  ipcMain.handle("overlay:inspect-log-config", () => {
+  ipcMain.handle("panel:inspect-log-config", () => {
     state.logConfigStatus = inspectLogConfig(state.logConfigPath);
-    pushStateToRenderer();
+    pushPanelState();
     return state.logConfigStatus;
   });
 
-  ipcMain.handle("overlay:fix-log-config", () => {
+  ipcMain.handle("panel:fix-log-config", () => {
     const res = ensurePowerLogConfig(state.logConfigPath);
     state.logConfigStatus = res.status;
-    pushStateToRenderer();
+    pushPanelState();
     return res;
   });
 
-  ipcMain.handle("overlay:choose-logs-dir", async () => {
-    const win = state.windowManager ? state.windowManager.win : null;
+  ipcMain.handle("panel:choose-logs-dir", async () => {
+    // D73：选目录的父窗口改成我方记牌窗（主窗已不存在）。
+    const win = state.windowManager ? state.windowManager.trackerWins.player : null;
     const picked = await dialog.showOpenDialog(win, {
       title: "选择炉石传说安装目录或 Logs 目录",
       properties: ["openDirectory"],
@@ -90,40 +89,8 @@ function registerIpcHandlers(ctx) {
     if (state.decksWatcher) {
       state.decksWatcher.setLogsDir(targetLogsDir);
     }
-    pushStateToRenderer();
+    pushPanelState();
     return { canceled: false, logsDir: targetLogsDir };
-  });
-
-  ipcMain.handle("overlay:set-mode", (_ev, mode) => {
-    if (state.windowManager) {
-      state.windowManager.setMode(mode, { inactive: false });
-    }
-    pushStateToRenderer();
-    return state.windowManager ? state.windowManager.getMode() : "mini";
-  });
-
-  ipcMain.handle("overlay:toggle-pin", () => {
-    const next = !state.configStore.get("pinned");
-    state.configStore.set({ pinned: next });
-    pushStateToRenderer();
-    return next;
-  });
-
-  ipcMain.handle("overlay:set-height", (_ev, height) => {
-    if (state.windowManager) {
-      state.windowManager.setExpandedHeight(height);
-    }
-  });
-
-  ipcMain.handle("overlay:hide", () => {
-    if (state.windowManager) state.windowManager.hide();
-  });
-
-  ipcMain.handle("overlay:open-external", (_ev, url) => {
-    // 只放行 http/https：渲染层来的字符串一律当不可信输入，别让它把 shell 当任意命令用。
-    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
-      shell.openExternal(url);
-    }
   });
 
   ipcMain.handle("stats:get", () =>
@@ -146,10 +113,9 @@ function registerIpcHandlers(ctx) {
     }
     state.configStore.set(clean);
     const coachState = state.coachController ? state.coachController.syncConfig() : null;
-    pushStateToRenderer();
+    pushPanelState();
     if (state.windowManager && coachState) {
-      state.windowManager.send("overlay:ai-coach", coachState);
-      state.windowManager.sendTrackerSide("player", "overlay:ai-coach", coachState);
+      state.windowManager.sendTrackerSide("player", "coach:state", coachState);
     }
     return coachState;
   });
@@ -161,21 +127,21 @@ function registerIpcHandlers(ctx) {
   ipcMain.handle("stats:delete", (_ev, id) => {
     if (!state.matchHistory) return null;
     state.matchHistory.deleteMatch(id);
-    pushStateToRenderer();
+    pushPanelState();
     return state.matchHistory.getStats();
   });
 
   ipcMain.handle("stats:clear-today", () => {
     if (!state.matchHistory) return null;
     state.matchHistory.clearToday();
-    pushStateToRenderer();
+    pushPanelState();
     return state.matchHistory.getStats();
   });
 
   ipcMain.handle("stats:clear-all", () => {
     if (!state.matchHistory) return null;
     state.matchHistory.clearAll();
-    pushStateToRenderer();
+    pushPanelState();
     return state.matchHistory.getStats();
   });
 

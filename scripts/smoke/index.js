@@ -36,9 +36,7 @@ module.exports = async function runSmokeTest(ctx) {
     await stepsB(ctx);
     await stepsC(ctx);
 
-    const dedup = results.panelDeduped || {};
-    console.log(
-      `[SMOKE] PASS: icons PNG+ICO decoded OK | log.config merge OK | preload OK | MULLIGAN panel stayed mini + strip ${results.mulliganStripCount} slots (panel deduped: ${dedup.cards} cards, hint=${dedup.hint}, override -> ${dedup.override} cards) | SendChoices collapsed | Tracker player=${results.playerRows} rows, opp=${results.oppRows} played & ${(results.oppHandBadges || []).length} hand (${(results.oppHandBadges || []).join(",")}) | Secret candidates (${results.secretFirstCand}) -> triggered (${results.secretTriggeredText}) | Discover strip (${results.stripCount} slots @ ${results.stripBounds && results.stripBounds.width}x${results.stripBounds && results.stripBounds.height}) + deck-only/rewind | Play suggestion -> player coach card & Tactical lethal/mill OK | Stats recorded & deleted | hotkey=${state.hotkeyRegistered ? "registered" : "busy-nonfatal"}`
+    console.log(      `[SMOKE] PASS: icons PNG+ICO decoded OK | log.config merge OK | preload OK | MULLIGAN strip ${results.mulliganStripCount} slots | SendChoices collapsed | Tracker player=${results.playerRows} rows, opp=${results.oppRows} played & ${(results.oppHandBadges || []).length} hand (${(results.oppHandBadges || []).join(",")}) | Secret candidates (${results.secretFirstCand}) -> triggered (${results.secretTriggeredText}) | Discover strip (${results.stripCount} slots @ ${results.stripBounds && results.stripBounds.width}x${results.stripBounds && results.stripBounds.height}) + deck-only/rewind | Play suggestion -> player coach card & Tactical lethal/mill OK | Stats view in player tracker (${results.statsViewKpi}) recorded & deleted | hotkey=${state.trackerHotkeyRegistered ? "registered" : "busy-nonfatal"}`
     );
 
     clearTimeout(failsafe);

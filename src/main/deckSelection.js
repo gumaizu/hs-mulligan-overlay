@@ -23,7 +23,7 @@ const DECKS_MATCH_TTL_MS = 90000;
  * @param {Function} ctx.matchDeckByCode      按卡组代码精确匹配
  * @param {Function} ctx.matchDeckByClassAndHand 按职业 + 起手牌匹配
  * @param {Function} ctx.recomputeMulliganAdvice 卡组变了要重算留牌建议
- * @param {Function} ctx.pushStateToRenderer  卡组变了要刷主面板
+ * @param {Function} ctx.pushPanelState       卡组变了要刷我方记牌窗面板
  */
 function createDeckSelection(ctx) {
   const {
@@ -31,7 +31,7 @@ function createDeckSelection(ctx) {
     matchDeckByCode,
     matchDeckByClassAndHand,
     recomputeMulliganAdvice,
-    pushStateToRenderer,
+    pushPanelState,
   } = ctx;
 
   async function selectDeckByCode(
@@ -68,7 +68,7 @@ function createDeckSelection(ctx) {
       state.selectedDeckFull = full;
       state.configStore.set({ selectedDeckCode: full["卡组代码"] || "" });
       recomputeMulliganAdvice();
-      pushStateToRenderer();
+      pushPanelState();
     }
     return full;
   }
@@ -154,7 +154,7 @@ function createDeckSelection(ctx) {
           : `兜底匹配：${full["卡组原型"]} (同职业最热)`,
     };
     recomputeMulliganAdvice();
-    pushStateToRenderer();
+    pushPanelState();
     return true;
   }
 

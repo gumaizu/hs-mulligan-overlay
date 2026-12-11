@@ -126,8 +126,8 @@ function createTrackerPush(ctx) {
     }
     if (state.windowManager) {
       state.windowManager.sendTracker("tracker:state", trackerSnapshot);
-      // 只发玩家侧记牌窗：主窗战术横幅已移除，AI 教练卡仍靠这份 tactical。
-      state.windowManager.sendTrackerSide("player", "overlay:tactical", tactical);
+      // D73：只发玩家侧记牌窗（主窗已下线），AI 教练卡仍靠这份 tactical。
+      state.windowManager.sendTrackerSide("player", "tactical:state", tactical);
     }
   }
 

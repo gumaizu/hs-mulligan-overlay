@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D72 明细（2026-12-12）
+HANDOFF 归档 5：D62–D73 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -91,3 +91,15 @@ HANDOFF 归档 5：D62–D72 明细（2026-12-12）
 - **依赖收窄**：`main.js` 的 `setupTray(state, {...})` 去掉 `shell` / `SITE_ORIGIN` 两个入参（两者仍被 `ipcHandlers` / `dataClient` / `rendererState` 使用，常量与 import 都保留）。`tray.js` 4,404 → 4,021B。
 - **测试**：replay / smoke 原本没有托盘菜单项数量、文案或回调断言（第 22 节只桩 `_refreshTrayMenu` 被 IPC 调 1 次）。新增第 22 节第 12 组源文本守卫：`tray.js` 不许出现 `openExternal` / `SITE_ORIGIN` / `展开选牌面板` / `收起为迷你条` / `打开 hs-mulligan`，五个核心项文案必须都在，`setupTray(...)` 入参块不许有 `shell` / `SITE_ORIGIN`。第 22 节 PASS 行加「托盘精简」。
 - **验收**：`replay:test` 38 节全过（无 28 节，`reg.exe` 为已知噪声）；`smoke` PASS（`hotkey=registered`）；`check:size` 162 文件 0 豁免。
+
+### D73 架构瘦身：下线主悬浮窗，记牌窗兼任唯一控制面板（2026-12-12）
+
+- **为什么**：D69–D72 连删偏差统计 / 局后复盘卡 / 习惯记忆 / 主窗战术横幅之后，主悬浮窗只剩四块抽屉，而记牌窗都能做；两窗各维护一套状态推送（`overlay:state` 与 `tracker:state` 双发），`windowManager` 的模式三态 / `clampBounds` / 拖拽高度记忆全为主窗而设。
+- **删除**：`src/renderer/index.html` / `app.js` / `domRefs.js` / `mulliganView.js` / `panelViews.js` / `styles.css` / `styles-panels.css`；`windowManager` 删 `create()` / `MINI_SIZE` / `EXPANDED_SIZE` / `MIN_EXPANDED_HEIGHT` / `MAX_EXPANDED_HEIGHT` / `clampBounds` / `getMode` / `setMode` / `setExpandedHeight` / `hide` / `toggleVisibilityOrMode` / `send` / `setModeChangeListener` / `htmlPath`，新增 `openPlayerPanel(view)`。
+- **记牌窗三视图**：`#trackerViewNav`（`牌库` 默认 / `战绩` / `设置`，仅 player 侧），原牌库内容进 `#trackerViewDeck`，战绩进 `#trackerViewStats`，设置 + 卡组切换 + AI 教练进 `#trackerViewSetup`；切换只改 `hidden`，牌库列表与教练卡始终在 DOM（冒烟比 `innerHTML` 逐字节相等）。
+- **拆文件防 20KB**：`tracker.js` 峰值 19,985B（剩 15B）→ 把 `esc` / `renderCardRows` / `renderThreatRows` 搬到 `trackerRows.js`（UMD，可 Node 直测）后回落 16,110B；另建 `trackerPanels.js`（9,416B 视图切换 + 绑定）、`setupView.js`（2,833B）、`deckPicker.js`（3,967B）、`tracker-panels.css`（10,163B）。
+- **卡组兜底**：设置页顶部卡组胶囊 + 抽屉（`#deckPickerBtn` / `#deckSearchInput` / `#deckListBox`），错配横幅 `#mismatchBanner` 全视图可见 + 「切同职业热门」快捷按钮。
+- **IPC 改名**：`overlay:set-mode` / `toggle-pin` / `set-height` / `hide` / `open-external` 删除；面板通道 `panel:get-state` / `select-deck` / `refresh-data` / `inspect-log-config` / `fix-log-config` / `choose-logs-dir`；推送 `panel:state` / `panel:view` / `coach:state` / `tactical:state` / `tracker:state`。`preload` 摘掉 `setMode` / `togglePin` / `setContentHeight` / `hideWindow` / `openExternal` / `getState` / `onState`，新增 `getPanelState` / `onPanel` / `onView`。`buildRendererState()` → `buildPanelState()`，删 `mode` / `pinned` / `hotkey` / `hotkeyRegistered` / `siteOrigin` / `mulliganAdvice` / `deckOverview` / `slotStrip`。
+- **热键 / 托盘**：`Alt+M` 与 `DEFAULT_HOTKEYS.hotkey` / `state.hotkeyRegistered` 删除，`registerHotkeys` 返回 `{ trackerHotkey, aiCoachHotkey }`；托盘那条换「打开设置」→ `openPlayerPanel("setup")`（置 `showPlayerTracker`、解锁 `trackerLocked`、`show()` + `focus()` + 发 `panel:view`），左键点图标同路径。
+- **测试**：20 节热键 3→2 只；21 节三处 `setMode` 改反向断言 + `pushPanelState` 计数；22 节通道 22→17 条并加主窗下线守卫；25 节改测 `trackerRows` / `setupView` / `deckPicker` + 断言主窗七文件已删；26 节收成纯战绩视图；27 节样式守卫换宿主到 `tracker.html` 三表（并把 HTML 注释先剥掉再测顺序，避免注释里的 `coach-theme` 造成假阳性）。smoke `stepsA` 删主窗 DOM / `getMode`，`stepsB/C` 的 `win` 改玩家记牌窗、`overlay:ai-coach` 改 `coach:state`，战绩改点「战绩」页签验 KPI + 切回牌库比对 `innerHTML`。
+- **验收**：`replay:test` 38 节全过；`smoke` PASS（`Stats view in player tracker`）；`check:size` **161 文件** 0 豁免（-7 主窗 +5 新文件）。已自动滚动归档 D72 至 `decisions-tracker-archive-11.md`。

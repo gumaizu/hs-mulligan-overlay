@@ -9,6 +9,8 @@
   />
   <title>记牌器侧栏</title>
   <link rel="stylesheet" href="./tracker.css" />
+  <!-- D73：战绩 / 设置 / 卡组面板样式独立成表，必须排在 coach-theme.css 之前 -->
+  <link rel="stylesheet" href="./tracker-panels.css" />
   <link rel="stylesheet" href="./coach-theme.css" />
 </head>
 <body>
@@ -25,29 +27,122 @@
       </div>
     </header>
 
-    <div id="trackerSummary" class="tracker-summary">等待对局开始...</div>
+    <!-- D73：我方记牌窗是唯一控制面板；对手侧不显示这排切换 -->
+    <nav id="trackerViewNav" class="tracker-view-nav no-drag" hidden>
+      <button id="viewTabDeck" class="view-tab active" type="button">牌库</button>
+      <button id="viewTabStats" class="view-tab" type="button">战绩</button>
+      <button id="viewTabSetup" class="view-tab" type="button">设置</button>
+    </nav>
 
-    <section id="trackerCoachCard" class="tracker-coach-card no-drag" hidden></section>
+    <!-- 错配提示：所有视图都看得见，切卡组的快捷入口就在横幅里 -->
+    <div id="mismatchBanner" class="mismatch-banner no-drag" hidden>
+      <span id="mismatchText"></span>
+      <button id="mismatchQuickSwitch" class="quick-btn" type="button">切同职业</button>
+    </div>
 
-    <div id="oppHandBar" class="opp-hand-bar" hidden></div>
+    <!-- ===================== 视图一：牌库（默认） ===================== -->
+    <div id="trackerViewDeck" class="tracker-view">
+      <div id="trackerSummary" class="tracker-summary">等待对局开始...</div>
 
-    <div id="oppPredictBar" class="opp-predict-bar" hidden></div>
+      <section id="trackerCoachCard" class="tracker-coach-card no-drag" hidden></section>
 
-    <div id="oppSecretBar" class="opp-secret-bar" hidden></div>
+      <div id="oppHandBar" class="opp-hand-bar" hidden></div>
 
-    <button id="oppPlayedBar" class="opp-played-bar no-drag" type="button" hidden>
-      <span id="oppPlayedTitle" class="opp-played-title">已出牌</span>
-      <span id="oppPlayedCaret" class="opp-played-caret">▸</span>
-    </button>
+      <div id="oppPredictBar" class="opp-predict-bar" hidden></div>
 
-    <div id="trackerList" class="tracker-list"></div>
+      <div id="oppSecretBar" class="opp-secret-bar" hidden></div>
 
-    <section id="oppThreatsPanel" class="opp-threats-panel no-drag" hidden>
-      <button id="oppThreatsToggle" class="opp-threats-header" type="button">
-        <span id="oppThreatsTitle" class="opp-threats-title">防解牌 / 关键牌</span>
-        <span id="oppThreatsCaret" class="opp-threats-caret">▾</span>
+      <button id="oppPlayedBar" class="opp-played-bar no-drag" type="button" hidden>
+        <span id="oppPlayedTitle" class="opp-played-title">已出牌</span>
+        <span id="oppPlayedCaret" class="opp-played-caret">▸</span>
       </button>
-      <div id="oppThreatsBody" class="opp-threats-body"></div>
+
+      <div id="trackerList" class="tracker-list"></div>
+
+      <section id="oppThreatsPanel" class="opp-threats-panel no-drag" hidden>
+        <button id="oppThreatsToggle" class="opp-threats-header" type="button">
+          <span id="oppThreatsTitle" class="opp-threats-title">防解牌 / 关键牌</span>
+          <span id="oppThreatsCaret" class="opp-threats-caret">▾</span>
+        </button>
+        <div id="oppThreatsBody" class="opp-threats-body"></div>
+      </section>
+    </div>
+
+    <!-- ===================== 视图二：战绩 ===================== -->
+    <section id="trackerViewStats" class="tracker-view tracker-panel no-drag" hidden>
+      <div class="stats-head-bar">
+        <div class="stats-tabs">
+          <button id="statsTabOverview" class="stats-tab-btn active" type="button">胜率概览</button>
+          <button id="statsTabRecent" class="stats-tab-btn" type="button">最近对局 (0)</button>
+        </div>
+        <div class="stats-clear-actions">
+          <button id="clearTodayStatsBtn" class="mini-action-btn" type="button" title="仅清空今日战绩">清空今日</button>
+          <button id="clearAllStatsBtn" class="mini-action-btn danger" type="button" title="清空全部历史战绩">清空全部</button>
+        </div>
+      </div>
+      <div id="statsKpiGrid" class="stats-kpi-grid"></div>
+      <div id="statsOverviewBody" class="stats-scroll-body"></div>
+      <div id="statsRecentBody" class="stats-scroll-body" hidden></div>
+    </section>
+
+    <!-- ===================== 视图三：设置（含卡组切换） ===================== -->
+    <section id="trackerViewSetup" class="tracker-view tracker-panel no-drag" hidden>
+      <div class="setup-grid">
+        <div class="setup-row">
+          <button id="deckPickerBtn" class="deck-pill" type="button" title="点击切换当前使用的卡组">
+            <span id="deckPickerClassDot" class="class-dot"></span>
+            <span id="deckPickerName" class="deck-pill-name">选择卡组</span>
+            <span class="caret">▾</span>
+          </button>
+          <button id="refreshDataBtn" class="mini-action-btn" type="button" title="强制刷新线上留牌数据">刷新</button>
+        </div>
+
+        <div id="deckPickerDrawer" class="deck-picker" hidden>
+          <input
+            id="deckSearchInput"
+            type="text"
+            class="search-input"
+            placeholder="搜索职业或卡组原型（如：任务法、尤格战、萨满）..."
+            autocomplete="off"
+          />
+          <div id="deckListBox" class="deck-list"></div>
+        </div>
+
+        <div class="setup-row">
+          <div class="setup-info">
+            <div class="setup-title">log.config 配置</div>
+            <div id="logConfigDetail" class="setup-desc">检测中...</div>
+          </div>
+          <button id="fixLogConfigBtn" class="primary-btn" type="button">一键写入配置</button>
+        </div>
+
+        <div class="setup-row">
+          <div class="setup-info">
+            <div class="setup-title">实时日志监听</div>
+            <div id="logWatchDetail" class="setup-desc">未定位 Logs 目录</div>
+          </div>
+          <button id="chooseLogsDirBtn" class="mini-action-btn" type="button">选择目录</button>
+        </div>
+
+        <div class="setup-row setup-row-col">
+          <div class="setup-head-inline">
+            <div class="setup-title">本地 AI 教练 (Ollama)</div>
+            <span id="aiCoachHealthText" class="setup-health-pill">未检测</span>
+          </div>
+          <div class="setup-ai-controls">
+            <label class="setup-chk"><input id="aiCoachEnabledChk" type="checkbox" checked /> 启用</label>
+            <label class="setup-chk"><input id="aiCoachAutoChk" type="checkbox" checked /> 回合初自动</label>
+            <input id="aiCoachUrlInput" type="text" class="setup-input setup-input-url" placeholder="http://127.0.0.1:11434" />
+            <input id="aiCoachModelInput" type="text" class="setup-input setup-input-model" placeholder="qwen2.5:3b" />
+            <button id="aiCoachSaveBtn" class="mini-action-btn" type="button">保存</button>
+            <button id="aiCoachTestBtn" class="mini-action-btn" type="button">测试</button>
+          </div>
+        </div>
+
+        <div class="setup-tip">
+          首次写入 log.config 需重启炉石生效，显示模式请设为无边框窗口或窗口模式。
+        </div>
+      </div>
     </section>
 
     <footer class="tracker-footer">
@@ -56,7 +151,14 @@
     </footer>
   </div>
 
+  <!-- D73：工具 → 视图 → 入口，顺序固定 -->
+  <script src="./format.js"></script>
+  <script src="./trackerRows.js"></script>
   <script src="./trackerCoach.js"></script>
+  <script src="./statsView.js"></script>
+  <script src="./setupView.js"></script>
+  <script src="./deckPicker.js"></script>
+  <script src="./trackerPanels.js"></script>
   <script src="./tracker.js"></script>
 </body>
 </html>

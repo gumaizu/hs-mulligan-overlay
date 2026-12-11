@@ -1,6 +1,6 @@
 # DESIGN.md — 视觉规范（瑞士暗黑印刷风）
 
-改样式或文案前先读这一页。实现只有一处：`src/renderer/coach-theme.css`（在 `styles.css` / `tracker.css` 之后引入）。本文件只写「不能做什么」和色板字阶。
+改样式或文案前先读这一页。实现只有一处：`src/renderer/coach-theme.css`（在 `tracker.css` / `tracker-panels.css` 之后引入；主悬浮窗已于 D73 下线）。本文件只写「不能做什么」和色板字阶。
 
 ## 1. 硬约束（违反即回退）
 

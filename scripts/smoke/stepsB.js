@@ -21,9 +21,8 @@ const { buildStripData } = require("../../src/core/slotAdvisor");
 
 module.exports = async function stepsB(ctx) {
   const { app, nativeImage, screen, state, ICON_PATH, ICON_ICO_PATH, smokeTempDir, fixturePaths, results } = ctx;
-  const { flushTrackerPush, buildTrackerState, pushStateToRenderer } = ctx.helpers;
-  // 主窗口在 stepsA 里创建，这里按需重新取引用（同一对象，不是新建）
-  const win = state.windowManager.win;
+  const { flushTrackerPush, buildTrackerState, pushPanelState } = ctx.helpers;
+  // D73：主悬浮窗已下线，只剩玩家 / 对手两只记牌窗（同一对象，不是新建）
   const pWin = state.windowManager.trackerWins.player;
   const oWin = state.windowManager.trackerWins.opponent;
 
@@ -187,17 +186,7 @@ module.exports = async function stepsB(ctx) {
   flushTrackerPush();
   await new Promise((r) => setTimeout(r, 150));
 
-  // D71：主窗战术横幅已移除，这里只留一条反向守卫（主窗不该再有横幅 DOM）；
-  // 出牌建议本身仍要落到玩家记牌窗的教练卡上（本地建议兜底）。
-  const bannerGoneDom = await win.webContents.executeJavaScript(`(() => ({
-    badge: Boolean(document.getElementById('miniTacticalBadge')),
-    bar: Boolean(document.getElementById('tacticalBar')),
-    steps: Boolean(document.getElementById('tacticalStepsBox')),
-  }))()`);
-  if (bannerGoneDom.badge || bannerGoneDom.bar || bannerGoneDom.steps) {
-    throw new Error(`Main window tactical banner should be gone: ${JSON.stringify(bannerGoneDom)}`);
-  }
-
+  // D73：主悬浮窗整窗下线，出牌建议只落到玩家记牌窗的教练卡上（本地建议兜底）。
   const pSugDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
     return {
@@ -218,8 +207,8 @@ module.exports = async function stepsB(ctx) {
     reason: "优先启动任务进度并打满费用",
     latencyMs: 410,
     model: "qwen2.5:3b",
-  };    state.windowManager.send("overlay:ai-coach", readyCoachMock);
-  state.windowManager.sendTrackerSide("player", "overlay:ai-coach", readyCoachMock);
+  };
+  state.windowManager.sendTrackerSide("player", "coach:state", readyCoachMock);
   await new Promise((r) => setTimeout(r, 100));
   const pCoachReadyDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
@@ -245,8 +234,7 @@ module.exports = async function stepsB(ctx) {
 
   // 方案 C（模型自主提的方案）标题必须与 A/B 区分开
   const autoCoachMock = { ...readyCoachMock, pick: "C", steps: ["寒冰箭 解 3/2 海盗", "点英雄技能"] };
-  state.windowManager.send("overlay:ai-coach", autoCoachMock);
-  state.windowManager.sendTrackerSide("player", "overlay:ai-coach", autoCoachMock);
+  state.windowManager.sendTrackerSide("player", "coach:state", autoCoachMock);
   await new Promise((r) => setTimeout(r, 100));
   const pCoachAutoDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
@@ -268,8 +256,7 @@ module.exports = async function stepsB(ctx) {
     latencyMs: 390,
     model: "qwen2.5:3b",
   };
-  state.windowManager.send("overlay:ai-coach", discoverCoachMock);
-  state.windowManager.sendTrackerSide("player", "overlay:ai-coach", discoverCoachMock);
+  state.windowManager.sendTrackerSide("player", "coach:state", discoverCoachMock);
   await new Promise((r) => setTimeout(r, 100));
   const pCoachDiscoverDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
@@ -288,8 +275,7 @@ module.exports = async function stepsB(ctx) {
     throw new Error(`Player tracker AI Discover DOM mismatch: ${JSON.stringify(pCoachDiscoverDom)}`);
   }
 
-  state.windowManager.send("overlay:ai-coach", readyCoachMock);
-  state.windowManager.sendTrackerSide("player", "overlay:ai-coach", readyCoachMock);
+  state.windowManager.sendTrackerSide("player", "coach:state", readyCoachMock);
   await new Promise((r) => setTimeout(r, 80));
   const pCoachBackDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
@@ -308,8 +294,7 @@ module.exports = async function stepsB(ctx) {
     reason: "offline",
     model: "qwen2.5:3b",
   };
-  state.windowManager.send("overlay:ai-coach", offlineCoachMock);
-  state.windowManager.sendTrackerSide("player", "overlay:ai-coach", offlineCoachMock);
+  state.windowManager.sendTrackerSide("player", "coach:state", offlineCoachMock);
   await new Promise((r) => setTimeout(r, 100));
   const pCoachOffDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
@@ -329,7 +314,7 @@ module.exports = async function stepsB(ctx) {
   }
 
   state.parser.feedLine("D 11:47:49.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=899 tag=ZONE value=SECRET");
-  await state.windowManager.setMode("mini", { inactive: true });
+  pushPanelState();
 
   results.stripCount = stripDom.count;
   results.stripBounds = stripBounds;

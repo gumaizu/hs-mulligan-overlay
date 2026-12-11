@@ -21,9 +21,8 @@ const { buildStripData } = require("../../src/core/slotAdvisor");
 
 module.exports = async function stepsC(ctx) {
   const { app, nativeImage, screen, state, ICON_PATH, ICON_ICO_PATH, smokeTempDir, fixturePaths, results } = ctx;
-  const { flushTrackerPush, buildTrackerState, pushStateToRenderer } = ctx.helpers;
-  // 主窗口在 stepsA 里创建，这里按需重新取引用（同一对象，不是新建）
-  const win = state.windowManager.win;
+  const { flushTrackerPush, buildTrackerState, pushPanelState } = ctx.helpers;
+  // D73：主悬浮窗已下线，战绩 / 设置都长在玩家记牌窗里
   const { trackerLines, completeIdx } = ctx.shared;
   const pWin = state.windowManager.trackerWins.player;
   const oWin = state.windowManager.trackerWins.opponent;
@@ -68,24 +67,7 @@ module.exports = async function stepsC(ctx) {
   flushTrackerPush();
   await new Promise((r) => setTimeout(r, 150));
 
-  // D71：主窗战术横幅已移除 —— 只守「主窗不该再有横幅 DOM」，
-  // 必斩/爆牌信息统一看玩家记牌窗的教练卡（下面紧接着断言）。
-  const tacBannerGoneDom = await win.webContents.executeJavaScript(`(() => ({
-    badge: Boolean(document.getElementById('miniTacticalBadge')),
-    bar: Boolean(document.getElementById('tacticalBar')),
-    steps: Boolean(document.getElementById('tacticalStepsBox')),
-    warnings: Boolean(document.getElementById('tacticalWarnings')),
-    coachBtn: Boolean(document.getElementById('aiCoachBtn')),
-  }))()`);
-  if (
-    tacBannerGoneDom.badge ||
-    tacBannerGoneDom.bar ||
-    tacBannerGoneDom.steps ||
-    tacBannerGoneDom.warnings ||
-    tacBannerGoneDom.coachBtn
-  ) {
-    throw new Error(`Main window tactical banner should be gone: ${JSON.stringify(tacBannerGoneDom)}`);
-  }
+  // D73：主悬浮窗整窗下线，必斩/爆牌信息统一看玩家记牌窗的教练卡。
   const pCoachLethalDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');
     return {
@@ -103,7 +85,6 @@ module.exports = async function stepsC(ctx) {
   ) {
     throw new Error(`Player tracker lethal card DOM mismatch: ${JSON.stringify(pCoachLethalDom)}`);
   }
-  await state.windowManager.setMode("mini", { inactive: true });
 
   state.parser.feedLine("D 11:47:59.0000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=PlayerOne#1234 tag=PLAYSTATE value=WON");
   state.parser.feedLine("D 11:47:59.1000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=OpponentAI tag=PLAYSTATE value=LOST");
@@ -126,31 +107,61 @@ module.exports = async function stepsC(ctx) {
     throw new Error(`MatchHistory smoke check failed: ${JSON.stringify(smokeStats)}`);
   }
 
+  // D73：战绩视图迁进玩家记牌窗 —— 点顶部「战绩」页签，KPI 应显示 100%
   await new Promise((r) => setTimeout(r, 150));
-  const statsMiniDom = await win.webContents.executeJavaScript(`(() => ({
-    miniText: document.getElementById('miniStatsBtn')?.textContent?.trim() || '',
+  // 切视图前先记下牌库页的列表与教练卡片段，切回来要一字不差（视图切换不许丢状态）
+  const deckBefore = await pWin.webContents.executeJavaScript(`(() => ({
+    listHtml: document.getElementById('trackerList').innerHTML,
+    coachHtml: document.getElementById('trackerCoachCard').innerHTML,
   }))()`);
-  if (!statsMiniDom.miniText.includes("今日 1胜0负 100%")) {
-    throw new Error(`Expected mini stats badge '今日 1胜0负 100%', got '${statsMiniDom.miniText}'`);
+  await pWin.webContents.executeJavaScript(`document.getElementById('viewTabStats').click()`);
+  await new Promise((r) => setTimeout(r, 250));
+  const statsViewDom = await pWin.webContents.executeJavaScript(`(() => ({
+    viewVisible: !document.getElementById('trackerViewStats').hidden,
+    deckHidden: document.getElementById('trackerViewDeck').hidden,
+    kpiText: document.getElementById('statsKpiGrid')?.textContent?.trim() || '',
+    recentRows: document.querySelectorAll('#statsRecentBody .recent-match-row').length,
+  }))()`);
+  if (
+    !statsViewDom.viewVisible ||
+    !statsViewDom.deckHidden ||
+    !statsViewDom.kpiText.includes("100%") ||
+    statsViewDom.recentRows !== 1
+  ) {
+    throw new Error(`Expected tracker stats view with 100% KPI, got ${JSON.stringify(statsViewDom)}`);
   }
 
-  await win.webContents.executeJavaScript(`document.getElementById('miniStatsBtn').click()`);
-  await new Promise((r) => setTimeout(r, 200));
-  const statsDrawerDom = await win.webContents.executeJavaScript(`(() => ({
-    drawerVisible: !document.getElementById('statsDrawer')?.hidden,
+  // 删除该局后：最近对局清空、今日胜率回到破折号
+  state.matchHistory.deleteMatch(smokeStats.recent[0].id);
+  pushPanelState();
+  await new Promise((r) => setTimeout(r, 250));
+  const statsAfterDelete = await pWin.webContents.executeJavaScript(`(() => ({
+    recentRows: document.querySelectorAll('#statsRecentBody .recent-match-row').length,
     kpiText: document.getElementById('statsKpiGrid')?.textContent?.trim() || '',
   }))()`);
-  if (!statsDrawerDom.drawerVisible || !statsDrawerDom.kpiText.includes("100%")) {
-    throw new Error(`Expected statsDrawer visible with 100% KPI, got ${JSON.stringify(statsDrawerDom)}`);
+  if (statsAfterDelete.recentRows !== 0 || statsAfterDelete.kpiText.includes("100%")) {
+    throw new Error(`Expected tracker stats reset after delete, got ${JSON.stringify(statsAfterDelete)}`);
   }
 
-  state.matchHistory.deleteMatch(smokeStats.recent[0].id);
-  pushStateToRenderer();
-  await new Promise((r) => setTimeout(r, 120));
-  const statsAfterDelete = await win.webContents.executeJavaScript(
-    `document.getElementById('miniStatsBtn')?.textContent?.trim() || ''`
-  );
-  if (statsAfterDelete !== "今日 0场") {
-    throw new Error(`Expected mini stats badge reset to '今日 0场', got '${statsAfterDelete}'`);
+  // 切回牌库视图：教练卡内容不许被视图切换弄丢（D73 红线）
+  await pWin.webContents.executeJavaScript(`document.getElementById('viewTabDeck').click()`);
+  await new Promise((r) => setTimeout(r, 200));
+  const backToDeck = await pWin.webContents.executeJavaScript(`(() => ({
+    deckVisible: !document.getElementById('trackerViewDeck').hidden,
+    statsHidden: document.getElementById('trackerViewStats').hidden,
+    listHtml: document.getElementById('trackerList').innerHTML,
+    coachHtml: document.getElementById('trackerCoachCard').innerHTML,
+  }))()`);
+  if (
+    !backToDeck.deckVisible ||
+    !backToDeck.statsHidden ||
+    backToDeck.listHtml !== deckBefore.listHtml ||
+    backToDeck.coachHtml !== deckBefore.coachHtml
+  ) {
+    throw new Error(
+      `Switching back to deck view lost content: ${JSON.stringify({ backToDeck, deckBefore })}`
+    );
   }
+  // PASS 汇总行只放一段可读摘要，KPI 原文是多行带缩进的 DOM 文本
+  results.statsViewKpi = statsViewDom.kpiText.replace(/\s+/g, " ").trim().slice(0, 24);
 };

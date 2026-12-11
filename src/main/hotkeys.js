@@ -1,23 +1,25 @@
 "use strict";
 
 /**
- * 全局热键装配（D49）。
+ * 全局热键装配（D49，D73 收窄）。
  *
- * 三只热键（主窗显隐 / 记牌器显隐 / AI 教练手动触发）各自独立注册：任一只被别的软件占用
- * 都不能影响其余两只——所以**逐个 try/catch**，失败只把对应 `*Registered` 置 false。
+ * 两只热键（记牌器显隐 / AI 教练手动触发）各自独立注册：任一只被别的软件占用
+ * 都不能影响另一只——所以**逐个 try/catch**，失败只把对应 `*Registered` 置 false。
+ *
+ * D73 下线主悬浮窗后，「主窗显隐 Alt+M」这只热键一并删除：它唯一的作用就是切主窗，
+ * 主窗不存在了留着只会注册一个什么都不做的空加速键（还会白占一个系统级组合）。
  *
  * `globalShortcut` 由外层注入（本文件不 require electron），可在纯 Node 下用桩测。
  */
 
 const DEFAULT_HOTKEYS = {
-  hotkey: "Alt+M",
   trackerHotkey: "Alt+D",
   aiCoachHotkey: "Alt+A",
 };
 
 /**
  * 单只注册。返回布尔值而非原始返回值——`register()` 在部分环境下返回 undefined，
- * 直接赋给状态位会让 `state.hotkeyRegistered` 变成 undefined（冒烟里 `? :` 虽然同结果，
+ * 直接赋给状态位会让 `state.*Registered` 变成 undefined（冒烟里 `? :` 虽然同结果，
  * 但状态位应当是明确的 true/false）。
  */
 function registerOne(globalShortcut, accelerator, handler) {
@@ -30,24 +32,14 @@ function registerOne(globalShortcut, accelerator, handler) {
 
 /**
  * @param {object} ctx
- * @param {object} ctx.state            主进程共享状态（读 configStore / windowManager / coachController，写三个状态位）
+ * @param {object} ctx.state            主进程共享状态（读 configStore / windowManager / coachController，写状态位）
  * @param {object} ctx.globalShortcut   Electron `globalShortcut`（或同形桩）
  * @param {Function} ctx.flushTrackerPush 记牌器显隐后要立刻补一帧
- * @returns {{ hotkey: boolean, trackerHotkey: boolean, aiCoachHotkey: boolean }}
+ * @returns {{ trackerHotkey: boolean, aiCoachHotkey: boolean }}
  */
 function registerHotkeys(ctx) {
   const { state, globalShortcut, flushTrackerPush } = ctx;
   const cfg = state.configStore;
-
-  state.hotkeyRegistered = registerOne(
-    globalShortcut,
-    cfg.get("hotkey") || DEFAULT_HOTKEYS.hotkey,
-    () => {
-      if (state.windowManager) {
-        state.windowManager.toggleVisibilityOrMode();
-      }
-    }
-  );
 
   state.trackerHotkeyRegistered = registerOne(
     globalShortcut,
@@ -72,7 +64,6 @@ function registerHotkeys(ctx) {
   );
 
   return {
-    hotkey: state.hotkeyRegistered,
     trackerHotkey: state.trackerHotkeyRegistered,
     aiCoachHotkey: state.aiCoachHotkeyRegistered,
   };

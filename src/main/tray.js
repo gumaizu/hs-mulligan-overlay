@@ -6,10 +6,13 @@
  * 全部交互都落到 `state.windowManager` / `state.configStore`，本模块不持有任何状态；
  * 菜单项改动后统一走 `state._refreshTrayMenu()` 重建，勾选态才不会和配置脱节。
  *
- * D72 精简：只留高频核心项——主窗显隐 / 记牌器显隐（含左右两侧开关）/ 锁定 / 刷新 / 退出。
+ * D72 精简：只留高频核心项——记牌器显隐（含左右两侧开关）/ 锁定 / 刷新 / 退出。
  *   - 「打开站点」已删：纯本地离线运行，不往外部浏览器跳。
- *   - 两条显式尺寸项已删：主窗自己就有「展开」（`#miniExpandBtn`）与「收起」（`#collapseBtn`），
- *     Alt+M 走的是 `toggleVisibilityOrMode()` 三态一把梭，托盘再放显式尺寸项只是第三个入口。
+ *   - 两条显式尺寸项已删：主窗的展开/收起入口与 Alt+M 三态切换随主窗一起下线（D73），
+ *     托盘再放尺寸项只会留下死入口。
+ *
+ * D73：主悬浮窗下线，原来那条切主窗显隐的项随之删除，改为「打开设置」——
+ * 直接把唯一控制面板（我方记牌窗）叫出来并切到设置页。
  */
 
 function setupTray(state, deps) {
@@ -23,10 +26,13 @@ function setupTray(state, deps) {
     const cfg = state.configStore.getAll();
     return Menu.buildFromTemplate([
       {
-        // 与 Alt+M 同一个动作：不可见→展开、可见且展开→迷你、可见且迷你→展开。
-        // 尺寸切换不另设菜单项，避免和主窗里的「展开 / 收起」按钮三处重叠。
-        label: `显示 / 隐藏悬浮窗 (${cfg.hotkey || "Alt+M"})`,
-        click: () => state.windowManager && state.windowManager.toggleVisibilityOrMode(),
+        // D73：唯一控制面板是我方记牌窗，这里直接打开它的设置页。
+        label: "打开设置",
+        click: () => {
+          if (state.windowManager) state.windowManager.openPlayerPanel("setup");
+          flushTrackerPush();
+          if (state._refreshTrayMenu) state._refreshTrayMenu();
+        },
       },
       { type: "separator" },
       {
@@ -95,8 +101,9 @@ function setupTray(state, deps) {
     if (state.tray) state.tray.setContextMenu(buildMenu());
   };
   state._refreshTrayMenu();
+  // 左键点图标：主窗已不存在，直接把我方记牌窗叫到前台（等同「打开设置」的轻量版）。
   state.tray.on("click", () => {
-    if (state.windowManager) state.windowManager.toggleVisibilityOrMode();
+    if (state.windowManager) state.windowManager.openPlayerPanel("setup");
   });
 }
 

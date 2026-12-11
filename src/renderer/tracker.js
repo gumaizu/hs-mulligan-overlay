@@ -31,6 +31,7 @@
     oppThreatsBody: $("oppThreatsBody"),
     hotkeyText: $("trackerHotkeyText"),
     modeTag: $("trackerModeTag"),
+    viewNav: $("trackerViewNav"),
   };
 
   let threatsCollapsed = false;
@@ -38,6 +39,17 @@
   let latestTactical = null;
   let latestAiCoach = null;
   let lastCoachFlashKey = "";
+
+  // D73：我方记牌窗是唯一控制面板（战绩 / 设置 / 卡组切换）；对手侧不挂这套。
+  const panel =
+    side === "player" && typeof window.createTrackerPanel === "function"
+      ? window.createTrackerPanel({
+          format: window.HsFormat,
+          api,
+          doc: document,
+          syncHeight: () => syncHeight(),
+        })
+      : null;
 
   function renderCoachCard() {
     if (typeof window.renderTrackerCoachCard === "function") {
@@ -51,96 +63,7 @@
     }
   }
 
-  function esc(str) {
-    return String(str == null ? "" : str).replace(/[&<>"']/g, (c) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    })[c]);
-  }
-
-  function renderCardRows(cards, isPlayer) {
-    if (!cards || cards.length === 0) {
-      return `<div class="tracker-empty">${isPlayer ? "暂无牌库记录" : "对手暂未显露卡牌"}</div>`;
-    }
-    return cards
-      .map((c) => {
-        const countVal = isPlayer ? c.remaining : c.count;
-        const depleted = isPlayer && c.remaining <= 0;
-        const createdCls = c.isCreated ? " created" : "";
-        const depletedCls = depleted ? " depleted" : "";
-        const countDisplay =
-          isPlayer && c.mode === "seen"
-            ? c.seenModeCount
-            : countVal > 1
-              ? `×${countVal}`
-              : countVal === 1
-                ? "1"
-                : "0";
-        const probTip =
-          isPlayer && c.drawProb > 0 ? ` · 抽到 ${c.drawProb.toFixed(1)}%` : "";
-        const tagHtml = c.isCreated ? `<span class="row-tag">衍</span>` : "";
-        // 概率只标关键牌行（D13）：全部标等于 20 个数字，挤名字也违反信息克制。
-        const probHtml =
-          isPlayer && c.isKey && c.probPct ? `<span class="row-prob">${esc(c.probPct)}%</span>` : "";
-
-        return `<div class="tracker-card-row${createdCls}${depletedCls}${c.isKey ? " key-row" : ""}" title="${esc(c.name)} (${esc(c.cardId)})${probTip}">
-          <img class="row-art" src="${esc(c.artUrl)}" alt="" loading="lazy" />
-          <div class="row-shade"></div>
-          <span class="row-cost">${esc(c.cost)}</span>
-          <span class="row-name">${esc(c.name)}</span>
-          ${tagHtml}${probHtml}
-          <span class="row-count">${esc(countDisplay)}</span>
-        </div>`;
-      })
-      .join("");
-  }
-
-  function renderThreatRows(keyCards, upperBound) {
-    return (keyCards || [])
-      .map((c) => {
-        const state = c.state || "unseen";
-        const tagHtml = c.tag ? `<span class="threat-tag">${esc(c.tag)}</span>` : "";
-        // 群体解牌额外标出范围与伤害，让「还剩几张解牌」变成「还剩几张能清场的牌」
-        const aoeHtml = c.aoeLabel
-          ? `<span class="threat-tag threat-tag-aoe">${esc(c.aoeLabel)}</span>`
-          : "";
-        // 三态：在手（琥珀）/ 未露面（无标）/ 已出（灰、沉底）。见 decisions-tracker D7。
-        const stateTag =
-          state === "inHand"
-            ? `<span class="threat-tag threat-tag-hand">在手</span>`
-            : state === "played"
-              ? `<span class="threat-tag threat-tag-played">已出</span>`
-              : "";
-        const deckTag =
-          state === "inHand" && c.left > 0
-            ? `<span class="threat-tag threat-tag-deck">库${esc(c.left)}</span>`
-            : "";
-        const countLabel =
-          state === "inHand"
-            ? `${esc(c.inHand)}`
-            : state === "played"
-              ? `${esc(c.consumed)}/${esc(c.initial)}`
-              : `${upperBound ? "≤" : ""}${esc(c.left)}`;
-        const titleParts = [`${c.name} (${c.cardId})`];
-        if (state === "inHand") titleParts.push(`在手 ${c.inHand}`);
-        if (c.left > 0) titleParts.push(`未露面 ${c.left}`);
-        if (c.consumed > 0) titleParts.push(`已出 ${c.consumed}/${c.initial}`);
-        if (c.aoeLabel) titleParts.push(c.aoeLabel);
-
-        return `<div class="tracker-card-row threat-row state-${esc(state)}" title="${esc(titleParts.join(" · "))}">
-          <img class="row-art" src="${esc(c.artUrl)}" alt="" loading="lazy" />
-          <div class="row-shade"></div>
-          <span class="row-cost">${esc(c.cost)}</span>
-          <span class="row-name">${esc(c.name)}</span>
-          ${tagHtml}${aoeHtml}${stateTag}${deckTag}
-          <span class="row-count">${countLabel}</span>
-        </div>`;
-      })
-      .join("");
-  }
+  const { esc, renderCardRows, renderThreatRows } = window.HsTrackerRows;
 
   /**
    * 奥秘候选（D18/D21）：一行一个奥秘，最多列 3 个候选名 +「+N」，
@@ -252,20 +175,26 @@
     }
   }
 
+  /** 牌库视图的内容高度：逐项累加（只有这一块需要按元素量，其余视图整体量 scrollHeight）。 */
+  function measureDeckBody() {
+    const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
+    const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
+    const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
+    const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
+    const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
+    const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
+    const playedBarH = els.oppPlayedBar.hidden ? 0 : els.oppPlayedBar.offsetHeight || 0;
+    const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
+    return sumH + coachH + handH + predictH + secretH + threatsH + playedBarH + Math.min(listScrollH + 8, 900);
+  }
+
   function syncHeight() {
     requestAnimationFrame(() => {
       const headerH = els.root.querySelector(".tracker-header")?.offsetHeight || 30;
-      const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
-      const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
-      const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
-      const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
-      const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
-      const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
-      const playedBarH = els.oppPlayedBar.hidden ? 0 : els.oppPlayedBar.offsetHeight || 0;
       const footerH = els.root.querySelector(".tracker-footer")?.offsetHeight || 22;
-      const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
-      const desired =
-        headerH + sumH + coachH + handH + predictH + secretH + threatsH + playedBarH + footerH + Math.min(listScrollH + 8, 900) + 4;
+      const chromeH = panel ? panel.measureChrome() : 0;
+      const bodyH = panel && panel.getView() !== "deck" ? panel.measureBody() : measureDeckBody();
+      const desired = headerH + chromeH + bodyH + footerH + 4;
       api.setTrackerHeight(side, Math.max(200, desired));
     });
   }
@@ -287,6 +216,8 @@
       const dotColor = (colors[clsZh] && colors[clsZh].border) || "#b4bcc8";
       els.classDot.style.background = dotColor;
       els.title.textContent = "我方牌库";
+      // D73：只有我方记牌窗有视图切换（对手侧不显示）
+      if (els.viewNav) els.viewNav.hidden = false;
       els.deckSub.textContent = p.deckName || clsZh || "";
       els.oppHandBar.hidden = true;
       els.oppPredictBar.hidden = true;
@@ -450,4 +381,26 @@
     });
   }
   api.getTrackerState().then((st) => render(st));
+
+  // D73：面板态（战绩 / 设置 / 卡组）走独立通道，不跟 100ms 的牌库推送抢带宽。
+  if (panel) {
+    if (typeof api.onPanel === "function") {
+      api.onPanel((st) => {
+        panel.renderPanel(st);
+        syncHeight();
+      });
+    }
+    if (typeof api.getPanelState === "function") {
+      api.getPanelState().then((st) => {
+        panel.renderPanel(st);
+        syncHeight();
+      });
+    }
+    // 托盘「打开设置」：主进程直接把视图切过去
+    if (typeof api.onView === "function") {
+      api.onView((payload) => {
+        panel.setView(payload && payload.view);
+      });
+    }
+  }
 })();

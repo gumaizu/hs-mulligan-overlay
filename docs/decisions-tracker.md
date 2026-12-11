@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D71 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)。本文保留 D52 摘要与 D72。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D71 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)。本文保留 D52 摘要与 D73。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -101,19 +101,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 ### D61 已归档
 
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
+### D72 已归档
 
-### D72 功能瘦身：精简托盘菜单（2026-12-12）
+托盘菜单精简到 5 组（删「打开站点」与两条重复尺寸项，`setupTray` 不再收 `shell` / `SITE_ORIGIN`）全文见 [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)。结论仍在生效。
 
-- **问题**：托盘菜单 11 项里有 4 项是「同一件事的第三、第四个入口」或纯离线场景用不上的：
-  ①「打开 hs-mulligan.pages.dev」—— 应用是纯本地运行（只读兄弟仓库 payload + 本地日志），跳浏览器对玩家没有任何帮助，还让 `tray.js` 白白依赖 `shell` 与 `SITE_ORIGIN`；
-  ②「展开选牌面板」「收起为迷你条」—— 主窗自己就有 `#miniExpandBtn`「展开」和 `#collapseBtn`「收起」，Alt+M 走 `toggleVisibilityOrMode()`（不可见→展开 / 展开→迷你 / 迷你→展开）已经三态一把梭，托盘再放两条显式尺寸项等于把同一个动作拆成两个永远只能点中一个的菜单项；
-  ③「切换留牌窗」文案含糊，与热键 `Alt+M` 的实际语义（显隐 + 尺寸）对不上。
-- **取舍**：菜单收敛到 5 组 —— `显示 / 隐藏悬浮窗 (Alt+M)` → `切换记牌器显隐 (Alt+D)` → `显示我方牌库` / `显示对手记录`（checkbox）→ `锁定记牌器位置（鼠标穿透）`（checkbox）→ `刷新线上留牌数据` → `退出悬浮窗`。「切换留牌窗」改名为「显示 / 隐藏悬浮窗」并注明热键；两条尺寸项删除；「打开站点」删除，`setupTray` 的 `shell` / `SITE_ORIGIN` 依赖一并摘掉（`main.js` 里这两者仍被 `ipcHandlers` / `dataClient` / `rendererState` 用着，只从托盘入参里去掉）。
-- **两侧 checkbox 为什么必须留**：玩家在记牌窗里点「×」（`hideTrackerSide`）之后，那一侧**只有托盘这两项能把窗口叫回来**；砍掉就变成单向操作，隐藏即永久丢失。
-- **测试**：`scripts/replay` / `scripts/smoke` 原本没有任何托盘菜单项数量、文案或回调断言（第 22 节只桩了 `_refreshTrayMenu` 被 IPC 调用 1 次，仍成立）。新增一条源文本级守卫进第 22 节第 12 组：`tray.js` 不许再出现 `openExternal` / `SITE_ORIGIN` / `展开选牌面板` / `收起为迷你条` / `打开 hs-mulligan`，五个核心项文案必须都在，且 `main.js` 的 `setupTray(...)` 入参块不许再有 `shell` / `SITE_ORIGIN`。放第 22 节而非第 23 节是因为后者已 18.7KB，再加就贴 20KB 硬线。
-- **验收**：`replay:test` 1~39 中 38 节全过（第 22 节 PASS 行加「托盘精简」，结尾 `reg.exe` 为已知噪声）；`smoke` PASS（`hotkey=registered`）；`check:size` 162 文件全 ≤20,000B、豁免 0。`tray.js` 4,404 → 4,021B。
-- **被否**：
-  - 保留「打开站点」改成「打开本地数据目录」—— 需求里没有这条，且新入口同样要引 `shell`，属于用新依赖换旧依赖。
-  - 把「展开 / 收起」合并成一条动态文案的尺寸项 —— 与 `显示 / 隐藏悬浮窗` 在窗口可见时行为完全重叠，仍是死入口。
-  - 顺手删「显示我方牌库 / 显示对手记录」—— 会砍掉隐藏侧的唯一恢复路径，属于功能回退而不是瘦身。
-  - 把托盘菜单做成配置项（自定义显示哪些）—— 为 5 项菜单引入配置面与迁移成本，得不偿失。

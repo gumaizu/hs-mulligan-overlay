@@ -5,15 +5,19 @@ const path = require("path");
 const { assert, mkEls } = require("../helpers");
 
 const format = require("../../../src/renderer/format");
-const domRefs = require("../../../src/renderer/domRefs");
-const { createMulliganView } = require("../../../src/renderer/mulliganView");
+const { esc, renderCardRows, renderThreatRows } = require("../../../src/renderer/trackerRows");
+const { createSetupView } = require("../../../src/renderer/setupView");
+const { createDeckPicker } = require("../../../src/renderer/deckPicker");
 
 /**
- * 25. D53 渲染层拆分（一）：格式化 / 节点表 / 起手卡。
+ * 25. D53 渲染层拆分（一）：格式化 / 记牌行 / 设置表单 / 卡组切换。
  *
  * 不碰真 DOM —— 用假元素桩住 classList / dataset / innerHTML，断言「给了什么状态吐什么片段」。
  * 重点是拆分后最容易走样的规则：去重、样本门槛、脏值兜底。
- * D71 起主窗战术横幅已移除，本节不再覆盖横幅渲染。
+ *
+ * D73：主悬浮窗（`domRefs` / `mulliganView` / `panelViews` / `app.js`）整批下线，
+ * 这一节改测从 `panelViews` 拆出来的 `setupView` / `deckPicker`，以及从 `tracker.js`
+ * 拆出来的 `trackerRows`（纯字符串，能 Node 直测）。
  */
 
 const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
@@ -21,23 +25,30 @@ const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 function testElectronFree() {
   const names = [
     "format.js",
-    "domRefs.js",
-    "mulliganView.js",
+    "trackerRows.js",
+    "setupView.js",
+    "deckPicker.js",
     "statsView.js",
-    "panelViews.js",
-    "app.js",
+    "trackerPanels.js",
+    "tracker.js",
   ];
   for (const name of names) {
     const src = fs.readFileSync(path.join(RENDERER_DIR, name), "utf8");
     assert(!/require\(\s*["']electron["']\s*\)/.test(src), `${name} 不应 require electron`);
     assert(!/\bnew\s+BrowserWindow\b/.test(src), `${name} 不应构造 BrowserWindow`);
   }
-  // 入口只做装配：具体面板的 HTML 片段不该再出现在 app.js 里
-  const app = fs.readFileSync(path.join(RENDERER_DIR, "app.js"), "utf8");
-  assert(
-    !/stats-kpi-card|card-tile|coach-order-step/.test(app),
-    "app.js 不应再拼装面板 HTML"
-  );
+  // 主窗文件必须真的消失（留着就是死代码 + 20KB 硬线的隐形压力）
+  for (const gone of [
+    "index.html",
+    "app.js",
+    "domRefs.js",
+    "mulliganView.js",
+    "panelViews.js",
+    "styles.css",
+    "styles-panels.css",
+  ]) {
+    assert(!fs.existsSync(path.join(RENDERER_DIR, gone)), `${gone} 应已删除`);
+  }
 }
 
 /* ---------------------------- 格式化 ---------------------------- */
@@ -85,94 +96,255 @@ function testFormat() {
   assert(format.fmtLocalHHMM(null) === "", "无时间戳给空串");
 }
 
-/* ---------------------------- 节点表 ---------------------------- */
+/* ---------------------------- 记牌行 ---------------------------- */
 
-function testDomRefs() {
-  const seen = [];
-  const doc = {
-    getElementById(id) {
-      seen.push(id);
-      return { id };
-    },
-  };
-  const els = domRefs.collectEls(doc);
-  assert(Object.keys(els).length === domRefs.IDS.length, "节点表键数必须与 id 清单一致");
-  assert(els.miniBar.id === "miniBar" && els.statsRecentBody.id === "statsRecentBody", "键名与 id 一致");
-  assert(seen.length === domRefs.IDS.length, "每个 id 都要查一次");
+function testTrackerRows() {
+  // 1) esc 与 format.esc 同口径（两份实现不许漂）
+  assert(esc("<a>") === format.esc("<a>") && esc(null) === "", "trackerRows.esc 要与 format.esc 一致");
 
-  // 缺节点 / 缺文档都不许炸，缺的给 null
-  const empty = domRefs.collectEls({ getElementById: () => null });
-  assert(empty.miniBar === null, "节点不存在时给 null");
-  const noDoc = domRefs.collectEls(null);
-  assert(noDoc.miniBar === null, "没有文档时也要给 null 而不是抛错");
+  // 2) 空列表给专用文案，两侧不同
+  assert(renderCardRows([], true).includes("暂无牌库记录"), "我方空列表文案");
+  assert(renderCardRows(null, false).includes("对手暂未显露卡牌"), "对手空列表文案");
+
+  // 3) 我方行：×N / 1 / 0、耗尽标灰、衍牌标签、关键牌概率
+  const player = renderCardRows(
+    [
+      { name: "火球术", cardId: "CS2_029", cost: 4, artUrl: "a.png", remaining: 2, isKey: true, probPct: "12.5" },
+      { name: "寒冰箭", cardId: "CS2_001", cost: 2, artUrl: "", remaining: 1 },
+      { name: "变羊术", cardId: "CS2_022", cost: 4, artUrl: "", remaining: 0 },
+      { name: "衍生物", cardId: "X1", cost: 1, artUrl: "", remaining: 1, isCreated: true },
+    ],
+    true
+  );
+  assert(player.includes("×2"), "两张要显示 ×2");
+  assert(player.includes("depleted"), "剩余 0 要标 depleted");
+  assert(player.includes(">衍<"), "衍生物要有「衍」标签");
+  assert(player.includes("row-prob") && player.includes("12.5%"), "关键牌要标抽到概率");
+  assert(player.includes("抽到 0.0%") === false, "非关键牌不标概率");
+
+  // 4) 我方 seen 模式：张数改用 seenModeCount
+  const seen = renderCardRows(
+    [{ name: "火球术", cardId: "A", cost: 1, artUrl: "", remaining: 2, mode: "seen", seenModeCount: "已见2" }],
+    true
+  );
+  assert(seen.includes("已见2"), "seen 模式用 seenModeCount");
+
+  // 5) 对手行用 count，不标 depleted / 抽到概率
+  const opp = renderCardRows(
+    [{ name: "火球术", cardId: "A", cost: 1, artUrl: "", count: 2, isKey: true, probPct: "9" }],
+    false
+  );
+  assert(opp.includes("×2") && !opp.includes("depleted"), "对手行用 count 且不标耗尽");
+  assert(!opp.includes("row-prob"), "对手行不标抽到概率");
+
+  // 6) 威胁行三态：在手（含库数）/ 已出（消耗比）/ 未露面（≤ 上界）
+  const threats = renderThreatRows(
+    [
+      { name: "烈焰风暴", cardId: "A", cost: 7, artUrl: "", state: "inHand", inHand: 1, left: 1, consumed: 0, initial: 2 },
+      { name: "暴风雪", cardId: "B", cost: 6, artUrl: "", state: "played", inHand: 0, left: 0, consumed: 2, initial: 2 },
+      { name: "冰锥术", cardId: "C", cost: 4, artUrl: "", state: "unseen", inHand: 0, left: 1, consumed: 0, initial: 2, aoeLabel: "打3" },
+    ],
+    1
+  );
+  assert(threats.includes("threat-tag-hand"), "在手要有标签");
+  assert(threats.includes("threat-tag-deck"), "在手且库里有货要标库数");
+  assert(threats.includes("threat-tag-played"), "已出要有标签");
+  assert(threats.includes("2/2"), "已出显示消耗比");
+  assert(threats.includes("≤1"), "未露面且有上界时显示 ≤");
+  assert(threats.includes("threat-tag-aoe") && threats.includes("打3"), "群体解牌要标范围");
+  assert(renderThreatRows(null, false) === "", "空威胁列表给空串");
 }
 
-/* ---------------------------- 起手卡 / 空闲总览 ---------------------------- */
+/* ---------------------------- 设置表单 ---------------------------- */
 
-function testMulliganView() {
-  const els = mkEls(domRefs.IDS);
-  const view = createMulliganView({ els, format });
+function mkSetupEls() {
+  return mkEls([
+    "logConfigDetail",
+    "fixLogConfigBtn",
+    "logWatchDetail",
+    "aiCoachEnabledChk",
+    "aiCoachAutoChk",
+    "aiCoachUrlInput",
+    "aiCoachModelInput",
+  ]);
+}
 
-  // 1) 四张及以上切 cols-4；卡片带 verdict 与增益
-  view.renderCards({
-    sideLabel: "先手",
-    cards: [
-      {
-        name: "火球术",
-        cardId: "CS2_029",
-        cost: 4,
-        artUrl: "http://x/a.png",
-        verdict: { tone: "keep", label: "留" },
-        baseImpact: 2.3,
-        keepRate: 61.4,
-        sample: 1234,
-      },
-      { name: "寒冰箭", cardId: "CS2_001", cost: 2, artUrl: "", verdict: null, baseImpact: null, sample: 0 },
-      { name: "奥术<飞弹>", cardId: "CS2_023", cost: 1, artUrl: "", verdict: null, baseImpact: null },
-      { name: "变羊术", cardId: "CS2_022", cost: 4, artUrl: "", verdict: null, baseImpact: null },
+function testSetupView() {
+  // 1) log.config 三态：未检测 / 已就绪 / 待补全（含按钮文案分支）
+  {
+    const els = mkSetupEls();
+    const view = createSetupView({ els, doc: { activeElement: null } });
+    view.renderSetup(null);
+    assert(els.logConfigDetail.textContent === "", "空状态不渲染");
+
+    view.renderSetup({});
+    assert(els.logConfigDetail.textContent === "未检测", "缺 logConfig 给未检测");
+
+    view.renderSetup({
+      logConfig: { configured: true, fullyConfigured: true, path: "C:/HS/log.config" },
+    });
+    assert(els.logConfigDetail.textContent.includes("已就绪"), "已就绪文案");
+    assert(els.logConfigDetail.className.includes("ok"), "已就绪给 ok 色调");
+    assert(els.fixLogConfigBtn.textContent === "重新校验", "全配好时按钮是重新校验");
+
+    view.renderSetup({
+      logConfig: { configured: true, fullyConfigured: false, path: "p" },
+    });
+    assert(els.fixLogConfigBtn.textContent === "补全 Verbose", "差 Verbose 时按钮换文案");
+
+    view.renderSetup({
+      logConfig: { configured: false, missingKeys: ["[Decks]"], path: "p", powerConfigured: true, decksConfigured: false },
+    });
+    assert(els.logConfigDetail.textContent.includes("待补全"), "待补全文案");
+    assert(els.logConfigDetail.className.includes("warn"), "待补全给 warn 色调");
+    assert(els.fixLogConfigBtn.textContent === "一键补全 [Decks]", "只缺 Decks 时按钮针对性文案");
+
+    view.renderSetup({ logConfig: { configured: false, missingKeys: [], path: "p" } });
+    assert(els.fixLogConfigBtn.textContent === "一键写入配置", "全缺时按钮是写入配置");
+  }
+
+  // 2) 监听状态三态：双日志就绪 / 只定位到目录 / 未定位
+  {
+    const els = mkSetupEls();
+    const view = createSetupView({ els, doc: { activeElement: null } });
+    view.renderSetup({
+      logConfig: { configured: true, fullyConfigured: true, path: "p" },
+      watcherStatus: { filePath: "D:/Logs/Power.log" },
+      decksWatcherStatus: { filePath: "D:/Logs/Decks.log" },
+    });
+    assert(els.logWatchDetail.textContent.includes("Decks.log 已连"), "两只都在监听");
+    assert(els.logWatchDetail.className.includes("ok"), "监听中给 ok");
+
+    view.renderSetup({ logConfig: { configured: true, fullyConfigured: true, path: "p" }, watcherStatus: { filePath: "P" } });
+    assert(els.logWatchDetail.textContent.includes("等待 Decks.log"), "缺 Decks.log 要说明");
+
+    view.renderSetup({ logConfig: { configured: true, fullyConfigured: true, path: "p" }, watcherStatus: { logsDir: "D:/Logs" } });
+    assert(els.logWatchDetail.textContent.includes("等待生成日志"), "只定位到目录的文案");
+
+    view.renderSetup({ logConfig: { configured: true, fullyConfigured: true, path: "p" }, watcherStatus: {} });
+    assert(els.logWatchDetail.textContent.includes("请手动选择"), "未定位要提示手动选");
+  }
+
+  // 3) AI 教练：勾选回填；正在输入的框不许被推送覆盖
+  {
+    const els = mkSetupEls();
+    const doc = { activeElement: null };
+    const view = createSetupView({ els, doc });
+    view.renderSetup({
+      logConfig: { configured: true, fullyConfigured: true, path: "p" },
+      aiCoach: { enabled: false, autoTrigger: false, url: "http://x:1", model: "m1" },
+    });
+    assert(els.aiCoachEnabledChk.checked === false && els.aiCoachAutoChk.checked === false, "布尔要回填");
+    assert(els.aiCoachUrlInput.value === "http://x:1" && els.aiCoachModelInput.value === "m1", "地址与模型要回填");
+
+    els.aiCoachUrlInput.value = "正在输入中";
+    doc.activeElement = els.aiCoachUrlInput;
+    view.renderSetup({
+      logConfig: { configured: true, fullyConfigured: true, path: "p" },
+      aiCoach: { url: "http://old:1", model: "m2" },
+    });
+    assert(els.aiCoachUrlInput.value === "正在输入中", "焦点所在输入框不许被覆盖");
+    assert(els.aiCoachModelInput.value === "m2", "没焦点的框照常更新");
+
+    doc.activeElement = null;
+    view.renderSetup({ logConfig: { configured: true, fullyConfigured: true, path: "p" }, aiCoach: {} });
+    assert(els.aiCoachUrlInput.value === "http://127.0.0.1:11434", "缺省地址要兜底");
+    assert(els.aiCoachModelInput.value === "qwen2.5:7b", "缺省模型要兜底");
+    assert(els.aiCoachEnabledChk.checked === true, "缺省开启");
+  }
+}
+
+/* ---------------------------- 卡组切换 / 错配 ---------------------------- */
+
+function mkDeckEls() {
+  return mkEls([
+    "deckListBox",
+    "deckPickerClassDot",
+    "deckPickerName",
+    "mismatchBanner",
+    "mismatchText",
+    "mismatchQuickSwitch",
+  ]);
+}
+
+function testDeckPicker() {
+  const baseState = {
+    selectedDeckCode: "AAE",
+    selectedDeckMeta: { archetype: "快攻瞎", classZh: "恶魔猎手" },
+    classColors: { 恶魔猎手: { border: "#a330c9" } },
+    decks: [
+      { code: "AAE", archetype: "快攻瞎", classZh: "恶魔猎手", archetypeEn: "AggroDH", winrate: 55.5, games: 1200 },
+      { code: "BBB", archetype: "控制法", classZh: "法师", archetypeEn: "ControlMage", winrate: null, games: 8 },
     ],
-  });
-  assert(els.mulliganGrid.classList.contains("cols-4"), "四张卡要切 cols-4");
-  assert(els.mulliganGrid.innerHTML.includes("card-tile tone-keep"), "verdict 决定卡片色调");
-  assert(els.mulliganGrid.innerHTML.includes("+2.3pp"), "增益按 pp 格式化");
-  assert(els.mulliganGrid.innerHTML.includes("留率 61%"), "留率取整");
-  assert(els.mulliganGrid.innerHTML.includes("暂无该卡样本"), "无样本要说明，不许显示 0");
-  assert(els.mulliganGrid.innerHTML.includes("&lt;飞弹&gt;"), "卡名要转义");
+    game: { friendlyClassZh: "恶魔猎手" },
+    dataStatus: { loading: false },
+  };
 
-  // 2) 空建议不炸，且不该留 cols-4
-  view.renderCards(null);
-  assert(els.mulliganGrid.innerHTML === "", "空建议渲染成空串");
-  assert(!els.mulliganGrid.classList.contains("cols-4"), "空建议要撤掉 cols-4");
+  // 1) 列表：选中态 / 胜率与场次 / 无胜率给破折号
+  {
+    const els = mkDeckEls();
+    const picked = [];
+    const view = createDeckPicker({ els, format, onDeckPicked: (c) => picked.push(c) });
+    view.renderDeckList(baseState);
+    assert(els.deckListBox.innerHTML.includes("deck-opt selected"), "当前卡组要标 selected");
+    assert(els.deckListBox.innerHTML.includes("55.5%"), "胜率保留一位");
+    assert(els.deckListBox.innerHTML.includes("1,200场"), "场次要千分位");
+    assert(els.deckListBox.innerHTML.includes("— · 8场"), "无胜率给破折号");
+    assert(els.deckListBox.innerHTML.includes("#a330c9"), "职业色点用 classColors");
 
-  // 3) 空闲总览：非标准模式优先提示；缺 overview 时给加载中文案
-  view.renderIdleOverview({
-    game: { phase: "IDLE", ignoredMode: true },
-    selectedDeckMeta: null,
-    deckOverview: null,
-  });
-  assert(els.idleStatusText.textContent.includes("酒馆战棋"), "忽略模式要有专门文案");
-  assert(els.overviewColumns.innerHTML.includes("正在加载"), "缺总览时给加载中");
+    // 2) 搜索过滤：按原型 / 职业 / 英文原型都能命中；无命中给提示
+    view.renderDeckList(baseState, "法师");
+    assert(els.deckListBox.innerHTML.includes("控制法") && !els.deckListBox.innerHTML.includes("快攻瞎"), "按职业过滤");
+    view.renderDeckList(baseState, "aggro");
+    assert(els.deckListBox.innerHTML.includes("快攻瞎"), "按英文原型过滤");
+    view.renderDeckList(baseState, "zzz");
+    assert(els.deckListBox.innerHTML.includes("无匹配卡组"), "无命中给提示");
+    view.renderDeckList(null);
+    assert(picked.length === 0, "渲染本身不触发回调");
+  }
 
-  // 4) 有总览：留/换各成 chip，胜率按 % 显示
-  view.renderIdleOverview({
-    game: { phase: "IN_GAME" },
-    selectedDeckMeta: { classZh: "法师", winrate: 53.2, games: 1200 },
-    deckOverview: {
-      play: { winrate: 52.5, keep: [{ name: "火球术", impact: 1.2 }], drop: [] },
-      coin: { winrate: null, keep: [], drop: [{ name: "寒冰箭", impact: -0.4 }] },
-    },
-  });
-  assert(els.idleDeckStats.textContent.includes("法师"), "卡组元信息要显示职业");
-  assert(els.overviewColumns.innerHTML.includes("留 火球术"), "必留要有 chip");
-  assert(els.overviewColumns.innerHTML.includes("换 寒冰箭"), "换牌要有 chip");
-  assert(els.overviewColumns.innerHTML.includes("暂无显著必留"), "先手无必留时要有兜底文案");
+  // 3) 卡组胶囊：有元信息用原型名；缺元信息按 loading 分两档
+  {
+    const els = mkDeckEls();
+    const view = createDeckPicker({ els, format, onDeckPicked: () => {} });
+    view.renderDeckPill(baseState);
+    assert(els.deckPickerName.textContent === "快攻瞎", "胶囊显示原型");
+    assert(els.deckPickerClassDot.style.background === "#a330c9", "胶囊色点用职业色");
+
+    view.renderDeckPill({ selectedDeckMeta: null, dataStatus: { loading: true } });
+    assert(els.deckPickerName.textContent === "加载卡组...", "加载中文案");
+    view.renderDeckPill({ selectedDeckMeta: null, dataStatus: {} });
+    assert(els.deckPickerName.textContent === "未选卡组", "未选卡组文案");
+  }
+
+  // 4) 错配：职业一致不亮；不一致时亮出并给同职业快捷 code；无同职业卡组则藏按钮
+  {
+    const els = mkDeckEls();
+    const view = createDeckPicker({ els, format, onDeckPicked: () => {} });
+    assert(view.renderMismatch(baseState) === "", "职业一致不返回 code");
+    assert(els.mismatchBanner.hidden === true, "职业一致时横幅隐藏");
+
+    const mismatched = Object.assign({}, baseState, { game: { friendlyClassZh: "法师" } });
+    assert(view.renderMismatch(mismatched) === "BBB", "应给出同职业可切卡组");
+    assert(els.mismatchBanner.hidden === false, "错配要亮横幅");
+    assert(els.mismatchText.textContent.includes("法师"), "文案要带对局职业");
+    assert(els.mismatchText.textContent.includes("快攻瞎"), "文案要带已选卡组");
+    assert(els.mismatchQuickSwitch.hidden === false, "有同职业卡组时显示快捷按钮");
+
+    const noAlt = Object.assign({}, mismatched, { decks: [baseState.decks[0]] });
+    assert(view.renderMismatch(noAlt) === "", "没有同职业卡组时返回空串");
+    assert(els.mismatchQuickSwitch.hidden === true, "没有同职业卡组要藏按钮");
+
+    assert(view.renderMismatch({ selectedDeckMeta: null }) === "", "没选卡组时不判错配");
+  }
 }
 
 module.exports = async function testRendererModules() {
-  console.log("\n=== 25. D53 渲染层拆分（一）格式化 / 节点表 / 起手卡 ===");
+  console.log("\n=== 25. D53 渲染层拆分（一）格式化 / 记牌行 / 设置 / 卡组 ===");
   testElectronFree();
   testFormat();
-  testDomRefs();
-  testMulliganView();
-  console.log("  [PASS] 零 Electron + 纯函数格式化与节点表 + 起手去重/样本兜底");
+  testTrackerRows();
+  testSetupView();
+  testDeckPicker();
+  console.log("  [PASS] 零 Electron + 主窗文件已删 + 格式化与记牌行三态 + 设置三态与输入保护 + 卡组过滤/错配");
 };

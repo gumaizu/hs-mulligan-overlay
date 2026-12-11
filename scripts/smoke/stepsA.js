@@ -21,7 +21,7 @@ const { buildStripData } = require("../../src/core/slotAdvisor");
 
 module.exports = async function stepsA(ctx) {
   const { app, nativeImage, screen, state, ICON_PATH, ICON_ICO_PATH, smokeTempDir, fixturePaths, results } = ctx;
-  const { flushTrackerPush, buildTrackerState, pushStateToRenderer } = ctx.helpers;
+  const { flushTrackerPush, buildTrackerState, pushPanelState } = ctx.helpers;
 
   // 0. D43 图标资产：PNG 与 ICO 都必须能被 nativeImage 真正解码（托盘空白回归）
   for (const iconPath of [ICON_PATH, ICON_ICO_PATH]) {
@@ -50,14 +50,19 @@ module.exports = async function stepsA(ctx) {
   }
   state.logConfigStatus = fixRes.status;
 
-  // 2. Seed data & wait for BrowserWindow load
+  // 2. Seed data & wait for tracker windows to load（D73：主悬浮窗已下线）
   ctx.seedSmokeFixtureData(ctx);
-  const win = state.windowManager.win;
-  if (win.webContents.isLoading()) {
-    await new Promise((resolve) => win.webContents.once("did-finish-load", resolve));
+  const pWin = state.windowManager.trackerWins.player;
+  const oWin = state.windowManager.trackerWins.opponent;
+  if (!pWin || !oWin) throw new Error("Side tracker windows were not created");
+  if (state.windowManager.win) throw new Error("主悬浮窗不该再被创建（D73 已下线）");
+  for (const tw of [pWin, oWin]) {
+    if (tw.webContents.isLoading()) {
+      await new Promise((resolve) => tw.webContents.once("did-finish-load", resolve));
+    }
   }
 
-  const hasBridge = await win.webContents.executeJavaScript("typeof window.hsOverlay === 'object'");
+  const hasBridge = await pWin.webContents.executeJavaScript("typeof window.hsOverlay === 'object'");
   if (!hasBridge) throw new Error("Preload bridge window.hsOverlay missing");
 
   // 3. Feed sample_coin_mulligan.log up to MULLIGAN：贴牌条顶上去了，主面板保持收起（D24）
@@ -71,12 +76,7 @@ module.exports = async function stepsA(ctx) {
   }
   state.parser.flush();
 
-  // 贴牌条能把结论贴到卡牌上方时，主面板不再自动展开（同一份数据不重复摆两遍）
-  if (state.windowManager.getMode() !== "mini") {
-    throw new Error(
-      `贴牌条可见时主面板不应自动展开，实际 '${state.windowManager.getMode()}'`
-    );
-  }
+  // D73：留牌建议只由贴牌条承载（主窗已下线，没有「自动展开」这回事了）
   const mulliganStripWin = state.windowManager.slotStripWin;
   if (!mulliganStripWin || !mulliganStripWin.isVisible()) {
     throw new Error("起手贴牌条未显示");
@@ -97,66 +97,16 @@ module.exports = async function stepsA(ctx) {
     throw new Error(`起手贴牌条 DOM mismatch: ${JSON.stringify(mulliganStripDom)}`);
   }
 
-  // 面板不再重复渲染同一批卡片：贴牌条在显示时只留一行提示 + 临时展开入口（D26）
-  state.windowManager.setMode("expanded", { inactive: true });
-
-  // Allow renderer microtask/DOM update
-  await new Promise((r) => setTimeout(r, 250));
-  const domCheck = await win.webContents.executeJavaScript(`(() => {
-    const cards = Array.from(document.querySelectorAll('.card-tile'));
-    return {
-      panelVisible: !document.getElementById('expandedPanel').hidden,
-      cardCount: cards.length,
-      gridHidden: document.getElementById('mulliganGrid').hidden,
-      hintVisible: !document.getElementById('stripHint').hidden,
-    };
-  })()`);
-
-  if (
-    !domCheck.panelVisible ||
-    domCheck.cardCount !== 0 ||
-    !domCheck.gridHidden ||
-    !domCheck.hintVisible
-  ) {
-    throw new Error(`贴牌条显示时面板应去重（隐藏卡片网格 + 显示提示）: ${JSON.stringify(domCheck)}`);
-  }
-
-  // 「显示卡片详情」是本局内的退路：条贴歪 / 换显示器时仍能看到完整卡片
-  await win.webContents.executeJavaScript(`document.getElementById('showGridBtn').click()`);
-  await new Promise((r) => setTimeout(r, 200));
-  const domAfterOverride = await win.webContents.executeJavaScript(`(() => {
-    const cards = Array.from(document.querySelectorAll('.card-tile'));
-    return {
-      cardCount: cards.length,
-      gridHidden: document.getElementById('mulliganGrid').hidden,
-      hintVisible: !document.getElementById('stripHint').hidden,
-    };
-  })()`);
-  if (
-    domAfterOverride.cardCount !== 4 ||
-    domAfterOverride.gridHidden ||
-    domAfterOverride.hintVisible
-  ) {
-    throw new Error(`显示卡片详情按钮未生效: ${JSON.stringify(domAfterOverride)}`);
-  }
-
-  // 4. Feed SendChoices line and verify immediate auto-collapse back to mini
+  // 4. Feed SendChoices line：留牌阶段收尾，贴牌条必须收起
   for (let i = sendIdx; i < lines.length; i++) {
     state.parser.feedLine(lines[i]);
   }
-  if (state.windowManager.getMode() !== "mini") {
-    throw new Error(`Expected auto-collapse to 'mini' on SendChoices, got '${state.windowManager.getMode()}'`);
+  await new Promise((r) => setTimeout(r, 150));
+  if (mulliganStripWin.isVisible()) {
+    throw new Error("留牌结束后贴牌条应收起");
   }
 
   // 5. Verify side tracker windows (player + opponent) with sample_tracker_game.log
-  const pWin = state.windowManager.trackerWins.player;
-  const oWin = state.windowManager.trackerWins.opponent;
-  if (!pWin || !oWin) throw new Error("Side tracker windows were not created");
-  for (const tw of [pWin, oWin]) {
-    if (tw.webContents.isLoading()) {
-      await new Promise((resolve) => tw.webContents.once("did-finish-load", resolve));
-    }
-  }
 
   const trackerFixturePath = fixturePaths.trackerGame;
   const trackerLines = fs.readFileSync(trackerFixturePath, "utf8").split(/\r?\n/);
@@ -301,7 +251,6 @@ module.exports = async function stepsA(ctx) {
   }
 
   results.mulliganStripCount = mulliganStripDom.count;
-  results.panelDeduped = { cards: domCheck.cardCount, hint: domCheck.hintVisible, override: domAfterOverride.cardCount };
   ctx.shared.trackerLines = trackerLines;
   ctx.shared.completeIdx = completeIdx;
   results.playerRows = playerDom.rows;

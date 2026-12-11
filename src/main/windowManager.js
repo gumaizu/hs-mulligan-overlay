@@ -3,17 +3,20 @@
 const path = require("path");
 const { BrowserWindow, screen } = require("electron");
 
-// D43：主窗 / 双记牌窗 / 贴牌条共用同一套图标，任务栏与 ALT+TAB 不再显示 Electron 默认图标。
+// D43：记牌窗 / 贴牌条共用同一套图标，任务栏与 ALT+TAB 不再显示 Electron 默认图标。
 const ICON_PATH = path.join(__dirname, "../../assets/icon.png");
-
-const MINI_SIZE = { width: 520, height: 40 };
-const EXPANDED_SIZE = { width: 640, height: 360 };
-const MIN_EXPANDED_HEIGHT = 250;
-const MAX_EXPANDED_HEIGHT = 580;
 
 const TRACKER_WIDTH = 256;
 const MIN_TRACKER_HEIGHT = 180;
 const DEFAULT_TRACKER_HEIGHT = 420;
+
+/**
+ * 窗口管理（D48 拆出，D73 瘦身）。
+ *
+ * D73 下线主悬浮窗后这里只剩三类窗口：双侧记牌窗 + 贴牌条。
+ * 我方记牌窗兼任控制面板（战绩 / 设置 / 卡组），所以多了一个 `openPlayerPanel()`：
+ * 托盘「打开设置」直接把它叫出来并切到指定视图。
+ */
 
 function findDisplayForPoint(x, y, width) {
   const displays = screen.getAllDisplays();
@@ -63,52 +66,11 @@ function clampTrackerBounds(side, x, y, width, height) {
   return { x: clampedX, y: clampedY, height: clampedH };
 }
 
-function clampBounds(x, y, width, height) {
-  const displays = screen.getAllDisplays();
-  const primary = screen.getPrimaryDisplay();
-
-  // If no saved position, place near top-center-right of primary workArea
-  if (!Number.isFinite(x) || !Number.isFinite(y)) {
-    const wa = primary.workArea;
-    return {
-      x: Math.round(wa.x + Math.max(24, (wa.width - width) / 2)),
-      y: Math.round(wa.y + 36),
-    };
-  }
-
-  // Find display containing or nearest to saved point
-  let targetDisplay = null;
-  for (const d of displays) {
-    const wa = d.workArea;
-    if (
-      x >= wa.x - width + 40 &&
-      x <= wa.x + wa.width - 40 &&
-      y >= wa.y - 20 &&
-      y <= wa.y + wa.height - 40
-    ) {
-      targetDisplay = d;
-      break;
-    }
-  }
-
-  const wa = (targetDisplay || primary).workArea;
-  const clampedX = Math.max(wa.x, Math.min(Math.round(x), wa.x + wa.width - width));
-  const clampedY = Math.max(wa.y, Math.min(Math.round(y), wa.y + wa.height - height));
-  return { x: clampedX, y: clampedY };
-}
-
 class WindowManager {
-  constructor({ configStore, preloadPath, htmlPath, smokeTest = false }) {
+  constructor({ configStore, preloadPath, smokeTest = false }) {
     this.configStore = configStore;
     this.preloadPath = preloadPath;
-    this.htmlPath = htmlPath;
     this.smokeTest = Boolean(smokeTest);
-
-    this.win = null;
-    this.mode = "mini"; // "mini" | "expanded"
-    this.expandedHeight = EXPANDED_SIZE.height;
-    this._moveSaveTimer = null;
-    this._onModeChange = null;
 
     this.trackerWins = { player: null, opponent: null };
     this.trackerHeights = {
@@ -117,157 +79,9 @@ class WindowManager {
     };
     this._trackerMoveTimers = { player: null, opponent: null };
 
-    // 贴牌条（D24 特批的第四个窗口）：只显示、不吃鼠标、不抢焦点。
+    // 贴牌条（D24 特批的第三个窗口）：只显示、不吃鼠标、不抢焦点。
     this.slotStripWin = null;
     this._slotStripPending = null;
-  }
-
-  setModeChangeListener(fn) {
-    this._onModeChange = fn;
-  }
-
-  create() {
-    const cfg = this.configStore.getAll();
-    const pos = clampBounds(cfg.x, cfg.y, MINI_SIZE.width, MINI_SIZE.height);
-
-    this.win = new BrowserWindow({
-      x: pos.x,
-      y: pos.y,
-      width: MINI_SIZE.width,
-      height: MINI_SIZE.height,
-      icon: ICON_PATH,
-      frame: false,
-      transparent: true,
-      hasShadow: false,
-      resizable: false,
-      maximizable: false,
-      minimizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      alwaysOnTop: true,
-      show: !this.smokeTest,
-      webPreferences: {
-        preload: this.preloadPath,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    });
-
-    this.win.setAlwaysOnTop(true, "screen-saver");
-    this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-
-    this.win.on("moved", () => {
-      if (!this.win || this.win.isDestroyed()) return;
-      if (this._moveSaveTimer) clearTimeout(this._moveSaveTimer);
-      this._moveSaveTimer = setTimeout(() => {
-        if (!this.win || this.win.isDestroyed()) return;
-        const b = this.win.getBounds();
-        this.configStore.set({ x: b.x, y: b.y });
-      }, 300);
-    });
-
-    this.win.on("closed", () => {
-      this.win = null;
-    });
-
-    this.win.loadFile(this.htmlPath);
-    if (!this.smokeTest) {
-      this.win.once("ready-to-show", () => this.ensureVisibleInactive());
-      this.win.webContents.once("did-finish-load", () => this.ensureVisibleInactive());
-    }
-
-    return this.win;
-  }
-
-  ensureVisibleInactive() {
-    if (!this.win || this.win.isDestroyed() || this.smokeTest) return;
-    this.win.showInactive();
-    this.win.setAlwaysOnTop(true, "screen-saver");
-    this.win.moveTop();
-  }
-
-  getMode() {
-    return this.mode;
-  }
-
-  setMode(mode, { inactive = true } = {}) {
-    if (!this.win || this.win.isDestroyed()) return;
-    const nextMode = mode === "expanded" ? "expanded" : "mini";
-    this.mode = nextMode;
-
-    const targetW = nextMode === "expanded" ? EXPANDED_SIZE.width : MINI_SIZE.width;
-    const targetH = nextMode === "expanded" ? this.expandedHeight : MINI_SIZE.height;
-    const curBounds = this.win.getBounds();
-    const clamped = clampBounds(curBounds.x, curBounds.y, targetW, targetH);
-
-    this.win.setBounds(
-      {
-        x: clamped.x,
-        y: clamped.y,
-        width: targetW,
-        height: targetH,
-      },
-      false
-    );
-
-    this.win.setAlwaysOnTop(true, "screen-saver");
-
-    if (!this.smokeTest) {
-      if (inactive) {
-        this.win.showInactive();
-      } else {
-        this.win.show();
-        this.win.focus();
-      }
-    }
-
-    if (typeof this._onModeChange === "function") {
-      this._onModeChange(nextMode);
-    }
-  }
-
-  setExpandedHeight(height) {
-    if (!this.win || this.win.isDestroyed()) return;
-    const clampedH = Math.max(
-      MIN_EXPANDED_HEIGHT,
-      Math.min(MAX_EXPANDED_HEIGHT, Math.round(Number(height) || EXPANDED_SIZE.height))
-    );
-    if (Math.abs(clampedH - this.expandedHeight) < 4) return;
-    this.expandedHeight = clampedH;
-    if (this.mode === "expanded") {
-      const b = this.win.getBounds();
-      const clamped = clampBounds(b.x, b.y, EXPANDED_SIZE.width, clampedH);
-      this.win.setBounds(
-        { x: clamped.x, y: clamped.y, width: EXPANDED_SIZE.width, height: clampedH },
-        false
-      );
-    }
-  }
-
-  hide() {
-    if (!this.win || this.win.isDestroyed()) return;
-    this.win.hide();
-  }
-
-  toggleVisibilityOrMode() {
-    if (!this.win || this.win.isDestroyed()) return;
-    if (!this.win.isVisible()) {
-      this.setMode("expanded", { inactive: false });
-      return;
-    }
-    if (this.mode === "expanded") {
-      this.setMode("mini", { inactive: true });
-    } else {
-      this.setMode("expanded", { inactive: false });
-    }
-  }
-
-  send(channel, payload) {
-    if (!this.win || this.win.isDestroyed()) return;
-    if (this.win.webContents && !this.win.webContents.isDestroyed()) {
-      this.win.webContents.send(channel, payload);
-    }
   }
 
   createTrackers(trackerHtmlPath) {
@@ -424,6 +238,28 @@ class WindowManager {
       { x: clamped.x, y: clamped.y, width: TRACKER_WIDTH, height: clamped.height },
       false
     );
+  }
+
+  /**
+   * D73：把我方记牌窗叫出来并切到指定视图（托盘「打开设置」用）。
+   *
+   * 顺手做两件必要的事：关掉「隐藏我方牌库」的开关，否则窗口 show 了也看不见；
+   * 解锁鼠标穿透，否则设置页点不动。两处都写进 config，托盘勾选态才不会脱节。
+   */
+  openPlayerPanel(view = "setup") {
+    const win = this.trackerWins.player;
+    if (!win || win.isDestroyed()) return false;
+    const cfg = this.configStore.getAll();
+    if (!cfg.showPlayerTracker) this.configStore.set({ showPlayerTracker: true });
+    if (cfg.trackerLocked) {
+      this.configStore.set({ trackerLocked: false });
+      this.setTrackerLocked(false);
+    }
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.show();
+    win.focus();
+    this.sendTrackerSide("player", "panel:view", { view });
+    return true;
   }
 
   sendTracker(channel, payload) {

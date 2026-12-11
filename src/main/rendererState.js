@@ -1,9 +1,9 @@
 "use strict";
 
 /**
- * 渲染态组装（D51）。
+ * 渲染态组装（D51，D73 收窄）。
  *
- * 把「主面板看到什么」压成一份纯投影：`buildRendererState()` 给主窗，
+ * 把「我方记牌窗的面板看到什么」压成一份纯投影：`buildPanelState()` 给战绩 / 设置 / 卡组，
  * `buildTacticalState()` 给战术引擎，`withPosture()` 把本地四态挂到 tactical 上。
  *
  * 三个函数都**只读快照、不写状态**（`withPosture` 只改传进来的 tactical 对象），
@@ -18,7 +18,6 @@ const { buildDeckCardStatsIndex } = require("../core/slotAdvisor");
  * @param {object} ctx
  * @param {object} ctx.state              主进程共享状态
  * @param {object} ctx.CLASS_COLORS       职业配色表（`core/constants`）
- * @param {string} ctx.SITE_ORIGIN        站点源（渲染层拼链接用）
  * @param {Function} ctx.evaluateBoard    战术引擎评估
  * @param {Function} ctx.derivePosture    D45 四态判定
  * @param {Function} ctx.buildKeyTurnWarning D45 防关键回合
@@ -28,7 +27,6 @@ function createRendererState(ctx) {
   const {
     state,
     CLASS_COLORS,
-    SITE_ORIGIN,
     evaluateBoard,
     derivePosture,
     buildKeyTurnWarning,
@@ -97,18 +95,19 @@ function createRendererState(ctx) {
     return tactical;
   }
 
-  function buildRendererState() {
+  /**
+   * D73：主悬浮窗下线后，这份投影只服务我方记牌窗的「战绩 / 设置 / 卡组」三块。
+   *
+   * 只留这三块真正读的字段：窗口模式、置顶、站点链接、起手建议、贴牌条状态全部删掉——
+   * 它们此前只喂主窗，留着就是没人消费的死负载（而且每帧都要算一次）。
+   */
+  function buildPanelState() {
     const cfg = state.configStore ? state.configStore.getAll() : {};
     const game = state.parser.getState();
     const deck = state.selectedDeckFull;
 
     return {
-      mode: state.windowManager ? state.windowManager.getMode() : "mini",
-      pinned: Boolean(cfg.pinned),
-      hotkey: cfg.hotkey || "Alt+M",
-      hotkeyRegistered: state.hotkeyRegistered,
       classColors: CLASS_COLORS,
-      siteOrigin: SITE_ORIGIN,
       selectedDeckCode: cfg.selectedDeckCode || (deck ? deck["卡组代码"] : ""),
       selectedDeckMeta: deck
         ? {
@@ -128,21 +127,14 @@ function createRendererState(ctx) {
       decksWatcherStatus: state.decksWatcherStatus,
       autoMatch: state.autoMatch,
       manualLocked: state.manualDeckOverrideInGame,
+      // 错配提示要判「对局我方职业 ≠ 已选卡组职业」，所以 game 必须留着。
       game,
-      mulliganAdvice: state.mulliganAdvice,
-      deckOverview: state.deckOverview,
       matchStats: state.matchHistory ? state.matchHistory.getStats() : null,
       aiCoach: state.coachController ? state.coachController.getState() : null,
-      // 贴牌条是否正在卡上显示：面板据此避免把同一批卡片再渲染一遍（只有 mulligan 有重复）。
-      slotStrip: {
-        enabled: Boolean(cfg.slotStripEnabled),
-        showing: state.slotStripKey !== null,
-        kind: state.slotStripKind || null,
-      },
     };
   }
 
-  return { summarizeDeckList, buildTacticalState, withPosture, buildRendererState };
+  return { summarizeDeckList, buildTacticalState, withPosture, buildPanelState };
 }
 
 module.exports = { createRendererState };

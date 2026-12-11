@@ -71,9 +71,8 @@ function mkEventCtx(state, spy, over = {}) {
     flushTrackerPush: spy.fn("flushTrackerPush"),
     scheduleTrackerPush: spy.fn("scheduleTrackerPush"),
     recomputeMulliganAdvice: spy.fn("recomputeMulliganAdvice"),
-    resolveSlotStripData: () => over.stripData || null,
     syncSlotStrip: spy.fn("syncSlotStrip"),
-    pushStateToRenderer: spy.fn("pushStateToRenderer"),
+    pushPanelState: spy.fn("pushPanelState"),
     maybeApplyPowerFallback: () => {
       spy.fn("maybeApplyPowerFallback")();
       return Promise.resolve();
@@ -124,43 +123,36 @@ module.exports = async function testMainEvents() {
     assert(state.manualDeckOverrideInGame === false, "应清掉手动覆盖标记");
   }
 
-  // 3) mulligan:start：贴牌条能贴时主面板不自动展开；贴不出来才展开
+  // 3) mulligan:start：只显示记牌器，不再有任何主窗尺寸动作（D73）
   {
     const a = mkEventState();
     setupParserEvents(mkEventCtx(a.state, a.spy, { stripData: { kind: "mulligan" } }));
     a.state.parser.emit("mulligan:start");
-    assert(a.spy.count("setMode") === 0, "能贴牌条时不应展开主面板");
+    assert(a.spy.count("setMode") === 0, "主窗已下线，不该再有 setMode");
     assert(a.spy.count("showTrackers") === 1, "记牌器仍要显示");
     assert(a.spy.count("recomputeMulliganAdvice") === 1, "应重算留牌建议");
     assert(a.spy.count("maybeApplyPowerFallback") === 1, "应尝试 Power.log 兜底");
-
-    const b = mkEventState();
-    setupParserEvents(mkEventCtx(b.state, b.spy, { stripData: null }));
-    b.state.parser.emit("mulligan:start");
-    assert(b.spy.count("setMode") === 1, "贴不出来时应展开主面板");
+    assert(a.spy.count("pushPanelState") === 1, "应推一帧面板态");
   }
 
-  // 6) mulligan:end：未置顶缩回迷你条，置顶保持
+  // 6) mulligan:end：不再缩回迷你条，只推面板态
   {
     const a = mkEventState();
     setupParserEvents(mkEventCtx(a.state, a.spy));
     a.state.parser.emit("mulligan:end");
-    assert(a.spy.count("setMode") === 1, "未置顶应缩回迷你条");
-
-    const b = mkEventState({ cfg: { pinned: true } });
-    setupParserEvents(mkEventCtx(b.state, b.spy));
-    b.state.parser.emit("mulligan:end");
-    assert(b.spy.count("setMode") === 0, "置顶时不该缩回");
+    assert(a.spy.count("setMode") === 0, "主窗已下线，mulligan:end 不该有 setMode");
+    assert(a.spy.count("pushPanelState") === 1, "应推一帧面板态");
+    assert(a.spy.count("flushTrackerPush") === 1, "应推一帧记牌器");
   }
 
-  // 7) 发现选牌只同步贴牌条，不动主面板
+  // 7) 发现选牌只同步贴牌条，不动记牌窗面板
   {
     const { state, spy } = mkEventState();
     setupParserEvents(mkEventCtx(state, spy));
     state.parser.emit("discover:start");
     state.parser.emit("discover:end");
     assert(spy.count("syncSlotStrip") === 2, "两次都应同步贴牌条");
-    assert(spy.count("pushStateToRenderer") === 0, "发现选牌不应推主面板");
+    assert(spy.count("pushPanelState") === 0, "发现选牌不应推记牌窗面板");
   }
 
   // 8) choice:start 要把盘面 / 战术态 / 词库都带进教练（缺一个三选一就退化成瞎猜）
@@ -194,7 +186,7 @@ module.exports = async function testMainEvents() {
     assert(noCoach.spy.count("onDiscoverEnd") === 0, "没有教练时不能抛");
   }
 
-  // 9) game:end：写历史 + 教练重置 + 缩回迷你条
+  // 9) game:end：写历史 + 教练重置 + 收起记牌器
   {
     const { state, spy } = mkEventState();
     setupParserEvents(mkEventCtx(state, spy));
@@ -207,7 +199,8 @@ module.exports = async function testMainEvents() {
     });
     assert(spy.count("recordMatch") === 1, "应写对局历史");
     assert(spy.count("coachReset") === 1, "教练要重置");
-    assert(spy.calls.setMode[0][0] === "mini", "局后不再展开，直接缩回迷你条");
+    assert(spy.count("setMode") === 0, "主窗已下线，局后不该再有 setMode");
+    assert(spy.count("hideTrackers") === 1, "局后应收起记牌器");
     assert(state.lastOppArchetype === null, "对手原型要清空");
   }
 

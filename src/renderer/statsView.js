@@ -30,15 +30,18 @@
       const byOpp = (stats && stats.byOpponentClass) || [];
       const recent = (stats && stats.recent) || [];
 
-      els.miniStatsBtn.classList.remove("good", "bad");
-      if (today.total === 0) {
-        els.miniStatsBtn.textContent = "今日 0场";
-      } else {
-        const tieStr = today.ties > 0 ? `${today.ties}平` : "";
-        const wrStr = today.winrate != null ? ` ${Math.round(today.winrate)}%` : "";
-        els.miniStatsBtn.textContent = `今日 ${today.wins}胜${today.losses}负${tieStr}${wrStr}`;
-        const tone = wrTone(today.winrate);
-        if (tone) els.miniStatsBtn.classList.add(tone);
+      // D73：主窗迷你条已下线，这个入口现在只有部分宿主提供（可缺省）。
+      if (els.miniStatsBtn) {
+        els.miniStatsBtn.classList.remove("good", "bad");
+        if (today.total === 0) {
+          els.miniStatsBtn.textContent = "今日 0场";
+        } else {
+          const tieStr = today.ties > 0 ? `${today.ties}平` : "";
+          const wrStr = today.winrate != null ? ` ${Math.round(today.winrate)}%` : "";
+          els.miniStatsBtn.textContent = `今日 ${today.wins}胜${today.losses}负${tieStr}${wrStr}`;
+          const tone = wrTone(today.winrate);
+          if (tone) els.miniStatsBtn.classList.add(tone);
+        }
       }
 
       els.statsTabRecent.textContent = `最近对局 (${recent.length})`;

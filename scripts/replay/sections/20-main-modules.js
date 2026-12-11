@@ -51,18 +51,14 @@ function mkShortcut({ fail = [] } = {}) {
 }
 
 function mkHotkeyState(cfgValues = {}) {
-  const calls = { toggleMain: 0, toggleTrackers: 0, flush: 0, manual: 0 };
+  const calls = { toggleTrackers: 0, flush: 0, manual: 0 };
   return {
     calls,
     state: {
-      hotkeyRegistered: false,
       trackerHotkeyRegistered: false,
       aiCoachHotkeyRegistered: false,
       configStore: { get: (k) => (k in cfgValues ? cfgValues[k] : null) },
       windowManager: {
-        toggleVisibilityOrMode: () => {
-          calls.toggleMain += 1;
-        },
         toggleTrackersVisible: () => {
           calls.toggleTrackers += 1;
         },
@@ -78,7 +74,7 @@ function mkHotkeyState(cfgValues = {}) {
 }
 
 function testHotkeys() {
-  // 1) 配置为空时用默认加速键，三只都注册成功
+  // 1) 配置为空时用默认加速键，两只都注册成功（D73：Alt+M 随主窗一起删）
   {
     const { state, calls } = mkHotkeyState();
     const shortcut = mkShortcut();
@@ -89,43 +85,40 @@ function testHotkeys() {
         calls.flush += 1;
       },
     });
-    assert(shortcut.regs.length === 3, "三只热键都应注册");
-    assert(shortcut.regs[0].acc === DEFAULT_HOTKEYS.hotkey, "主窗默认 Alt+M");
-    assert(shortcut.regs[1].acc === DEFAULT_HOTKEYS.trackerHotkey, "记牌器默认 Alt+D");
-    assert(shortcut.regs[2].acc === DEFAULT_HOTKEYS.aiCoachHotkey, "教练默认 Alt+A");
-    assert(res.hotkey && res.trackerHotkey && res.aiCoachHotkey, "三个状态位都应为 true");
+    assert(shortcut.regs.length === 2, "两只热键都应注册");
+    assert(shortcut.regs[0].acc === DEFAULT_HOTKEYS.trackerHotkey, "记牌器默认 Alt+D");
+    assert(shortcut.regs[1].acc === DEFAULT_HOTKEYS.aiCoachHotkey, "教练默认 Alt+A");
+    assert(!("hotkey" in DEFAULT_HOTKEYS), "主窗 Alt+M 不该还在默认表里");
+    assert(res.trackerHotkey && res.aiCoachHotkey, "两个状态位都应为 true");
+    assert(res.hotkey === undefined, "返回值不再带主窗热键位");
 
     // 2) 触发分发：各自只做自己的事
     shortcut.regs[0].fn();
-    assert(calls.toggleMain === 1 && calls.toggleTrackers === 0, "主窗热键只切主窗");
-    shortcut.regs[1].fn();
     assert(calls.toggleTrackers === 1 && calls.flush === 1, "记牌器热键切换后立刻补一帧");
-    shortcut.regs[2].fn();
+    shortcut.regs[1].fn();
     assert(calls.manual === 1, "教练热键走 requestManual");
   }
 
   // 3) 配置覆盖默认值
   {
     const { state } = mkHotkeyState({
-      hotkey: "Ctrl+1",
       trackerHotkey: "Ctrl+2",
       aiCoachHotkey: "Ctrl+3",
     });
     const shortcut = mkShortcut();
     registerHotkeys({ state, globalShortcut: shortcut, flushTrackerPush: () => {} });
-    assert(shortcut.regs[0].acc === "Ctrl+1", "配置应覆盖默认主窗热键");
-    assert(shortcut.regs[2].acc === "Ctrl+3", "配置应覆盖默认教练热键");
+    assert(shortcut.regs[0].acc === "Ctrl+2", "配置应覆盖默认记牌器热键");
+    assert(shortcut.regs[1].acc === "Ctrl+3", "配置应覆盖默认教练热键");
   }
 
-  // 4) 单只被占用不影响其余两只（逐个 try/catch 的全部意义）
+  // 4) 单只被占用不影响另一只（逐个 try/catch 的全部意义）
   {
     const { state } = mkHotkeyState();
     const shortcut = mkShortcut({ fail: [DEFAULT_HOTKEYS.trackerHotkey] });
     const res = registerHotkeys({ state, globalShortcut: shortcut, flushTrackerPush: () => {} });
-    assert(res.hotkey === true, "主窗热键不受影响");
     assert(res.trackerHotkey === false, "被占用的记牌器热键应为 false");
     assert(res.aiCoachHotkey === true, "教练热键不受影响");
-    assert(shortcut.regs.length === 2, "失败的那只不应进注册表");
+    assert(shortcut.regs.length === 1, "失败的那只不应进注册表");
   }
 
   // 5) 注销：传 null 不抛，正常时调 unregisterAll
@@ -425,6 +418,6 @@ module.exports = async function testMainModules() {
   testLogWatchers();
   testWindowRestore();
   console.log(
-    "  [PASS] 三模块零 Electron 依赖 + 热键逐个隔离与默认键 + 日志轮转重置与双 watcher + 贴牌条落位幂等与收起"
+    "  [PASS] 三模块零 Electron 依赖 + 双热键隔离与默认键（Alt+M 已删） + 日志轮转重置与双 watcher + 贴牌条落位幂等与收起"
   );
 };

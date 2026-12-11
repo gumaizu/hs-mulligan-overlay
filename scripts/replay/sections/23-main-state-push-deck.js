@@ -69,7 +69,6 @@ function mkRendererCtx(over = {}) {
   const ctx = {
     state,
     CLASS_COLORS: { 恶魔猎手: "#a330c9" },
-    SITE_ORIGIN: "https://hs-mulligan.pages.dev",
     evaluateBoard: over.evaluateBoard || (() => ({ active: true, isMyTurn: true })),
     derivePosture: over.derivePosture || (() => ({ code: "RACE", label: "抢血", reason: "r" })),
     buildKeyTurnWarning: over.buildKeyTurnWarning || (() => "法师 6 费防烈焰风暴"),
@@ -79,25 +78,27 @@ function mkRendererCtx(over = {}) {
 }
 
 function testRendererState() {
-  // 1) buildRendererState：字段齐、卡组元信息按中文键映射、贴牌条状态透出
+  // 1) buildPanelState：字段齐、卡组元信息按中文键映射、错配判定要 game
   {
     const { ctx, state } = mkRendererCtx();
     const r = createRendererState(ctx);
-    const out = r.buildRendererState();
-    assert(out.mode === "expanded" && out.pinned === true, "窗口模式与置顶要透出");
-    assert(out.hotkey === "Ctrl+M" && out.hotkeyRegistered === true, "热键与注册状态要透出");
+    const out = r.buildPanelState();
+    assert(out.selectedDeckCode === "AAE", "已选卡组代码要透出");
     assert(out.selectedDeckMeta.archetype === "快攻瞎", "卡组原型要映射");
     assert(out.selectedDeckMeta.games === 120 && out.selectedDeckMeta.winrate === 55.5, "场次与胜率要转数字");
     assert(out.decks.length === 0, "空卡组列表应返回空数组");
-    assert(out.slotStrip.showing === true && out.slotStrip.kind === "mulligan", "贴牌条状态要透出");
     assert(out.matchStats.games === 3, "统计要透出");
-    // D71：主窗战术横幅已移除，主窗投影不再携带 tactical（它只走记牌窗通道）
-    assert(out.tactical === undefined, "主窗投影不再带战术态");
+    assert(out.game && out.game.phase === "IN_GAME", "错配提示要判职业，game 必须留着");
+    // D73：只喂主窗的字段全部删除
+    for (const gone of ["mode", "pinned", "hotkey", "hotkeyRegistered", "siteOrigin", "mulliganAdvice", "deckOverview", "slotStrip"]) {
+      assert(!(gone in out), `面板投影不该再有 ${gone}`);
+    }
+    assert(out.tactical === undefined, "面板投影不携带战术态（只走记牌窗通道）");
 
     // 没有 dataClient / 没有选卡组时不能炸
     state.dataClient = null;
     state.selectedDeckFull = null;
-    const out2 = r.buildRendererState();
+    const out2 = r.buildPanelState();
     assert(out2.decks.length === 0 && out2.selectedDeckMeta === null, "空数据要降级不抛");
   }
 
@@ -189,7 +190,6 @@ function mkPushCtx() {
     windowManager: {
       sendTracker: spy.fn("sendTracker"),
       sendTrackerSide: spy.fn("sendTrackerSide"),
-      send: spy.fn("send"),
     },
   };
   const ctx = {
@@ -213,14 +213,14 @@ function testTrackerPush() {
     assert(state.lastOppArchetype === "快攻萨", "匹配到原型要记在 state 上");
   }
 
-  // 2) flushTrackerPush：教练 + 记牌窗通道要收到，主窗不再收战术态（D71）
+  // 2) flushTrackerPush：教练 + 记牌窗通道要收到，主窗已不存在（D73）
   {
     const { ctx, spy } = mkPushCtx();
     createTrackerPush(ctx).flushTrackerPush();
     assert(spy.count("coachOnBoard") === 1, "教练要收到");
     assert(spy.count("sendTracker") === 1, "记牌窗要收到");
     assert(spy.count("sendTrackerSide") === 1, "玩家侧要收到战术态");
-    assert(spy.count("send") === 0, "主窗横幅已移除，不该再往主窗发");
+    assert(spy.calls.sendTrackerSide[0][1] === "tactical:state", "战术态通道应为 tactical:state");
 
     const coachTactical = spy.calls.coachOnBoard[0][0].tactical;
     assert(coachTactical.posture.code === "RACE", "姿态只算一次就够");
@@ -303,7 +303,7 @@ function mkDeckCtx(over = {}) {
     matchDeckByCode: over.matchDeckByCode || (() => ({ deck: state.dataClient.decks[0], overlap: 30, total: 30 })),
     matchDeckByClassAndHand: over.matchDeckByClassAndHand || (() => ({ deck: state.dataClient.decks[0], handHits: 3, handTotal: 3 })),
     recomputeMulliganAdvice: spy.fn("recomputeMulliganAdvice"),
-    pushStateToRenderer: spy.fn("pushStateToRenderer"),
+    pushPanelState: spy.fn("pushPanelState"),
   };
   return { ctx, state, spy };
 }
@@ -318,7 +318,7 @@ async function testDeckSelection() {
     assert(inGame.state.manualDeckOverrideInGame === true, "局内手动切要锁自动匹配");
     assert(inGame.spy.count("configSet") === 1, "选中卡组要落配置");
     assert(inGame.spy.count("recomputeMulliganAdvice") === 1, "要重算留牌建议");
-    assert(inGame.spy.count("pushStateToRenderer") === 1, "要刷主面板");
+    assert(inGame.spy.count("pushPanelState") === 1, "要刷记牌窗面板");
 
     const beforeMulligan = mkDeckCtx({ game: { phase: "MULLIGAN" } });
     // MULLIGAN 阶段也算「已开局」，要锁
@@ -413,5 +413,5 @@ module.exports = async function testMainStatePushDeck() {
   testRendererState();
   testTrackerPush();
   await testDeckSelection();
-  console.log("  [PASS] 三模块零 Electron 依赖 + 渲染态组装与必斩让位 + 节流合并与教练/记牌窗同源 + 三级优先级");
+  console.log("  [PASS] 三模块零 Electron 依赖 + 面板投影与必斩让位 + 节流合并与教练/记牌窗同源 + 三级优先级");
 };

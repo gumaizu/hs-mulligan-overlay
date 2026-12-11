@@ -20,9 +20,8 @@
  * @param {Function} ctx.flushTrackerPush      立刻推一帧记牌器
  * @param {Function} ctx.scheduleTrackerPush   100ms 节流推送
  * @param {Function} ctx.recomputeMulliganAdvice 重算留牌建议
- * @param {Function} ctx.resolveSlotStripData  当前该不该贴牌条（用于决定主面板是否自动展开）
  * @param {Function} ctx.syncSlotStrip         贴牌条同步
- * @param {Function} ctx.pushStateToRenderer   主面板状态推送
+ * @param {Function} ctx.pushPanelState        我方记牌窗面板状态推送
  * @param {Function} ctx.maybeApplyPowerFallback Power.log 兜底认卡组
  * @param {Function} ctx.buildTrackerState     记牌器快照（发现侧要拿盘面与对手原型）
  * @param {Function} ctx.buildTacticalState    战术态（发现侧斩杀找牌要用）
@@ -34,9 +33,8 @@ function setupParserEvents(ctx) {
     flushTrackerPush,
     scheduleTrackerPush,
     recomputeMulliganAdvice,
-    resolveSlotStripData,
     syncSlotStrip,
-    pushStateToRenderer,
+    pushPanelState,
     maybeApplyPowerFallback,
     buildTrackerState,
     buildTacticalState,
@@ -61,18 +59,11 @@ function setupParserEvents(ctx) {
 
   state.parser.on("mulligan:start", () => {
     recomputeMulliganAdvice();
-    // 贴牌条已经把「留/换 + 增益」摆到每张牌正上方了，主面板就别再自动展开——
-    // 同一份数据在顶部和卡牌上方各说一遍，还会挡住选牌区（D24）。
-    // 贴不出来的情况（没选卡组 / 功能关掉）仍然展开，否则玩家什么都看不到。
-    const stripWillShow =
-      state.configStore.get("slotStripEnabled") && Boolean(resolveSlotStripData());
-    if (state.configStore.get("autoExpand") && !stripWillShow && state.windowManager) {
-      state.windowManager.setMode("expanded", { inactive: true });
-    }
+    // D73：主悬浮窗已下线，留牌建议只由贴牌条 + 我方记牌窗承载，不再有「自动展开」动作。
     if (state.configStore.get("trackerEnabled") && state.windowManager) {
       state.windowManager.showTrackers({ inactive: true });
     }
-    pushStateToRenderer();
+    pushPanelState();
     flushTrackerPush();
     maybeApplyPowerFallback(state.gameSeq).catch(() => {});
 
@@ -96,7 +87,7 @@ function setupParserEvents(ctx) {
             state.selectedDeckFull["卡组代码"] === expectedCode
           ) {
             recomputeMulliganAdvice();
-            pushStateToRenderer();
+            pushPanelState();
           }
         })
         .catch(() => {});
@@ -105,14 +96,11 @@ function setupParserEvents(ctx) {
 
   state.parser.on("mulligan:end", () => {
     recomputeMulliganAdvice();
-    if (!state.configStore.get("pinned") && state.windowManager) {
-      state.windowManager.setMode("mini", { inactive: true });
-    }
-    pushStateToRenderer();
+    pushPanelState();
     flushTrackerPush();
   });
 
-  // 发现选牌只影响贴牌条，不动主面板，所以不走 pushStateToRenderer。
+  // 发现选牌只影响贴牌条，不动记牌窗面板，所以不走 pushPanelState。
   state.parser.on("discover:start", () => {
     syncSlotStrip();
   });
@@ -222,16 +210,13 @@ function setupParserEvents(ctx) {
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
     recomputeMulliganAdvice();
-    if (!state.configStore.get("pinned") && state.windowManager) {
-      state.windowManager.setMode("mini", { inactive: true });
-    }
     if (state.windowManager) {
       state.windowManager.hideTrackers();
     }
     if (state.coachController) {
       state.coachController.reset();
     }
-    pushStateToRenderer();
+    pushPanelState();
     flushTrackerPush();
   });
 
@@ -260,7 +245,7 @@ function setupParserEvents(ctx) {
       state.windowManager.showTrackers({ inactive: true });
     }
     recomputeMulliganAdvice();
-    pushStateToRenderer();
+    pushPanelState();
     flushTrackerPush();
   });
 }

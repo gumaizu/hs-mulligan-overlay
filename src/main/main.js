@@ -11,7 +11,6 @@ const {
   Menu,
   nativeImage,
   screen,
-  shell,
   Tray,
 } = require("electron");
 
@@ -105,7 +104,6 @@ const state = {
   watcher: null,
   decksWatcher: null,
   tray: null,
-  hotkeyRegistered: false,
   trackerHotkeyRegistered: false,
   logConfigPath: undefined, // default real path unless overridden in smoke test
   logConfigStatus: null,
@@ -147,16 +145,16 @@ const windowRestore = createWindowRestore({
 });
 
 // D51：渲染态 / 记牌推送 / 卡组选择三块（同样零 electron 直接引用，依赖全注入）。
+// D73：主悬浮窗下线后只剩「我方记牌窗面板」一份投影，buildRendererState 改名 buildPanelState。
 const rendererState = createRendererState({
   state,
   CLASS_COLORS,
-  SITE_ORIGIN,
   evaluateBoard,
   derivePosture,
   buildKeyTurnWarning,
   attachPosture,
 });
-const { buildRendererState, buildTacticalState, withPosture } = rendererState;
+const { buildPanelState, buildTacticalState, withPosture } = rendererState;
 
 // D59 卡组攻略：出牌与发现共用同一个 resolver（装配在 playbookHint.js），匹配口径只有一处。
 state.resolvePlaybookHint = createPlaybookHint({ state, resolvePlaybookHints }).resolvePlaybookHint;
@@ -174,24 +172,21 @@ const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = create
   matchDeckByCode,
   matchDeckByClassAndHand,
   recomputeMulliganAdvice,
-  pushStateToRenderer,
+  pushPanelState,
 });
 
-function pushStateToRenderer() {
+// D73：面板态只发我方记牌窗（主窗已下线，没有第二个消费者了）。
+function pushPanelState() {
   if (state.windowManager) {
-    state.windowManager.send("overlay:state", buildRendererState());
+    state.windowManager.sendTrackerSide("player", "panel:state", buildPanelState());
   }
   syncSlotStrip();
 }
 
 /**
- * 当前该贴什么 / 贴牌条落位：实现在 `./windowRestore`（D49）。
- * 这两个包装只为保持 `main.js` 内部调用点不变，不承载任何业务判断。
+ * 贴牌条落位：实现在 `./windowRestore`（D49）。
+ * 这个包装只为保持 `main.js` 内部调用点不变，不承载任何业务判断。
  */
-function resolveSlotStripData() {
-  return windowRestore.resolveSlotStripData();
-}
-
 function syncSlotStrip() {
   windowRestore.syncSlotStrip();
 }
@@ -275,7 +270,7 @@ async function loadOnlineData({ force = false } = {}) {
     loading: true,
     error: null,
   };
-  pushStateToRenderer();
+  pushPanelState();
 
   try {
     const [idxRes, dbfRes] = await Promise.all([
@@ -321,7 +316,7 @@ async function loadOnlineData({ force = false } = {}) {
       await applyDecksLogMatch(state.pendingDecksLogPayload);
     } else {
       recomputeMulliganAdvice();
-      pushStateToRenderer();
+      pushPanelState();
     }
     flushTrackerPush();
   } catch (err) {
@@ -330,7 +325,7 @@ async function loadOnlineData({ force = false } = {}) {
       loading: false,
       error: err ? err.message : String(err),
     };
-    pushStateToRenderer();
+    pushPanelState();
   }
 }
 
@@ -344,9 +339,8 @@ function setupParserEvents() {
     flushTrackerPush,
     scheduleTrackerPush,
     recomputeMulliganAdvice,
-    resolveSlotStripData,
     syncSlotStrip,
-    pushStateToRenderer,
+    pushPanelState,
     maybeApplyPowerFallback,
     buildTrackerState,
     buildTacticalState,
@@ -365,7 +359,7 @@ function setupLogWatcher() {
     PowerLogWatcher,
     watchFile: CLI.watchFile,
     customLogsDir: state.configStore.get("customLogsDir"),
-    onStateChange: () => pushStateToRenderer(),
+    onStateChange: () => pushPanelState(),
     onRotate: () => recomputeMulliganAdvice(),
   });
 }
@@ -384,16 +378,15 @@ function registerIpcHandlers() {
   registerIpcHandlersModule({
     ipcMain,
     dialog,
-    shell,
     state,
-    buildRendererState,
+    buildPanelState,
     buildTrackerState,
     selectDeckByCode,
     loadOnlineData,
     inspectLogConfig,
     ensurePowerLogConfig,
     locateLogsDir,
-    pushStateToRenderer,
+    pushPanelState,
     flushTrackerPush,
   });
 }
@@ -424,8 +417,7 @@ app.whenReady().then(async () => {
     discoverDelayMs: CLI.smokeTest ? 600000 : 120,
     onStateChange: (coachState) => {
       if (state.windowManager) {
-        state.windowManager.send("overlay:ai-coach", coachState);
-        state.windowManager.sendTrackerSide("player", "overlay:ai-coach", coachState);
+        state.windowManager.sendTrackerSide("player", "coach:state", coachState);
       }
     },
   });
@@ -455,16 +447,11 @@ app.whenReady().then(async () => {
   state.windowManager = new WindowManager({
     configStore: state.configStore,
     preloadPath: path.join(__dirname, "preload.js"),
-    htmlPath: path.join(__dirname, "../renderer/index.html"),
     smokeTest: CLI.smokeTest,
-  });
-  state.windowManager.setModeChangeListener(() => {
-    pushStateToRenderer();
   });
 
   registerIpcHandlers();
   setupParserEvents();
-  state.windowManager.create();
   state.windowManager.createTrackers(path.join(__dirname, "../renderer/tracker.html"));
   state.windowManager.createSlotStrip(path.join(__dirname, "../renderer/slotStrip.html"));
   registerHotkey();
@@ -480,7 +467,7 @@ app.whenReady().then(async () => {
       smokeTempDir,
       seedSmokeFixtureData,
       // 这三只是 main 自己的内部函数，无法被 scripts/smoke 直接 require，只能显式传入
-      helpers: { flushTrackerPush, buildTrackerState, pushStateToRenderer },
+      helpers: { flushTrackerPush, buildTrackerState, pushPanelState },
       fixturePaths: {
         coinMulligan: path.join(__dirname, "../../scripts/fixtures/sample_coin_mulligan.log"),
         trackerGame: path.join(__dirname, "../../scripts/fixtures/sample_tracker_game.log"),

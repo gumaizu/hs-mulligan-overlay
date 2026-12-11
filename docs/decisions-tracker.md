@@ -67,3 +67,29 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
   - 把 `deviationReport` 做成 `DeviationTracker` 的方法集合（`this.buildReport()`）——那样仍然要 new 一个 tracker 才能测报表，边界问题原样保留。
   - 让 `planInputs` 顺手把「搜索后的选优」也包进去——那就成了换个名字的 `playAdvisor`，且会把变更频率高的部分和低的部分重新缝在一起。
   - 给 `recent` 的排序加 `(a && a.timestamp)` 兜底——治标：下一次有人写第二个 `[...list]` 又会踩同一个坑。
+
+### D53 渲染层大债清零：`app.js` 按视图拆六块并移出豁免（2026-12-11）
+
+- **问题**：`src/renderer/app.js` 46,707B，是最后一个代码体积豁免。它把五件事揉在一个 IIFE 里：DOM 节点表、格式化工具、六个面板的 HTML 拼装、窗口高度同步、还有 60 多条事件绑定。改任何一处视觉细节都要在 1,133 行里翻，且 `esc` / 胜率格式这类规则被复写三遍。
+- **方案**：按「一块 DOM 一个文件」拆六块，`app.js` 只留装配与事件。
+  - `format.js`（2.4KB）：纯函数格式化（`esc` / `pad2` / `formatBeijing` / `fmtImpact` / `fmtWr` / `wrTone` / `fmtLocalHHMM` / `getStatusDotClass`），**零 DOM**。
+  - `domRefs.js`（2.6KB）：`collectEls(doc)` 把 70 个 id 收成一张表。
+  - `mulliganView.js`（5.2KB）：起手卡片 / 空闲总览。
+  - `tacticalView.js`（7.4KB）：战术横幅 / 姿态 / 斩杀摘要 / 步骤抽屉。
+  - `statsView.js`（13.7KB）：战绩 / 偏差复盘。
+  - `panelViews.js`（6.7KB）：卡组抽屉 / 设置抽屉 / 局后复盘卡。
+- **为什么按 DOM 边界切，而不是按「工具 / 状态 / 渲染」切**：视觉改动几乎总是「只动一块面板」，按 DOM 切能把改动面关在一个文件里；按技术分层切，改一个面板要同时碰三个文件，反而更贵。
+- **状态放哪**：只在某个面板内有意义的状态跟着面板走——`tacticalView` 拿 `latestTactical` 与 `tacticalStepsOpen`，`statsView` 拿 `latestDeviation` / `deviationDirty` / `activeTab`。跨面板的（`latestState`、三个抽屉开关、`gridOverride`）留在入口。这样「必斩时姿态让位」「留手样本不足不给数字」都只有一处实现。
+- **注入方式**：一律走工厂入参。`createStatsView({ els, format, api, syncHeight, isDrawerOpen })`——`isDrawerOpen` 用函数而不是布尔，是因为抽屉开关属于入口状态，传值会在每次开合后失效。
+- **兼容红线**：`index.html` 只在 `app.js` 前插六条 `<script>`（顺序固定「工具 → 节点表 → 视图 → 入口」），DOM 选择器、`coach-theme.css` 类名与冒烟断言文本**一字未动**；`window.hsOverlay` 的调用面也没变。
+- **验收**：`app.js` **46,707 → 15,901B**，从 `LEGACY_OVERSIZE` 摘除；豁免名单 2 → 1（只剩 `styles.css`）。`replay` 1~26 全过，`smoke` 的 `PASS` 行逐字一致，`check:size` 142 文件 PASS。
+- **测试**：新增第 `25` 节（11.9KB，格式化 / 节点表 / 起手 / 战术）+ 第 `26` 节（10.8KB，战绩 / 偏差 / 卡组 / 设置 / 复盘）。假元素桩（`mkEl` / `mkEls`）提到 `helpers.js`，避免两节各写一份。
+- **踩到的坑**：
+  - `pad2(null)` 的既有行为是补成 `"00"` 而不是空串（`String("").padStart(2,"0")`）。拆分时「看着不优雅」想改，差点顺手改了口径——**搬家的批次不许顺手改行为**，测试里现在明确钉着 `"00"`。
+  - 步骤抽屉的展开态在 `tacticalView` 内部，测试里连点两次才回到收起；写断言时忘了这层状态会串组。
+  - `statsView.setTab()` 依赖「上一份 stats」缓存重渲染，第一次没调 `renderMatchStats` 就切页签会什么都不画。
+- **被否**：
+  - 让子模块自己 `window.hsOverlay`（省掉 `api` 注入）——那样每个模块都能偷偷发 IPC，入口就再也说不清「谁会改主进程状态」。
+  - `domRefs` 直接用全局 `document`——测试就得把整个 jsdom 拖进来，而这一节只需要一张 70 键的表。
+  - 把 `render()` 里的编排也拆进一个 `layout.js`——它读 20 个字段再分发给五个视图，拆出去只是把「谁负责什么」藏得更深。
+  - 一次性把 `styles.css` 也拆了——纯 CSS 拆完要逐个面板真机目视，和这一批的验证手段（冒烟文本一致）不匹配，另案。

@@ -1,6 +1,6 @@
-# HANDOFF 归档 3：D50–D51 明细（2026-12-11）
+# HANDOFF 归档 3：D50–D52 明细（2026-12-11）
 
-> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51 收尾时 `HANDOFF.md` 顶到 15KB 强制线，D51 明细顺延进本卷。
+> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51 与 D52 收尾时 `HANDOFF.md` 顶到 15KB 强制线，明细顺延进本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 **main.js 减负第三刀：解析事件与 IPC 路由各成一块（2026-12-11，D50）**
@@ -27,3 +27,15 @@
 - **`src/main/deckSelection.js`（6.0KB）**：手动 > Decks.log 精确匹配 > Power.log 职业+起手牌兜底，`DECKS_MATCH_TTL_MS=90000`。三条入口共用一个不变量：**手动覆盖之后自动匹配一律让路**；`maybeApplyPowerFallback` 另有四道让路（手动覆盖 / 90 秒内已有匹配 / 已选且职业一致 / 异步回来 `gameSeq` 已变）。
 - **测试第 `23` 节（19.4KB）**：三模块零 Electron + 渲染态组装与必斩让位 + 节流合并与三端同源 + 三级优先级。踩到的坑：`buildTrackerState()` **不带**姿态（它是纯投影），姿态只在 `flushTrackerPush` 里挂——按「快照带姿态」写断言会直接失败。
 - **被否**：把 `pushStateToRenderer` 搬进 `rendererState`（它要调 `syncSlotStrip`，会和 `windowRestore` 互相引用）；把 `recomputeMulliganAdvice` 搬进 `deckSelection`（`parserEvents` 与 `game:end` 也要调，依赖方向会倒过来）；节流改 `setInterval` 常驻（空转也跑，且丢掉「有变化才推」）；三模块合并成 `mainCore.js`（无共享状态，只是新杂物间且立刻超 15KB）。
+
+---
+
+**core 层清债：偏差报表聚合 / 出牌候选池（2026-12-11，D52）**
+
+- `src/core/deviationTracker.js` **22,092 → 17,375B**、`src/core/playAdvisor.js` **19,409 → 14,470B**，两者移出 `LEGACY_OVERSIZE`。
+- **`src/core/deviationReport.js`（5.8KB）**：`buildDeviationReport(records)` 纯函数吃 records 吐报表，`deviationTracker.getReport()` 缩成一句调用。**报表口径一字未改**：`deviationRate` 只算客观错（空过 / 白打币 / 该换没换 / 漏斩），「留法力」只走 winrate 分组。
+- **`src/core/planInputs.js`（7.0KB）**：`buildPlanInputs(boardState, opts)` 把 `planTurnPlay` 前 125 行「准备输入」（手牌分类 / 币与激活当费用来源 / 技能候选 / 空位 / 存活敌人 / 地标与换怪步骤）整块搬走，搜索与选优留在原处。
+- **为什么按这条线切**：候选池「加一张牌就要改」，搜索选优「改口径才动」——两者变更频率差一个量级，混在一起每次加牌都得在 325 行里翻。
+- **测试第 `24` 节（13.6KB）**：报表 9 组 + 候选池 9 组，其中第 9 组钉死「`DeviationTracker.getReport()` 必须与 `buildDeviationReport(records)` 逐字节一致」。
+- **踩到的坑**：① `buildDeviationReport` 主循环跳过 falsy 记录，但 `recent` 用 `[...list].sort()` 排**原始数组**，null 照样进比较器 → `Cannot read properties of null (reading 'timestamp')`。修法是入口统一 `.filter(Boolean)`，而不是给比较器加兜底——**同一个函数里「跳过脏数据」的逻辑只许有一处**。② 三处断言本身写错了（期望 `games===2` 实为 1、期望 `deviationRate===0` 与「无评估回合必须 null」自相矛盾、地标夹具缺 `durability` 被 `calcDurability<=0` 全过滤）。**断言错时先怀疑断言**——这三处代码一直是对的。
+- **被否**：把 `deviationReport` 做成 tracker 的方法集合（仍要 new 一个 tracker 才能测报表）；让 `planInputs` 顺手把搜索后的选优也包进去（那就是换个名字的 `playAdvisor`）；给 `recent` 排序加 `(a && a.timestamp)` 兜底（治标，下一个 `[...list]` 又会踩）。

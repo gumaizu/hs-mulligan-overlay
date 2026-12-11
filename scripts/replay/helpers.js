@@ -270,10 +270,68 @@ function mkSpy() {
   };
 }
 
+/**
+ * 假元素（D53）：渲染层视图的桩。
+ *
+ * 只实现视图真正会碰的几个面：classList / dataset / innerHTML / textContent /
+ * hidden / querySelectorAll。够用来断言「给了什么状态吐了什么片段」，
+ * 又不至于把 jsdom 这类重依赖拖进纯 Node 回放。
+ */
+function mkEl(id) {
+  const set = new Set();
+  const el = {
+    id,
+    hidden: false,
+    textContent: "",
+    innerHTML: "",
+    title: "",
+    className: "",
+    value: "",
+    checked: false,
+    disabled: false,
+    style: {},
+    dataset: {},
+    scrollHeight: 240,
+    listeners: {},
+    classList: {
+      add: (...cs) => cs.forEach((c) => set.add(c)),
+      remove: (...cs) => cs.forEach((c) => set.delete(c)),
+      contains: (c) => set.has(c),
+      toggle: (c, on) => {
+        const want = on === undefined ? !set.has(c) : Boolean(on);
+        if (want) set.add(c);
+        else set.delete(c);
+        return want;
+      },
+    },
+    addEventListener(type, fn) {
+      (this.listeners[type] = this.listeners[type] || []).push(fn);
+    },
+    removeAttribute(name) {
+      if (name === "title") this.title = "";
+      delete this.dataset[name];
+    },
+    focus() {},
+    querySelectorAll() {
+      return [];
+    },
+  };
+  return el;
+}
+
+/** 一次造出渲染入口要的全部节点（键名与 domRefs.IDS 一致）。 */
+function mkEls(ids) {
+  const els = {};
+  for (const id of ids) els[id] = mkEl(id);
+  return els;
+}
+
 module.exports = {
   assert,
   mkEmitter,
   mkSpy,
+  mkEl,
+  mkEls,
   fs,
   os,
   path,

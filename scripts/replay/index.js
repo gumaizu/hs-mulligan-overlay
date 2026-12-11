@@ -47,6 +47,7 @@ const testStyleSplit = require("./sections/27-style-split");
 const testHabitMemory = require("./sections/28-habit-memory");
 const testCoachTimeout = require("./sections/29-coach-timeout");
 const testCoachPromptQuality = require("./sections/30-coach-prompt-quality");
+const testCardTextSource = require("./sections/31-card-text-source");
 
 async function runTests() {
   const ctx = {};
@@ -105,6 +106,8 @@ async function runTests() {
   await testCoachTimeout();
   // 30: D57 Prompt 质量（效果喂料 / 未知标注 / 预警去重 / 预算）
   await testCoachPromptQuality();
+  // 31: D58 卡牌文本源与清洗（全量衍生牌 / preview 优先 / & 与 ~GAMEPLAY）
+  await testCardTextSource();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

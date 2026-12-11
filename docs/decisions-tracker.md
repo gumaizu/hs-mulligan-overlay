@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D56 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。本文保留 D52 摘要与 D57。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。本文保留 D52 摘要与 D58。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -80,29 +80,25 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 教练卡「思考中…」残留（`_runToken` + 取消回退 + 发现顺序）+ 冷启动预热与超时分档 15s/25s——全文见 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。结论仍在生效。
 
-### D57 Prompt 提智：把已有的卡牌效果真正喂进去 + 拆掉模板复读（2026-12-11）
+### D57 已归档
 
-- **问题**：真机对局里模型按牌名瞎编效果（「皎洁月光」硬套「保命防横扫」）。查下来**不是模型不听话，是三处喂料断了**。
-- **断点一 · 发现三选一完全没喂效果**：`enrichDiscoverCandidates` 的签名是 `{ cardIdIndex, entities, deck }`——**没有 `cardTextIndex`**。它取文本靠 `c.text || meta.text`，而 `c` 来自 `choice:start`（payload 只有 `{entityId, zonePos, zone, cardId, entityName, isQuest, isSideQuest}`）、`meta` 来自线上 dbf-map（`buildCardIdIndex` 只建 `{dbfId, cardId, name, cost, type, isDamage, isQuest}`）——**两者都没有 `text` 字段**。于是 `rawText` 永远是空串，全部落到 `buildSynthesizedEffect`，每个候选都渲染成「通用牌」。
-- **断点二 · 场上随从没有效果**：`formatMinionTags` 只输出 `3/3 名字(词条)`，光环/亡语/回合结束触发这类「不在身材上的信息」全丢。
-- **断点三 · 模板复读**：发现 Prompt 也走 `buildMacroContextLine`，三选一里同样塞「留意横扫」；示例还预置「拿寒冰箭保命，下回合就能解」。小模型照抄成结论。
-- **修法**：
-  - `enrichDiscoverCandidates` 接 `cardTextIndex`，`rawText` 优先取 `getCardEffectText(cardId, cardTextIndex)`；`coachController.onDiscoverStart` 同步传下去。
-  - `MAX_EFFECT_CHARS` 30 → **60**。实测三选一 Prompt 只有 436/1000 字，30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」砍成「…消耗过…」，模型只能把后半句编出来。
-  - `formatMinionTags` 为我方/敌方场上随从补 **≤30 字**效果（复用同一份索引）。
-  - 一张牌一行的格式化整块拆到 `cardLineFormat.js`，`aiCoach` re-export 保持旧引用可用。理由与 D52 同一条：它只随「模型看得懂什么」变化，与守门/预算/压缩阶梯的变更频率不同。拆分顺带把 `aiCoach.js` 从 20,569B 拉回 16,990B。
-  - `NORMAL_PROMPT_BUDGET` 950 → **1200**。950 时常规局面已经 968 字，D55 的习惯锚点每次都被预算守卫丢掉；1200 容得下场上随从效果，仍远低于 1600 压缩阶梯。
-  - 预警去重：发现侧 `buildMacroContextLine({ includeWarning: false })` 只留定位；出牌侧若 `buildKeyTurnWarning` 有值，大局观也闭嘴——**同一回合最多一处，优先留更具体的「防关键回合」**。
-  - 发现侧 tone 示例改中性（「这张能补伤害 / 这张太卡手」）。
-  - 两侧各加一条硬规则：「效果以牌面给出的为准；标了 `[效果未知]` 或没写效果的牌，只谈费用、身材和类型，严禁自己编效果」。
-- **`[效果未知]` 的判据**：索引查不到且类型必然是法术/武器/地标/英雄 → 标注；随从可能是白板，**分不清「白板」与「新卡缺数据」，宁少标不误标**。
-- **顺带确认的两件事**：本地索引覆盖率 **7,430 / 7,497**（99.1%），未命中的 67 张全是白板随从，属正确行为；费伍德树人 `CATA_131` 的索引文本正确，模型说「多一个临时水晶」**不是编的，是卡面原文**。
-- **数据新鲜度（未解决）**：「皎洁月光」两份本地源都查不到（8,342 张里连「皎」字都没有），`.preview` dump 时间 2026-12-03。这类新卡现在显式标 `[效果未知]`，要真看懂需刷新兄弟仓库 dump。
-- **测试第 `30` 节（11.7KB）**：发现候选命中真实文本、缺卡标未知、场上随从带 ≤30 字效果、发现侧无横扫且示例中性、出牌侧「横扫」只出现 1 次、1200 预算下锚点可注入、`includeWarning:false` 只留定位。
+Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效果 / 缺卡标 `[效果未知]` / 预警去重（同回合最多一处）/ `NORMAL_PROMPT_BUDGET` 1200 / 格式化拆出 `cardLineFormat.js` ——全文见 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。结论仍在生效。
+
+### D58 卡牌文本三源与清洗：让衍生牌拿得到效果、让官方文本压过旧 payload（2026-12-11）
+
+- **问题**：D57 修好喂料后，真机仍会把「皎洁月光」当保命牌。查下去是**数据源**的两个洞。
+- **洞一 · 只读 collectible**：`cards.latest.json` 是 `cards.collectible.json` 的副本（8,342 张），而「皎洁月光」是 `TLC_100t12/t22/t32` 三张**非 collectible 衍生牌**（0 费法术，set `THE_LOST_CITY`，效果「你的下一个法术拥有法术伤害+1/+2/+4」），根本不在里面。查不到就标 `[效果未知]`，模型于是自由发挥。全量 `cards.json`（36,803 张）里才有它。
+- **洞二 · 旧 payload 压过官方**：`card_texts.js`（627 张，12-01 抓的）被当主源，`.preview` 只补缺，官方已改写的 105 张卡仍用旧文本；旧 payload 还自带 `&` 软换行与 `~GAMEPLAY ASPROXY <SET> <ID>` 内部占位——实测 97 条 `&` / 3 条 `~GAMEPLAY` 真的进了索引。
+- **修法一 · 三源优先级**：`cardTextIndex` 改为 `cards.all.json`（官方全量）→ `cards.latest.json`（collectible，老仓库回退）→ `card_texts.js`（只补前两源都缺的）。数据文件用 `curl` 直接下载覆盖，**不改爬虫代码、不提交爬虫仓库**。
+- **修法二 · 印刷值仍只取 collectible**：`baseStats` 是给「5/6(原3/4)」差量用的。全量在时用 `collectible === true` 从同一份 rows 里筛（实测与 `cards.collectible.json` 逐 id 相同，8,342 = 8,342，差 0 条），省掉 3.47MB 二次解析；筛不出来才回退读 `cards.latest.json`。36,803 条全建一遍既慢，又会用衍生牌数值顶掉真卡。
+- **修法三 · 清洗**：`stripCardText` 补 `&`（直接删，中文不需要空格）与 `~GAMEPLAY\b[\sA-Za-z0-9_-]*`（只删这段 ASCII 尾巴，`造成1~2点伤害` 这种区间不受影响）。顺带去掉末尾一次冗余的 `\s+` 归一——`stripCardText` 已经归一过，再走 `trimEllipsis` 是白跑。
+- **结果**：索引 6,652 → **30,695**（旧键一个没丢）；清洗后残留 `&` / `~GAMEPLAY` 均为 **0**；文本真正变了的只有 **17** 张——`&` 一清，另外 95 张就和官方一致了。`EDR_001` 从错的「战吼：随机获取一张梦境牌」变成「战吼：随机将2张法师法术牌置入你的手牌」；`JAIL_504t` / `BE_013t3` 旧文本里拼接重复的变体（「…造成5点伤害。0…造成20点伤害」）也没了。皎洁月光三张全部命中真实效果。
+- **代价**：启动 91ms → **~195ms**（10.27MB `JSON.parse` 占 130ms，31,617 条清洗 ~60ms），这一段在窗口创建前同步跑。要再降只有两条路：挪到窗口之后异步加载，或按 mtime 缓存一份瘦索引到 userData——都会引入新的失效/竞态面，本轮不做，先记账。
+- **测试第 `31` 节（9.1KB）**：`&` / `~GAMEPLAY` 清洗且 `1~2点伤害` 不误伤、全量压子集压旧 payload、缺 all 回退 latest、官方两源全缺才用旧 payload、全量表按 `collectible` 筛印刷值、皎洁月光三张命中真实效果且手牌行不再标未知（空索引反向对照仍标未知）。
 - **被否**：
-  - 把 `cardTextIndex` 塞进 `cardIdIndex` —— 后者是线上 dbf-map 的投影，混进本地数据会让「线上/本地」两套来源分不清，且 dbf-map 每次刷新都会丢。
-  - 场上随从也给 60 字效果 —— 7 只随从 × 60 字会把 Prompt 顶到 1600 触发压缩阶梯，反而把效果全砍掉。
-  - 随从缺文本也标 `[效果未知]` —— 白板随从会被误标成「信息缺失」，模型反而不敢拍怪。
-  - 发现侧保留预警、只改示例 —— 预警是最强的模板信号，光改示例治不了复读。
-  - 出牌侧删掉 `buildOppWarning` 只留 `buildKeyTurnWarning` —— 前者能吃到 `oppKeyCards` 里确认的解牌，更准；后者是职业模板。两者都要，只是不许同时出现。
-  - 把 `NORMAL_PROMPT_BUDGET` 直接提到 1600 —— 等于取消常规预算，压缩阶梯失去意义。
+  - 把 `cards.json` 改名覆盖 `cards.latest.json` —— 兄弟仓库的 `/discover` 与卡牌弹窗按 8,342 张的 collectible 结构消费，换全量表会把它们喂进一堆衍生牌；新增 `cards.all.json` 才互不影响。
+  - 全量当唯一源、删掉 collectible 分支 —— 老仓库没有 `cards.all.json`，删了就退化成空索引。
+  - 印刷值也从全量表建 —— 36,803 个对象常驻，且衍生牌数值可能顶掉真卡（拼装组件的印刷值不是它自己的）。
+  - `&` 换成空格 —— 中文里会变成「亡语： 召唤」，多一个空格既难看又占 Prompt 预算。
+  - 用 `~[^。]*` 整段删 `~` 之后的内容 —— 会把「造成1~2点伤害」这类区间砍掉半句。
+  - 加磁盘瘦索引缓存（mtime 校验）—— 能让稳态启动回到 30ms，但要处理失效、半写、userData 清理三件事，收益只有 100ms，先不做。

@@ -1,4 +1,4 @@
-# 决策记录归档 8：D55–D56（2026-12-11）
+决策记录归档 8：D55–D57（2026-12-11）
 
 > 承接 [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。D55 全文并进该卷会到 18.7KB（超 18KB 上限），按规矩新开本卷；D57 收尾时 D56 全文顺延进本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -54,3 +54,30 @@
   - 开局前用 `/api/tags` 代替 `/api/generate` 做预热 —— `/api/tags` 不加载权重，`checkHealth()` 一直就是这么做的，等于没预热。
   - 靠降 `num_ctx` 让 7B 全进显存 —— 差 450MB，降上下文只省约 250MB，仍然混合推理；真要全 GPU 只能换 3B。
   - 预热用 `await` 串进启动流程 —— 会把 36~72s 的加载变成启动卡顿，本末倒置。
+
+### D57 Prompt 提智：把已有的卡牌效果真正喂进去 + 拆掉模板复读（2026-12-11）
+
+- **问题**：真机对局里模型按牌名瞎编效果（「皎洁月光」硬套「保命防横扫」）。查下来**不是模型不听话，是三处喂料断了**。
+- **断点一 · 发现三选一完全没喂效果**：`enrichDiscoverCandidates` 的签名是 `{ cardIdIndex, entities, deck }`——**没有 `cardTextIndex`**。它取文本靠 `c.text || meta.text`，而 `c` 来自 `choice:start`（payload 只有 `{entityId, zonePos, zone, cardId, entityName, isQuest, isSideQuest}`）、`meta` 来自线上 dbf-map（`buildCardIdIndex` 只建 `{dbfId, cardId, name, cost, type, isDamage, isQuest}`）——**两者都没有 `text` 字段**。于是 `rawText` 永远是空串，全部落到 `buildSynthesizedEffect`，每个候选都渲染成「通用牌」。
+- **断点二 · 场上随从没有效果**：`formatMinionTags` 只输出 `3/3 名字(词条)`，光环/亡语/回合结束触发这类「不在身材上的信息」全丢。
+- **断点三 · 模板复读**：发现 Prompt 也走 `buildMacroContextLine`，三选一里同样塞「留意横扫」；示例还预置「拿寒冰箭保命，下回合就能解」。小模型照抄成结论。
+- **修法**：
+  - `enrichDiscoverCandidates` 接 `cardTextIndex`，`rawText` 优先取 `getCardEffectText(cardId, cardTextIndex)`；`coachController.onDiscoverStart` 同步传下去。
+  - `MAX_EFFECT_CHARS` 30 → **60**。实测三选一 Prompt 只有 436/1000 字，30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」砍成「…消耗过…」，模型只能把后半句编出来。
+  - `formatMinionTags` 为我方/敌方场上随从补 **≤30 字**效果（复用同一份索引）。
+  - 一张牌一行的格式化整块拆到 `cardLineFormat.js`，`aiCoach` re-export 保持旧引用可用。理由与 D52 同一条：它只随「模型看得懂什么」变化，与守门/预算/压缩阶梯的变更频率不同。拆分顺带把 `aiCoach.js` 从 20,569B 拉回 16,990B。
+  - `NORMAL_PROMPT_BUDGET` 950 → **1200**。950 时常规局面已经 968 字，D55 的习惯锚点每次都被预算守卫丢掉；1200 容得下场上随从效果，仍远低于 1600 压缩阶梯。
+  - 预警去重：发现侧 `buildMacroContextLine({ includeWarning: false })` 只留定位；出牌侧若 `buildKeyTurnWarning` 有值，大局观也闭嘴——**同一回合最多一处，优先留更具体的「防关键回合」**。
+  - 发现侧 tone 示例改中性（「这张能补伤害 / 这张太卡手」）。
+  - 两侧各加一条硬规则：「效果以牌面给出的为准；标了 `[效果未知]` 或没写效果的牌，只谈费用、身材和类型，严禁自己编效果」。
+- **`[效果未知]` 的判据**：索引查不到且类型必然是法术/武器/地标/英雄 → 标注；随从可能是白板，**分不清「白板」与「新卡缺数据」，宁少标不误标**。
+- **顺带确认的两件事**：本地索引覆盖率 **7,430 / 7,497**（99.1%），未命中的 67 张全是白板随从，属正确行为；费伍德树人 `CATA_131` 的索引文本正确，模型说「多一个临时水晶」**不是编的，是卡面原文**。
+- **数据新鲜度（未解决）**：「皎洁月光」两份本地源都查不到（8,342 张里连「皎」字都没有），`.preview` dump 时间 2026-12-03。这类新卡现在显式标 `[效果未知]`，要真看懂需刷新兄弟仓库 dump。
+- **测试第 `30` 节（11.7KB）**：发现候选命中真实文本、缺卡标未知、场上随从带 ≤30 字效果、发现侧无横扫且示例中性、出牌侧「横扫」只出现 1 次、1200 预算下锚点可注入、`includeWarning:false` 只留定位。
+- **被否**：
+  - 把 `cardTextIndex` 塞进 `cardIdIndex` —— 后者是线上 dbf-map 的投影，混进本地数据会让「线上/本地」两套来源分不清，且 dbf-map 每次刷新都会丢。
+  - 场上随从也给 60 字效果 —— 7 只随从 × 60 字会把 Prompt 顶到 1600 触发压缩阶梯，反而把效果全砍掉。
+  - 随从缺文本也标 `[效果未知]` —— 白板随从会被误标成「信息缺失」，模型反而不敢拍怪。
+  - 发现侧保留预警、只改示例 —— 预警是最强的模板信号，光改示例治不了复读。
+  - 出牌侧删掉 `buildOppWarning` 只留 `buildKeyTurnWarning` —— 前者能吃到 `oppKeyCards` 里确认的解牌，更准；后者是职业模板。两者都要，只是不许同时出现。
+  - 把 `NORMAL_PROMPT_BUDGET` 直接提到 1600 —— 等于取消常规预算，压缩阶梯失去意义。

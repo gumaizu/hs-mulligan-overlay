@@ -329,6 +329,11 @@ const MAX_HAND_EFFECT_CHARS = 58;
  * 剥掉炉石卡牌的 HTML 标签与格式标记（<b>、[x]、$、#、转义换行）。
  * 另外处理 `.preview/cards.latest.json` 里才有的动态计数占位：`（还剩{0}点！）`
  * 整段是「当前状态提示」，不是机制本身，整块删掉比留个「（还剩点！）」干净。
+ *
+ * D58 补两条脏字符：
+ *   `&` —— 官方文本里的软换行分隔符（`亡语：&召唤…`），直接删（中文不需要空格）；
+ *   `~GAMEPLAY ASPROXY <SET> <ID>` —— 旧爬虫 payload 夹带的内部占位，只删这段 ASCII 尾巴，
+ *   后面若还有中文正文（理论上不该有）会保留。
  */
 function stripCardText(rawText, maxLen = MAX_HAND_EFFECT_CHARS) {
   const cleaned = String(rawText || "")
@@ -336,11 +341,16 @@ function stripCardText(rawText, maxLen = MAX_HAND_EFFECT_CHARS) {
     .replace(/\{\d+\}/g, "")
     .replace(/<[^>]+>/g, "")
     .replace(/\[x\]/gi, "")
+    .replace(/&/g, "")
+    .replace(/~GAMEPLAY\b[\sA-Za-z0-9_\-]*/gi, "")
     .replace(/[$#]/g, "")
     .replace(/\\n/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return trimEllipsis(cleaned, maxLen);
+  // 上面已经归一过空白并 trim，这里不能再走 trimEllipsis（会白跑一遍 \s+ 正则）。
+  if (cleaned.length <= maxLen) return cleaned;
+  if (maxLen <= 1) return cleaned.slice(0, maxLen);
+  return `${cleaned.slice(0, maxLen - 1)}…`;
 }
 
 function trimNatural(str, maxLen) {

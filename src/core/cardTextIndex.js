@@ -9,20 +9,24 @@ const { defaultCandidateDirs, parseWindowAssignment } = require("./localDataSour
 /**
  * 卡牌中文效果文本索引。
  *
- * 双源，都只读兄弟仓库、不发网络请求：
- *   1. 主源 `deploy/output/card_texts.js`（`window.CARD_TEXTS = {cardId: [名, 费, 文本]}`），
- *      与 mulligan_data.js 同目录同套解析方式；只含爬虫抓到的卡（约 627 张）。
- *   2. 兜底源 `.preview/cards.latest.json`（全量数组，含 id/text/collectionText），
- *      **只补主源缺的卡**，例如新版本「费伍德树人 CATA_131」主源就没有。
+ * 三源，都只读兄弟仓库、不发网络请求（D58 反转了主副优先级）：
+ *   1. `.preview/cards.all.json`（官方全量，36,803 条含**非 collectible 衍生牌**，
+ *      例如「皎洁月光 TLC_100t12」）—— 最高优先。
+ *   2. `.preview/cards.latest.json`（官方 collectible 子集，8,342 条）—— 补 ① 的缺，
+ *      也是老仓库没有 cards.all.json 时的主力。
+ *   3. `deploy/output/card_texts.js`（`window.CARD_TEXTS = {cardId: [名, 费, 文本]}`，
+ *      旧爬虫 payload，约 627 张）—— **只补前两源都缺的卡**，且它自带 `&` /
+ *      `~GAMEPLAY ASPROXY` 垃圾，靠 `stripCardText` 清。
  *
  * 索引按 `normalizeCardId` 归一（`CORE_CS2_024` → `CS2_024`），值已剥标签并压到上限字数。
- * 两个源都缺就是没有效果文本 —— 调用方必须容忍空 Map。
+ * 三个源都缺就是没有效果文本 —— 调用方必须容忍空 Map。
  * 纯 Node/JS，无 Electron 依赖（AGENTS.md §2）。
  */
 
 const FILENAME = "card_texts.js";
 const VAR_MARKER = "window.CARD_TEXTS";
 const PREVIEW_FILENAME = "cards.latest.json";
+const ALL_FILENAME = "cards.all.json";
 
 function resolveCardTextsFile(candidateDirs) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length
@@ -44,10 +48,10 @@ function resolveCardTextsFile(candidateDirs) {
 }
 
 /**
- * 兜底源探测：候选目录本身、其父目录、祖父目录下的 `.preview/cards.latest.json`。
- * 因为主源在 `deploy/output/`，而 `.preview/` 在仓库根，两者差两级。
+ * 官方 JSON 探测：候选目录本身、其父目录、祖父目录下的 `.preview/<filename>`。
+ * 因为旧 payload 在 `deploy/output/`，而 `.preview/` 在仓库根，两者差两级。
  */
-function resolvePreviewCardsFile(candidateDirs) {
+function resolvePreviewFile(candidateDirs, filename) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length
     ? candidateDirs
     : defaultCandidateDirs();
@@ -57,10 +61,10 @@ function resolvePreviewCardsFile(candidateDirs) {
     try {
       const dir = path.resolve(String(raw));
       const probes = [
-        path.join(dir, ".preview", PREVIEW_FILENAME),
-        path.join(dir, PREVIEW_FILENAME),
-        path.join(dir, "..", ".preview", PREVIEW_FILENAME),
-        path.join(dir, "..", "..", ".preview", PREVIEW_FILENAME),
+        path.join(dir, ".preview", filename),
+        path.join(dir, filename),
+        path.join(dir, "..", ".preview", filename),
+        path.join(dir, "..", "..", ".preview", filename),
       ];
       for (const filePath of probes) {
         const abs = path.resolve(filePath);
@@ -73,6 +77,15 @@ function resolvePreviewCardsFile(candidateDirs) {
     }
   }
   return null;
+}
+
+function resolvePreviewCardsFile(candidateDirs) {
+  return resolvePreviewFile(candidateDirs, PREVIEW_FILENAME);
+}
+
+/** 官方全量牌表（含非 collectible 衍生牌）；老仓库没有这个文件时返回 null。 */
+function resolveAllCardsFile(candidateDirs) {
+  return resolvePreviewFile(candidateDirs, ALL_FILENAME);
 }
 
 /**
@@ -93,8 +106,9 @@ function buildCardTextMap(raw, maxChars = MAX_HAND_EFFECT_CHARS) {
 }
 
 /**
- * 全量卡牌数组 → 只补 `map` 里没有的键。
+ * 全量卡牌数组 → 只补 `map` 里没有的键（调用顺序决定优先级，D58 起 all → latest）。
  * `text` 用 `@` 分隔多个状态变体（如「还剩N点 / 已经就绪」），取第一段即可。
+ * 只收「有 id 且清洗后非空」的条目，避免把 36,803 条全量牌都常驻内存。
  */
 function mergePreviewCards(map, rows, maxChars = MAX_HAND_EFFECT_CHARS) {
   if (!Array.isArray(rows)) return map;
@@ -134,39 +148,83 @@ function buildBaseStats(rows) {
   return map;
 }
 
+/** 读一个 JSON 牌表文件；不是数组就当缺失。 */
+function readRows(filePath) {
+  const rows = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  return Array.isArray(rows) ? rows : null;
+}
+
+/** 官方牌表的 `collectible` 标记：`cards.json` 里筛出来的子集与 `cards.collectible.json` 逐 id 相同。 */
+function isCollectible(card) {
+  return !!card && card.collectible === true;
+}
+
 /**
- * 读并解析本地卡牌文本。任何异常（文件缺失/损坏）都降级成空 Map，绝不抛。
- * 返回 `{ map, baseStats, filePath, previewPath, size }`；`size` 是命中卡牌数，供启动日志用。
+ * 读并解析本地卡牌文本。任何异常（文件缺失/损坏）都降级，绝不抛。
+ * 返回 `{ map, baseStats, allPath, previewPath, filePath, size }`；`size` 是命中卡牌数，供启动日志用。
+ *
+ * 优先级（D58）：`cards.all.json` → `cards.latest.json` → `card_texts.js`。
+ * 旧版是反过来的：旧 payload 压过官方，112 张卡的文本对不上（清洗 `&` 后仍有 17 张不同），
+ * 且它自带 `&` / `~GAMEPLAY` 垃圾。
+ * 印刷值（baseStats）仍只认 collectible —— 全量在就从同一份 rows 里筛，保住 D38 的既有结果。
  */
 function loadCardTextIndex({ dirs = null, maxChars = MAX_HAND_EFFECT_CHARS } = {}) {
-  let filePath = null;
-  let previewPath = null;
   const map = new Map();
   const baseStats = new Map();
+  const paths = { allPath: null, previewPath: null, filePath: null };
   try {
-    filePath = resolveCardTextsFile(dirs);
-    if (filePath) {
-      const raw = parseWindowAssignment(fs.readFileSync(filePath, "utf8"), VAR_MARKER);
-      for (const [k, v] of buildCardTextMap(raw, maxChars)) map.set(k, v);
-    }
+    paths.allPath = resolveAllCardsFile(dirs);
   } catch {
-    // 主源坏了不影响兜底源
+    // 探测失败当没有
   }
   try {
-    previewPath = resolvePreviewCardsFile(dirs);
-    if (previewPath) {
-      const rows = JSON.parse(fs.readFileSync(previewPath, "utf8"));
-      mergePreviewCards(map, rows, maxChars);
-      for (const [k, v] of buildBaseStats(rows)) baseStats.set(k, v);
+    paths.previewPath = resolvePreviewCardsFile(dirs);
+  } catch {
+    // 探测失败当没有
+  }
+  let allRows = null;
+  // ① 官方全量：最高优先，先落文字（含非 collectible 衍生牌）。
+  try {
+    if (paths.allPath) {
+      allRows = readRows(paths.allPath);
+      if (allRows) mergePreviewCards(map, allRows, maxChars);
     }
   } catch {
-    // 兜底源坏了就用主源结果
+    // 全量坏了不影响另外两源
+  }
+  // ② 印刷值：全量在就先从它里面筛 collectible 子集，省掉 3.47MB 的二次解析；
+  //    筛不出来（老仓库/字段缺失）才回退读 cards.latest.json，顺带补它的缺。
+  const colRows = allRows ? allRows.filter(isCollectible) : null;
+  if (colRows && colRows.length > 0) {
+    for (const [k, v] of buildBaseStats(colRows)) baseStats.set(k, v);
+  } else if (paths.previewPath) {
+    try {
+      const rows = readRows(paths.previewPath);
+      if (rows) {
+        mergePreviewCards(map, rows, maxChars);
+        for (const [k, v] of buildBaseStats(rows)) baseStats.set(k, v);
+      }
+    } catch {
+      // collectible 坏了就用全量结果
+    }
+  }
+  allRows = null;
+  // ③ 旧爬虫 payload：只补前两源都缺的卡。
+  try {
+    paths.filePath = resolveCardTextsFile(dirs);
+    if (paths.filePath) {
+      const raw = parseWindowAssignment(fs.readFileSync(paths.filePath, "utf8"), VAR_MARKER);
+      for (const [k, v] of buildCardTextMap(raw, maxChars)) if (!map.has(k)) map.set(k, v);
+    }
+  } catch {
+    // 旧 payload 坏了不影响官方两源
   }
   return {
     map,
     baseStats,
-    filePath: filePath || null,
-    previewPath: previewPath || null,
+    allPath: paths.allPath || null,
+    previewPath: paths.previewPath || null,
+    filePath: paths.filePath || null,
     size: map.size,
   };
 }
@@ -181,11 +239,14 @@ module.exports = {
   FILENAME,
   VAR_MARKER,
   PREVIEW_FILENAME,
+  ALL_FILENAME,
   buildCardTextMap,
   buildBaseStats,
   mergePreviewCards,
   resolveCardTextsFile,
+  resolvePreviewFile,
   resolvePreviewCardsFile,
+  resolveAllCardsFile,
   loadCardTextIndex,
   getCardEffectText,
 };

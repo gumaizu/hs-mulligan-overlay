@@ -190,18 +190,19 @@ module.exports = async function runSection18c({ snap, tac, cardIdIndex }) {
   assert(!modeNone.includes("："), `none 档不得留任何效果，实际 ${modeNone}`);
 
   // 8) `.preview/cards.latest.json` 兜底补全：主源没有的卡（新版本）也能拿到效果与身材
+  //    D58 反转了优先级：官方 .preview 压过旧 payload card_texts.js，这里同步改口径。
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-mulligan-d38-"));
   try {
     fs.writeFileSync(
       path.join(dir, "card_texts.js"),
-      'window.CARD_TEXTS = {"CS2_024":["寒冰箭",2,"对一个角色造成$3点伤害。"]};',
+      'window.CARD_TEXTS = {"CS2_024":["寒冰箭",2,"旧 payload 文本。"],"LEGACY_ONLY":["仅旧源",1,"旧源独有。"]};',
       "utf8"
     );
     fs.mkdirSync(path.join(dir, ".preview"));
     fs.writeFileSync(
       path.join(dir, ".preview", "cards.latest.json"),
       JSON.stringify([
-        { id: "CS2_024", name: "寒冰箭", cost: 2, text: "主源已有，不该被覆盖。" },
+        { id: "CS2_024", name: "寒冰箭", cost: 2, text: "对一个角色造成$3点伤害。" },
         {
           id: "CATA_131",
           name: "费伍德树人",
@@ -214,7 +215,8 @@ module.exports = async function runSection18c({ snap, tac, cardIdIndex }) {
       "utf8"
     );
     const idx = loadCardTextIndex({ dirs: [dir] });
-    assert(idx.map.get("CS2_024") === "对一个角色造成3点伤害。", "主源优先，兜底源不得覆盖");
+    assert(idx.map.get("CS2_024") === "对一个角色造成3点伤害。", "官方 .preview 必须压过旧 payload");
+    assert(idx.map.get("LEGACY_ONLY") === "旧源独有。", "旧 payload 仍要补官方没有的卡");
     assert(
       idx.map.get("CATA_131") === "战吼：获得一个临时的法力水晶。",
       `兜底源应补全新卡效果，实际 ${idx.map.get("CATA_131")}`

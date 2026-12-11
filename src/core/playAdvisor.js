@@ -11,18 +11,33 @@ function trimSummary(text, maxLen = 18) {
   return `${s.slice(0, maxLen - 1)}…`;
 }
 
-// 英雄技能只在「能补刀 / 抢血斩杀边缘 / 填补剩余法力」时有价值：
-// 基础分压到 0.6，严格低于同费手牌（最低 1.5），避免为了点技能把手牌挤掉。
-const HERO_POWER_BASE_SCORE = 0.6;
+// 英雄技能只在「能补刀 / 抢血斩杀边缘 / 填补剩余法力」时有价值（D60）。
+// 基础分从 0.6 压到 0.35：普通技能是**末位填费兜底**，不是一费一费的等价手牌。
+// 它仍要低于同费手牌（最低 1.5），避免为了点技能把手牌挤掉。
+const HERO_POWER_BASE_SCORE = 0.35;
 const HERO_POWER_FINISH_SCORE = 4.0;
 const HERO_POWER_RACE_SCORE = 2.2;
 const HERO_POWER_RACE_HP = 12;
+
+// 抽牌 / 减费 / 特殊配合类技能要先点才能兑现后续手牌价值（术士「生命分流」最典型），
+// 这类允许前置；其余普通技能（变形/稳固射击/匕首精通…）一律排在随从与关键法术之后。
+const FRONT_LOADED_HP_RE = /生命分流|抽.*牌|过牌|法力|水晶|激活|充能/;
 
 function heroPowerDamage(name) {
   const effect = HERO_POWER_EFFECTS[name];
   return effect && effect.kind === "spell_hp" ? Number(effect.damage) || 0 : 0;
 }
 
+function isFrontLoadedHeroPower(item) {
+  if (!item || !item.isHeroPower) return false;
+  return FRONT_LOADED_HP_RE.test(String(item.name || ""));
+}
+
+/**
+ * D60 技能分：补刀/斩杀边缘照旧给高分（那是技能的真正价值），
+ * 但普通技能压到 BASE，且**没有其它手牌可选时才作为填费兜底**——
+ * 这一层「有没有手牌」的闸放在 searchBestCombo 的 dfs 里做（见 HERO_POWER_BASE_SCORE 处）。
+ */
 function scoreHeroPower(item, { survivingEnemyList = [], oppEffectiveHp = 99 } = {}) {
   const dmg = heroPowerDamage(item.name);
   if (
@@ -35,6 +50,23 @@ function scoreHeroPower(item, { survivingEnemyList = [], oppEffectiveHp = 99 } =
     return HERO_POWER_RACE_SCORE + item.cost * 0.2;
   }
   return HERO_POWER_BASE_SCORE;
+}
+
+/**
+ * D60 动作排序（三处共用，别再各写一份）。
+ * 规则：① 抽牌/配合类技能前置（先抽再花）；② 普通技能末位（排在随从与关键法术之后）；
+ * ③ 同组内按费用升序。费用升序不再能把 2 费技能顶到 01 位——isHeroPower 的档位优先于 cost。
+ */
+function sortPlayActions(chosen) {
+  return [...(chosen || [])].sort((a, b) => {
+    const aFront = isFrontLoadedHeroPower(a) ? 0 : 1;
+    const bFront = isFrontLoadedHeroPower(b) ? 0 : 1;
+    if (aFront !== bFront) return aFront - bFront;
+    const aHp = a && a.isHeroPower ? 1 : 0;
+    const bHp = b && b.isHeroPower ? 1 : 0;
+    if (aHp !== bHp) return aHp - bHp;
+    return (Number(a && a.cost) || 0) - (Number(b && b.cost) || 0);
+  });
 }
 
 function scoreComboItem(item, ctx = {}) {
@@ -138,6 +170,17 @@ function searchBestCombo(
       if (it.cost > remMana) continue;
       const slotCost = it.needsBoardSlot ? 1 : 0;
       if (slotCost > remSlots) continue;
+      // D60 末位兜底闸：普通技能（非补刀/斩杀、非抽牌配合）在「还有可出手牌且尚未选任何
+      // 手牌」时不许占位——先把手牌组合摆出来，技能只填剩下的费。补刀/斩杀或抽牌类例外，
+      // 对应 aiCoach 里的「除非抽牌或补刀解场」。
+      if (it.isHeroPower) {
+        const hpValue = scoreComboItem(it, scoreCtx);
+        const isSpecial =
+          hpValue > HERO_POWER_BASE_SCORE + 1e-9 || isFrontLoadedHeroPower(it);
+        const hasPlayableHand = items.some((x) => !x.isHeroPower && x.cost <= remMana);
+        const hasChosenCard = chosen.some((x) => !x.isHeroPower);
+        if (!isSpecial && hasPlayableHand && !hasChosenCard) continue;
+      }
 
       seenAtDepth.add(sig);
       chosen.push(it);
@@ -162,9 +205,7 @@ function formatAltOption(
   chosen,
   { usedCoin = false, tempManaName = "幸运币", tradeSteps = [], locSteps = [] } = {}
 ) {
-  const ordered = [...(chosen || [])].sort(
-    (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
-  );
+  const ordered = sortPlayActions(chosen);
   const steps = [...locSteps, ...tradeSteps];
   if (usedCoin) steps.push(`打出 ${tempManaName} (+1费)`);
   for (const it of ordered) steps.push(formatPlayStep(it));
@@ -268,9 +309,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
 
     const steps = [...locSteps, ...tradeSteps, `挂任务：${playableQuest.name} (${playableQuest.cost}费)`];
     if (useCoinAfterQuest) steps.push(`打出 ${tempManaName} (+1费)`);
-    const orderedFollow = [...follow.chosen].sort(
-      (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
-    );
+    const orderedFollow = sortPlayActions(follow.chosen);
     for (const f of orderedFollow) steps.push(formatPlayStep(f));
 
     const summary =
@@ -333,9 +372,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
   const coinNeeded = planWithCoin.spentMana > availableMana;
   const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0 && coinNeeded;
   const bestPlan = usedCoin ? planWithCoin : planNoCoin;
-  const orderedChosen = [...bestPlan.chosen].sort(
-    (a, b) => Number(a.isHeroPower) - Number(b.isHeroPower) || a.cost - b.cost
-  );
+  const orderedChosen = sortPlayActions(bestPlan.chosen);
 
   if (orderedChosen.length === 0) {
     if (tradeSteps.length > 0) {
@@ -429,4 +466,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
 module.exports = {
   suggestBoardTrades,
   planTurnPlay,
+  sortPlayActions,
+  isFrontLoadedHeroPower,
+  HERO_POWER_BASE_SCORE,
 };

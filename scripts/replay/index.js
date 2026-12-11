@@ -49,6 +49,7 @@ const testCoachTimeout = require("./sections/29-coach-timeout");
 const testCoachPromptQuality = require("./sections/30-coach-prompt-quality");
 const testCardTextSource = require("./sections/31-card-text-source");
 const testDeckPlaybook = require("./sections/32-deck-playbook");
+const testHeroPowerOrder = require("./sections/33-hero-power-order");
 
 async function runTests() {
   const ctx = {};
@@ -111,6 +112,8 @@ async function runTests() {
   await testCardTextSource();
   // 32: D59 卡组攻略卡（命中 / 配合锁 / 对阵 / 90 字 / 双 Prompt 注入与预算让位）
   await testDeckPlaybook();
+  // 33: D60 英雄技能末位兜底（基础分 / 抽牌前置普通后置 / Prompt 位置硬约束）
+  await testHeroPowerOrder();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

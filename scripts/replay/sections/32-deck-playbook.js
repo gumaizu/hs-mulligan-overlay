@@ -240,7 +240,8 @@ function testBudgetGuard() {
   for (let i = 0; i < 10; i++) {
     texts.set(`TEST_PB_${i}`, "造成3点伤害并抽一张牌，如果你的手牌里有龙则改为造成6点伤害并抽两张牌");
   }
-  const fatSnap = makeSnap(7, texts);
+  // D60：aiCoach 的英雄技能位置约束行 +19 字，夹具手牌 7 → 6 才能贴在 1200 临界区内
+  const fatSnap = makeSnap(6, texts);
   const args = {
     boardSnapshot: fatSnap,
     tactical: TACTICAL,

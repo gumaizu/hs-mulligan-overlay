@@ -76,3 +76,12 @@ HANDOFF 归档 4：D55–D58 明细（2026-12-11）
 - **清洗**：`&` 直接删；`~GAMEPLAY\b[\sA-Za-z0-9_-]*` 只删 ASCII 尾巴（`1~2点伤害` 这类区间不受影响）；顺带去掉了 `stripCardText` 末尾一次冗余的 `\s+` 归一。
 - **代价**：启动 91ms → **~195ms**（10.27MB `JSON.parse` 占 130ms，31,617 条清洗 ~60ms）。要再降只能挪到窗口之后异步或加磁盘缓存，本轮不做。
 - 测试第 `31` 节（9.1KB）：清洗与 `~` 区间不误伤、全量压子集压旧 payload、缺 all 回退 latest、官方两源全缺才用旧 payload、全量表按 `collectible` 筛印刷值、皎洁月光三张命中真实效果且不再标未知（空索引反向对照仍标）。
+
+**卡组「高手攻略卡」按需注入（2026-12-11，D59）**
+
+- **为什么**：3B/7B 只看得到盘面，不知道这套牌的赢法，拿到皎洁月光就随手打。攻略是**卡组层**知识，与姿态/牌面效果的变更频率不同，单独成模块。
+- **新模块** `deckPlaybook.js`（零 Electron）：`loadPlaybooks(filePath)` 路径外层注入，缺文件/坏 JSON 回退 `[]`，不挡启动；`resolvePlaybookHints(playbooks, context)` 纯函数，按卡组名/原型关键词 + 职业命中，最多 **2 条**，优先级 `comboLocks`（**仅手牌真有那张牌才触发**）> `matchups`（对手职业键 / `DEFAULT`）> `winCondition`，整行硬顶 **90 字**。发现模式只取一句赢法，**≤35 字**，不给配合锁与对阵预警。
+- **数据** `data/playbooks.json`（2.3KB）：2 份示例（月光德 / 控场法），顶部 `_说明` + `_字段规范` 写清字段；零配置启动即生效，照格式加卡组即可。
+- **接入**：`main.js` 只注入路径与装配（resolver 另放 `playbookHint.js`，否则 main 破 20KB）；出牌走 `trackerPush`、发现走 `parserEvents`，共用同一个 resolver；`coachController` 只把 hint 放进 `_latestCtx` / `_activeDiscover`，状态机未动。
+- **Prompt**：出牌插 1 行 `【卡组思路】` 在姿态之后、steps 规则之前，纳入 **1200** 预算；超预算**先丢攻略、再丢习惯锚点**，姿态与步骤规则永不让位（从 `header` 变量本身删，压缩阶梯不会加回来）。发现侧守 1000 字上限。
+- 测试第 32 节（12.3KB）：加载回退、命中与未命中、配合锁手牌精确触发、对阵键与 DEFAULT、90/35 字硬顶、双 Prompt 注入、1200 预算让位、resolver 装配。

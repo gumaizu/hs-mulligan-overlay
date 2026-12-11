@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D59。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D59 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D60。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -88,21 +88,23 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 卡牌文本三源与清洗（`cards.all.json` → `cards.latest.json` → `card_texts.js`；非 collectible 衍生牌入库；`&` / `~GAMEPLAY` 清零；索引 6,652 → 30,695；启动 91ms → ~195ms）——全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
-### D59 卡组攻略卡按需注入：把「赢法」交给本地模型（2026-12-11）
 
-- **问题**：D57/D58 把牌面效果喂准了，但 3B/7B 仍不知道「这套牌靠什么赢」。真机里拿到皎洁月光就随手打，不会留给后面的伤害法术。盘面层（姿态）与牌面层（效果）都回答不了卡组层的问题。
-- **为什么不塞进 aiCoach**：`aiCoach.js` 已 17.7KB，攻略卡的变更频率（按卡组增改）与守门/预算/压缩阶梯完全不同；混进去下一次加卡组就要动 Prompt 引擎。
-- **结构**：`src/core/deckPlaybook.js`（零 Electron）两个出口：`loadPlaybooks(filePath)` 外层注入路径，缺文件/坏 JSON/结构不对都回 `[]`；`resolvePlaybookHints(playbooks, context)` 纯函数。
-- **命中**：`keywords` 命中卡组名或原型任一，`class` 给了且两边都认得时必须一致；`keywords` 空时只允许职业唯一命中，防止兜底卡命中所有卡组。不做反向包含（「德」不许命中「法强德」）。
-- **按需**：最多 2 条，优先级 `comboLocks` > `matchups` > `winCondition`。配合锁只有 `hand` 真有 `cards` 中任一张才触发（牌名或 `cardId`，认 `CORE_` 前缀）；一次只取第一条锁，避免两条提示讲同一个配合。对阵按对手职业 ENUM / 中文 / 原型名找，找不到落 `DEFAULT`。整行硬顶 90 字。
-- **发现侧**：`mode:"discover"` 只回 `winCondition` 一句 ≤35 字，不带配合锁、不带对阵——D57 已经证明三选一里复读预警会让 7B 硬套「保命防横扫」。
-- **装配**：`main.js` 只注入 `data/playbooks.json` 的绝对路径；resolver 收进 `src/main/playbookHint.js`（否则 main 19.8KB 再加就破 20KB）；出牌（`trackerPush`）与发现（`parserEvents`）共用同一个 resolver，`coachController` 状态机一行没改。
-- **预算**：出牌侧插 1 行在姿态之后、steps 规则之前，纳入 1200 硬预算；超预算先删攻略、再删习惯锚点，且从 `header` 变量本身删——压缩阶梯复用同一个 header，不会把丢掉的行加回来。
-- **示例数据**：`data/playbooks.json`（2.3KB）内置月光德 / 控场法两份，顶部 `_说明` 与 `_字段规范` 就是字段注释（JSON 不支持注释），照格式加卡组即可，零配置启动生效。
-- **测试第 32 节（12.3KB）**：加载三种失败回退、卡组/职业命中与未命中、手牌配合锁精确触发、`CORE_` 前缀、对阵 ENUM/中文/原型/DEFAULT、90 与 35 字硬顶、双 Prompt 注入、1200 预算让位、resolver 装配。
+### D59 已归档
+
+卡组高手攻略卡按需注入（`deckPlaybook` / `playbooks.json` / 最多 2 条 90 字 / 发现侧 35 字 / 1200 预算让位）——全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
+
+### D60 英雄技能末位兜底：修「01 技能 → 02 随从」的错序（2026-12-11）
+
+- **问题**：真机建议 `01 英雄技能 → 02 打出 纳拉雷克斯，龙群先锋`，理由编成「先激活纳拉雷克斯」。纳拉雷克斯（EDR_844，7 费）效果是「每回合第一张龙牌(1)费」——7B 把「第一张」脑补成要先激活，与技能凑在一起。
+- **真因两条**：① 本地 `playAdvisor` 技能基础分 0.6，配合 `totalScore = curMana*3.0` 的打满奖励，技能被当等价手牌凑费入选；② `aiCoach` steps 规则只有「非补刀或空过不要硬点英雄技能」，**没约束技能的位置**，模型于是把技能排到 01 位。**本地方案实测一直是随从在前**——错序出在 LLM 侧，但打分侧也给了它错误的示范。
+- **修法一 · 打分**：`HERO_POWER_BASE_SCORE` 0.6 → 0.35，远低于最低手牌 1.5；补刀/斩杀边缘的高分（4.0 / 2.2）不变。
+- **修法二 · 末位兜底闸**：`searchBestCombo` 的 dfs 里，普通技能（分值等于 BASE 且非抽牌/配合）在「还有 `cost <= remMana` 的手牌、且 chosen 里还没有任何手牌」时 `continue`。先把手牌组合摆出来，技能只填剩余费用。补刀/斩杀或抽牌类技能例外——对应 Prompt 里的「除非抽牌或补刀」。无手牌 / 高费打不起时技能照常兜底。
+- **修法三 · 排序收口**：三处重复的 `sort((a,b)=>Number(a.isHeroPower)-Number(b.isHeroPower)||a.cost-b.cost)` 收进 `sortPlayActions`：① 抽牌/配合技能（`FRONT_LOADED_HP_RE` = 生命分流 / 抽牌 / 过牌 / 法力 / 水晶 / 激活 / 充能）前置；② 普通技能强制末位；③ 同组手牌按费用升序。`isHeroPower` 档位优先于 `cost`，费用升序再也顶不上 01 位。
+- **修法四 · Prompt**：steps 规则把「非补刀或空过不要硬点英雄技能」换成「普通英雄技能默认仅作余费兜底并排在出牌之后，除非需要抽牌或补刀解场」——**改字不新增行**，不挤占 1200 预算。
+- **测试第 33 节（9.7KB）**：基础分低于手牌、抽牌前置/普通后置、9 费 7 费随从+技能时随从在 01（steps 与 plan.plays 双验证）、有可出手牌时优先出牌不打技能、空手/高费打不起时兜底、补刀技能不被闸误杀、Prompt 位置硬约束且仍在 1200 内。
 - **被否**：
-  - 把攻略写死进 Prompt 模板 —— 每加一套卡组都要改引擎，且不管当前卡组是什么都喂同一段。
-  - 一次把 `winCondition` + 全部 `comboLocks` + 全部 `matchups` 都塞进去 —— 轻松过 200 字，7B 后半段直接丢，还容易把三条互相矛盾的提示拼成一句。
-  - 配合锁只判 `cardId` —— 手上经常只有牌名（尤其衍生牌），会静默漏触发。
-  - 对手职业只认 `opp.classZh` —— `choice:start` 时对手职业可能只体现在原型名里，原型兜底必需。
-  - 攻略行放在 header 最前面 —— 姿态才是这一回合的第一优先级，攻略排在它前面会让 7B 拿「赢法」盖过「这回合要保血」。
+  - 直接把 `curMana*3.0` 的打满奖励去掉 —— 那会连正常的「余费填技能」一起废掉，9 费场景会白剩 2 费；问题在技能的**档位与顺序**，不在打满奖励本身。
+  - 把所有技能一律后置 —— 术士「生命分流」必须先抽再花，后置会让后续手牌算不准；抽牌/配合类必须留前置通道。
+  - 在 `coachSteps.sanitizeCoachSteps` 里强制重排技能到末尾 —— 那是展示层文本清洗，不掌握「抽牌/补刀」语义，会把合法的前置技能 cut 掉；顺序约束放在 Prompt 源头。
+  - 新增一行 Prompt 规则 —— 1200 是常规局面的硬预算，第 32 节临界夹具本来贴着线；改成替换旧句，字数净增靠夹具手牌 7→6 消化。
+  - 在 reason 里做关键词过滤「先激活」 —— 治标；错的是步骤顺序，改理由不如改 Prompt 与打分。

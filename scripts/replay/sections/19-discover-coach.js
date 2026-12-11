@@ -138,8 +138,9 @@ module.exports = async function runSection19() {
       friendlyMinions: [],
       opponentMinions: [{ id: 60, atk: 3, health: 3, damage: 0 }],
       friendlyLocations: [],
-      friendlyHand: [],
-      handCount: 4,
+      // D61：出牌请求需要「有可用操作」才会发出，给一张 2 费牌让抢占竞态用例有在途请求
+      friendlyHand: [{ id: 301, cardId: "CS2_024", cardType: "SPELL", cost: 2, entityName: "寒冰箭" }],
+      handCount: 1,
     },
     { cardIdIndex }
   );

@@ -340,13 +340,20 @@ body {
   letter-spacing: 0.06em;
 }
 
-.coach-latency {
+.coach-latency,
+.coach-refreshing {
   margin-left: 6px;
   font-size: var(--sd-fs-note) !important;
 }
 
+/* D61：回合内静默重算的状态栏轻提示，保持低调不抢建议 */
+.coach-refreshing {
+  color: var(--sd-gray) !important;
+}
+
 .coach-meta,
-.coach-latency {
+.coach-latency,
+.coach-refreshing {
   white-space: nowrap;
 }
 

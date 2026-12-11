@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D59 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D60。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D60 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D61。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -93,18 +93,25 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 卡组高手攻略卡按需注入（`deckPlaybook` / `playbooks.json` / 最多 2 条 90 字 / 发现侧 35 字 / 1200 预算让位）——全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
-### D60 英雄技能末位兜底：修「01 技能 → 02 随从」的错序（2026-12-11）
 
-- **问题**：真机建议 `01 英雄技能 → 02 打出 纳拉雷克斯，龙群先锋`，理由编成「先激活纳拉雷克斯」。纳拉雷克斯（EDR_844，7 费）效果是「每回合第一张龙牌(1)费」——7B 把「第一张」脑补成要先激活，与技能凑在一起。
-- **真因两条**：① 本地 `playAdvisor` 技能基础分 0.6，配合 `totalScore = curMana*3.0` 的打满奖励，技能被当等价手牌凑费入选；② `aiCoach` steps 规则只有「非补刀或空过不要硬点英雄技能」，**没约束技能的位置**，模型于是把技能排到 01 位。**本地方案实测一直是随从在前**——错序出在 LLM 侧，但打分侧也给了它错误的示范。
-- **修法一 · 打分**：`HERO_POWER_BASE_SCORE` 0.6 → 0.35，远低于最低手牌 1.5；补刀/斩杀边缘的高分（4.0 / 2.2）不变。
-- **修法二 · 末位兜底闸**：`searchBestCombo` 的 dfs 里，普通技能（分值等于 BASE 且非抽牌/配合）在「还有 `cost <= remMana` 的手牌、且 chosen 里还没有任何手牌」时 `continue`。先把手牌组合摆出来，技能只填剩余费用。补刀/斩杀或抽牌类技能例外——对应 Prompt 里的「除非抽牌或补刀」。无手牌 / 高费打不起时技能照常兜底。
-- **修法三 · 排序收口**：三处重复的 `sort((a,b)=>Number(a.isHeroPower)-Number(b.isHeroPower)||a.cost-b.cost)` 收进 `sortPlayActions`：① 抽牌/配合技能（`FRONT_LOADED_HP_RE` = 生命分流 / 抽牌 / 过牌 / 法力 / 水晶 / 激活 / 充能）前置；② 普通技能强制末位；③ 同组手牌按费用升序。`isHeroPower` 档位优先于 `cost`，费用升序再也顶不上 01 位。
-- **修法四 · Prompt**：steps 规则把「非补刀或空过不要硬点英雄技能」换成「普通英雄技能默认仅作余费兜底并排在出牌之后，除非需要抽牌或补刀解场」——**改字不新增行**，不挤占 1200 预算。
-- **测试第 33 节（9.7KB）**：基础分低于手牌、抽牌前置/普通后置、9 费 7 费随从+技能时随从在 01（steps 与 plan.plays 双验证）、有可出手牌时优先出牌不打技能、空手/高费打不起时兜底、补刀技能不被闸误杀、Prompt 位置硬约束且仍在 1200 内。
+### D60 已归档
+
+英雄技能末位兜底（`playAdvisor` 基础分 0.35 + 末位兜底闸 + `sortPlayActions` 抽牌前置/普通后置；`aiCoach` 位置硬约束）——全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
+
+### D61 回合内实时重算：解除整回合锁，改「局面签名 + 防抖」（2026-12-11）
+
+- **问题**：教练卡整回合只算一次。`coachController.onBoardUpdate` 里的 `turnKey === _lastTurnKey` 把回合内所有更新挡掉，玩家打牌 / 偏离原计划 / 随从交换死亡召唤后，卡片停在过时建议上。本地 18b 节旧断言甚至写死「普通打牌不得触发」。
+- **为什么不直接去掉锁**：去掉后每条日志事件都会发一次请求（一次打牌引发手牌/法力/场面多条事件），本地 7B 会被打爆；且旧请求与被取消的新请求并发时，晚到的 cancelled 会踩状态。所以要「签名 + 防抖 + 令牌」三件套一起上。
+- **signature（core/midturnReplan.js）**：`buildMidturnSignature` 覆盖剩余法力 / 手牌 `cardId:cost`（稳定排序，换位置不算新动作）/ 双方随从 id:atk/hp/rem/嘲讽 / 英雄技能 ready+cost；刻意**不含 turn** —— 换回合首帧由 controller 的 `turnChanged` 分支负责，签名只回答「同回合内可行动局面是否变了」。
+- **守门**：`hasPlayableAction` = 有 `cost <= avail` 的手牌 ∨ 技能 ready 且费用够 ∨ 有 `rem>0` 的可攻击随从。0 费牌在 0 费时仍算可打（免费动作），术士 1 费技能同理。三者皆无 → `skipped/no_action`，不刷模型。
+- **触发**：`_lastTurnKey` 退役为 `_lastMidturnSig`。签名变 → `midturnDelayMs`（默认 700ms，未注入时取 `handDelayMs`）防抖，连续事件合并；换回合首帧走 `autoDelayMs`（600ms）。防抖到期若 `_state.status === "loading"` 先 `cancelInFlight()`，再 `_execute`。D56 `_runToken` 保证被取消的旧请求即使晚到也不踩新状态。
+- **发现让路**：发现三选一活跃（`_activeDiscover || _discoverState`）时暂缓出牌重算，只置 `_pendingReplan`；`onDiscoverEnd` 消费它、按 `_latestCtx` 最新手牌补一次（仍走 700ms 防抖 + silent）。
+- **无感刷新**：回合内重算用 `silent` —— 不推 loading 空壳，保留上一条 ready 的 steps/pick/reason，只加 `refreshing:true`；`trackerCoach.js` 在 ready 分支显示「更新中…」小标，且 `refreshing` 不进 `flashKey`（卡片不重闪）。换回合首帧仍推 loading 显示「思考中」。
+- **测试第 34 节（11.5KB）**：签名四要素与牌序无关、守门三类（有牌/无操作/可攻击随从/0费牌）、同回合打牌与偏离计划触发、连续事件合并为单次、无操作跳过、发现期间不抢跑且结束后补算、旧请求取消不留 loading。同步反转 18b「普通打牌不触发」断言、给 19 节抢占竞态夹具补一张可打牌（否则 D61 守门会让在途请求不成立）。
 - **被否**：
-  - 直接把 `curMana*3.0` 的打满奖励去掉 —— 那会连正常的「余费填技能」一起废掉，9 费场景会白剩 2 费；问题在技能的**档位与顺序**，不在打满奖励本身。
-  - 把所有技能一律后置 —— 术士「生命分流」必须先抽再花，后置会让后续手牌算不准；抽牌/配合类必须留前置通道。
-  - 在 `coachSteps.sanitizeCoachSteps` 里强制重排技能到末尾 —— 那是展示层文本清洗，不掌握「抽牌/补刀」语义，会把合法的前置技能 cut 掉；顺序约束放在 Prompt 源头。
-  - 新增一行 Prompt 规则 —— 1200 是常规局面的硬预算，第 32 节临界夹具本来贴着线；改成替换旧句，字数净增靠夹具手牌 7→6 消化。
-  - 在 reason 里做关键词过滤「先激活」 —— 治标；错的是步骤顺序，改理由不如改 Prompt 与打分。
+  - 直接删掉 `_lastTurnKey` 不加防抖 —— 一次打牌引发多条事件会发多次请求，本地 7B 扛不住。
+  - 签名里带 turn —— 换回合与回合内混成一个信号，无法区分「首帧 loading」和「重算 silent」两种体验。
+  - 手牌签名用原始顺序 —— 炉石手牌换位置不算新动作，会误触发；改稳定排序。
+  - `hasPlayableAction` 只看手牌 —— 场上可攻击随从也是可用操作（要不要换怪仍需教练判断），漏掉会在优势场面白跳过。
+  - 无感刷新时清空 steps 显示「思考中」—— 正是本次要治的闪烁症状；改成保留旧建议 + 轻提示。
+  - 新增独立 midturn 防抖 timer —— 与现有 `_debounceTimer` 复用即可，多一个 timer 就多一处清理/竞态面。

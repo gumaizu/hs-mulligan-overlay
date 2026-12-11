@@ -76,7 +76,7 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // 1) 回合初基线建立后，普通打牌（只减不增）不触发
+  // 1) D61：整回合锁退役——回合初算一次后，普通打牌改变局面签名也应触发重算
   {
     const h = makeHandCtrl();
     h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
@@ -84,7 +84,7 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
     assert(h.count() === 1, `回合初应正常自动触发 1 次，实际 ${h.count()}`);
     h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand.slice(0, 2)), tactical: tac });
     await wait(40);
-    assert(h.count() === 1, `回合内普通打牌不得触发自动重算，实际 ${h.count()}`);
+    assert(h.count() === 2, `D61：回合内打牌改变签名后应重算，实际 ${h.count()}`);
     h.ctrl.dispose();
   }
 
@@ -101,17 +101,28 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
     h.ctrl.dispose();
   }
 
-  // 3) 0 费且新牌 > 0 费不触发；新牌本身 0 费则触发
+  // 3) D61 无可用操作守门：0 费 + 无可攻击随从 + 打不起的牌 → 跳过；0 费新牌进手 → 触发
   {
+    // 3a：把随从清空、技能置 exhausted、基线手牌只留打不起的牌，确保真的没有可用操作
+    const costlyHand = [baseHand[1]]; // TEST_M1，2 费，0 费时打不起
+    const idleSnap = (hand) => ({
+      ...handSnap(hand, 0),
+      me: {
+        ...handSnap(hand, 0).me,
+        minions: [],
+        heroPower: { ...handSnap(hand, 0).me.heroPower, ready: false },
+      },
+    });
     const h = makeHandCtrl();
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
-    await wait(30);
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne], 0), tactical: tac });
+    h.ctrl.onBoardUpdate({ boardSnapshot: idleSnap(costlyHand), tactical: tac });
+    await wait(40);
+    assert(h.count() === 0, `0 费且无任何可用操作时应跳过，实际 ${h.count()}`);
+    h.ctrl.onBoardUpdate({ boardSnapshot: idleSnap([...costlyHand, drawOne]), tactical: tac });
     await wait(50);
-    assert(h.count() === 1, `剩余 0 费且新牌 2 费时不得重算，实际 ${h.count()}`);
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne, drawTwo], 0), tactical: tac });
+    assert(h.count() === 0, `无可攻击随从且新牌 2 费打不起时不得重算，实际 ${h.count()}`);
+    h.ctrl.onBoardUpdate({ boardSnapshot: idleSnap([...costlyHand, drawOne, drawTwo]), tactical: tac });
     await wait(50);
-    assert(h.count() === 2, `0 费新牌进手应触发重算，实际 ${h.count()}`);
+    assert(h.count() === 1, `0 费新牌（幸运币）进手应触发重算，实际 ${h.count()}`);
     h.ctrl.dispose();
   }
 

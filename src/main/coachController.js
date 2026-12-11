@@ -6,7 +6,6 @@ const {
   buildBoardSignature,
   shouldSkipAiCoach,
   buildCoachPrompt,
-  detectNewHandCards,
 } = require("../core/aiCoach");
 const {
   enrichDiscoverCandidates,
@@ -18,6 +17,11 @@ const {
   MAX_REVIEW_TURNS,
 } = require("../core/postgameReview");
 const { HABIT_LABELS } = require("../core/habitMemory");
+// D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
+const {
+  buildMidturnSignature,
+  hasPlayableAction,
+} = require("../core/midturnReplan");
 
 /**
  * 习惯码 → 复盘卡上的短标签（D55）。
@@ -38,6 +42,7 @@ class CoachController {
     autoDelayMs = 600,
     discoverDelayMs = 120,
     handDelayMs = 500,
+    midturnDelayMs = null,
   } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
@@ -45,13 +50,14 @@ class CoachController {
     this.autoDelayMs = autoDelayMs;
     this.discoverDelayMs = discoverDelayMs;
     this.handDelayMs = handDelayMs;
+    // D61：回合内重算防抖（默认 700ms；测试注入 handDelayMs 时用它保持快）。
+    this.midturnDelayMs = midturnDelayMs == null ? handDelayMs : midturnDelayMs;
     this._lastTurnKey = null;
+    this._lastMidturnSig = null;
+    this._pendingReplan = false;
     this._cache = new Map();
     this._debounceTimer = null;
     this._discoverDebounceTimer = null;
-    this._handDebounceTimer = null;
-    this._handTurnKey = null;
-    this._prevHand = null;
     this._latestCtx = null;
     this._activeDiscover = null;
     this._discoverState = null;
@@ -119,7 +125,6 @@ class CoachController {
     }
     if (!cfg.enabled) {
       this._clearDebounce();
-      this._clearHandDebounce();
       if (this.ollamaClient) this.ollamaClient.cancelInFlight();
       this._emitState({ status: "disabled" });
     } else if (this._state.status === "disabled") {
@@ -142,51 +147,13 @@ class CoachController {
     }
   }
 
-  _clearHandDebounce() {
-    if (this._handDebounceTimer) {
-      clearTimeout(this._handDebounceTimer);
-      this._handDebounceTimer = null;
-    }
-  }
-
-  _resetHandBaseline() {
-    this._handTurnKey = null;
-    this._prevHand = null;
-  }
-
-  /**
-   * 回合内手牌增量：换回合的第一帧只建基线（该帧由 600ms 回合初触发负责），
-   * 之后只有「新实体」或「未知→已知」才算增量；普通打牌只减不增，不会命中。
-   */
-  _trackHandDelta(boardSnapshot) {
-    const turnKey = String(boardSnapshot.turn || 0);
-    const hand = (boardSnapshot.me && boardSnapshot.me.hand) || [];
-    if (this._handTurnKey !== turnKey) {
-      this._handTurnKey = turnKey;
-      this._prevHand = hand.slice();
-      return [];
-    }
-    const fresh = detectNewHandCards(this._prevHand, hand);
-    this._prevHand = hand.slice();
-    return fresh;
-  }
-
-  /**
-   * 0 费空过时不浪费推理：只有新进手的已知 0 费牌才值得再算一次。
-   */
-  _handRecomputeWorthIt(boardSnapshot, freshCards) {
-    const avail = Number(boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.avail) || 0;
-    if (avail > 0) return true;
-    return freshCards.some((c) => c.cardId && Number(c.cost) === 0);
-  }
-
   reset() {
     this._clearDebounce();
     this._clearDiscoverDebounce();
-    this._clearHandDebounce();
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
     this._lastTurnKey = null;
-    this._resetHandBaseline();
+    this._lastMidturnSig = null;
+    this._pendingReplan = false;
     this._cache.clear();
     this._latestCtx = null;
     this._activeDiscover = null;
@@ -200,8 +167,7 @@ class CoachController {
   dispose() {
     this._clearDebounce();
     this._clearDiscoverDebounce();
-    this._clearHandDebounce();
-    this._resetHandBaseline();
+    this._pendingReplan = false;
     this._activeDiscover = null;
     this._discoverState = null;
     this._postgameState = null;
@@ -295,7 +261,6 @@ class CoachController {
   } = {}) {
     this._clearDebounce();
     this._clearDiscoverDebounce();
-    this._clearHandDebounce();
 
     const cfg = this._readConfig();
     // D56：先判合法性再打断在飞的出牌请求 —— 顺序反过来时，一次「1 张牌的选择」
@@ -385,10 +350,20 @@ class CoachController {
     this._discoverState = null;
     // D56：发现期间被取消的出牌请求不会再回来，状态若还停在 loading 就地收尾，
     // 否则 getState() 会回落到那条残留的 loading，卡片永久停在「思考中...」。
+    const hadPending = this._pendingReplan;
+    this._pendingReplan = false;
     if (this._state.status === "loading") {
       this._emitState({ status: "idle" });
     } else {
       this._emitCurrent();
+    }
+    // D61：发现期间若有新的出牌局面进来，结束后按最新手牌补一次重算（不走整回合锁）。
+    if (hadPending && this._latestCtx && this._readConfig().enabled) {
+      this._clearDebounce();
+      this._debounceTimer = setTimeout(() => {
+        this._debounceTimer = null;
+        this._execute({ force: false, silent: true });
+      }, this.midturnDelayMs);
     }
   }
 
@@ -398,7 +373,6 @@ class CoachController {
     if (!cfg.enabled) {
       this._clearDebounce();
       this._clearDiscoverDebounce();
-      this._clearHandDebounce();
       this._activeDiscover = null;
       this._discoverState = null;
       this._emitState({ status: "disabled" });
@@ -406,20 +380,23 @@ class CoachController {
     }
 
     const { boardSnapshot, tactical } = ctx || {};
-    if (this._activeDiscover) {
+    // D61 守门二：发现三选一活跃 → 暂缓出牌重算，等发现结束后按最新手牌触发。
+    if (this._activeDiscover || this._discoverState) {
       if (!boardSnapshot || !boardSnapshot.active || !boardSnapshot.isMyTurn) {
         this.onDiscoverEnd();
+      } else {
+        // 记下「发现结束后要按最新局面补一次」，onDiscoverEnd 会消费
+        this._pendingReplan = true;
       }
       return;
     }
     const guard = shouldSkipAiCoach(boardSnapshot, tactical);
     if (guard.skip) {
       this._clearDebounce();
-      this._clearHandDebounce();
       if (this.ollamaClient) this.ollamaClient.cancelInFlight();
       if (!boardSnapshot || !boardSnapshot.active) {
         this._lastTurnKey = null;
-        this._resetHandBaseline();
+        this._lastMidturnSig = null;
       }
       this._emitState({ status: "skipped", reason: guard.reason, signature: "" });
       return;
@@ -427,22 +404,15 @@ class CoachController {
 
     const signature = buildBoardSignature(boardSnapshot, tactical);
 
-    // 回合内新牌入脑（过牌 / 发现选完 / 衍生进手）→ 500ms 合并防抖后静默重算。
-    // 回合初 600ms 触发已排队时交给它，避免同一手牌被算两遍。
-    const freshCards = this._trackHandDelta(boardSnapshot);
-    if (
-      freshCards.length > 0 &&
-      cfg.autoTrigger &&
-      !this._debounceTimer &&
-      !this._cache.has(signature) &&
-      this._handRecomputeWorthIt(boardSnapshot, freshCards)
-    ) {
-      this._clearHandDebounce();
-      this._handDebounceTimer = setTimeout(() => {
-        this._handDebounceTimer = null;
-        this._execute({ force: false, silent: true });
-      }, this.handDelayMs);
+    // D61 守门一：剩余法力打不起任何手牌、技能不可用、无可攻击随从 → 直接跳过，不刷模型。
+    if (!hasPlayableAction(boardSnapshot)) {
+      this._clearDebounce();
+      if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+      this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
+      this._emitState({ status: "skipped", reason: "no_action", signature: "" });
+      return;
     }
+
 
     if (this._cache.has(signature)) {
       this._emitState({ ...this._cache.get(signature) });
@@ -451,14 +421,28 @@ class CoachController {
 
     if (!cfg.autoTrigger) return;
     const turnKey = String(boardSnapshot.turn || 0);
-    if (turnKey === this._lastTurnKey) return;
-    this._lastTurnKey = turnKey;
+    const turnChanged = turnKey !== this._lastTurnKey;
+    if (turnChanged) this._lastTurnKey = turnKey;
+
+    // D61：解除整回合锁。局面签名改变（打牌 / 偏离计划 / 随从交换死亡召唤 / 新牌进手）
+    // 就排一次 700ms 防抖；同签名连续事件被合并。换回合首帧仍走回合初节奏。
+    const midSig = buildMidturnSignature(boardSnapshot);
+    if (!turnChanged && midSig === this._lastMidturnSig) return;
+    this._lastMidturnSig = midSig;
 
     this._clearDebounce();
+    const delay = turnChanged ? this.autoDelayMs : this.midturnDelayMs;
+    // 换回合首帧推 loading（显示「思考中」）；回合内重算静默（保留旧建议，只标更新中）。
+    const silent = !turnChanged;
     this._debounceTimer = setTimeout(() => {
       this._debounceTimer = null;
-      this._execute({ force: false });
-    }, this.autoDelayMs);
+      // D61：防抖到期时若上一条请求仍在飞，先取消；_execute 会推进 _runToken，
+      // D56 的令牌检查保证这条被取消的旧请求不会踩掉新请求的状态。
+      if (this._state.status === "loading" && this.ollamaClient) {
+        this.ollamaClient.cancelInFlight();
+      }
+      this._execute({ force: false, silent });
+    }, delay);
   }
 
   async requestManual() {
@@ -497,9 +481,12 @@ class CoachController {
           ctx.tactical.playSuggestion.alternatives) ||
         null,
     };
-    // 静默重算不推 loading，保留上一条建议直到新结果回来，避免卡片闪烁
+    // D61 无感刷新：回合内二次重算不推 loading 空壳，而是保留上一条 ready 建议，
+    // 只加 refreshing 标记让状态栏显示「更新中…」；新结果回来直接覆盖。
     if (!silent) {
       this._emitState({ status: "loading", signature, model: cfg.model });
+    } else if (this._state.status === "ready" && Array.isArray(this._state.steps)) {
+      this._emitState({ ...this._state, refreshing: true });
     }
 
     const res = await this.ollamaClient.generateCoachAdvice(prompt, parseContext);

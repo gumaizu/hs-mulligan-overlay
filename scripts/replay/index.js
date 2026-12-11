@@ -50,6 +50,7 @@ const testCoachPromptQuality = require("./sections/30-coach-prompt-quality");
 const testCardTextSource = require("./sections/31-card-text-source");
 const testDeckPlaybook = require("./sections/32-deck-playbook");
 const testHeroPowerOrder = require("./sections/33-hero-power-order");
+const testMidturnReplan = require("./sections/34-midturn-replan");
 
 async function runTests() {
   const ctx = {};
@@ -114,6 +115,8 @@ async function runTests() {
   await testDeckPlaybook();
   // 33: D60 英雄技能末位兜底（基础分 / 抽牌前置普通后置 / Prompt 位置硬约束）
   await testHeroPowerOrder();
+  // 34: D61 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）
+  await testMidturnReplan();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

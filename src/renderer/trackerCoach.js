@@ -130,6 +130,9 @@
             ? `方案${coach.pick}`
             : "微调";
       const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
+      // D61：回合内静默重算时保留上一条建议，只在状态栏轻提示「更新中…」。
+      // refreshing 不进 flashKey —— 卡片不重闪，旧 steps 保持可见直到新结果覆盖。
+      const refreshing = coach.refreshing === true;
       const flashKey = `${coach.signature || ""}|${(coach.steps || []).join("|")}|${coach.latencyMs || ""}`;
       const shouldFlash = flashKey !== lastFlashKey;
       cardEl.hidden = false;
@@ -137,7 +140,7 @@
       cardEl.innerHTML =
         `<div class="coach-head">` +
         `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}</span>` +
-        (sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
+        (refreshing ? `<span class="coach-refreshing">更新中…</span>` : sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
         refreshBtn +
         `</div>` +
         renderSteps(coach.steps) +

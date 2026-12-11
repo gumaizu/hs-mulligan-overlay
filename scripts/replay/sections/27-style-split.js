@@ -14,10 +14,10 @@ const { assert } = require("../helpers");
 
 const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 
-// 搬家时的基线（styles.css 原样 22,494 字节，LF）。
-// 有意加样式要在这里登记增量，否则说明体积是「没人打招呼自己长上去的」：
-//   D55 稳健亮点（.postgame-highlights / .postgame-highlight）  +569
-const BASELINE_BYTES = 22494 + 569;
+// 拆分基线与后续登记（LF 字节）：
+//   原始 styles.css 22,494；D55 亮点 +569；D69 移除局后复盘卡与偏差样式后落到 21,024。
+// 有意加样式要在这里登记增量，否则说明体积是「没人打招呼自己长上去的」。
+const BASELINE_BYTES = 21024;
 // 新文件头注释的预算，超出说明有人顺手加了规则而不是只搬家。
 const HEADER_BUDGET = 300;
 
@@ -49,13 +49,13 @@ module.exports = async function testStyleSplit() {
   for (const [marker, label] of [
     [".stats-kpi-card", "战绩面板"],
     [".tactical-bar", "战术横幅"],
-    [".dev-chip", "偏差复盘"],
+    [".stats-section-title", "战绩分组"],
   ]) {
     assert(panels.includes(marker), `${label}（${marker}）应搬进 styles-panels.css`);
     assert(!base.includes(marker), `${label}（${marker}）不该还留在 styles.css`);
   }
   // 抽屉外壳与主面板留在 base：`.stats-scroll-body` 的滚动条属于抽屉容器，不跟着战绩面板走
-  for (const marker of [":root", ".mini-bar", ".card-grid", ".postgame-card", ".stats-scroll-body"]) {
+  for (const marker of [":root", ".mini-bar", ".card-grid", ".stats-scroll-body"]) {
     assert(base.includes(marker), `${marker} 应留在 styles.css`);
   }
 

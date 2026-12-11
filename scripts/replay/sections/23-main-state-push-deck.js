@@ -184,9 +184,8 @@ function mkPushCtx() {
     cardTextIndex: new Map(),
     lastOppArchetype: null,
     _trackerPushTimer: null,
-    deviationTracker: { onState: spy.fn("devOnState") },
+    habitObserver: { onState: spy.fn("habitOnState") },
     coachController: { onBoardUpdate: spy.fn("coachOnBoard"), getState: () => ({ status: "idle" }) },
-    postgameTracker: { onState: spy.fn("pgOnState") },
     windowManager: {
       sendTracker: spy.fn("sendTracker"),
       sendTrackerSide: spy.fn("sendTrackerSide"),
@@ -218,28 +217,27 @@ function testTrackerPush() {
   {
     const { ctx, state, spy } = mkPushCtx();
     createTrackerPush(ctx).flushTrackerPush();
-    assert(spy.count("devOnState") === 1, "偏差统计要收到");
+    assert(spy.count("habitOnState") === 1, "习惯观察器要收到");
     assert(spy.count("coachOnBoard") === 1, "教练要收到");
-    assert(spy.count("pgOnState") === 1, "局后复盘要收到");
     assert(spy.count("sendTracker") === 1 && spy.count("send") === 1, "双记牌窗与主窗横幅都要收到");
     assert(spy.count("sendTrackerSide") === 1, "玩家侧要收到战术态");
 
-    const devTactical = spy.calls.devOnState[0][0].tactical;
+    const habitTactical = spy.calls.habitOnState[0][0].tactical;
     const coachTactical = spy.calls.coachOnBoard[0][0].tactical;
-    assert(devTactical === coachTactical, "三端必须拿到同一份 tactical（否则横幅与 Prompt 对不上）");
-    assert(devTactical.posture.code === "RACE", "姿态只算一次就够");
+    assert(habitTactical === coachTactical, "两端必须拿到同一份 tactical（否则横幅与 Prompt 对不上）");
+    assert(habitTactical.posture.code === "RACE", "姿态只算一次就够");
     assert(spy.calls.coachOnBoard[0][0].oppArchetype === "快攻萨", "对手原型要传给教练");
-    assert(spy.calls.pgOnState[0][0].board.turn === 7, "局后复盘要拿到原始盘面");
+    assert(spy.calls.habitOnState[0][0].board.turn === 7, "习惯观察器要拿到原始盘面");
   }
 
-  // 3) 记账抛异常不能打断后两端
+  // 3) 习惯观测抛异常不能打断后两端
   {
     const { ctx, state, spy } = mkPushCtx();
-    state.deviationTracker.onState = () => {
+    state.habitObserver.onState = () => {
       throw new Error("boom");
     };
     createTrackerPush(ctx).flushTrackerPush();
-    assert(spy.count("coachOnBoard") === 1, "偏差统计炸了教练仍要收到");
+    assert(spy.count("coachOnBoard") === 1, "习惯观测炸了教练仍要收到");
     assert(spy.count("send") === 1, "渲染推送仍要发");
   }
 

@@ -24,7 +24,7 @@ const PREFIX_SKIP = [
 // them from this list. Do NOT add new files here.
 // 2026-12-11 (D51): src/main/main.js 已从本名单摘除（99,384 → 17,565 字节），
 // 此后它与其他模块一样受 20,000 字节硬约束，再加功能就必须先拆。
-// 2026-12-11 (D52): src/core/deviationTracker.js 摘除（22,092 → 17,375 字节，报表聚合迁到 deviationReport.js）。
+// 2026-12-11 (D52): core 层最后一项历史体积债摘除（22,092 → 17,375 字节，报表聚合拆为纯函数）。
 // 2026-12-11 (D53): src/renderer/app.js 摘除（46,707 → 15,901 字节，渲染按视图拆成 6 个模块）。
 // 2026-12-11 (D54): src/renderer/styles.css 摘除（22,494 → 13,758 字节，面板样式迁到 styles-panels.css）。
 // 至此历史体积债清零：名单为空，此后任何文件超线都直接拦。

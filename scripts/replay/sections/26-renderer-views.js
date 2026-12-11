@@ -8,22 +8,18 @@ const { createStatsView } = require("../../../src/renderer/statsView");
 const { createPanelViews } = require("../../../src/renderer/panelViews");
 
 /**
- * 26. D53 渲染层拆分（二）：战绩 / 偏差复盘 / 卡组抽屉 / 设置抽屉 / 局后复盘卡。
+ * 26. D53 渲染层拆分（二）：战绩 / 卡组抽屉 / 设置抽屉（D69 精简）。
  *
- * 这一节的硬骨头是口径：留手样本不足时**不许**显示 0%，宁可给破折号；
- * 偏差四类必须翻译成中文；局后复盘要标明是不是本地兜底。
+ * 硬骨头是口径：留手样本不足时**不许**显示 0%，宁可给破折号。
+ * D69 起偏差面板与局后复盘卡已移除，对应断言整段删除。
  */
 
 function testStatsView() {
   const els = mkEls(domRefs.IDS);
-  let drawerOpen = false;
-  const api = { getDeviationReport: async () => null, clearDeviationLog: async () => null };
   const view = createStatsView({
     els,
     format,
-    api,
     syncHeight: () => {},
-    isDrawerOpen: () => drawerOpen,
   });
 
   // 1) 今日 0 场：徽标写 0 场且不给色调
@@ -53,74 +49,7 @@ function testStatsView() {
   assert(els.statsOverviewBody.innerHTML.includes("暂无对局记录"), "空分组要说明");
   assert(els.statsRecentBody.innerHTML.includes("暂无已记录的对局"), "空最近对局要说明");
 
-  // 4) 偏差面板：无报表时给说明，不给 0%
-  view.renderDeviation();
-  assert(els.statsDeviationBody.innerHTML.includes("暂无偏差记录"), "无报表给说明文案");
-}
-
-async function testDeviationPanel() {
-  const els = mkEls(domRefs.IDS);
-  const report = {
-    games: 3,
-    evaluatedTurns: 20,
-    deviatedTurns: 4,
-    deviationRate: 20,
-    byKind: { pass: 2, coin: 1, trade: 1, missed_lethal: 0 },
-    winrate: {
-      withDev: { wins: 1, losses: 0, winrate: 100 },
-      withoutDev: { wins: 0, losses: 2, winrate: 0 },
-    },
-    heldMana: {
-      turns: 3,
-      gamesWithHold: 1,
-      gamesWithoutHold: 2,
-      winrateWithHold: 100,
-      winrateWithoutHold: 0,
-      minGamesPerSide: 5,
-      sampleSufficient: false,
-    },
-    topMissed: [{ name: "火球术", count: 2 }],
-    recent: [
-      {
-        result: "loss",
-        deckName: "快攻瞎",
-        oppClassZh: "法师",
-        deviatedTurns: 1,
-        evaluatedTurns: 6,
-        heldManaTurns: 2,
-        timestamp: Date.now(),
-        deviations: [
-          { turn: 3, kinds: ["pass"], missed: ["火球术"], played: [], heroPowerUsed: false, mana: 5, manaLeft: 3 },
-        ],
-      },
-    ],
-  };
-  const view = createStatsView({
-    els,
-    format,
-    api: { getDeviationReport: async () => report, clearDeviationLog: async () => null },
-    syncHeight: () => {},
-    isDrawerOpen: () => true,
-  });
-
-  await view.loadDeviationReport();
-  assert(els.statsDeviationBody.innerHTML.includes("20%"), "偏差率照原样显示");
-  assert(els.statsDeviationBody.innerHTML.includes("4/20 回合"), "偏差率要带分子分母");
-  assert(els.statsDeviationBody.innerHTML.includes("需 5 局"), "样本不足要标出门槛");
-  assert(els.statsDeviationBody.innerHTML.includes("空过"), "四类偏差要翻译成中文");
-  assert(
-    els.statsDeviationBody.innerHTML.includes("留手（回合结束剩一半以上法力，不计偏差）"),
-    "留手要单独成块，不许混进偏差率"
-  );
-  assert(els.statsDeviationBody.innerHTML.includes("火球术"), "最常漏的建议牌要列出");
-  assert(els.statsDeviationBody.innerHTML.includes("deviation-clear-btn"), "偏差面板要有清空按钮");
-
-  // 清空后回到无记录态
-  await view.clearDeviation();
-  assert(els.statsDeviationBody.innerHTML.includes("暂无偏差记录"), "清空后回到无记录态");
-
-  // 页签：记住当前页，未知页签回落总览
-  view.renderMatchStats({ today: { total: 0 }, recent: [], byDeck: [], byOpponentClass: [] });
+  // 4) 页签：记住当前页，未知页签回落总览
   view.setTab("recent");
   assert(view.getTab() === "recent", "页签要记住");
   assert(els.statsRecentBody.hidden === false, "切到最近对局要显示对应面板");
@@ -201,38 +130,11 @@ function testPanelViews() {
   els.aiCoachUrlInput.value = "用户正在输入";
   typing.renderSetupDrawer({ aiCoach: { url: "http://old" }, watcherStatus: {}, decksWatcherStatus: {} });
   assert(els.aiCoachUrlInput.value === "用户正在输入", "焦点在输入框时不许覆盖");
-
-  // 4) 局后复盘：loading / ready / 本地兜底 / 空 items / 收起
-  view.renderPostgame({ mode: "postgame", status: "loading" });
-  assert(els.postgameCard.hidden === false && els.postgameCard.classList.contains("loading"), "loading 要显示加载态");
-  assert(els.postgameTitle.textContent.includes("回看中"), "loading 标题要说明");
-
-  view.renderPostgame({
-    mode: "postgame",
-    status: "ready",
-    result: "loss",
-    source: "local",
-    latencyMs: 2400,
-    items: [{ turn: 5, diff: "该换没换", takeaway: "先解场" }],
-  });
-  assert(!els.postgameCard.classList.contains("loading"), "ready 要去掉加载态");
-  assert(els.postgameTitle.textContent.includes("负"), "标题带胜负");
-  assert(els.postgameTitle.textContent.includes("本地"), "本地兜底要标明来源");
-  assert(els.postgameTitle.textContent.includes("2.4s"), "有耗时就显示耗时");
-  assert(els.postgameBody.innerHTML.includes('data-pad="05"'), "回合号两位补零");
-  assert(els.postgameBody.innerHTML.includes("先解场"), "takeaway 要渲染");
-
-  view.renderPostgame({ mode: "postgame", status: "ready", result: "win", items: [] });
-  assert(els.postgameBody.innerHTML.includes("没抓到明显分歧"), "空 items 要有兜底文案");
-
-  view.renderPostgame(null);
-  assert(els.postgameCard.hidden === true, "没有复盘时收起卡片");
 }
 
 module.exports = async function testRendererViewModules() {
-  console.log("\n=== 26. D53 渲染层拆分（二）战绩 / 偏差复盘 / 卡组 / 设置 / 局后复盘 ===");
+  console.log("\n=== 26. D53 渲染层拆分（二）战绩 / 卡组 / 设置（D69 精简）断言 ===");
   testStatsView();
-  await testDeviationPanel();
   testPanelViews();
-  console.log("  [PASS] 战绩三态与空兜底 + 留手样本门槛（不足给破折号）+ 设置抽屉三态 + 复盘四态");
+  console.log("  [PASS] 战绩三态与空兜底 + 页签记忆 + 设置抽屉三态");
 };

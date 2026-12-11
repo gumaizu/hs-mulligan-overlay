@@ -1,9 +1,9 @@
 "use strict";
 
 /**
- * 卡组抽屉 / 设置抽屉 / 局后复盘卡渲染（D53）。
+ * 卡组抽屉 / 设置抽屉渲染（D53，D69 收口）。
  *
- * 三块共同点：都是「一段状态 → 一段 HTML」，且只写自己那片 DOM。
+ * 两块共同点：都是「一段状态 → 一段 HTML」，且只写自己那片 DOM。
  * 状态一律走入参（`renderDeckList(state, q)`），不读全局 —— 这样入口只剩调用，
  * 不会出现「同一个抽屉两处各渲染一遍」。
  */
@@ -13,7 +13,7 @@
   else root.HsPanelViews = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   function createPanelViews({ els, format, api, doc, onDeckPicked }) {
-    const { esc, pad2 } = format;
+    const { esc } = format;
     const document_ = doc || (typeof document !== "undefined" ? document : null);
 
     function renderDeckList(state, filterText = "") {
@@ -100,58 +100,7 @@
       }
     }
 
-    /**
-     * 局后复盘卡片（D40）。只有 `aiCoach.postgame` 存在时才出现：
-     * loading 期间给一句轻提示，ready 后按「回合号 / 建议 vs 实际 / 下次怎么办」三段渲染。
-     * 模型挂了会走本地兜底（source === "local"），标题里标出来，别冒充 AI 的话。
-     */
-    function renderPostgame(pg) {
-      if (!els.postgameCard) return;
-      if (!pg || pg.mode !== "postgame") {
-        els.postgameCard.classList.remove("loading");
-        if (!els.postgameCard.hidden) {
-          els.postgameCard.hidden = true;
-          els.postgameBody.innerHTML = "";
-        }
-        return;
-      }
-      els.postgameCard.hidden = false;
-      els.postgameCard.classList.toggle("loading", pg.status === "loading");
-      if (pg.status === "loading") {
-        els.postgameTitle.textContent = "局后复盘 · 回看中...";
-        els.postgameBody.innerHTML = `<div class="postgame-hint">正在回看这局的关键回合…</div>`;
-        return;
-      }
-      const resultZh = pg.result === "win" ? "胜" : pg.result === "loss" ? "负" : pg.result === "tie" ? "平" : "";
-      const srcTag = pg.source === "local" ? " · 本地" : "";
-      const sec = pg.latencyMs != null ? ` (${(Number(pg.latencyMs) / 1000).toFixed(1)}s)` : "";
-      els.postgameTitle.textContent = `局后复盘${resultZh ? ` · ${resultZh}` : ""}${srcTag}${sec}`;
-      const items = Array.isArray(pg.items) ? pg.items : [];
-      // 稳健亮点（D55）：主进程已把习惯码翻成短标签（词表只在 core 的 habitMemory 里），
-      // 这里只负责排版；没有命中就整块不渲染，不占位。
-      const highlights = (Array.isArray(pg.highlights) ? pg.highlights : []).filter(Boolean);
-      const highlightHtml = highlights.length
-        ? `<div class="postgame-highlights">${highlights
-            .map((label) => `<span class="postgame-highlight">${esc(label)}</span>`)
-            .join("")}</div>`
-        : "";
-      els.postgameBody.innerHTML =
-        highlightHtml +
-        (items.length
-          ? items
-              .map(
-                (it) =>
-                  `<div class="postgame-item">` +
-                  `<span class="postgame-turn" data-pad="${pad2(it.turn)}">T${esc(it.turn)}</span>` +
-                  `<span class="postgame-diff">${esc(it.diff)}</span>` +
-                  (it.takeaway ? `<span class="postgame-takeaway">${esc(it.takeaway)}</span>` : "") +
-                  `</div>`
-              )
-              .join("")
-          : `<div class="postgame-hint">这局没抓到明显分歧</div>`);
-    }
-
-    return { renderDeckList, renderSetupDrawer, renderPostgame };
+    return { renderDeckList, renderSetupDrawer };
   }
 
   return { createPanelViews };

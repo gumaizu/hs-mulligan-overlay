@@ -18,8 +18,6 @@ const SECTIONS = [
   require("./sections/08a-tactical"),
   require("./sections/08b-tactical-board"),
   require("./sections/09-replay-preview"),
-  require("./sections/10a-deviation-align"),
-  require("./sections/10b-deviation-report"),
 ];
 const testLocalDataSource = require("./sections/11-local-data");
 const testAoeSpec = require("./sections/12-aoe");
@@ -29,7 +27,6 @@ const testDiscover = require("./sections/15-discover");
 const testDiscoverRewind = require("./sections/16-discover-rewind");
 const testBoardSnapshot = require("./sections/17-board-snapshot");
 const testAiCoach = require("./sections/18-ai-coach");
-const testPostgameReview = require("./sections/18e-postgame-review");
 const testCoachSteps = require("./sections/18f-coach-steps");
 const testLethalSearch = require("./sections/18g-lethal-search");
 const testLethalWatch = require("./sections/18h-lethal-watch");
@@ -78,8 +75,6 @@ async function runTests() {
   await testBoardSnapshot();
   // 18: Phase 2 本机 Ollama AI 教练离线单测
   await testAiCoach();
-  // 18e: D40 局后关键分歧回合复盘（局中记录 → 筛选 → 单次请求 → 兜底）
-  await testPostgameReview();
   // 18f: D41 steps 操作命令协议（空格连牌拆分 / 空场反幻觉 / 旧 order 兼容）
   await testCoachSteps();
   // 18g: D42 有界 DFS 过墙斩杀搜索（圣盾/复生过墙、顺序斩杀、预算退出、斩杀警戒与找牌）

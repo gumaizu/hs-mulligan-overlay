@@ -11,28 +11,11 @@ const {
   enrichDiscoverCandidates,
   buildDiscoverPrompt,
 } = require("../core/discoverCoach");
-const {
-  buildPostgamePrompt,
-  buildFallbackReview,
-  MAX_REVIEW_TURNS,
-} = require("../core/postgameReview");
-const { HABIT_LABELS } = require("../core/habitMemory");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
   hasPlayableAction,
 } = require("../core/midturnReplan");
-
-/**
- * 习惯码 → 复盘卡上的短标签（D55）。
- * 词表只在 `habitMemory` 一处，渲染层只收成品字符串 —— 免得两处各维护一份中文名。
- */
-function toHighlightLabels(kinds) {
-  return (Array.isArray(kinds) ? kinds : [])
-    .map((kind) => HABIT_LABELS[kind])
-    .filter(Boolean)
-    .slice(0, 4);
-}
 
 class CoachController {
   constructor({
@@ -66,9 +49,6 @@ class CoachController {
     // D56：出牌请求的自增令牌。被取消的旧请求只能在自己仍是「当前请求」时才动状态，
     // 否则晚到的 cancelled 会踩掉新请求刚写进去的 loading。
     this._runToken = 0;
-    // 局后复盘独立于局中教练状态：它跨对局存在，但下一局 game:create 会清空。
-    this._postgameState = null;
-    this._postgameToken = 0;
     this.syncConfig();
   }
 
@@ -88,7 +68,6 @@ class CoachController {
     const active = this._discoverState || this._state;
     return {
       ...active,
-      postgame: this._postgameState,
       enabled: cfg.enabled,
       autoTrigger: cfg.autoTrigger,
       url: cfg.url,
@@ -158,8 +137,6 @@ class CoachController {
     this._latestCtx = null;
     this._activeDiscover = null;
     this._discoverState = null;
-    this._postgameState = null;
-    this._postgameToken += 1;
     const cfg = this._readConfig();
     this._emitState({ status: cfg.enabled ? "idle" : "disabled" });
   }
@@ -170,79 +147,7 @@ class CoachController {
     this._pendingReplan = false;
     this._activeDiscover = null;
     this._discoverState = null;
-    this._postgameState = null;
-    this._postgameToken += 1;
     if (this.ollamaClient) this.ollamaClient.cancelInFlight();
-  }
-
-  /** 用户点「收起」/ 下一局开局：复盘卡立即消失，晚到的结果按 token 丢弃。 */
-  clearPostgame() {
-    if (!this._postgameState) return this.getState();
-    this._postgameState = null;
-    this._postgameToken += 1;
-    this._emitCurrent();
-    return this.getState();
-  }
-
-  /**
-   * 局后复盘：最多 3 个关键回合打包成**一次**请求。
-   * 失败 / 超时 / 模型返回不合格 → 静默降级成规则版（建议 vs 实际 + 固定建议），
-   * 不弹错误、不阻塞下一局；无分歧时调用方根本不会进来。
-   */
-  async startPostgameReview({ turns = [], result = "", deckName = "", oppClassZh = "", highlights = [] } = {}) {
-    const list = (turns || []).slice(0, MAX_REVIEW_TURNS);
-    if (!list.length) return this.getState();
-    const cfg = this._readConfig();
-    const token = ++this._postgameToken;
-    this._postgameState = {
-      mode: "postgame",
-      status: "loading",
-      result,
-      count: list.length,
-      turns: list.map((t) => t.turn),
-      // D55：本局命中的正向习惯（空数组 = 不渲染亮点区块）
-      highlights: toHighlightLabels(highlights),
-      model: cfg.model,
-    };
-    this._emitCurrent();
-    if (!cfg.enabled) {
-      this._finishPostgame(token, list, null, "disabled");
-      return this.getState();
-    }
-
-    const prompt = buildPostgamePrompt({ turns: list, result, deckName, oppClassZh });
-    const res = await this.ollamaClient.generatePostgameReview(prompt, { turns: list });
-    this._finishPostgame(token, list, res, null);
-    return this.getState();
-  }
-
-  _finishPostgame(token, turns, res, forceReason) {
-    if (token !== this._postgameToken) return;
-    if (res && res.ok && res.advice) {
-      this._postgameState = {
-        mode: "postgame",
-        status: "ready",
-        source: "ai",
-        result: this._postgameState ? this._postgameState.result : "",
-        items: res.advice.items,
-        latencyMs: res.latencyMs,
-        highlights: (this._postgameState && this._postgameState.highlights) || [],
-        model: res.model,
-      };
-    } else {
-      // 兜底必须是「我们记录过的事实」，不能因为模型挂了就什么都不给
-      this._postgameState = {
-        mode: "postgame",
-        status: "ready",
-        source: "local",
-        result: this._postgameState ? this._postgameState.result : "",
-        items: buildFallbackReview(turns),
-        reason: forceReason || (res && res.status) || "error",
-        highlights: (this._postgameState && this._postgameState.highlights) || [],
-        model: this._readConfig().model,
-      };
-    }
-    this._emitCurrent();
   }
 
   onDiscoverStart({

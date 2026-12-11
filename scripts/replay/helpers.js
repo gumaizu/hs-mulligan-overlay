@@ -26,7 +26,6 @@ const {
 const { TrackerEngine, formatProbPct } = require("../../src/core/trackerEngine");
 const { predictOpponent } = require("../../src/core/opponentPredictor");
 const { MatchHistoryStore, formatLocalDateKey } = require("../../src/core/matchHistory");
-const { DeviationTracker } = require("../../src/core/deviationTracker");
 const { evaluateBoard } = require("../../src/core/tacticalEngine");
 const { evaluateMulligan, seOfImpact } = require("../../src/core/matcher");
 
@@ -357,7 +356,6 @@ module.exports = {
   predictOpponent,
   MatchHistoryStore,
   formatLocalDateKey,
-  DeviationTracker,
   evaluateBoard,
   evaluateMulligan,
   seOfImpact,

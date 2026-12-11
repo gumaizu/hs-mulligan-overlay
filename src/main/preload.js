@@ -18,10 +18,7 @@ contextBridge.exposeInMainWorld("hsOverlay", {
   deleteMatch: (id) => ipcRenderer.invoke("stats:delete", id),
   clearTodayMatches: () => ipcRenderer.invoke("stats:clear-today"),
   clearAllMatches: () => ipcRenderer.invoke("stats:clear-all"),
-  getDeviationReport: () => ipcRenderer.invoke("deviation:get"),
-  clearDeviationLog: () => ipcRenderer.invoke("deviation:clear"),
   requestAiCoach: () => ipcRenderer.invoke("ai-coach:request"),
-  dismissPostgame: () => ipcRenderer.invoke("postgame:dismiss"),
   updateAiCoachConfig: (patch) => ipcRenderer.invoke("ai-coach:update-config", patch),
   checkAiCoachHealth: () => ipcRenderer.invoke("ai-coach:check"),
   onAiCoach: (listener) => {

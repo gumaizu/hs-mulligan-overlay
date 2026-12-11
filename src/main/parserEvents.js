@@ -60,35 +60,11 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("card:played", (payload) => {
-    if (state.deviationTracker) {
+    if (state.habitObserver) {
       try {
-        state.deviationTracker.onCardPlayed(payload);
+        state.habitObserver.onCardPlayed(payload);
       } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (state.postgameTracker) {
-      try {
-        state.postgameTracker.onCardPlayed(payload);
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-  });
-
-  state.parser.on("hero:power-used", () => {
-    if (state.deviationTracker) {
-      try {
-        state.deviationTracker.onHeroPowerUsed();
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (state.postgameTracker) {
-      try {
-        state.postgameTracker.onHeroPowerUsed();
-      } catch {
-        // Ignore bookkeeping errors
+        // 习惯观测失败不能影响出牌分发
       }
     }
   });
@@ -148,10 +124,10 @@ function setupParserEvents(ctx) {
 
   // 发现选牌只影响贴牌条，不动主面板，所以不走 pushStateToRenderer。
   state.parser.on("discover:start", () => {
-    // D55：只给习惯判定记一笔「这回合先找了牌」，不参与偏差统计
-    if (state.deviationTracker) {
+    // D55/D69：只给习惯判定记一笔「这回合先找了牌」
+    if (state.habitObserver) {
       try {
-        state.deviationTracker.onDiscoverStart();
+        state.habitObserver.onDiscoverStart();
       } catch {
         // 习惯记账不能影响贴牌条
       }
@@ -214,10 +190,6 @@ function setupParserEvents(ctx) {
 
   state.parser.on("game:end", (payload) => {
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
-    let postgameTurns = null;
-    let postgameDeckName = "";
-    // D55：本局命中的正向习惯（复盘卡「稳健亮点」只读这个）
-    let habitKinds = [];
     if (
       state.matchHistory &&
       !isCatchup &&
@@ -262,53 +234,26 @@ function setupParserEvents(ctx) {
         durationSec: payload.durationSec || 0,
       });
 
-      if (state.deviationTracker) {
+      if (state.habitObserver) {
         try {
-          const habitRes = state.deviationTracker.endGame({
-            fingerprint: payload.fingerprint,
-            timestamp: payload.gameEndTs || Date.now(),
-            deckName,
-            playerClassZh: payload.friendlyClassZh || "",
-            oppClassZh: payload.oppClassZh || "",
-            isCoin: payload.isCoin,
+          // 赢在自己回合不会有「对手回合开始」那一跳，只能在这里关最后一口回合；
+          // 用最终盘面算解场数，避免最后一次节流推送早于最后一张牌。
+          state.habitObserver.endGame({
             result: payload.result,
-            turns: payload.turns || 0,
-            durationSec: payload.durationSec || 0,
-            // 赢在自己回合时不会有"对手回合开始"那一跳来关闭回合，只能在这里关；
-            // 而最后一次推送可能比最后一张牌早一个节流周期，必须把当前盘面显式传进去。
+            timestamp: payload.gameEndTs || Date.now(),
             finalBoard: state.parser.getBoardState(),
           });
-          habitKinds =
-            habitRes && Array.isArray(habitRes.habits)
-              ? habitRes.habits
-              : (habitRes && habitRes.record && habitRes.record.habits) || [];
         } catch {
-          // Ignore bookkeeping errors
+          // 习惯记账失败不能影响结算
         }
       }
-
-      if (state.postgameTracker) {
-        try {
-          postgameTurns = state.postgameTracker.endGame({
-            result: payload.result,
-            finalBoard: state.parser.getBoardState(),
-          }).turns;
-        } catch {
-          postgameTurns = null;
-        }
-      }
-      postgameDeckName = deckName;
     }
 
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
     recomputeMulliganAdvice();
-    const hasPostgame = Boolean(postgameTurns && postgameTurns.length);
-    if (hasPostgame && state.windowManager) {
-      // 有复盘就展开：卡片在面板里，缩成迷你条等于没给看
-      state.windowManager.setMode("expanded", { inactive: true });
-    } else if (!state.configStore.get("pinned") && state.windowManager) {
+    if (!state.configStore.get("pinned") && state.windowManager) {
       state.windowManager.setMode("mini", { inactive: true });
     }
     if (state.windowManager) {
@@ -316,18 +261,6 @@ function setupParserEvents(ctx) {
     }
     if (state.coachController) {
       state.coachController.reset();
-      if (hasPostgame) {
-        state.coachController
-          .startPostgameReview({
-            turns: postgameTurns,
-            result: payload ? payload.result : "",
-            deckName: postgameDeckName,
-            oppClassZh: (payload && payload.oppClassZh) || "",
-            // D55：有正向命中才带亮点，没有就是空数组（卡片不占位）
-            highlights: habitKinds,
-          })
-          .catch(() => {});
-      }
     }
     pushStateToRenderer();
     flushTrackerPush();
@@ -343,18 +276,11 @@ function setupParserEvents(ctx) {
     if (state.ollamaClient && typeof state.ollamaClient.warmup === "function") {
       state.ollamaClient.warmup().catch(() => {});
     }
-    if (state.postgameTracker) {
+    if (state.habitObserver) {
       try {
-        state.postgameTracker.reset();
+        state.habitObserver.reset();
       } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (state.deviationTracker) {
-      try {
-        state.deviationTracker.reset();
-      } catch {
-        // Ignore bookkeeping errors
+        // 习惯记账失败不能影响开局
       }
     }
     // Decks.log 的选卡组行可能比 CREATE_GAME 早一点点，留 90 秒窗口复用；

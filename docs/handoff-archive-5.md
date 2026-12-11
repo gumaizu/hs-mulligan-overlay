@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D68 明细（2026-12-12）
+HANDOFF 归档 5：D62–D69 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -58,3 +58,10 @@ HANDOFF 归档 5：D62–D68 明细（2026-12-12）
 
 - `extractTurns` 逐行 feed，在 feedLine 前抓 prevRaw + `manaOfPlayer`（从 parser.players 算真实法力），首张 card:played 时用其覆盖法力定死回合初快照；空过回合用 fallbackByTurn 兜底。
 - 空过护栏：引擎建议空过/summary 含空过时报 line_divergence 一律拦下，杜绝快照残缺假阳性。第 39 节补合成日志（法力0→满费6+抽牌→出首牌）验证满费+抽牌后快照。
+
+### D69 功能瘦身：回收两套重叠复盘（2026-12-12）
+
+- **删除**：`core/deviationTracker.js`、`core/deviationReport.js`、`core/postgameReview.js`；主进程不再存 `deviationTracker` / `postgameTracker`，`parserEvents` 的 `card:played` / `discover:start` 只喂习惯观测，`game:end` 只写 `matchHistory` + `habitObserver.endGame`，`game:create` reset 习惯观测。
+- **接口与 UI**：`ipcHandlers` / `preload` 摘掉 `deviation:get` / `deviation:clear` / `postgame:dismiss`；`coachController` / `ollamaClient` 摘掉局后复盘请求链；`app.js` / `statsView.js` / `domRefs.js` / `index.html` 摘掉偏差页签与复盘卡；`styles.css` / `coach-theme.css` / `styles-panels.css` 同步删样式。
+- **保留**：`habitMemory.HabitObserver` 承接 D55 正向习惯观测（`recordGame` / `buildHabitAnchor` 不改）；`matchHistory` 基础战绩保留；`replayAuditor.js` / `scripts/audit-replay.js` / `npm run audit:replay` 完整不动。
+- **测试**：replay 删除 10a / 10b / 18e 三节，21 / 22 / 23 / 24 / 26 / 27 / 28 节改 stub 与断言；smoke 删除偏差报表与局后卡断言；第 39 节离线复盘测试保留。三项基线全绿，165 文件 0 豁免。

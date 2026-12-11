@@ -215,7 +215,7 @@ class PowerLogParser extends EventEmitter {
 
   // Emits "card:played" for local-player hand -> board transitions only.
   // Deliberate: HAND -> GRAVE (discard / overdraw burn) is NOT a play, so it is
-  // ignored rather than guessed at, which keeps the deviation tracker honest.
+  // ignored rather than guessed at, which keeps the offline auditor honest.
   _trackPlayFromZone(entity, prevZone, nextZone) {
     if (!this.mainGameStarted || this.localPlayerId == null) return;
     if (entity.controller !== this.localPlayerId) return;

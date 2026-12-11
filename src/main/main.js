@@ -32,9 +32,7 @@ const {
 } = require("../core/deckDetector");
 const { TrackerEngine } = require("../core/trackerEngine");
 const { MatchHistoryStore } = require("../core/matchHistory");
-const { DeviationTracker } = require("../core/deviationTracker");
-const { HabitMemory, buildHabitAnchor } = require("../core/habitMemory");
-const { PostgameReviewTracker } = require("../core/postgameReview");
+const { HabitMemory, HabitObserver, buildHabitAnchor } = require("../core/habitMemory");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { derivePosture, buildKeyTurnWarning, attachPosture } = require("../core/tacticalPosture");
 const { evaluateMulligan, getDeckOverviewTips } = require("../core/matcher");
@@ -124,9 +122,8 @@ const state = {
   recentDecksLogMatch: null,
   pendingDecksLogPayload: null,
   matchHistory: null,
-  deviationTracker: null,
-  postgameTracker: null,
   habitMemory: null,
+  habitObserver: null,
   ollamaClient: null,
   coachController: null,
   lastOppArchetype: null,
@@ -434,18 +431,13 @@ app.whenReady().then(async () => {
   // 个人关注牌名（D12）：改完需重启，与 localDataDir 一致。
   state.trackerEngine.setFocusCards(state.configStore.get("focusCards"));
   state.matchHistory = new MatchHistoryStore(path.join(userDataDir, "match-history.json"));
-  // D55：正向习惯单独一本账（只记做对的），与 deviation-log 互不影响。
+  // D55/D69：正向习惯单独一本账（只记做对的），观察器只留判定所需的最小盘面。
   state.habitMemory = new HabitMemory({ filePath: path.join(userDataDir, "habit-memory.json") });
+  state.habitObserver = new HabitObserver({ habitMemory: state.habitMemory });
   // D59：卡组攻略卡只读仓库里的示例/自定义 JSON；文件缺失或损坏一律空数组，不挡启动。
   state.playbooks = CLI.smokeTest
     ? []
     : loadPlaybooks(path.join(__dirname, "..", "..", "data", "playbooks.json"));
-  state.deviationTracker = new DeviationTracker({
-    filePath: path.join(userDataDir, "deviation-log.jsonl"),
-    habitMemory: state.habitMemory,
-  });
-  // 局后复盘只活在内存里（每局一份），不落盘：下一局 game:create 直接丢。
-  state.postgameTracker = new PostgameReviewTracker();
   state.ollamaClient = new OllamaClient({
     baseUrl: state.configStore.get("aiCoachUrl"),
     model: state.configStore.get("aiCoachModel"),

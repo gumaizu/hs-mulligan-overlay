@@ -130,17 +130,6 @@ function registerIpcHandlers(ctx) {
     state.matchHistory ? state.matchHistory.getStats() : null
   );
 
-  ipcMain.handle("deviation:get", () =>
-    state.deviationTracker ? state.deviationTracker.getReport() : null
-  );
-
-  ipcMain.handle("deviation:clear", () => {
-    if (!state.deviationTracker) return null;
-    state.deviationTracker.clear();
-    pushStateToRenderer();
-    return state.deviationTracker.getReport();
-  });
-
   ipcMain.handle("ai-coach:request", async () =>
     state.coachController ? state.coachController.requestManual() : null
   );
@@ -168,15 +157,6 @@ function registerIpcHandlers(ctx) {
   ipcMain.handle("ai-coach:check", async () =>
     state.ollamaClient ? state.ollamaClient.checkHealth() : { ok: false, status: "offline" }
   );
-
-  // 局后复盘卡片的「收起」：清状态 + 缩回迷你条（置顶时保持展开）
-  ipcMain.handle("postgame:dismiss", () => {
-    const next = state.coachController ? state.coachController.clearPostgame() : null;
-    if (!state.configStore.get("pinned") && state.windowManager) {
-      state.windowManager.setMode("mini", { inactive: true });
-    }
-    return next;
-  });
 
   ipcMain.handle("stats:delete", (_ev, id) => {
     if (!state.matchHistory) return null;

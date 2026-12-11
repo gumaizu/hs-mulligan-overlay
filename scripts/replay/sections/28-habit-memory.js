@@ -3,7 +3,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { assert, mkEls } = require("../helpers");
+const { assert } = require("../helpers");
 
 const {
   HABIT_KINDS,
@@ -15,22 +15,19 @@ const {
   detectTurnHabits,
   buildHabitAnchor,
   HabitMemory,
+  HabitObserver,
 } = require("../../../src/core/habitMemory");
-const { DeviationTracker } = require("../../../src/core/deviationTracker");
 const { buildCoachPrompt, NORMAL_PROMPT_BUDGET } = require("../../../src/core/aiCoach");
 const { evaluateBoard } = require("../../../src/core/tacticalEngine");
 const { buildBoardSnapshot } = require("../../../src/core/boardSnapshot");
-const format = require("../../../src/renderer/format");
-const domRefs = require("../../../src/renderer/domRefs");
-const { createPanelViews } = require("../../../src/renderer/panelViews");
 
 /**
- * 28. D55 正向稳健习惯记忆。
+ * 28. D55 正向稳健习惯记忆（D69 收口）。
  *
  * 这本账只记做对的，所以断言的重点是**克制**：
  *   同类单局只算 1 次、累计不到 2 次不许出话、锚点 ≤25 字、
- *   锚点不许把常规 Prompt 顶破预算、复盘卡没命中就整块不渲染。
- * 负面路径（失误）一律不在这里出现 —— 那是 deviationTracker 的账。
+ *   锚点不许把常规 Prompt 顶破预算。
+ * D69 起负面路径已随偏差账本一起移除，局后复盘卡也不再存在。
  */
 
 function testKindsAndLabels() {
@@ -210,7 +207,7 @@ function testPersistence() {
 
 function testTrackerIntegration() {
   const mem = new HabitMemory({ filePath: null });
-  const tracker = new DeviationTracker({ filePath: null, habitMemory: mem });
+  const tracker = new HabitObserver({ habitMemory: mem });
   const board = {
     active: true,
     isMyTurn: true,
@@ -230,8 +227,8 @@ function testTrackerIntegration() {
     board: { ...board, friendlyMinions: [{ id: 1, atk: 2, health: 2 }, { id: 2 }], opponentMinions: [] },
     tactical: { hasLethal: true, posture: { code: "DEFEND" } },
   });
-  const res = tracker.endGame({ result: "win", fingerprint: "g1" });
-  const habits = res.habits || (res.record && res.record.habits) || [];
+  const res = tracker.endGame({ result: "win" });
+  const habits = res.habits || [];
   assert(habits.includes("CLEAN_LETHAL"), "整链路应判出干净斩杀");
   assert(habits.includes("DISCOVER_FIRST"), "整链路应判出先找再打");
   assert(habits.includes("DISCIPLINED_DEFEND"), "整链路应判出保命控场");
@@ -240,7 +237,7 @@ function testTrackerIntegration() {
   assert(mem.snapshot().games === 1, "只算一局");
 
   // 没有注入 habitMemory 时：不炸、只是不记账
-  const bare = new DeviationTracker({ filePath: null });
+  const bare = new HabitObserver();
   bare.onState({ board, tactical: { hasLethal: true } });
   const bareRes = bare.endGame({ result: "win" });
   assert(Boolean(bareRes), "没注入记忆也要正常结算");
@@ -344,51 +341,8 @@ function testPromptBudget() {
   assert(blank.length === base.length, "空白锚点不该改变长度");
 }
 
-function testPostgameCard() {
-  const els = mkEls(domRefs.IDS);
-  const view = createPanelViews({
-    els,
-    format,
-    api: {},
-    doc: { activeElement: null, getElementById: () => null },
-    onDeckPicked: async () => {},
-  });
-
-  // 1) 有亮点：渲染细边框小标签
-  view.renderPostgame({
-    mode: "postgame",
-    status: "ready",
-    result: "win",
-    items: [{ turn: 4, diff: "该换没换", takeaway: "先解场" }],
-    highlights: ["干净斩杀", "保命控场"],
-  });
-  assert(els.postgameBody.innerHTML.includes("postgame-highlights"), "有亮点要有区块");
-  assert(els.postgameBody.innerHTML.includes("干净斩杀"), "亮点标签要渲染");
-  assert(els.postgameBody.innerHTML.includes("先解场"), "原有复盘条目不能丢");
-  assert(
-    els.postgameBody.innerHTML.indexOf("postgame-highlights") <
-      els.postgameBody.innerHTML.indexOf("postgame-item"),
-    "亮点排在复盘条目之前"
-  );
-
-  // 2) 无亮点：整块不渲染，不留空占位
-  view.renderPostgame({ mode: "postgame", status: "ready", result: "loss", items: [], highlights: [] });
-  assert(!els.postgameBody.innerHTML.includes("postgame-highlights"), "无亮点不许渲染区块");
-  assert(els.postgameBody.innerHTML.includes("没抓到明显分歧"), "空复盘仍给兜底文案");
-
-  // 3) 字段缺失 / 类型不对：不许炸，也不许渲染空壳
-  view.renderPostgame({ mode: "postgame", status: "ready", result: "tie", items: null, highlights: null });
-  assert(!els.postgameBody.innerHTML.includes("postgame-highlights"), "缺字段不许渲染区块");
-  view.renderPostgame({ mode: "postgame", status: "ready", highlights: "不是数组" });
-  assert(!els.postgameBody.innerHTML.includes("postgame-highlights"), "类型不对也不许炸");
-
-  // 4) 加载态不受影响
-  view.renderPostgame({ mode: "postgame", status: "loading", highlights: ["干净斩杀"] });
-  assert(els.postgameTitle.textContent.includes("回看中"), "加载态标题不变");
-}
-
 module.exports = async function testHabitMemory() {
-  console.log("\n=== 28. D55 正向稳健习惯记忆（四类判定 / 锚点克制 / 落盘容错 / 预算）断言 ===");
+  console.log("\n=== 28. D55/D69 正向稳健习惯记忆（四类判定 / 锚点克制 / 落盘容错 / 预算）断言 ===");
   testKindsAndLabels();
   testDetectHabits();
   testDetectTurnHabits();
@@ -396,6 +350,5 @@ module.exports = async function testHabitMemory() {
   testPersistence();
   testTrackerIntegration();
   testPromptBudget();
-  testPostgameCard();
-  console.log("  [PASS] 四类只记正面 + 单局去重 + 累计<2 不出话 + 损坏 JSON 回退 + Prompt 预算守卫 + 复盘两态");
+  console.log("  [PASS] 四类只记正面 + 单局去重 + 累计<2 不出话 + 损坏 JSON 回退 + Prompt 预算守卫");
 };

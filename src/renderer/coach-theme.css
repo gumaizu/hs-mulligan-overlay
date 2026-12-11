@@ -112,7 +112,6 @@ body {
 /* ---------------------------------------------------------------------------
  * 排版原子：纸白主文 / 静谧灰辅文 / 等宽数字
  * ------------------------------------------------------------------------- */
-.postgame-title,
 .coach-tag.ready,
 .coach-order,
 .coach-order-step,
@@ -125,7 +124,6 @@ body {
 .coach-tag.muted,
 .coach-meta,
 .coach-latency,
-.postgame-turn,
 .footer-hint,
 .tracker-sub {
   color: var(--sd-gray) !important;
@@ -363,100 +361,9 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
- * 局后复盘：印刷目录排版 + 受控高度 + 3px 暗色滚动条
- * ------------------------------------------------------------------------- */
-.postgame-card {
-  position: relative;
-  overflow: hidden;
-  margin: 0 0 10px !important;
-  padding: 8px 10px !important;
-  background: var(--sd-ink-2) !important;
-  border: 0 !important;
-  border-top: 1px solid var(--sd-hair-2) !important;
-  border-bottom: 1px solid var(--sd-hair) !important;
-  border-radius: 0 !important;
-}
-
-.postgame-head {
-  margin-bottom: 5px !important;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--sd-hair);
-}
-
-.postgame-title {
-  font-family: var(--sd-mono) !important;
-  font-size: var(--sd-fs-meta) !important;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.postgame-body {
-  max-height: 136px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sd-scroll) transparent;
-}
-.postgame-body::-webkit-scrollbar {
-  width: 3px;
-}
-.postgame-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-.postgame-body::-webkit-scrollbar-thumb {
-  background: var(--sd-scroll);
-  border-radius: 0;
-}
-
-.postgame-item {
-  gap: 10px !important;
-  padding: 5px 0 !important;
-  border-bottom: 1px solid var(--sd-hair) !important;
-  font-size: var(--sd-fs-meta) !important;
-  line-height: 1.5 !important;
-}
-.postgame-item:last-child {
-  border-bottom: 0;
-}
-
-/* 补零用 CSS 生成内容做：DOM 文本仍是旧的 T8，smoke 的文本断言原样保留；
-   屏幕上看到的是 T08，印刷目录的等宽索引效果不变。 */
-.postgame-turn {
-  flex: 0 0 34px !important;
-  font-size: 0 !important;
-}
-.postgame-turn::before {
-  content: "T" attr(data-pad);
-  font-family: var(--sd-mono);
-  font-size: var(--sd-fs-meta);
-  color: var(--sd-gray);
-  font-variant-numeric: tabular-nums;
-}
-
-.postgame-diff {
-  flex: 1 1 auto !important;
-  color: var(--sd-paper) !important;
-}
-
-.postgame-takeaway {
-  flex: 0 0 38% !important;
-  max-width: 38% !important;
-  padding-left: 8px;
-  border-left: 1px solid var(--sd-hair);
-  color: var(--sd-gray) !important;
-  text-align: left !important;
-}
-
-.postgame-hint {
-  color: var(--sd-gray) !important;
-  font-size: var(--sd-fs-meta) !important;
-}
-
-/* ---------------------------------------------------------------------------
  * Loading：卡片顶部 1px 纸白细流光（唯一允许的动画，纯 transform）
  * ------------------------------------------------------------------------- */
-.tracker-coach-card.loading::before,
-.postgame-card.loading::before {
+.tracker-coach-card.loading::before {
   content: "";
   position: absolute;
   top: 0;
@@ -478,8 +385,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tracker-coach-card.loading::before,
-  .postgame-card.loading::before {
+  .tracker-coach-card.loading::before {
     animation: none;
     width: 100%;
   }

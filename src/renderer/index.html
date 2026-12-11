@@ -131,7 +131,6 @@
         <div class="stats-tabs">
           <button id="statsTabOverview" class="stats-tab-btn active">胜率概览</button>
           <button id="statsTabRecent" class="stats-tab-btn">最近对局 (0)</button>
-          <button id="statsTabDeviation" class="stats-tab-btn">偏差复盘</button>
         </div>
         <div class="stats-clear-actions">
           <button id="clearTodayStatsBtn" class="mini-action-btn" title="仅清空今日战绩">清空今日</button>
@@ -141,19 +140,10 @@
       <div id="statsKpiGrid" class="stats-kpi-grid"></div>
       <div id="statsOverviewBody" class="stats-scroll-body"></div>
       <div id="statsRecentBody" class="stats-scroll-body" hidden></div>
-      <div id="statsDeviationBody" class="stats-scroll-body" hidden></div>
     </section>
 
     <!-- Main Body: Mulligan Cards OR Idle Deck Overview -->
     <main class="panel-body">
-      <!-- 局后复盘（D40）：对局结束才出现，下一局开局自动清空 -->
-      <section id="postgameCard" class="postgame-card no-drag" hidden>
-        <div class="postgame-head">
-          <span id="postgameTitle" class="postgame-title">局后复盘</span>
-          <button id="postgameDismissBtn" class="link-btn" title="收起复盘">收起</button>
-        </div>
-        <div id="postgameBody" class="postgame-body"></div>
-      </section>
       <!-- 贴牌条已把起手建议贴到卡上时的占位：面板不再重复渲染同一批卡片 -->
       <div id="stripHint" class="strip-hint no-drag" hidden>
         <span class="setup-desc">起手建议已贴在卡牌上方</span>

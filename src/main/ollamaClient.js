@@ -12,12 +12,6 @@ const {
   buildDiscoverSchema,
   parseDiscoverResponse,
 } = require("../core/discoverCoach");
-const {
-  POSTGAME_JSON_SCHEMA,
-  POSTGAME_TIMEOUT_MS,
-  parsePostgameResponse,
-} = require("../core/postgameReview");
-
 function normalizeBaseUrl(url) {
   const raw = String(url || "").trim() || DEFAULT_OLLAMA_URL;
   return raw.replace(/\/+$/, "");
@@ -151,17 +145,6 @@ class OllamaClient {
       format: buildDiscoverSchema(candidateCount),
       numPredict: 64,
       parseFn: (raw) => parseDiscoverResponse(raw, { candidateCount, candidates, boardSnapshot }),
-    });
-  }
-
-  // 局后复盘：不占出牌时间，超时放宽到 18s（3 条要点比单条建议长得多）
-  async generatePostgameReview(prompt, { turns = [] } = {}) {
-    return this._requestJson({
-      prompt,
-      format: POSTGAME_JSON_SCHEMA,
-      numPredict: 320,
-      timeoutMs: POSTGAME_TIMEOUT_MS,
-      parseFn: (raw) => parsePostgameResponse(raw, { turns }),
     });
   }
 

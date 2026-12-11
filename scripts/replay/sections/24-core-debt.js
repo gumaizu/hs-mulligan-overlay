@@ -3,156 +3,24 @@
 const fs = require("fs");
 const path = require("path");
 const { assert } = require("../helpers");
-const { buildDeviationReport, HELD_MANA_MIN_GAMES_PER_SIDE } = require("../../../src/core/deviationReport");
 const { buildPlanInputs } = require("../../../src/core/planInputs");
 const { planTurnPlay } = require("../../../src/core/playAdvisor");
-const { DeviationTracker } = require("../../../src/core/deviationTracker");
 
 /**
- * 24. D52 core 层清债：偏差报表聚合 + 出牌候选池。
+ * 24. D52 core 层清债（D69 精简）：出牌候选池。
  *
- * 两块都是「从大文件里搬出来的纯函数」，所以这一节的重点不是功能，而是
- * **搬完之后语义没变**：报表口径（偏差率不许混进留法力）与候选池分类
- * （币 / 激活 / 任务 / 技能 / 空位）逐条钉住。
+ * 出牌候选池是「从大文件里搬出来的纯函数」，这一节的重点不是功能，而是
+ * **搬完之后语义没变**：币 / 激活 / 任务 / 技能 / 空位分类逐条钉住。
+ * D69 移除偏差报表与局后复盘，原来这节的报表断言已整段删除。
  */
 
 const CORE_DIR = path.join(__dirname, "../../../src/core");
 
 function testElectronFree() {
-  for (const name of ["deviationReport.js", "planInputs.js"]) {
-    const src = fs.readFileSync(path.join(CORE_DIR, name), "utf8");
-    assert(!/require\(\s*["']electron["']\s*\)/.test(src), `${name} 不应 require electron`);
-    assert(!/\bnew\s+BrowserWindow\b/.test(src), `${name} 不应直接构造 BrowserWindow`);
-  }
-}
-
-/* ---------------------------- 偏差报表聚合 ---------------------------- */
-
-function mkRecord(over = {}) {
-  return Object.assign(
-    {
-      dateKey: "2026-12-11",
-      timestamp: 1000,
-      deckName: "快攻瞎",
-      oppClassZh: "法师",
-      result: "win",
-      evaluatedTurns: 5,
-      deviatedTurns: 1,
-      heldManaTurns: [],
-      deviations: [{ turn: 3, kinds: ["pass"], missed: ["火球术"] }],
-    },
-    over
-  );
-}
-
-function testDeviationReport() {
-  // 1) 空样本：一切归零，偏差率为 null（UI 靠 null 显示「无数据」而不是 0%）
-  {
-    const r = buildDeviationReport([]);
-    assert(r.games === 0 && r.evaluatedTurns === 0, "空样本应全零");
-    assert(r.deviationRate === null, "没有评估回合时偏差率必须是 null");
-    assert(r.byKind.pass === 0 && r.byKind.missed_lethal === 0, "四类计数都要初始化");
-    assert(r.winrate.withDev.winrate === null, "无对局时胜率为 null");
-    assert(r.topMissed.length === 0 && r.byTurn.length === 0 && r.recent.length === 0, "三张列表都为空");
-    assert(r.heldMana.sampleSufficient === false, "样本不足时不许给结论");
-  }
-
-  // 2) 偏差率只算客观错：留法力回合数不许进分母，也不许进分子
-  {
-    const r = buildDeviationReport([
-      mkRecord({ evaluatedTurns: 10, deviatedTurns: 2, heldManaTurns: [{}, {}, {}] }),
-    ]);
-    assert(r.deviationRate === 20, "偏差率 = 2/10 = 20%");
-    assert(r.heldMana.turns === 3, "留法力回合数单独统计");
-    assert(r.evaluatedTurns === 10, "留法力不改变评估回合数");
-  }
-
-  // 3) 胜率分组：按「本局有没有偏差」与「有没有留法力」各自二分
-  {
-    const r = buildDeviationReport([
-      mkRecord({ result: "win", deviatedTurns: 2 }),
-      mkRecord({ result: "loss", deviatedTurns: 0 }),
-      mkRecord({ result: "loss", deviatedTurns: 0, heldManaTurns: [{}] }),
-      mkRecord({ result: "win", deviatedTurns: 0, heldManaTurns: [{}] }),
-    ]);
-    assert(r.winrate.withDev.wins === 1 && r.winrate.withDev.losses === 0, "有偏差组 1 胜 0 负");
-    assert(r.winrate.withoutDev.wins === 1 && r.winrate.withoutDev.losses === 2, "无偏差组 1 胜 2 负");
-    assert(r.heldMana.gamesWithHold === 2 && r.heldMana.gamesWithoutHold === 2, "留法力分组各 2 局");
-    assert(r.heldMana.winrateWithHold === 50, "留法力组 1/2 = 50%");
-  }
-
-  // 4) sampleSufficient：两侧都要够 minGamesPerSide 才给结论
-  {
-    const many = [];
-    for (let i = 0; i < HELD_MANA_MIN_GAMES_PER_SIDE; i++) {
-      many.push(mkRecord({ result: "win", heldManaTurns: [{}] }));
-      many.push(mkRecord({ result: "loss" }));
-    }
-    const r = buildDeviationReport(many);
-    assert(r.heldMana.sampleSufficient === true, "两侧都够数才允许下结论");
-    assert(r.heldMana.minGamesPerSide === HELD_MANA_MIN_GAMES_PER_SIDE, "门槛要透出给 UI");
-  }
-
-  // 5) topMissed：按次数降序、同数按名字升序、最多 5 条
-  {
-    const recs = [];
-    const names = ["火球术", "寒冰箭", "奥术飞弹", "暴风雪", "烈焰风暴", "变羊术"];
-    names.forEach((n, i) => {
-      recs.push(mkRecord({ deviations: [{ turn: 1, kinds: ["missed_lethal"], missed: [n] }] }));
-      if (i < 2) {
-        recs.push(mkRecord({ deviations: [{ turn: 1, kinds: ["missed_lethal"], missed: [n] }] }));
-      }
-    });
-    const r = buildDeviationReport(recs);
-    assert(r.topMissed.length === 5, "最多 5 条");
-    assert(r.topMissed[0].count === 2, "次数最多的排最前");
-    assert(r.topMissed[0].name === "寒冰箭", "同次数按名字升序（寒 < 火）");
-  }
-
-  // 6) byTurn：按回合升序、最多 12 条；turn<=0 的不收
-  {
-    const recs = [];
-    for (let t = 1; t <= 15; t++) {
-      recs.push(mkRecord({ deviations: [{ turn: t, kinds: ["pass"] }] }));
-    }
-    recs.push(mkRecord({ deviations: [{ turn: 0, kinds: ["pass"] }] }));
-    const r = buildDeviationReport(recs);
-    assert(r.byTurn.length === 12, "最多 12 条");
-    assert(r.byTurn[0].turn === 1 && r.byTurn[11].turn === 12, "按回合升序取前 12");
-  }
-
-  // 7) recent：按时间倒序、最多 8 条、字段裁剪到位
-  {
-    const recs = [];
-    for (let i = 0; i < 10; i++) recs.push(mkRecord({ timestamp: i * 100 }));
-    const r = buildDeviationReport(recs);
-    assert(r.recent.length === 8, "最多 8 条");
-    assert(r.recent[0].timestamp === 900, "最新的排最前");
-    assert(r.recent[0].deviations[0].played.length === 0, "缺字段要给空数组而不是 undefined");
-    assert(r.recent[0].deviations[0].heroPowerUsed === false, "heroPowerUsed 缺省为 false");
-  }
-
-  // 8) 脏数据不炸：null 记录、缺 deviations、未知 kind
-  {
-    const r = buildDeviationReport([
-      null,
-      undefined,
-      { result: "win", evaluatedTurns: "x", deviations: [{ turn: 2, kinds: ["unknown_kind"] }] },
-    ]);
-    assert(r.games === 1, "null / undefined 记录跳过，只计真实那一局");
-    assert(r.byKind.pass === 0, "未知 kind 不进四类计数");
-    assert(r.deviationRate === null, "非数字评估回合按 0 处理，于是没有分母 → null 而不是 0%");
-  }
-
-  // 9) tracker 的 getReport 与纯函数结果一致（搬完不能改口径）
-  {
-    const tracker = new DeviationTracker({ filePath: null });
-    const direct = buildDeviationReport(tracker.records);
-    assert(
-      JSON.stringify(tracker.getReport()) === JSON.stringify(direct),
-      "DeviationTracker.getReport 必须就是 buildDeviationReport(records)"
-    );
-  }
+  const name = "planInputs.js";
+  const src = fs.readFileSync(path.join(CORE_DIR, name), "utf8");
+  assert(!/require\(\s*["']electron["']\s*\)/.test(src), `${name} 不应 require electron`);
+  assert(!/\bnew\s+BrowserWindow\b/.test(src), `${name} 不应直接构造 BrowserWindow`);
 }
 
 /* ---------------------------- 出牌候选池 ---------------------------- */
@@ -315,9 +183,8 @@ function testPlanInputs() {
 }
 
 module.exports = async function testCoreDebt() {
-  console.log("\n=== 24. D52 core 层清债（偏差报表聚合 / 出牌候选池）断言 ===");
+  console.log("\n=== 24. D52 core 层清债（D69 精简：出牌候选池）断言 ===");
   testElectronFree();
-  testDeviationReport();
   testPlanInputs();
-  console.log("  [PASS] 零 Electron + 报表口径（偏差率不含留法力）与脏数据容错 + 候选池六类分类与拆分不改行为");
+  console.log("  [PASS] 零 Electron + 候选池六类分类与拆分不改行为");
 };

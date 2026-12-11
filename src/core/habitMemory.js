@@ -6,8 +6,8 @@ const path = require("path");
 /**
  * 正向稳健习惯记忆（D55）。
  *
- * 只记**做对的稳健操作**，不记失误 —— 失误那本账在 `deviationTracker`，这本账
- * 单独记、单独用，两者不互相污染：偏差率永远只算客观错，这里也永远不出负面结论。
+ * 只记**做对的稳健操作**，不记失误 —— D69 起不再有局内偏差账本，这本账
+ * 单独记、单独用，只给教练锚点供能，永远不出负面结论。
  *
  * 四类（都是本地可判的客观事实，不是「打得好」这种主观评价）：
  *   CLEAN_LETHAL          本地算出必斩，当回合干净收掉
@@ -122,7 +122,7 @@ function detectHabits(ctx) {
 
 /**
  * 回合内解掉了几个敌方随从：按「回合开始时在场、结束时不在」算。
- * 偏差判定与正向习惯都要这个数，所以只留一处实现。
+ * 正向习惯判定要这个数，所以只留一处实现。
  */
 function countEnemyKills(turn, board) {
   const idsNow = new Set(((board && board.opponentMinions) || []).map((m) => m.id));
@@ -134,8 +134,8 @@ function countEnemyKills(turn, board) {
 }
 
 /**
- * 从 `deviationTracker` 的 openTurn 结构直接判定 —— 观测点都在那里，
- * 判定规则在本文件。分开的理由：tracker 只负责「看到了什么」，
+ * 从 `HabitObserver` 的 openTurn 结构直接判定 —— 观测点由它采集，
+ * 判定规则在本文件。分开的理由：观察器只负责「看到了什么」，
  * 「什么算干净斩杀」只在这里定义一次。
  */
 function detectTurnHabits(turn, { gameEnded = false, result = "", finalBoard = null } = {}) {
@@ -287,7 +287,121 @@ class HabitMemory {
 }
 
 
+/**
+ * 正向习惯的回合观察器（D69 从偏差账本收回）。
+ *
+ * 只负责记录「做对了什么」所需的最小观测点；不算偏差率、不落自己的文件，
+ * 盘面到手就丢，唯一出口是结算时喂给 `HabitMemory.recordGame`。
+ */
+class HabitObserver {
+  constructor({ habitMemory = null } = {}) {
+    this.habitMemory = habitMemory || null;
+    this.current = null;
+  }
+
+  reset() {
+    this.current = { habits: new Set(), openTurn: null };
+  }
+
+  _ensure() {
+    if (!this.current) this.reset();
+    return this.current;
+  }
+
+  _open(board, tactical, turnKey, keyTurnWarning = "") {
+    const cur = this._ensure();
+    cur.openTurn = {
+      turnKey,
+      turn: toCount(board.turn),
+      minionsAtStart: ((board && board.friendlyMinions) || []).length,
+      oppMinionIds: new Set(((board && board.opponentMinions) || []).map((m) => m && m.id)),
+      plays: [],
+      lastBoard: board,
+      sawLethal: Boolean(tactical && tactical.hasLethal),
+      postureCode: (tactical && tactical.posture && tactical.posture.code) || "",
+      keyTurn: Boolean(keyTurnWarning),
+      sawDiscover: false,
+      discoverBeforePlay: false,
+    };
+  }
+
+  _close({ gameEnded = false, result = "", finalBoard = null } = {}) {
+    const cur = this._ensure();
+    const turn = cur.openTurn;
+    if (!turn) return [];
+    cur.openTurn = null;
+    const kinds = detectTurnHabits(turn, {
+      gameEnded,
+      result,
+      finalBoard: finalBoard || turn.lastBoard || null,
+    });
+    for (const kind of kinds) cur.habits.add(kind);
+    return kinds;
+  }
+
+  onState({ board, tactical = null, keyTurnWarning = "" } = {}) {
+    if (!board || !board.active) return;
+    const cur = this._ensure();
+    const turnKey = `${board.turn}|${board.displayTurn}`;
+    if (!board.isMyTurn) {
+      if (cur.openTurn) cur.openTurn.lastBoard = board;
+      this._close();
+      return;
+    }
+    if (!cur.openTurn || cur.openTurn.turnKey !== turnKey) {
+      this._close();
+      this._open(board, tactical, turnKey, keyTurnWarning);
+      return;
+    }
+    cur.openTurn.lastBoard = board;
+    if (tactical && tactical.hasLethal) cur.openTurn.sawLethal = true;
+  }
+
+  onCardPlayed(payload = {}) {
+    const cur = this._ensure();
+    const turn = cur.openTurn;
+    if (!turn || !payload.cardId) return;
+    turn.plays.push({
+      cardId: String(payload.cardId),
+      name: String(payload.name || ""),
+      isCoinCard: Boolean(payload.isCoinCard),
+    });
+  }
+
+  onDiscoverStart() {
+    const cur = this._ensure();
+    const turn = cur.openTurn;
+    if (!turn) return;
+    turn.sawDiscover = true;
+    if (!turn.plays.length) turn.discoverBeforePlay = true;
+  }
+
+  endGame(meta = {}) {
+    const cur = this._ensure();
+    this._close({
+      gameEnded: true,
+      result: meta.result,
+      finalBoard: meta.finalBoard || null,
+    });
+    this.current = null;
+    const result = meta.result;
+    if (result !== "win" && result !== "loss" && result !== "tie") {
+      return { added: false, reason: "invalid_result", habits: [] };
+    }
+    const habits = Array.from(cur.habits || []);
+    if (this.habitMemory) {
+      try {
+        this.habitMemory.recordGame(habits, meta.timestamp || Date.now());
+      } catch {
+        // 习惯是加分项：写盘失败不许影响主流程
+      }
+    }
+    return { added: habits.length > 0, habits };
+  }
+}
+
 module.exports = {
+  HabitObserver,
   HABIT_KINDS,
   HABIT_LABELS,
   ANCHOR_TEXTS,

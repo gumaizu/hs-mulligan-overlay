@@ -190,7 +190,6 @@
     els.statsToggleBtn.classList.toggle("active", statsDrawerOpen);
     stats.renderMatchStats(st.matchStats);
     if (st.aiCoach) tactical.setCoach(st.aiCoach);
-    panels.renderPostgame(st.aiCoach && st.aiCoach.postgame);
     tactical.renderTactical(st.tactical);
     panels.renderSetupDrawer(st);
     if (deckDrawerOpen) {
@@ -217,9 +216,6 @@
     }
     if (statsDrawerOpen && latestState) {
       stats.renderMatchStats(latestState.matchStats);
-    }
-    if (statsDrawerOpen && stats.getTab() === "deviation") {
-      stats.loadDeviationReport();
     }
     syncWindowHeight();
   }
@@ -256,15 +252,6 @@
   els.collapseBtn.addEventListener("click", () => api.setMode("mini"));
   els.pinBtn.addEventListener("click", () => api.togglePin());
 
-  if (els.postgameDismissBtn) {
-    els.postgameDismissBtn.addEventListener("click", () => {
-      // 先本地收起再通知主进程：主进程会顺手把窗口缩回迷你条
-      els.postgameCard.hidden = true;
-      els.postgameBody.innerHTML = "";
-      if (typeof api.dismissPostgame === "function") api.dismissPostgame().catch(() => {});
-    });
-  }
-
   els.deckPickerBtn.addEventListener("click", () => {
     setOpenDrawer(deckDrawerOpen ? null : "deck");
   });
@@ -294,14 +281,6 @@
 
   els.statsTabOverview.addEventListener("click", () => stats.setTab("overview"));
   els.statsTabRecent.addEventListener("click", () => stats.setTab("recent"));
-  els.statsTabDeviation.addEventListener("click", () => stats.setTab("deviation"));
-
-  els.statsDeviationBody.addEventListener("click", async (ev) => {
-    const btn = ev.target && ev.target.closest ? ev.target.closest(".deviation-clear-btn") : null;
-    if (!btn) return;
-    btn.disabled = true;
-    await stats.clearDeviation();
-  });
 
   els.statsRecentBody.addEventListener("click", async (ev) => {
     const btn = ev.target && ev.target.closest ? ev.target.closest(".match-del-btn") : null;
@@ -408,8 +387,6 @@
   if (typeof api.onAiCoach === "function") {
     api.onAiCoach((coach) => {
       tactical.syncAiCoachBtn(coach);
-      // 局后复盘只走这条通道（局中教练状态与它同包），到货后重算窗口高度
-      panels.renderPostgame(coach && coach.postgame);
       syncWindowHeight();
     });
   }

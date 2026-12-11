@@ -55,11 +55,9 @@ function mkIpc(over = {}) {
       clearToday: spy.fn("clearToday"),
       clearAll: spy.fn("clearAll"),
     },
-    deviationTracker: { getReport: () => ({ rate: 0 }), clear: spy.fn("devClear") },
     coachController: {
       requestManual: () => Promise.resolve({ ok: true }),
       syncConfig: () => ({ enabled: true }),
-      clearPostgame: () => null,
       getState: () => ({ status: "idle" }),
     },
     ollamaClient: { checkHealth: () => Promise.resolve({ ok: true }) },
@@ -113,12 +111,9 @@ module.exports = async function testMainIpc() {
       "overlay:hide",
       "overlay:open-external",
       "stats:get",
-      "deviation:get",
-      "deviation:clear",
       "ai-coach:request",
       "ai-coach:update-config",
       "ai-coach:check",
-      "postgame:dismiss",
       "stats:delete",
       "stats:clear-today",
       "stats:clear-all",
@@ -208,7 +203,7 @@ module.exports = async function testMainIpc() {
     assert(spy.count("setTrackerContentHeight") === 1, "非法载荷要静默忽略");
   }
 
-  // 8) 统计与偏差
+  // 8) 胜负统计（D69 起不再有偏差通道）
   {
     const { handlers, spy } = mkIpc();
     assert(handlers["stats:get"]().games === 1, "stats:get 应返回统计");
@@ -220,8 +215,6 @@ module.exports = async function testMainIpc() {
       "三种清理都要走"
     );
     assert(spy.count("pushStateToRenderer") === 3, "清理后都要刷 UI");
-    handlers["deviation:clear"]();
-    assert(spy.count("devClear") === 1, "偏差要清空");
   }
 
   // 9) 选目录：取消不落配置；确认时两只 watcher 都要换目录
@@ -238,16 +231,6 @@ module.exports = async function testMainIpc() {
     assert(ok.spy.count("decksSetDir") === 1, "Decks.log watcher 也要换（漏了会认不出卡组）");
   }
 
-  // 10) 局后收起：未置顶缩回迷你条，置顶保持
-  {
-    const a = mkIpc();
-    a.handlers["postgame:dismiss"]();
-    assert(a.spy.count("setMode") === 1, "未置顶应缩回迷你条");
-    const b = mkIpc({ cfg: { pinned: true } });
-    b.handlers["postgame:dismiss"]();
-    assert(b.spy.count("setMode") === 0, "置顶时保持展开");
-  }
-
   // 11) 日志配置：读取与修复都要回写 state 并刷 UI
   {
     const { handlers, spy, state } = mkIpc();
@@ -257,5 +240,5 @@ module.exports = async function testMainIpc() {
     assert(spy.count("pushStateToRenderer") === 2, "读取与修复都要刷 UI");
   }
 
-  console.log("  [PASS] 零 Electron 依赖 + 25 条通道清单一致 + 外链/配置白名单/目录切换校验");
+  console.log("  [PASS] 零 Electron 依赖 + 22 条通道清单一致 + 外链/配置白名单/目录切换校验");
 };

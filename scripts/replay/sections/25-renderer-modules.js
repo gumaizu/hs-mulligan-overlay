@@ -36,7 +36,7 @@ function testElectronFree() {
   // 入口只做装配：具体面板的 HTML 片段不该再出现在 app.js 里
   const app = fs.readFileSync(path.join(RENDERER_DIR, "app.js"), "utf8");
   assert(
-    !/stats-kpi-card|postgame-item|card-tile|tactical-step-item/.test(app),
+    !/stats-kpi-card|card-tile|tactical-step-item/.test(app),
     "app.js 不应再拼装面板 HTML"
   );
 }
@@ -98,7 +98,7 @@ function testDomRefs() {
   };
   const els = domRefs.collectEls(doc);
   assert(Object.keys(els).length === domRefs.IDS.length, "节点表键数必须与 id 清单一致");
-  assert(els.miniBar.id === "miniBar" && els.statsDeviationBody.id === "statsDeviationBody", "键名与 id 一致");
+  assert(els.miniBar.id === "miniBar" && els.statsRecentBody.id === "statsRecentBody", "键名与 id 一致");
   assert(seen.length === domRefs.IDS.length, "每个 id 都要查一次");
 
   // 缺节点 / 缺文档都不许炸，缺的给 null

@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D65 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D67 与 D68。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D67 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D68 与 D69。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -103,18 +103,6 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
 
-### D67 离线复盘接入本地卡表索引（2026-12-12）
-
-- **问题**：D66 的离线复盘 CLI 没传 `cardIdIndex`，`evaluateBoard` / `planTurnPlay` 只能靠 raw board 自带字段选牌，牌名/费用/类型信息不足，`playSuggestion` 常为空 → 路线分歧类错题检不出。运行时卡表由 dataClient 联网取 dbf-map，离线脚本不能联网。
-- **复用本地三源，零网络**：`cardTextIndex.buildCardIdIndexFromLocal()` 复用本文件已有的 `resolveAllCardsFile` / `resolvePreviewCardsFile` / `resolveCardTextsFile` / `readRows` / `parseWindowAssignment`，按 D58 优先级 `cards.all.json → cards.latest.json → card_texts.js` 构建 `cardIdIndex`（cardId -> {name,cost,type,isDamage}）；type 映射为 M/S/W/L/H，id 走 `normalizeCardId` 归一。单源损坏跳过，全缺返回空 Map 不抛。实测加载 35,915 张。
-- **透传链**：CLI 构建索引传入 `auditPowerLog`；`replayAuditor.analyzeTurn` 已把索引透传 `evaluateBoard` / `detectLethal` / `buildBoardSnapshot` / `simulateFromTactical` / `sameCard`，本批只补 CLI 入口，不动解析层。
-- **测试第 39 节补**：带真实索引时 `evaluateBoard` 产生效 `playSuggestion`（结构化 `plan.plays` 非空）；玩家首步 ≠ 推荐首步时端到端检出 `line_divergence` 且详情含双方对比；无索引降级不抛。
-- **真实日志验货观察**：接索引后重跑本机最新 `Power.log`（7 个我方回合）仍 0 错题——调试发现多数回合 `playSuggestion.plan.plays` 为空（回合初快照捕获时手牌/法力尚未结算完整），属 D66 的快照时机边界，不在 D67 范围。三类判定逻辑本身在构造用例上均已证明生效。
-- **被否**：
-  - CLI 里联网取 dbf-map —— 离线脚本必须零网络。
-  - 在 CLI 里另写一份牌表解析 —— 与 cardTextIndex 漂移；复用它的 resolve/readRows 才是单一真值源。
-  - 覆盖已有索引项 —— 全量表优先，旧 payload 只补缺，避免低优先源污染。
-
 ### D68 修复离线复盘的回合初快照时机（2026-12-12）
 
 - **问题**：D66/D67 在 TURN tag 上升沿抓回合初快照，但那一刻法力常未刷新（RESOURCES tag 更晚）、有时回合初抽牌也没结算；`evaluateBoard` 因此选不出牌，`playSuggestion` 空 → CLI 误报「空过 / 路线分歧」。实测全扫 6 份日志出现 2 条「推荐冰川裂片·理由空过」的假分歧。
@@ -127,3 +115,15 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - 用 `getBoardState().availableMana` —— localId 推断失败时恒 0，不可信。
   - 空过推荐也报分歧 —— 那只是快照残缺的假阳性，会误导玩家。
   - 在事件回调里抓快照（牌已离手）—— 费用已扣、手牌已少一张，不是回合初局面；改在 feedLine 前抓。
+
+### D69 功能瘦身：复盘入口统一（2026-12-12）
+
+- **问题**：局内 `deviationTracker` + `deviationReport` 做客观偏差统计，局中 `postgameReview` 做局后复盘卡，与 D66–D68 的 `npm run audit:replay` 三类错题重叠；三套口径并存会让玩家不知道信谁，也持续吃掉主进程 / 渲染层维护面。
+- **取舍**：删除 `src/core/deviationTracker.js` / `deviationReport.js` / `postgameReview.js`；清理 `main.js`、`parserEvents`、`trackerPush`、IPC、preload，以及渲染层战绩抽屉的偏差页签与复盘卡 UI / 样式。`matchHistory` 的基础胜负与对局历史保留；`replayAuditor.js`、`scripts/audit-replay.js`、`npm run audit:replay` 一字未动，成为唯一复盘入口。
+- **保留正向习惯记忆**：D55 的「只记做对了什么」不是偏差账本。观测点抽到 `habitMemory.HabitObserver`（`onState` / `onCardPlayed` / `onDiscoverStart` / `endGame` / `reset`），`parserEvents` 与 `trackerPush` 只喂它；`HabitMemory.recordGame` 与 `buildHabitAnchor` 与出牌 Prompt 锚点保持原样。
+- **测试收口**：删除 replay 的 `10a` / `10b` / `18e` 三节并同步 `index.js`；`21` / `22` / `23` / `24` / `26` / `27` / `28` 节 stub 改为 `habitObserver` 或战绩专用；smoke 删除偏差报表 DOM 与局后复盘卡断言，PASS 行同步。第 39 节离线复盘测试完整保留。
+- **验收**：`replay:test` 1~39 全过（结尾 `reg.exe` 沙箱拦截为已知噪声）；`smoke` PASS，`hotkey=registered`；`check:size` 165 文件全 ≤20,000B、豁免 0。已自动滚动归档 D67 至 `decisions-tracker-archive-10.md`。
+- **被否**：
+  - 只删复盘卡、留偏差统计当「统计」—— 两套复盘入口仍并存，口径继续打架。
+  - 把 `HabitObserver` 塞回 `deviationTracker` —— D69 要删的正是那本「做错了什么」的账，复用会把旧口径带回来。
+  - 把离线 CLI 改成 IPC / 窗口调用 —— 等于重新引入主进程耦合，违背零新增窗口、零额外网络的离线原则。

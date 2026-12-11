@@ -88,7 +88,7 @@ function createTrackerPush(ctx) {
     }
     const tactical = buildTacticalState();
     const trackerSnapshot = buildTrackerState();
-    // 姿态 / 防关键回合要在三处消费（偏差统计、教练 Prompt、渲染横幅）看到同一份结果，
+    // 姿态 / 防关键回合要在三处消费（习惯观测、教练 Prompt、渲染横幅）看到同一份结果，
     // 所以先挂到 tactical 上，再统一用这一份。
     const deckName =
       (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
@@ -104,9 +104,9 @@ function createTrackerPush(ctx) {
       oppArchetype,
       oppKeyCards,
     });
-    if (state.deviationTracker) {
+    if (state.habitObserver) {
       try {
-        state.deviationTracker.onState({
+        state.habitObserver.onState({
           board: state.parser.getBoardState(),
           tactical,
           // D55：防关键回合预警只算一次，习惯判定（未盲铺）与 Prompt 用的是同一句
@@ -119,7 +119,7 @@ function createTrackerPush(ctx) {
               : "",
         });
       } catch {
-        // Bookkeeping must never break the overlay
+        // 习惯观测不能打断 100ms 推送
       }
     }
     if (state.coachController) {
@@ -155,19 +155,6 @@ function createTrackerPush(ctx) {
         });
       } catch {
         // AI coach must never block 100ms push
-      }
-    }
-    if (state.postgameTracker) {
-      try {
-        state.postgameTracker.onState({
-          boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-          tactical,
-          coachState: state.coachController ? state.coachController.getState() : null,
-          // 原始盘面才有 numAttacksThisTurn（判「有没有攻击过」要用）
-          board: state.parser.getBoardState(),
-        });
-      } catch {
-        // 局后记录同样不能影响 100ms 推送
       }
     }
     if (state.windowManager) {

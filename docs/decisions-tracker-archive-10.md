@@ -1,6 +1,7 @@
-决策台账归档 10：D63–D68 明细（2026-12-12）
+决策台账归档 10：D63–D69 明细（2026-12-12）
 
 > 承接 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。该卷已到 17,585B，D63 全文（约 2.3KB）迁入会破 18KB，按十进制口径新开本卷。
+> D69 于 D71 收口时按同一口径从主卷迁入本卷（主卷需为 D71 让出 16KB 余量）。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 ### D63 纯本地必杀线与最优随从交换（2026-12-12）
@@ -84,3 +85,15 @@
   - 用 `getBoardState().availableMana` —— localId 推断失败时恒 0，不可信。
   - 空过推荐也报分歧 —— 那只是快照残缺的假阳性，会误导玩家。
   - 在事件回调里抓快照（牌已离手）—— 费用已扣、手牌已少一张，不是回合初局面；改在 feedLine 前抓。
+
+### D69 功能瘦身：复盘入口统一（2026-12-12）
+
+- **问题**：局内 `deviationTracker` + `deviationReport` 做客观偏差统计，局中 `postgameReview` 做局后复盘卡，与 D66–D68 的 `npm run audit:replay` 三类错题重叠；三套口径并存会让玩家不知道信谁，也持续吃掉主进程 / 渲染层维护面。
+- **取舍**：删除 `src/core/deviationTracker.js` / `deviationReport.js` / `postgameReview.js`；清理 `main.js`、`parserEvents`、`trackerPush`、IPC、preload，以及渲染层战绩抽屉的偏差页签与复盘卡 UI / 样式。`matchHistory` 的基础胜负与对局历史保留；`replayAuditor.js`、`scripts/audit-replay.js`、`npm run audit:replay` 一字未动，成为唯一复盘入口。
+- **保留正向习惯记忆**：D55 的「只记做对了什么」不是偏差账本。观测点抽到 `habitMemory.HabitObserver`（`onState` / `onCardPlayed` / `onDiscoverStart` / `endGame` / `reset`），`parserEvents` 与 `trackerPush` 只喂它；`HabitMemory.recordGame` 与 `buildHabitAnchor` 与出牌 Prompt 锚点保持原样。**（D70 已整体移除，本条仅留历史。）**
+- **测试收口**：删除 replay 的 `10a` / `10b` / `18e` 三节并同步 `index.js`；`21` / `22` / `23` / `24` / `26` / `27` / `28` 节 stub 改为 `habitObserver` 或战绩专用；smoke 删除偏差报表 DOM 与局后复盘卡断言，PASS 行同步。第 39 节离线复盘测试完整保留。
+- **验收**：`replay:test` 1~39 全过（结尾 `reg.exe` 沙箱拦截为已知噪声）；`smoke` PASS，`hotkey=registered`；`check:size` 165 文件全 ≤20,000B、豁免 0。已自动滚动归档 D67 至 `decisions-tracker-archive-10.md`。
+- **被否**：
+  - 只删复盘卡、留偏差统计当「统计」—— 两套复盘入口仍并存，口径继续打架。
+  - 把 `HabitObserver` 塞回 `deviationTracker` —— D69 要删的正是那本「做错了什么」的账，复用会把旧口径带回来。
+  - 把离线 CLI 改成 IPC / 窗口调用 —— 等于重新引入主进程耦合，违背零新增窗口、零额外网络的离线原则。

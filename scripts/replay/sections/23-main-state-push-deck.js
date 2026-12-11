@@ -91,7 +91,8 @@ function testRendererState() {
     assert(out.decks.length === 0, "空卡组列表应返回空数组");
     assert(out.slotStrip.showing === true && out.slotStrip.kind === "mulligan", "贴牌条状态要透出");
     assert(out.matchStats.games === 3, "统计要透出");
-    assert(out.tactical.active === true, "战术态要一起组装");
+    // D71：主窗战术横幅已移除，主窗投影不再携带 tactical（它只走记牌窗通道）
+    assert(out.tactical === undefined, "主窗投影不再带战术态");
 
     // 没有 dataClient / 没有选卡组时不能炸
     state.dataClient = null;
@@ -134,7 +135,7 @@ function testRendererState() {
     }
   }
 
-  // 4) 必斩让位：姿态不能覆盖本地已算出的斩杀结论（渲染层靠 lethal 决定是否让位）
+  // 4) 必斩让位：姿态不能覆盖本地已算出的斩杀结论（记牌卡红卡靠 lethal 决定是否让位）
   {
     const { ctx } = mkRendererCtx({
       evaluateBoard: () => ({ active: true, isMyTurn: true, lethal: { found: true, steps: ["甲"] } }),
@@ -144,7 +145,7 @@ function testRendererState() {
     assert(tactical.lethal.found === true, "战术引擎的必斩结论要保留");
     r.withPosture(tactical, { boardSnapshot: { turn: 6 }, deckName: "", oppKeyCards: [] });
     assert(tactical.lethal.found === true, "挂姿态不能抹掉 lethal");
-    assert(tactical.posture.code === "RACE", "姿态仍要挂上，让位由渲染层决定");
+    assert(tactical.posture.code === "RACE", "姿态仍要挂上，让位由记牌卡决定");
   }
 
   // 5) withPosture 内部异常必须吞掉（姿态只是加分项）
@@ -212,13 +213,14 @@ function testTrackerPush() {
     assert(state.lastOppArchetype === "快攻萨", "匹配到原型要记在 state 上");
   }
 
-  // 2) flushTrackerPush：教练 + 三个窗口通道都要收到，且共用同一份 tactical
+  // 2) flushTrackerPush：教练 + 记牌窗通道要收到，主窗不再收战术态（D71）
   {
     const { ctx, spy } = mkPushCtx();
     createTrackerPush(ctx).flushTrackerPush();
     assert(spy.count("coachOnBoard") === 1, "教练要收到");
-    assert(spy.count("sendTracker") === 1 && spy.count("send") === 1, "双记牌窗与主窗横幅都要收到");
+    assert(spy.count("sendTracker") === 1, "记牌窗要收到");
     assert(spy.count("sendTrackerSide") === 1, "玩家侧要收到战术态");
+    assert(spy.count("send") === 0, "主窗横幅已移除，不该再往主窗发");
 
     const coachTactical = spy.calls.coachOnBoard[0][0].tactical;
     assert(coachTactical.posture.code === "RACE", "姿态只算一次就够");
@@ -411,5 +413,5 @@ module.exports = async function testMainStatePushDeck() {
   testRendererState();
   testTrackerPush();
   await testDeckSelection();
-  console.log("  [PASS] 三模块零 Electron 依赖 + 渲染态组装与必斩让位 + 节流合并与教练/横幅同源 + 三级优先级");
+  console.log("  [PASS] 三模块零 Electron 依赖 + 渲染态组装与必斩让位 + 节流合并与教练/记牌窗同源 + 三级优先级");
 };

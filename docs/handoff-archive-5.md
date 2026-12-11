@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D70 明细（2026-12-12）
+HANDOFF 归档 5：D62–D71 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -72,3 +72,13 @@ HANDOFF 归档 5：D62–D70 明细（2026-12-12）
 - **Prompt**：`aiCoach.buildCoachPrompt` 删除 `habitAnchor` 入参与 `【习惯】` 行，预算让位只保留「攻略 → 推演 → 战斗线」，姿态与 steps 永不让位。`coachController` 不再经 `_latestCtx` 透传习惯字段。
 - **测试**：删除 `scripts/replay/sections/28-habit-memory.js` 与入口；21 节事件覆盖 10→9；23 节去掉习惯观察器与三端同源；30 / 35 / 36 / 38 节去掉 `habitAnchor` / `【习惯】` 断言，保留 1200 预算与攻略让位。smoke 无习惯断言，保持原样。
 - **验收**：`replay:test` 38 节全过（无 28 节）；`smoke` PASS（`hotkey=registered`）；`check:size` 163 文件 0 豁免。
+
+### D71 功能瘦身：移除主窗独立战术横幅 UI（2026-12-12）
+
+- **删除**：`src/renderer/tacticalView.js` 整文件（`renderTactical` / `syncAiCoachBtn` / `toggleSteps` / `openStepsForCurrent`）。`index.html` 去掉 `#miniTacticalBadge`、`#tacticalBar`、`#tacticalStepsBox` 与 `tacticalView.js` 脚本引用；`domRefs.IDS` 去掉 `miniTacticalBadge` 与 `tacticalBar` / `tacticalPosture` / `tacticalSummaryText` / `tacticalWarnings` / `aiCoachBtn` / `tacticalStepsToggle` / `tacticalStepsBox` / `tacticalStepsList` 共 9 个 id。
+- **渲染层**：`app.js` 去掉 `createTacticalView` 装配、`render()` 里的 `tactical.setCoach` / `tactical.renderTactical`、以及迷你徽标 / 步骤开关 / AI 教练按钮三处点击绑定；订阅尾部收成 `api.onState` + `api.getState`。
+- **样式**：`styles-panels.css` 删掉 `.mini-tactical-pill*` / `.tactical-bar*` / `.tactical-summary` / `.tactical-warnings` / `.tactical-warning-chip*` / `.tactical-steps-btn*` / `.tactical-steps-box` / `.tactical-context` / `.tactical-reason` / `.tactical-step-item` / `.tactical-step-idx` / `.tactical-bar-actions`（22,464 → 17,903B 合计）；`coach-theme.css` 从容器 / 按钮 / 步骤 / 理由四组选择器里摘掉 `.tactical-*`，并整段删掉 `.tactical-bar` / `.tactical-warning-chip` / `.mini-tactical-pill` / `.tactical-posture[data-posture]` 主题规则。
+- **推送侧只砍主窗**：`trackerPush.flushTrackerPush()` 不再 `windowManager.send("overlay:tactical", tactical)`，只留 `sendTracker("tracker:state")` + `sendTrackerSide("player", "overlay:tactical")`；`rendererState.buildRendererState()` 去掉 `tactical` 字段，`withPosture()` 的注释改为「给教练与玩家记牌卡用」。`preload` 的 `overlay:tactical` 通道保留（玩家记牌窗在用）。
+- **核心零改动**：`tacticalPosture.js` / `tacticalEngine.js` / `combatSolver.js` / `turnSimulator.js` 一字未改；`buildTrackerState()` 仍带 `tactical`，`aiCoach` 与离线 `replayAuditor` 照旧吃它。
+- **测试**：25 节删 `tacticalView` require / `names` 项 / 整段 `testTacticalView()`（6 组），标题与 PASS 行改「格式化 / 节点表 / 起手卡」，`app.js` 拼装守卫正则由 `tactical-step-item` 换成 `coach-order-step`；23 节 `out.tactical` 断言改「主窗投影不再带战术态」，flush 用例改为 `sendTracker` / `sendTrackerSide` 各 1 次且主窗 `send` 为 0，PASS 行改「教练/记牌窗同源」；27 节 `.tactical-bar` 归属断言换 `.recent-match-row`，`BASELINE_BYTES` 21,024 → 17,903。smoke `stepsB` / `stepsC` 删徽标点击与横幅 DOM 断言，改反向守卫（主窗不该有这 5 个 id），出牌建议与必斩/爆牌改由玩家记牌窗 `#trackerCoachCard` 断言，`index.js` PASS 行同步。
+- **验收**：`replay:test` 38 节全过（无 28 节，`reg.exe` 为已知噪声）；`smoke` PASS（`hotkey=registered`）；`check:size` 162 文件 0 豁免。

@@ -70,8 +70,8 @@ function createRendererState(ctx) {
   }
 
   /**
-   * D45 战术定调：把本地四态挂到 tactical 上给横幅用，同时把「防关键回合」并进 warnings。
-   * 异常一律吞掉，绝不阻塞 100ms 推送。
+   * D45 战术定调：把本地四态挂到 tactical 上给教练与玩家记牌卡用，
+   * 同时把「防关键回合」并进 warnings。异常一律吞掉，绝不阻塞 100ms 推送。
    */
   function withPosture(tactical, { boardSnapshot, deckName, oppArchetype, oppKeyCards }) {
     if (!tactical || !tactical.active || !tactical.isMyTurn || !boardSnapshot) return tactical;
@@ -132,7 +132,6 @@ function createRendererState(ctx) {
       mulliganAdvice: state.mulliganAdvice,
       deckOverview: state.deckOverview,
       matchStats: state.matchHistory ? state.matchHistory.getStats() : null,
-      tactical: buildTacticalState(),
       aiCoach: state.coachController ? state.coachController.getState() : null,
       // 贴牌条是否正在卡上显示：面板据此避免把同一批卡片再渲染一遍（只有 mulligan 有重复）。
       slotStrip: {

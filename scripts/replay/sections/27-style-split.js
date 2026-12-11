@@ -15,9 +15,10 @@ const { assert } = require("../helpers");
 const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 
 // 拆分基线与后续登记（LF 字节）：
-//   原始 styles.css 22,494；D55 亮点 +569；D69 移除局后复盘卡与偏差样式后落到 21,024。
+//   原始 styles.css 22,494；D55 亮点 +569；D69 移除局后复盘卡与偏差样式后落到 21,024；
+//   D71 移除主窗战术横幅样式（-3,121）后落到 17,903。
 // 有意加样式要在这里登记增量，否则说明体积是「没人打招呼自己长上去的」。
-const BASELINE_BYTES = 21024;
+const BASELINE_BYTES = 17903;
 // 新文件头注释的预算，超出说明有人顺手加了规则而不是只搬家。
 const HEADER_BUDGET = 300;
 
@@ -48,7 +49,7 @@ module.exports = async function testStyleSplit() {
   // 2) 归属：面板三块在 panels，基础与主面板在 base
   for (const [marker, label] of [
     [".stats-kpi-card", "战绩面板"],
-    [".tactical-bar", "战术横幅"],
+    [".recent-match-row", "战绩列表行"],
     [".stats-section-title", "战绩分组"],
   ]) {
     assert(panels.includes(marker), `${label}（${marker}）应搬进 styles-panels.css`);

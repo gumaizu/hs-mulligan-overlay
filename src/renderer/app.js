@@ -7,9 +7,8 @@
  *   format.js      纯格式化（零 DOM，可在 Node 里直测）
  *   domRefs.js     DOM 节点表（id → 节点，收在一处）
  *   mulliganView   起手卡片 / 空闲总览
- *   tacticalView   战术横幅 / 姿态 / 斩杀摘要 / 步骤抽屉
- *   statsView      战绩 / 偏差复盘
- *   panelViews     卡组抽屉 / 设置抽屉 / 局后复盘卡
+ *   statsView      战绩
+ *   panelViews     卡组抽屉 / 设置抽屉
  *
  * 依赖方向单向：入口 → 子模块。子模块不认识 `app.js`，也不互相 require。
  */
@@ -41,7 +40,6 @@
   }
 
   const mulligan = window.HsMulliganView.createMulliganView({ els, format });
-  const tactical = window.HsTacticalView.createTacticalView({ els, format, syncHeight: syncWindowHeight });
   const stats = window.HsStatsView.createStatsView({
     els,
     format,
@@ -189,8 +187,6 @@
     els.setupToggleBtn.classList.toggle("active", setupDrawerOpen);
     els.statsToggleBtn.classList.toggle("active", statsDrawerOpen);
     stats.renderMatchStats(st.matchStats);
-    if (st.aiCoach) tactical.setCoach(st.aiCoach);
-    tactical.renderTactical(st.tactical);
     panels.renderSetupDrawer(st);
     if (deckDrawerOpen) {
       renderDeckList(els.deckSearchInput.value);
@@ -222,17 +218,6 @@
 
   // Event bindings
   els.miniExpandBtn.addEventListener("click", () => api.setMode("expanded"));
-  els.miniTacticalBadge.addEventListener("click", async () => {
-    tactical.openStepsForCurrent();
-    await api.setMode("expanded");
-    syncWindowHeight();
-  });
-  els.tacticalStepsToggle.addEventListener("click", () => tactical.toggleSteps());
-  els.aiCoachBtn.addEventListener("click", async () => {
-    if (typeof api.requestAiCoach === "function") {
-      await api.requestAiCoach();
-    }
-  });
   els.showGridBtn.addEventListener("click", () => {
     gridOverride = true;
     if (latestState) render(latestState);
@@ -381,14 +366,5 @@
   });
 
   api.onState((st) => render(st));
-  if (typeof api.onTactical === "function") {
-    api.onTactical((tac) => tactical.renderTactical(tac));
-  }
-  if (typeof api.onAiCoach === "function") {
-    api.onAiCoach((coach) => {
-      tactical.syncAiCoachBtn(coach);
-      syncWindowHeight();
-    });
-  }
   api.getState().then((st) => render(st));
 })();

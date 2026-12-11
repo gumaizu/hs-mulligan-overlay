@@ -68,32 +68,23 @@ module.exports = async function stepsC(ctx) {
   flushTrackerPush();
   await new Promise((r) => setTimeout(r, 150));
 
-  const tacMiniDom = await win.webContents.executeJavaScript(`(() => ({
-    visible: !document.getElementById('miniTacticalBadge')?.hidden,
-    text: document.getElementById('miniTacticalBadge')?.textContent?.trim() || '',
-    isLethal: document.getElementById('miniTacticalBadge')?.classList.contains('lethal') || false,
-  }))()`);
-  if (!tacMiniDom.visible || !tacMiniDom.isLethal || !tacMiniDom.text.includes("斩杀") || !tacMiniDom.text.includes("9张")) {
-    throw new Error(`Tactical mini badge mismatch: ${JSON.stringify(tacMiniDom)}`);
-  }
-
-  await win.webContents.executeJavaScript(`document.getElementById('miniTacticalBadge').click()`);
-  await new Promise((r) => setTimeout(r, 180));
-  const tacBarDom = await win.webContents.executeJavaScript(`(() => ({
-    barVisible: !document.getElementById('tacticalBar')?.hidden,
-    stepsVisible: !document.getElementById('tacticalStepsBox')?.hidden,
-    stepsText: document.getElementById('tacticalStepsBox')?.textContent?.trim() || '',
-    warnText: document.getElementById('tacticalWarnings')?.textContent?.trim() || '',
-    coachBtnHidden: Boolean(document.getElementById('aiCoachBtn')?.hidden),
+  // D71：主窗战术横幅已移除 —— 只守「主窗不该再有横幅 DOM」，
+  // 必斩/爆牌信息统一看玩家记牌窗的教练卡（下面紧接着断言）。
+  const tacBannerGoneDom = await win.webContents.executeJavaScript(`(() => ({
+    badge: Boolean(document.getElementById('miniTacticalBadge')),
+    bar: Boolean(document.getElementById('tacticalBar')),
+    steps: Boolean(document.getElementById('tacticalStepsBox')),
+    warnings: Boolean(document.getElementById('tacticalWarnings')),
+    coachBtn: Boolean(document.getElementById('aiCoachBtn')),
   }))()`);
   if (
-    !tacBarDom.barVisible ||
-    !tacBarDom.stepsVisible ||
-    !tacBarDom.stepsText.includes("火球术") ||
-    !tacBarDom.warnText.includes("9张防爆牌") ||
-    !tacBarDom.coachBtnHidden
+    tacBannerGoneDom.badge ||
+    tacBannerGoneDom.bar ||
+    tacBannerGoneDom.steps ||
+    tacBannerGoneDom.warnings ||
+    tacBannerGoneDom.coachBtn
   ) {
-    throw new Error(`Tactical bar/steps DOM mismatch: ${JSON.stringify(tacBarDom)}`);
+    throw new Error(`Main window tactical banner should be gone: ${JSON.stringify(tacBannerGoneDom)}`);
   }
   const pCoachLethalDom = await pWin.webContents.executeJavaScript(`(() => {
     const card = document.getElementById('trackerCoachCard');

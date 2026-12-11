@@ -21,7 +21,6 @@
       <span id="miniClassDot" class="class-dot"></span>
       <span id="miniDeckName" class="mini-deck-name">加载卡组中...</span>
     </div>
-    <button id="miniTacticalBadge" class="mini-tactical-pill no-drag" title="当前回合场攻 / 斩杀计算" hidden></button>
     <button id="miniStatsBtn" class="mini-stats-pill no-drag" title="查看个人战绩与今日胜率">今日 0场</button>
     <div class="mini-actions no-drag">
       <button id="miniExpandBtn" class="icon-btn" title="展开面板 (Alt+M)">展开</button>
@@ -50,22 +49,6 @@
         <button id="collapseBtn" class="icon-btn" title="收起为迷你条">收起</button>
       </div>
     </header>
-
-    <!-- Tactical Lethal & Mill Warning Bar (My Turn Only) -->
-    <div id="tacticalBar" class="tactical-bar no-drag" hidden>
-      <div class="tactical-bar-main">
-        <span id="tacticalPosture" class="tactical-posture" hidden></span>
-        <span id="tacticalSummaryText" class="tactical-summary"></span>
-        <div id="tacticalWarnings" class="tactical-warnings"></div>
-      </div>
-      <div class="tactical-bar-actions">
-        <button id="aiCoachBtn" class="tactical-steps-btn ai-coach-btn" title="调用本机 Ollama 教练建议 (Alt+A)" hidden>AI教练</button>
-        <button id="tacticalStepsToggle" class="tactical-steps-btn" hidden>斩杀步骤 ▾</button>
-      </div>
-    </div>
-    <div id="tacticalStepsBox" class="tactical-steps-box no-drag" hidden>
-      <div id="tacticalStepsList"></div>
-    </div>
 
     <!-- Class Mismatch Warning -->
     <div id="mismatchBanner" class="mismatch-banner no-drag" hidden>
@@ -177,7 +160,6 @@
   <script src="./format.js"></script>
   <script src="./domRefs.js"></script>
   <script src="./mulliganView.js"></script>
-  <script src="./tacticalView.js"></script>
   <script src="./statsView.js"></script>
   <script src="./panelViews.js"></script>
   <script src="./app.js"></script>

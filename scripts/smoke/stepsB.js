@@ -187,24 +187,26 @@ module.exports = async function stepsB(ctx) {
   flushTrackerPush();
   await new Promise((r) => setTimeout(r, 150));
 
-  const sugMiniDom = await win.webContents.executeJavaScript(`(() => ({
-    visible: !document.getElementById('miniTacticalBadge')?.hidden,
-    text: document.getElementById('miniTacticalBadge')?.textContent?.trim() || '',
-    isSuggest: document.getElementById('miniTacticalBadge')?.classList.contains('suggest') || false,
+  // D71：主窗战术横幅已移除，这里只留一条反向守卫（主窗不该再有横幅 DOM）；
+  // 出牌建议本身仍要落到玩家记牌窗的教练卡上（本地建议兜底）。
+  const bannerGoneDom = await win.webContents.executeJavaScript(`(() => ({
+    badge: Boolean(document.getElementById('miniTacticalBadge')),
+    bar: Boolean(document.getElementById('tacticalBar')),
+    steps: Boolean(document.getElementById('tacticalStepsBox')),
   }))()`);
-  if (!sugMiniDom.visible || !sugMiniDom.isSuggest || !sugMiniDom.text.includes("挂任务：禁忌序列")) {
-    throw new Error(`Suggest mini badge mismatch: ${JSON.stringify(sugMiniDom)}`);
+  if (bannerGoneDom.badge || bannerGoneDom.bar || bannerGoneDom.steps) {
+    throw new Error(`Main window tactical banner should be gone: ${JSON.stringify(bannerGoneDom)}`);
   }
 
-  await win.webContents.executeJavaScript(`document.getElementById('miniTacticalBadge').click()`);
-  await new Promise((r) => setTimeout(r, 180));
-  const sugBarDom = await win.webContents.executeJavaScript(`(() => ({
-    barVisible: !document.getElementById('tacticalBar')?.hidden,
-    stepsVisible: !document.getElementById('tacticalStepsBox')?.hidden,
-    stepsText: document.getElementById('tacticalStepsBox')?.textContent?.trim() || '',
-  }))()`);
-  if (!sugBarDom.barVisible || !sugBarDom.stepsVisible || !sugBarDom.stepsText.includes("禁忌序列")) {
-    throw new Error(`Suggest bar/steps DOM mismatch: ${JSON.stringify(sugBarDom)}`);
+  const pSugDom = await pWin.webContents.executeJavaScript(`(() => {
+    const card = document.getElementById('trackerCoachCard');
+    return {
+      visible: Boolean(card && !card.hidden),
+      text: card ? card.textContent.trim() : '',
+    };
+  })()`);
+  if (!pSugDom.visible || !pSugDom.text.includes("挂任务：禁忌序列")) {
+    throw new Error(`Player tracker local suggestion mismatch: ${JSON.stringify(pSugDom)}`);
   }
 
   // Smoke check right-side player tracker AI Coach ready & offline rendering without hitting live Ollama

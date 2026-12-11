@@ -4,9 +4,9 @@
  * 记牌器推送（D51）。
  *
  * `Power.log` 每来一行都会触发 `tracker:update`，实测一局能到几百次；这里用 100ms 节流
- * 合并成「一帧」，再把同一份盘面同时分发给 AI 教练（Prompt）与双记牌窗 / 主窗横幅。
+ * 合并成「一帧」，再把同一份盘面同时分发给 AI 教练（Prompt）与双记牌窗。
  *
- * **教练与横幅必须看到同一份 `tactical`**（姿态/防关键回合只算一次），否则两边说的会对不上。
+ * **教练与玩家记牌卡必须看到同一份 `tactical`**（姿态/防关键回合只算一次），否则两边说的会对不上。
  *
  * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块）。
  */
@@ -82,7 +82,7 @@ function createTrackerPush(ctx) {
     }
     const tactical = buildTacticalState();
     const trackerSnapshot = buildTrackerState();
-    // 姿态 / 防关键回合要在三处消费（习惯观测、教练 Prompt、渲染横幅）看到同一份结果，
+    // 姿态 / 防关键回合要在教练 Prompt 与玩家记牌卡看到同一份结果，
     // 所以先挂到 tactical 上，再统一用这一份。
     const deckName =
       (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
@@ -126,8 +126,8 @@ function createTrackerPush(ctx) {
     }
     if (state.windowManager) {
       state.windowManager.sendTracker("tracker:state", trackerSnapshot);
+      // 只发玩家侧记牌窗：主窗战术横幅已移除，AI 教练卡仍靠这份 tactical。
       state.windowManager.sendTrackerSide("player", "overlay:tactical", tactical);
-      state.windowManager.send("overlay:tactical", tactical);
     }
   }
 

@@ -7,13 +7,13 @@ const { assert, mkEls } = require("../helpers");
 const format = require("../../../src/renderer/format");
 const domRefs = require("../../../src/renderer/domRefs");
 const { createMulliganView } = require("../../../src/renderer/mulliganView");
-const { createTacticalView } = require("../../../src/renderer/tacticalView");
 
 /**
- * 25. D53 渲染层拆分（一）：格式化 / 节点表 / 起手卡 / 战术横幅。
+ * 25. D53 渲染层拆分（一）：格式化 / 节点表 / 起手卡。
  *
  * 不碰真 DOM —— 用假元素桩住 classList / dataset / innerHTML，断言「给了什么状态吐什么片段」。
- * 重点是拆分后最容易走样的规则：必斩让位、去重、样本门槛、脏值兜底。
+ * 重点是拆分后最容易走样的规则：去重、样本门槛、脏值兜底。
+ * D71 起主窗战术横幅已移除，本节不再覆盖横幅渲染。
  */
 
 const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
@@ -23,7 +23,6 @@ function testElectronFree() {
     "format.js",
     "domRefs.js",
     "mulliganView.js",
-    "tacticalView.js",
     "statsView.js",
     "panelViews.js",
     "app.js",
@@ -36,7 +35,7 @@ function testElectronFree() {
   // 入口只做装配：具体面板的 HTML 片段不该再出现在 app.js 里
   const app = fs.readFileSync(path.join(RENDERER_DIR, "app.js"), "utf8");
   assert(
-    !/stats-kpi-card|card-tile|tactical-step-item/.test(app),
+    !/stats-kpi-card|card-tile|coach-order-step/.test(app),
     "app.js 不应再拼装面板 HTML"
   );
 }
@@ -169,92 +168,11 @@ function testMulliganView() {
   assert(els.overviewColumns.innerHTML.includes("暂无显著必留"), "先手无必留时要有兜底文案");
 }
 
-/* ---------------------------- 战术横幅 ---------------------------- */
-
-function testTacticalView() {
-  const els = mkEls(domRefs.IDS);
-  let heightSyncs = 0;
-  const view = createTacticalView({
-    els,
-    format,
-    syncHeight: () => {
-      heightSyncs += 1;
-    },
-  });
-
-  // 1) 非我方回合：整条收起，徽标与按钮一起藏
-  view.renderTactical({ active: true, isMyTurn: false });
-  assert(els.tacticalBar.hidden && els.miniTacticalBadge.hidden, "非我方回合要收起");
-  assert(els.aiCoachBtn.hidden, "收起时 AI 教练按钮也要藏");
-  assert(heightSyncs > 0, "每次渲染都要重算窗口高度");
-
-  // 2) 必斩：红条 + 姿态让位 + 步骤用「查看步骤」
-  view.renderTactical({
-    active: true,
-    isMyTurn: true,
-    hasLethal: true,
-    maxTotalDamage: 18,
-    oppEffectiveHp: 15,
-    boardFaceDamage: 10,
-    handAndPowerDamage: 8,
-    posture: { label: "叫杀", code: "lethal_push", reason: "两回合内可斩" },
-    lethalSteps: ["先打脸", "再补刀"],
-    warnings: [{ code: "mill_risk", label: "爆牌风险", severity: "warn" }],
-    handCount: 9,
-  });
-  assert(els.tacticalBar.classList.contains("lethal"), "必斩要红条");
-  assert(els.miniTacticalBadge.textContent.includes("斩杀 18/15"), "徽标显示斩杀进度");
-  assert(els.miniTacticalBadge.textContent.includes("9张"), "爆牌风险要带手牌张数");
-  assert(els.tacticalPosture.hidden === true, "必斩时姿态必须让位");
-  assert(els.tacticalSummaryText.textContent.includes("可斩杀 18 / 敌 15"), "摘要给可斩杀");
-  assert(els.tacticalSummaryText.textContent.includes("场攻 10 + 手牌/技能 8"), "摘要要拆解伤害来源");
-  assert(els.tacticalStepsToggle.textContent === "查看步骤", "必斩用「查看步骤」");
-  assert(els.aiCoachBtn.hidden === true, "必斩时不给 AI 教练按钮");
-
-  // 3) 展开步骤：序号两位补零，文案变成「收起」
-  view.toggleSteps();
-  assert(els.tacticalStepsBox.hidden === false, "点一次要展开");
-  assert(els.tacticalStepsList.innerHTML.includes("01"), "步骤序号两位补零");
-  assert(els.tacticalStepsToggle.textContent === "收起步骤", "展开后文案要变");
-  view.toggleSteps();
-  assert(view.isStepsOpen() === false, "再点一次要收起");
-
-  // 4) 有建议：非红条、姿态显示、文案用「出牌建议」
-  view.renderTactical({
-    active: true,
-    isMyTurn: true,
-    hasLethal: false,
-    boardFaceDamage: 4,
-    oppEffectiveHp: 22,
-    handAndPowerDamage: 0,
-    posture: { label: "抢血", code: "race", reason: "对面空场" },
-    playSuggestion: { summary: "打脸", reason: "对面没解", steps: ["随从打脸"] },
-    warnings: [],
-  });
-  assert(!els.tacticalBar.classList.contains("lethal"), "非必斩不红条");
-  assert(els.tacticalPosture.hidden === false && els.tacticalPosture.textContent === "抢血", "姿态要显示");
-  assert(els.tacticalPosture.dataset.posture === "race", "姿态码落到 dataset");
-  assert(els.tacticalStepsToggle.textContent === "出牌建议", "建议模式用「出牌建议」");
-  assert(els.tacticalStepsList.innerHTML.includes("思路：对面没解"), "建议要带思路");
-
-  // 5) AI 教练按钮：加载中写「思考中」，关掉配置就藏
-  view.syncAiCoachBtn({ enabled: true, status: "loading" });
-  assert(els.aiCoachBtn.textContent === "思考中...", "加载中要写思考中");
-  view.syncAiCoachBtn({ enabled: false, status: "idle" });
-  assert(els.aiCoachBtn.hidden === true, "关闭教练后按钮要藏");
-
-  // 6) 迷你条徽标：没有步骤时不该展开
-  view.renderTactical({ active: true, isMyTurn: true, hasLethal: false, warnings: [], boardFaceDamage: 0 });
-  assert(view.openStepsForCurrent() === false, "没有步骤时徽标点击不展开");
-  assert(view.isStepsOpen() === false, "不该把展开态置真");
-}
-
 module.exports = async function testRendererModules() {
-  console.log("\n=== 25. D53 渲染层拆分（一）格式化 / 节点表 / 起手卡 / 战术横幅 ===");
+  console.log("\n=== 25. D53 渲染层拆分（一）格式化 / 节点表 / 起手卡 ===");
   testElectronFree();
   testFormat();
   testDomRefs();
   testMulliganView();
-  testTacticalView();
-  console.log("  [PASS] 零 Electron + 纯函数格式化与节点表 + 起手去重/必斩让位/步骤开关");
+  console.log("  [PASS] 零 Electron + 纯函数格式化与节点表 + 起手去重/样本兜底");
 };

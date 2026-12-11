@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D68 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D69 与 D70。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D70 与 D71。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -103,18 +103,6 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
 
-### D69 功能瘦身：复盘入口统一（2026-12-12）
-
-- **问题**：局内 `deviationTracker` + `deviationReport` 做客观偏差统计，局中 `postgameReview` 做局后复盘卡，与 D66–D68 的 `npm run audit:replay` 三类错题重叠；三套口径并存会让玩家不知道信谁，也持续吃掉主进程 / 渲染层维护面。
-- **取舍**：删除 `src/core/deviationTracker.js` / `deviationReport.js` / `postgameReview.js`；清理 `main.js`、`parserEvents`、`trackerPush`、IPC、preload，以及渲染层战绩抽屉的偏差页签与复盘卡 UI / 样式。`matchHistory` 的基础胜负与对局历史保留；`replayAuditor.js`、`scripts/audit-replay.js`、`npm run audit:replay` 一字未动，成为唯一复盘入口。
-- **保留正向习惯记忆**：D55 的「只记做对了什么」不是偏差账本。观测点抽到 `habitMemory.HabitObserver`（`onState` / `onCardPlayed` / `onDiscoverStart` / `endGame` / `reset`），`parserEvents` 与 `trackerPush` 只喂它；`HabitMemory.recordGame` 与 `buildHabitAnchor` 与出牌 Prompt 锚点保持原样。**（D70 已整体移除，本条仅留历史。）**
-- **测试收口**：删除 replay 的 `10a` / `10b` / `18e` 三节并同步 `index.js`；`21` / `22` / `23` / `24` / `26` / `27` / `28` 节 stub 改为 `habitObserver` 或战绩专用；smoke 删除偏差报表 DOM 与局后复盘卡断言，PASS 行同步。第 39 节离线复盘测试完整保留。
-- **验收**：`replay:test` 1~39 全过（结尾 `reg.exe` 沙箱拦截为已知噪声）；`smoke` PASS，`hotkey=registered`；`check:size` 165 文件全 ≤20,000B、豁免 0。已自动滚动归档 D67 至 `decisions-tracker-archive-10.md`。
-- **被否**：
-  - 只删复盘卡、留偏差统计当「统计」—— 两套复盘入口仍并存，口径继续打架。
-  - 把 `HabitObserver` 塞回 `deviationTracker` —— D69 要删的正是那本「做错了什么」的账，复用会把旧口径带回来。
-  - 把离线 CLI 改成 IPC / 窗口调用 —— 等于重新引入主进程耦合，违背零新增窗口、零额外网络的离线原则。
-
 ### D70 功能瘦身：移除正向习惯记忆（2026-12-12）
 
 - **问题**：D55/D69 留下的 `habitMemory.js`（`HabitMemory` / `HabitObserver` / `buildHabitAnchor`）用「累计 ≥2 次才说一句」的方式给建议，实际与 `playbooks.json` 的卡组核心赢法高度重叠；同时 `【习惯】` 占用 1200 字预算的一个让位档位，收益低、维护面大（落盘、观察器、事件订阅、Prompt 注入四处都要跟着改）。
@@ -126,3 +114,16 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - 保留 `HabitObserver` 只当「正反馈」不进 Prompt —— 仍要维护观察器、事件与落盘，且与攻略卡重叠的问题没解决。
   - 把习惯文案并进 `playbooks.json` —— 攻略是卡组级静态知识，习惯是玩家级统计，两者生命周期不同，合并会让攻略文件变成动态账本。
   - 保留 `【习惯】` 但排到预算最后 —— 预算档位本身就是维护成本，且实测固定规则已接近 1200，留档只会增加截断分支。
+
+### D71 功能瘦身：移除主窗独立战术横幅 UI（2026-12-12）
+
+- **问题**：主悬浮窗的战术横幅（`tacticalView.js` + `#tacticalBar` / `#tacticalStepsBox` / `#miniTacticalBadge`）与玩家记牌窗的教练卡（`trackerCoach.js` 的 `#trackerCoachCard`）展示的是同一份 `tactical`：必斩红条、斩杀步骤、本地出牌建议、爆牌提示两边各画一遍。主窗那份还要自己维护折叠态（`tacticalStepsOpen`）、迷你徽标、AI 教练按钮与 175px 截断，是纯重复的渲染面。
+- **取舍**：删 `src/renderer/tacticalView.js`；`index.html` 去掉迷你徽标、整条横幅与步骤抽屉、脚本引用；`domRefs.IDS` 去掉 `miniTacticalBadge` 与 8 个 `tactical*` / `aiCoachBtn` id；`app.js` 去掉 `createTacticalView` 装配、`renderTactical` / `setCoach` 调用与三处点击绑定；`styles-panels.css`（-3,121B）与 `coach-theme.css` 删掉全部 `.tactical-*` / `.mini-tactical-pill` 规则。
+- **推送侧只砍主窗**：`trackerPush.flushTrackerPush()` 不再 `windowManager.send("overlay:tactical", …)`，只留 `sendTracker("tracker:state", …)` + `sendTrackerSide("player", "overlay:tactical", …)`；`buildRendererState()` 去掉 `tactical` 字段。**记牌窗与 AI 教练卡的供给一点没动**：`buildTrackerState()` 仍带 `tactical`，`withPosture()` 仍只算一次姿态，`aiCoach` 仍吃 `tactical` 出 Prompt。
+- **核心零改动**：`tacticalPosture.js` / `tacticalEngine.js` / `combatSolver.js` / `turnSimulator.js` 一字未改，继续为 `aiCoach` 与离线 `replayAuditor` 供能。零新增窗口、零额外网络请求。
+- **测试收口**：第 25 节删掉 `tacticalView` require、`names` 项与整段 `testTacticalView()`（6 组），标题与 PASS 行改为「格式化 / 节点表 / 起手卡」；第 23 节 `out.tactical` 断言改为「主窗投影不再带战术态」，flush 用例改为 `sendTracker` / `sendTrackerSide` 各 1 次且主窗 `send` 为 **0**；第 27 节 `.tactical-bar` 归属断言换成 `.recent-match-row`，`BASELINE_BYTES` 21,024 → 17,903。smoke 的 `stepsB` / `stepsC` 删掉徽标点击与横幅 DOM 断言，改为**反向守卫**（主窗不该再有这 5 个 id），出牌建议与必斩/爆牌改由玩家记牌窗教练卡断言，PASS 行同步。
+- **验收**：`replay:test` 1~39 中 38 节全过（无 28 节，结尾 `reg.exe` 为已知噪声）；`smoke` PASS，`hotkey=registered`；`check:size` 162 文件全 ≤20,000B、豁免 0。已自动滚动归档 D69 至 `decisions-tracker-archive-10.md`。
+- **被否**：
+  - 保留横幅、只把 AI 教练卡砍掉 —— 教练卡是唯一带模型输出（steps / 理由 / 刷新）的展示，砍它等于砍功能；横幅才是纯重复。
+  - 让横幅改成「只在主窗收起时显示」—— 仍要维护折叠态与双份 DOM，且玩家默认看的是记牌窗，收益为零。
+  - 顺手删 `withPosture` / `tactical.posture` —— 姿态是 Prompt 的输入（`aiCoach` 自己也会算一份），删掉会动到教练口径，超出本批次范围。

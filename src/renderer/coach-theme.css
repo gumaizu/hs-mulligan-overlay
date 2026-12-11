@@ -78,8 +78,6 @@ body {
 .panel,
 .tracker-shell,
 .drawer,
-.tactical-steps-box,
-.tactical-bar,
 .mismatch-banner,
 .stats-drawer,
 .opp-threats-panel {
@@ -138,7 +136,6 @@ body {
 .coach-refresh-btn,
 .link-btn,
 .icon-btn,
-.tactical-steps-btn,
 .mini-action-btn,
 .quick-btn,
 .t-btn,
@@ -156,7 +153,6 @@ body {
 .coach-refresh-btn:hover,
 .link-btn:hover,
 .icon-btn:hover,
-.tactical-steps-btn:hover,
 .mini-action-btn:hover,
 .quick-btn:hover,
 .t-btn:hover,
@@ -176,17 +172,14 @@ body {
  * 步骤区：两位补零序号是视觉锚点，步骤之间只用发丝线切割
  * ------------------------------------------------------------------------- */
 .coach-order-list,
-.coach-steps,
-.tactical-steps-list,
-#tacticalStepsList {
+.coach-steps {
   display: flex !important;
   flex-direction: column !important;
   gap: 0 !important;
 }
 
 .coach-order-step,
-.coach-step,
-.tactical-step-item {
+.coach-step {
   display: flex !important;
   align-items: baseline !important;
   gap: 8px !important;
@@ -201,14 +194,12 @@ body {
 }
 
 .coach-order-step:last-child,
-.coach-step:last-child,
-.tactical-step-item:last-child {
+.coach-step:last-child {
   border-bottom: 0 !important;
 }
 
 .coach-order-idx,
-.coach-step-idx,
-.tactical-step-idx {
+.coach-step-idx {
   flex: 0 0 auto !important;
   min-width: 26px;
   color: var(--sd-gray) !important;
@@ -227,18 +218,8 @@ body {
   border-bottom: 1px solid var(--sd-hair);
 }
 
-.tactical-context {
-  color: var(--sd-gray) !important;
-  font-size: var(--sd-fs-meta) !important;
-  font-family: var(--sd-mono) !important;
-  font-weight: 400 !important;
-  padding-bottom: 4px;
-  border-bottom: 1px solid var(--sd-hair);
-}
-
 /* 理由区：句首 5px 朱红实点，不用彩色胶囊 */
-.coach-reason,
-.tactical-reason {
+.coach-reason {
   position: relative;
   padding: 4px 0 2px 11px !important;
   margin: 2px 0 0 !important;
@@ -248,8 +229,7 @@ body {
   line-height: 1.45 !important;
   border-top: 1px solid var(--sd-hair) !important;
 }
-.coach-reason::before,
-.tactical-reason::before {
+.coach-reason::before {
   content: "";
   position: absolute;
   left: 0;
@@ -394,13 +374,8 @@ body {
 /* ---------------------------------------------------------------------------
  * 其余高频区块压到同一套发丝线与直角上，避免局部还留旧圆角/彩底
  * ------------------------------------------------------------------------- */
-.tactical-bar {
-  padding: 5px 10px !important;
-}
-.tactical-warning-chip,
 .matchup-badge,
 .auto-match-badge,
-.mini-tactical-pill,
 .mini-stats-pill,
 .setup-health-pill,
 .deck-pill,
@@ -411,41 +386,6 @@ body {
   background: transparent !important;
   color: var(--sd-gray) !important;
   font-weight: 400 !important;
-}
-
-.tactical-warning-chip.lethal,
-.mini-tactical-pill.lethal,
-.tactical-bar.lethal .tactical-summary {
-  color: var(--sd-red) !important;
-  border-color: var(--sd-red) !important;
-}
-
-/* D45 战术定调标签：直角 + 1px 发丝线，只有左侧 2px 点色区分四态。
- * 保命/叫杀用朱红（危险），抢血用纸白（进攻），运营全灰（默认不抢眼）。 */
-.tactical-posture {
-  flex-shrink: 0;
-  padding: 0 6px 0 5px;
-  border: 1px solid var(--sd-hair);
-  border-left-width: 2px;
-  border-left-color: var(--sd-gray);
-  border-radius: 0;
-  background: transparent;
-  color: var(--sd-gray);
-  font-family: var(--sd-sans);
-  font-size: var(--sd-fs-meta);
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  line-height: 16px;
-  white-space: nowrap;
-}
-.tactical-posture[data-posture="DEFEND"],
-.tactical-posture[data-posture="TWO_TURN_LETHAL"] {
-  border-left-color: var(--sd-red);
-  color: var(--sd-red);
-}
-.tactical-posture[data-posture="RACE"] {
-  border-left-color: var(--sd-paper);
-  color: var(--sd-paper);
 }
 
 .card-tile,

@@ -18,7 +18,6 @@
     "miniClassDot",
     "miniDeckName",
     "miniExpandBtn",
-    "miniTacticalBadge",
     "miniStatsBtn",
     "miniSetupBtn",
     "miniHideBtn",
@@ -33,15 +32,6 @@
     "statsToggleBtn",
     "setupToggleBtn",
     "collapseBtn",
-
-    "tacticalBar",
-    "tacticalPosture",
-    "tacticalSummaryText",
-    "tacticalWarnings",
-    "aiCoachBtn",
-    "tacticalStepsToggle",
-    "tacticalStepsBox",
-    "tacticalStepsList",
 
     "mismatchBanner",
     "mismatchText",

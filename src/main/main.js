@@ -54,6 +54,10 @@ const { createWindowRestore } = require("./windowRestore");
 // D50：解析事件与 IPC 路由各成一块（同样零 electron 直接引用，依赖全注入）。
 const { setupParserEvents: setupParserEventsModule } = require("./parserEvents");
 const { registerIpcHandlers: registerIpcHandlersModule } = require("./ipcHandlers");
+// D51：渲染态 / 记牌推送 / 卡组选择三块。
+const { createRendererState } = require("./rendererState");
+const { createTrackerPush } = require("./trackerPush");
+const { createDeckSelection } = require("./deckSelection");
 
 // D48：冒烟夹具与三段断言整段搬到 scripts/smoke/（主进程只剩一句调用）。
 // 拆出去的文件不参与运行时代码路径，只在 --smoke-test 下被 require。
@@ -144,99 +148,32 @@ const windowRestore = createWindowRestore({
   COMPACT_STRIP_HEIGHT,
 });
 
-function summarizeDeckList() {
-  return (state.dataClient ? state.dataClient.decks : []).map((d) => ({
-    code: d["卡组代码"] || "",
-    classZh: d["职业"] || "",
-    classEn: d["职业英文"] || "",
-    archetype: d["卡组原型"] || "",
-    archetypeEn: d["卡组原型英文"] || "",
-    partition: d["分区"] || "主流",
-    games: Number(d["总场次"] || 0),
-    winrate: d["总胜率(%)"] != null ? Number(d["总胜率(%)"]) : null,
-  }));
-}
+// D51：渲染态 / 记牌推送 / 卡组选择三块（同样零 electron 直接引用，依赖全注入）。
+const rendererState = createRendererState({
+  state,
+  CLASS_COLORS,
+  SITE_ORIGIN,
+  evaluateBoard,
+  derivePosture,
+  buildKeyTurnWarning,
+  attachPosture,
+});
+const { buildRendererState, buildTacticalState, withPosture } = rendererState;
 
-function buildRendererState() {
-  const cfg = state.configStore ? state.configStore.getAll() : {};
-  const game = state.parser.getState();
-  const deck = state.selectedDeckFull;
+const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrackerPush({
+  state,
+  CLASS_COLORS,
+  buildTacticalState,
+  withPosture,
+});
 
-  return {
-    mode: state.windowManager ? state.windowManager.getMode() : "mini",
-    pinned: Boolean(cfg.pinned),
-    hotkey: cfg.hotkey || "Alt+M",
-    hotkeyRegistered: state.hotkeyRegistered,
-    classColors: CLASS_COLORS,
-    siteOrigin: SITE_ORIGIN,
-    selectedDeckCode: cfg.selectedDeckCode || (deck ? deck["卡组代码"] : ""),
-    selectedDeckMeta: deck
-      ? {
-          code: deck["卡组代码"] || "",
-          classZh: deck["职业"] || "",
-          classEn: deck["职业英文"] || "",
-          archetype: deck["卡组原型"] || "",
-          archetypeEn: deck["卡组原型英文"] || "",
-          games: Number(deck["总场次"] || 0),
-          winrate: deck["总胜率(%)"] != null ? Number(deck["总胜率(%)"]) : null,
-        }
-      : null,
-    decks: summarizeDeckList(),
-    dataStatus: state.dataStatus,
-    logConfig: state.logConfigStatus,
-    watcherStatus: state.watcherStatus,
-    decksWatcherStatus: state.decksWatcherStatus,
-    autoMatch: state.autoMatch,
-    manualLocked: state.manualDeckOverrideInGame,
-    game,
-    mulliganAdvice: state.mulliganAdvice,
-    deckOverview: state.deckOverview,
-    matchStats: state.matchHistory ? state.matchHistory.getStats() : null,
-    tactical: buildTacticalState(),
-    aiCoach: state.coachController ? state.coachController.getState() : null,
-    // 贴牌条是否正在卡上显示：面板据此避免把同一批卡片再渲染一遍（只有 mulligan 有重复）。
-    slotStrip: {
-      enabled: Boolean(cfg.slotStripEnabled),
-      showing: state.slotStripKey !== null,
-      kind: state.slotStripKind || null,
-    },
-  };
-}
-
-function buildTacticalState() {
-  const board = state.parser.getBoardState();
-  return evaluateBoard(board, {
-    cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-  });
-}
-
-/**
- * D45 战术定调：把本地四态挂到 tactical 上给横幅用，同时把「防关键回合」并进 warnings。
- * 只读快照，不写任何状态；异常一律吞掉，绝不阻塞 100ms 推送。
- */
-function withPosture(tactical, { boardSnapshot, deckName, oppArchetype, oppKeyCards }) {
-  if (!tactical || !tactical.active || !tactical.isMyTurn || !boardSnapshot) return tactical;
-  try {
-    const posture = derivePosture({
-      boardSnapshot,
-      tactical,
-      deckName,
-      oppArchetype,
-      cardTextIndex: state.cardTextIndex || null,
-    });
-    attachPosture(tactical, posture);
-    const warn = buildKeyTurnWarning({ boardSnapshot, oppKeyCards });
-    if (posture && warn) {
-      tactical.warnings = [
-        ...(tactical.warnings || []),
-        { code: "key_turn", severity: "warn", label: warn },
-      ];
-    }
-  } catch {
-    // 姿态只是加分项，算不出来就当没有
-  }
-  return tactical;
-}
+const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
+  state,
+  matchDeckByCode,
+  matchDeckByClassAndHand,
+  recomputeMulliganAdvice,
+  pushStateToRenderer,
+});
 
 function pushStateToRenderer() {
   if (state.windowManager) {
@@ -257,124 +194,6 @@ function syncSlotStrip() {
   windowRestore.syncSlotStrip();
 }
 
-function buildTrackerState() {
-  const cfg = state.configStore ? state.configStore.getAll() : {};
-  const parserState = state.parser.getTrackerInput();
-  const deck = state.selectedDeckFull;
-  const deckMeta = deck
-    ? {
-        code: deck["卡组代码"] || "",
-        archetype: deck["卡组原型"] || "",
-        classZh: deck["职业"] || "",
-      }
-    : null;
-
-  const snapshot = state.trackerEngine.buildSnapshot({
-    parserState,
-    boardState: state.parser.getBoardState(),
-    cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-    dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
-    decks: state.dataClient ? state.dataClient.decks : null,
-    deckMeta,
-  });
-
-  if (
-    snapshot.active &&
-    snapshot.opponent &&
-    snapshot.opponent.prediction &&
-    snapshot.opponent.prediction.status === "matched" &&
-    snapshot.opponent.prediction.best &&
-    snapshot.opponent.prediction.best.archetype
-  ) {
-    state.lastOppArchetype = snapshot.opponent.prediction.best.archetype;
-  }
-
-  return {
-    ...snapshot,
-    classColors: CLASS_COLORS,
-    locked: Boolean(cfg.trackerLocked),
-    trackerHotkey: cfg.trackerHotkey || "Alt+D",
-    showPlayerTracker: Boolean(cfg.showPlayerTracker),
-    showOpponentTracker: Boolean(cfg.showOpponentTracker),
-    tactical: buildTacticalState(),
-    aiCoach: state.coachController ? state.coachController.getState() : null,
-  };
-}
-
-function flushTrackerPush() {
-  if (state._trackerPushTimer) {
-    clearTimeout(state._trackerPushTimer);
-    state._trackerPushTimer = null;
-  }
-  const tactical = buildTacticalState();
-  const trackerSnapshot = buildTrackerState();
-  // 姿态 / 防关键回合要在三处消费（偏差统计、教练 Prompt、渲染横幅）看到同一份结果，
-  // 所以先挂到 tactical 上，再统一用这一份。
-  const deckName =
-    (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-    (state.autoMatch && state.autoMatch.userDeckName) ||
-    "";
-  const oppPred = trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
-  const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
-  const oppKeyCards = (oppPred && oppPred.keyCards) || [];
-  withPosture(tactical, {
-    boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-    deckName,
-    oppArchetype,
-    oppKeyCards,
-  });
-  if (state.deviationTracker) {
-    try {
-      state.deviationTracker.onState({
-        board: state.parser.getBoardState(),
-        tactical,
-      });
-    } catch {
-      // Bookkeeping must never break the overlay
-    }
-  }
-  if (state.coachController) {
-    try {
-      state.coachController.onBoardUpdate({
-        boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-        tactical,
-        deckName,
-        oppArchetype,
-        oppKeyCards,
-        cardTextIndex: state.cardTextIndex || null,
-      });
-    } catch {
-      // AI coach must never block 100ms push
-    }
-  }
-  if (state.postgameTracker) {
-    try {
-      state.postgameTracker.onState({
-        boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-        tactical,
-        coachState: state.coachController ? state.coachController.getState() : null,
-        // 原始盘面才有 numAttacksThisTurn（判「有没有攻击过」要用）
-        board: state.parser.getBoardState(),
-      });
-    } catch {
-      // 局后记录同样不能影响 100ms 推送
-    }
-  }
-  if (state.windowManager) {
-    state.windowManager.sendTracker("tracker:state", trackerSnapshot);
-    state.windowManager.sendTrackerSide("player", "overlay:tactical", tactical);
-    state.windowManager.send("overlay:tactical", tactical);
-  }
-}
-
-function scheduleTrackerPush() {
-  if (state._trackerPushTimer) return;
-  state._trackerPushTimer = setTimeout(() => {
-    state._trackerPushTimer = null;
-    flushTrackerPush();
-  }, 100);
-}
-
 function recomputeMulliganAdvice() {
   const game = state.parser.getState();
   if (game.phase === "MULLIGAN" && game.mulliganCards.length > 0) {
@@ -389,123 +208,6 @@ function recomputeMulliganAdvice() {
     state.mulliganAdvice = null;
   }
   state.deckOverview = getDeckOverviewTips(state.selectedDeckFull);
-}
-
-async function selectDeckByCode(deckCode, { force = false, isManual = false, autoMatch = undefined } = {}) {
-  if (!state.dataClient) return null;
-  if (isManual) {
-    const phase = state.parser.getState().phase;
-    if (phase === "GAME_CREATED" || phase === "MULLIGAN" || phase === "IN_GAME") {
-      state.manualDeckOverrideInGame = true;
-    }
-    state.autoMatch = null;
-  } else if (autoMatch !== undefined) {
-    state.autoMatch = autoMatch;
-  }
-
-  let full = null;
-  try {
-    full = await state.dataClient.getDeckFull(deckCode, { force });
-  } catch (err) {
-    full = state.dataClient.decksByCode.get(String(deckCode || "")) || null;
-    if (state.dataStatus) {
-      state.dataStatus = {
-        ...state.dataStatus,
-        error: err ? err.message : String(err),
-      };
-    }
-  }
-  if (full) {
-    state.selectedDeckFull = full;
-    state.configStore.set({ selectedDeckCode: full["卡组代码"] || "" });
-    recomputeMulliganAdvice();
-    pushStateToRenderer();
-  }
-  return full;
-}
-
-async function applyDecksLogMatch(payload) {
-  if (!payload || !payload.code || !state.dataClient || !state.dataClient.decks.length) {
-    return false;
-  }
-  if (state.manualDeckOverrideInGame) return false;
-
-  const matched = matchDeckByCode(payload.code, state.dataClient.decks);
-  if (!matched || !matched.deck) return false;
-
-  const deck = matched.deck;
-  const code = deck["卡组代码"] || "";
-  state.recentDecksLogMatch = {
-    deckCode: code,
-    classZh: deck["职业"] || "",
-    matchedAt: Date.now(),
-  };
-
-  const autoMatch = {
-    source: "decks_log",
-    archetype: deck["卡组原型"] || "",
-    classZh: deck["职业"] || "",
-    overlap: matched.overlap,
-    total: matched.total,
-    userDeckName: payload.name || "",
-    label: `自动匹配：${deck["卡组原型"]} (${matched.overlap}/${matched.total})`,
-  };
-  await selectDeckByCode(code, { autoMatch });
-  return true;
-}
-
-async function maybeApplyPowerFallback(expectedGameSeq) {
-  if (state.manualDeckOverrideInGame) return false;
-  if (!state.dataClient || !state.dataClient.decks.length) return false;
-
-  const game = state.parser.getState();
-  const friendlyClassZh = game.friendlyClassZh;
-  if (!friendlyClassZh) return false;
-
-  // Skip fallback if Decks.log recently matched a deck in this session window
-  const hasFreshDecksMatch =
-    state.recentDecksLogMatch && Date.now() - state.recentDecksLogMatch.matchedAt <= 90000;
-  if (hasFreshDecksMatch) return false;
-
-  // Only fallback when selected deck class mismatches friendly class (or no deck selected)
-  if (state.selectedDeckFull && state.selectedDeckFull["职业"] === friendlyClassZh) {
-    return false;
-  }
-
-  const handIds = (game.mulliganCards || []).map((c) => c.cardId).filter(Boolean);
-  const matched = matchDeckByClassAndHand(
-    friendlyClassZh,
-    handIds,
-    state.dataClient.decks,
-    state.dataClient.cardIdIndex
-  );
-  if (!matched || !matched.deck) return false;
-
-  const code = matched.deck["卡组代码"] || "";
-  const full = await state.dataClient.getDeckFull(code);
-  if (!full) return false;
-
-  // Guard against async race: user switched manually or a new game started meanwhile
-  if (expectedGameSeq !== state.gameSeq || state.manualDeckOverrideInGame) {
-    return false;
-  }
-
-  state.selectedDeckFull = full;
-  state.configStore.set({ selectedDeckCode: code });
-  state.autoMatch = {
-    source: "power_fallback",
-    archetype: full["卡组原型"] || "",
-    classZh: full["职业"] || "",
-    handHits: matched.handHits,
-    handTotal: matched.handTotal,
-    label:
-      matched.handTotal > 0
-        ? `兜底匹配：${full["卡组原型"]} (起手命中 ${matched.handHits}/${matched.handTotal})`
-        : `兜底匹配：${full["卡组原型"]} (同职业最热)`,
-  };
-  recomputeMulliganAdvice();
-  pushStateToRenderer();
-  return true;
 }
 
 /**

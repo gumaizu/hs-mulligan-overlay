@@ -39,6 +39,7 @@ const testDiscoverCoach = require("./sections/19-discover-coach");
 const testMainModules = require("./sections/20-main-modules");
 const testMainEvents = require("./sections/21-main-events");
 const testMainIpc = require("./sections/22-main-ipc");
+const testMainStatePushDeck = require("./sections/23-main-state-push-deck");
 
 async function runTests() {
   const ctx = {};
@@ -81,6 +82,8 @@ async function runTests() {
   await testMainEvents();
   // 22: D50 IPC 路由（通道清单与输入校验）
   await testMainIpc();
+  // 23: D51 渲染态 / 记牌推送 / 卡组选择
+  await testMainStatePushDeck();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

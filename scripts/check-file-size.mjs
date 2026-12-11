@@ -22,8 +22,9 @@ const PREFIX_SKIP = [
 // Files that were already oversized when the hook was introduced (2026-12-08 baseline).
 // They are reported as warnings instead of blocking; split them when touched and remove
 // them from this list. Do NOT add new files here.
+// 2026-12-11 (D51): src/main/main.js 已从本名单摘除（99,384 → 17,565 字节），
+// 此后它与其他模块一样受 20,000 字节硬约束，再加功能就必须先拆。
 const LEGACY_OVERSIZE = new Set([
-  "src/main/main.js",
   "src/renderer/app.js",
   "src/core/deviationTracker.js",
   "src/renderer/styles.css",

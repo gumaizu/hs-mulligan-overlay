@@ -157,4 +157,4 @@ function buildActions(boardState, cardIdIndex, spellPower) {
 }
 
 
-module.exports = { buildActions };
+module.exports = { buildActions, SPELL_POWER_BY_NAME };

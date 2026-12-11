@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D61 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要、D62 与 D63。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要、D63 与 D64。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -102,22 +102,6 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
-### D62 本地 Firestone 抽到/发现胜率增益接入（2026-12-12）
-
-- **问题**：Firestone 单卡统计（`抽到胜率(%)` / `抽到胜率增益(%)` / `发现胜率(%)` / `胜率增益(%)`）早已随 `mulligan_data.js` 落进 `state.dataClient.decks`，但 `playAdvisor` 一点不吃，`discoverCoach` 只读了发现胜率、把增益丢了。7B 于是只看牌面，不知道这张牌在本卡组抽到后到底赢不赢。
-- **为什么不直接加权主分**：`curMana*3.0` 的节奏分与斩杀/解场分差远大于统计波动；把百分比直接塞进 `scoreComboItem` 会让「高胜率牌」压过明显该先做的解场或该守的 D60 技能末位闸。所以统计只做近分决策的 tie-break。
-- **归一化**：`slotAdvisor.buildDeckCardStatsIndex(deck)` 从 `先后手留牌` 取单卡行，先/后手按 `抽到次数` 加权合并（缺一方取另一方），`CORE_` 前缀归一；合并后 `< 30` 次视为无统计。输出 `{ drawnGames, drawnWr, drawnImpact, mulliganWr, mulliganImpact }`。`rendererState` 按卡组对象身份缓存，100ms 推送不重算；零请求、零读盘。
-- **有界 tie-break**：`cardStatsTieBreak` 把 `drawnImpact` 按 0.04/pp 换算并限幅到 `[-0.3, +0.4]`；`searchBestCombo` 只在 `|分差| <= 0.5` 时让统计说话，英雄技能直接不查表。斩杀、补刀、解场与 D60 末位兜底闸保持原样。
-- **极简标签**：`|drawnImpact| >= 2.0%` 才在步骤与 `plan.plays[].statNote` 附 `+5.7%抽到` / `-3.2%抽到`（≤8 字）。它走 `tactical.steps` 进 Prompt 的【备选】，仍守 1200 字预算，超预算先丢攻略/习惯，姿态与 steps 规则不让位。
-- **发现侧**：`lookupDeckDiscoverRate` 补读 `胜率增益(%)`，沿用 `slotAdvisor.DISCOVER_IMPACT_MIN_N = 300` 门槛；`enrichDiscoverCandidates` 把 `(发现57%)` 升级为 `(发现57% +2.3%)`，负号照实，60 字效果上限与 1000 字发现 Prompt 预算不变。
-- **测试第 35 节**：先后手加权与 `CORE_` 归一、小样本过滤、限幅与近分选高增益、D60 末位闸/补刀不被统计破坏、高/低增益标签、发现正负增益与 200 次低样本、1200 预算守卫。
-- **被否**：
-  - 把 `drawnImpact` 直接乘系数加进 `scoreComboItem` —— 会越过斩杀/解场分差，属于「统计压过场面」，不可接受。
-  - 让英雄技能也吃单卡统计 —— 技能没有 `抽到次数` 语义，且 D60 刚把普通技能压成兜底，不能开这个口。
-  - 把整张统计表或 Top-N 列表塞进 Prompt —— 7B 会复读数字，1200 预算也会被吃光。
-  - 在 `playAdvisor` 里直接读 `mulligan_data.js` —— 破坏 core 的依赖注入边界；数据已经在 `state.dataClient.decks`，上层透传即可。
-  - 发现增益沿用 30 次门槛 —— 30 次的增益纯噪声；胜率可看 100 次，增益必须 300 次。
-
 ### D63 纯本地必杀线与最优随从交换（2026-12-12）
 
 - **问题**：3B/7B 会把「3 场攻 + 寒冰箭」加错，也会把打不死的高攻随从当白吃推荐。D42 已有真斩杀搜索，但结果只在 `tactical` 里，没直接变成 Prompt 里的硬结论；随从交换仍让模型自己心算。
@@ -131,3 +115,18 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - 简单把「全场攻 + 全场直伤」相加，不看攻击次数 —— 撞墙会消耗攻击次数，实测一张 5/2 撞完 2 血墙后不能再用同一张牌收脸；必须让有界过墙搜索算。
   - 推荐「先撞一下没换掉」的亏血交换 —— 模型会照做，白给节奏，宁可不提。
   - 已斩杀还塞推荐交换 —— 会诱导模型先解场，D63 的收益全丢。
+
+### D64 出牌顺序铁律：过牌前置 / 爆牌闸 / 法强先手（2026-12-12）
+
+- **问题**：7B 会先把随从/法术拍光再想过牌，或先打直伤后拍法强随从，白亏节奏与伤害。F62/战斗行虽给了结论，但本地备选方案 A/B 的动作顺序仍只按费用升序 + D60 技能末位，没有「先找牌 / 先铺增益」的硬规则。
+- **改动集中单点**：只在 `playAdvisor.sortPlayActions` 扩展档位（三处调用共用，不新开排序处）：① D60 抽牌技能前置；② D64 过牌/发现前置（`handCount<10`）；③ D64 法强/减费源先于伤害法术；④ D60 普通技能末位；⑤ 同档费用升序。伤害法术用 sub 键在同档内后置一档半，仍在普通技能之前。
+- **爆牌闸**：`handCount>=10` 时取消过牌前置，回落到普通档按费用走 —— 满手先打低费牌腾位，绝不为了「先过牌」再爆一张。handCount 从 `planTurnPlay` 经 `formatAltOption` 透传；挂任务分支按 `handCount-1` 计。
+- **标记来源 = 白名单 + 现成 tag，不写泛正则**：`cardIdIndex`（dbf-map）只有 name/cost/type/isDamage/isQuest，**没有 text**（文本在独立 `cardTextIndex`，此处未引入）。过牌/发现只认四个已核实的确定中文名（奥术智慧 / 愤怒 / 滋养 / 远古雕文）；法强复用 `lethalActions.SPELL_POWER_BY_NAME`（导出它，零重复定义）+ 手牌实体 `spellPower>0` tag；减费只放符文秘银杖。新增必须先核实 text，禁止关键词猜。
+- **范围克制**：只做排序标记 + 爆牌闸，**不动**攻击侧（`boardTrades` / `combatSolver.suggestBestTrades`），避免与 D63 战斗行打架；**不做**任务进度 / 克苏恩身材喂入 —— tagApplier 只有 QUEST/SIDEQUEST 布尔标记，无 QUEST_PROGRESS / 成长 tag，parserViews 只产 activeQuestCardIds，拿不到数字，按「拿不到就先不做」排除。
+- **测试第 37 节**：未满前置、9 张仍未满、10 张取消前置且低费牌在前、法强/减费先于伤害法术、满手不改变法强先手、与 D60 技能末位/抽牌技能前置共存、planInputs 标记端到端透传（含满手分支）。
+- **被否**：
+  - 用 `/抽|发现|法强|减费/` 泛正则匹配卡名或文本 —— 会误伤「抽到后…」「法术伤害翻倍」这类描述，与斩杀同口径宁可漏不误报。
+  - 让 `sortPlayActions` 自己读 `cardTextIndex` —— core 依赖注入边界被破坏；文本源没透传进来，白名单足够。
+  - 复制一份法强卡表到 planInputs —— 与 lethalActions 漂移；改为导出同一张表。
+  - 满手仍强行过牌前置 —— 会多爆一张，正是要治的病。
+  - 顺手做「先 Buff 再攻击」—— 属攻击侧，与 D63 交换行冲突，留到实战验货后再定。

@@ -53,6 +53,7 @@ const testHeroPowerOrder = require("./sections/33-hero-power-order");
 const testMidturnReplan = require("./sections/34-midturn-replan");
 const testCardStatsWeight = require("./sections/35-card-stats-weight");
 const testCombatSolver = require("./sections/36-combat-solver");
+const testPlayOrderRules = require("./sections/37-play-order-rules");
 
 async function runTests() {
   const ctx = {};
@@ -123,6 +124,8 @@ async function runTests() {
   await testCardStatsWeight();
   // 36: D63 本地必杀线与最优交换（过墙 / 差1血 / 交换价值 / Prompt 预算）
   await testCombatSolver();
+  // 37: D64 出牌顺序铁律（过牌前置 / 爆牌闸 / 法强先手 / 技能末位共存）
+  await testPlayOrderRules();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

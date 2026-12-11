@@ -10,3 +10,10 @@ HANDOFF 归档 5：D62–D63 明细（2026-12-12）
 - **标签**：`|drawnImpact| >= 2.0%` 才在步骤与 `plan.plays[].statNote` 附 `+5.7%抽到` 一类短标签；1200 预算守卫仍先丢攻略/习惯，姿态与 steps 规则不让位。
 - **发现**：`discoverCoach.lookupDeckDiscoverRate` 补读 `胜率增益(%)`，≥300 次才把 `(发现57%)` 升级成 `(发现57% +2.3%)`（负号照实），60 字效果上限不变。
 - 测试第 35 节：归一化/阈值、有界 tie-break、D60 闸不破、高/低增益标签、发现正负增益与小样本、1200 预算。
+
+**纯本地必杀线 + 最优随从交换（2026-12-12，D63）**
+
+- **斩杀真值**：`combatSolver.detectLethal` 优先吃 `boardSnapshot.tactical`；缺时还原 raw board 交 `tacticalEngine.evaluateBoard`（复用 lethalSolver 表/法强/技能/过墙）。summary ≤45 字，差 1 血判否。
+- **交换硬算**：`suggestBestTrades` 只推白吃、残血换高威胁/嘲讽、活着破盾；白送不出，≤2 条/55 字，斩杀时不出。
+- **Prompt**：姿态行后注入 `【必杀线】` 或 `【推荐交换】`；1200 超线先丢攻略/习惯再让战斗行，姿态与 steps 永不丢。
+- 测试第 36 节：无墙/过墙斩杀、差 1 血不误报、白吃/小换大/破盾、白送拒绝、双 Prompt 与预算梯度。

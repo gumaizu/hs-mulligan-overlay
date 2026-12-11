@@ -61,18 +61,35 @@ function scoreHeroPower(item, { survivingEnemyList = [], oppEffectiveHp = 99 } =
 }
 
 /**
- * D60 动作排序（三处共用，别再各写一份）。
- * 规则：① 抽牌/配合类技能前置（先抽再花）；② 普通技能末位（排在随从与关键法术之后）；
- * ③ 同组内按费用升序。费用升序不再能把 2 费技能顶到 01 位——isHeroPower 的档位优先于 cost。
+ * 出牌动作排序（单点，三处共用，别再各写一份）。
+ * 档位从上到下（D60 + D64）：
+ *   ① 抽牌/配合类技能前置（先抽再花）——D60；
+ *   ② 不爆牌时过牌/发现前置（handCount<10）；手牌已满则取消前置，先打别的腾位——D64；
+ *   ③ 法强/减费源排在伤害法术之前（先铺增益再打直伤）——D64；
+ *   ④ 普通技能末位（排在随从与关键法术之后）——D60；
+ *   ⑤ 同组内按费用升序。isHeroPower 档位优先于 cost，费用升序不会把技能顶到 01 位。
+ * @param {Array} chosen 候选动作
+ * @param {number} handCount 出牌前手牌数，用于爆牌闸；缺省 0 时视作未满（不挡前置）
  */
-function sortPlayActions(chosen) {
+function sortPlayActions(chosen, handCount = 0) {
+  const wouldBurn = Number(handCount) >= 10;
+  const tier = (x) => {
+    if (!x) return 4;
+    if (isFrontLoadedHeroPower(x)) return 0; // D60 抽牌技能最前
+    if (!wouldBurn && x.isDrawOrDiscover && !x.isHeroPower) return 1; // D64 过牌/发现
+    if (x.isSpellPowerOrDiscount && !x.isHeroPower) return 2; // D64 法强/减费
+    if (x.isHeroPower) return 4; // D60 普通技能末位
+    return 3; // 普通手牌
+  };
+  // 伤害法术相对同档牌后置一档半，但仍在普通技能之前；用 sub 键实现，不新增整档。
+  const sub = (x) => (x && x.isDamage && !x.isHeroPower && !x.isDrawOrDiscover ? 1 : 0);
   return [...(chosen || [])].sort((a, b) => {
-    const aFront = isFrontLoadedHeroPower(a) ? 0 : 1;
-    const bFront = isFrontLoadedHeroPower(b) ? 0 : 1;
-    if (aFront !== bFront) return aFront - bFront;
-    const aHp = a && a.isHeroPower ? 1 : 0;
-    const bHp = b && b.isHeroPower ? 1 : 0;
-    if (aHp !== bHp) return aHp - bHp;
+    const ta = tier(a);
+    const tb = tier(b);
+    if (ta !== tb) return ta - tb;
+    const sa = sub(a);
+    const sb = sub(b);
+    if (sa !== sb) return sa - sb;
     return (Number(a && a.cost) || 0) - (Number(b && b.cost) || 0);
   });
 }
@@ -219,9 +236,16 @@ function searchBestCombo(
 function formatAltOption(
   label,
   chosen,
-  { usedCoin = false, tempManaName = "幸运币", tradeSteps = [], locSteps = [], cardStats = null } = {}
+  {
+    usedCoin = false,
+    tempManaName = "幸运币",
+    tradeSteps = [],
+    locSteps = [],
+    cardStats = null,
+    handCount = 0,
+  } = {}
 ) {
-  const ordered = sortPlayActions(chosen);
+  const ordered = sortPlayActions(chosen, handCount);
   const steps = [...locSteps, ...tradeSteps];
   if (usedCoin) steps.push(`打出 ${tempManaName} (+1费)`);
   for (const it of ordered) steps.push(formatPlayStep(it, cardStats));
@@ -332,7 +356,7 @@ function planTurnPlay(
 
     const steps = [...locSteps, ...tradeSteps, `挂任务：${playableQuest.name} (${playableQuest.cost}费)`];
     if (useCoinAfterQuest) steps.push(`打出 ${tempManaName} (+1费)`);
-    const orderedFollow = sortPlayActions(follow.chosen);
+    const orderedFollow = sortPlayActions(follow.chosen, Math.max(0, handCount - 1));
     for (const f of orderedFollow) steps.push(formatPlayStep(f, cardStats));
 
     const summary =
@@ -359,6 +383,7 @@ function planTurnPlay(
           tradeSteps,
           locSteps,
           cardStats,
+          handCount: Math.max(0, handCount - 1),
         })
       );
     }
@@ -398,7 +423,7 @@ function planTurnPlay(
   const coinNeeded = planWithCoin.spentMana > availableMana;
   const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0 && coinNeeded;
   const bestPlan = usedCoin ? planWithCoin : planNoCoin;
-  const orderedChosen = sortPlayActions(bestPlan.chosen);
+  const orderedChosen = sortPlayActions(bestPlan.chosen, handCount);
 
   if (orderedChosen.length === 0) {
     if (tradeSteps.length > 0) {
@@ -477,6 +502,7 @@ function planTurnPlay(
         tradeSteps,
         locSteps,
         cardStats,
+        handCount,
       })
     );
   }

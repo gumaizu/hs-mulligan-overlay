@@ -21,6 +21,33 @@ const { HERO_POWER_EFFECTS, HERO_POWER_BY_ID, DIRECT_DAMAGE_BY_NAME } = require(
 // 只有「差这 1 费才能打出关键牌」时才有价值，水晶够用时打出去纯属浪费手牌。
 const TEMP_MANA_NAMES = new Set(["激活"]);
 
+// D64 出牌顺序铁律的标记只用「明确白名单 + 现成 tag」，不写泛正则防误伤。
+// cardIdIndex（dbf-map）只带 name/cost/type/isDamage/isQuest，没有 text；
+// 文本在独立的 cardTextIndex，这里没引它，所以过牌/发现只认下列已核实的确定中文名。
+// 白名单只收「打出去当回合就能兑现」的牌，宁可漏一张也不误伤（与斩杀同口径）。
+const DRAW_OR_DISCOVER_NAMES = new Set([
+  "奥术智慧", // 抽两张牌
+  "愤怒", // 抉择：造成1伤并抽一张
+  "滋养", // 抉择：抽三张牌
+  "远古雕文", // 发现一张法术牌
+]);
+// 法强随从复用 lethalActions 现成表（同一个业务规矩只留一处，别另写一份）。
+const { SPELL_POWER_BY_NAME } = require("./lethalActions");
+// 明确「打出去就给本回合手牌/法术减费或额外回合」的牌；同样白名单，不做文字泛匹配。
+// 目前只放经核实的确定牌；新增必须先核实 text，禁止靠关键词猜。
+const DISCOUNT_NAMES = new Set(["符文秘银杖"]); // 抽四张后手牌费用-1（按 D64 口径仍属减费源）
+
+function isDrawOrDiscover(name) {
+  return DRAW_OR_DISCOVER_NAMES.has(String(name || ""));
+}
+
+function isSpellPowerOrDiscount(name, c) {
+  // 现成 tag 优先：手牌实体若带 spellPower>0（附魔/动态状态）直接认。
+  if (Number(c && c.spellPower) > 0) return true;
+  const key = String(name || "");
+  return Boolean(SPELL_POWER_BY_NAME[key]) || DISCOUNT_NAMES.has(key);
+}
+
 function isTempManaCard(cardId, name) {
   const baseId = stripCorePrefix(String(cardId || "").trim());
   if (baseId === "EX1_169") return true; // 激活（经典 / 核心 / 怀旧版同一个 baseId）
@@ -130,6 +157,9 @@ function buildPlanInputs(boardState, { cardIdIndex = null, attackers = [], oppon
       isDamage,
       isHeroPower: false,
       needsBoardSlot: inferredType === "M" || inferredType === "L",
+      // D64 顺序铁律标记：只给非任务、非跳费的普通手牌打，避免任务/跳费被前置。
+      isDrawOrDiscover: isDrawOrDiscover(name),
+      isSpellPowerOrDiscount: isSpellPowerOrDiscount(name, c),
     };
 
     if (isQuestLike && cost <= availableMana && !playableQuest) {

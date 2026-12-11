@@ -1,6 +1,6 @@
-决策台账归档 9：D58–D61 明细（2026-12-11）
+决策台账归档 9：D58–D62 明细（2026-12-11 ~ 12-12）
 
-> 承接 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。该卷已到 14.3KB，D58 全文迁入后会破 18KB，按规矩新开本卷。
+> 承接 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。该卷已到 14.3KB，D58 全文迁入后会破 18KB，按规矩新开本卷。D62 于 D64 收尾时从主卷迁入（迁入后 17,493B < 18KB，未新开卷）。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 ### D58 卡牌文本三源与清洗：让衍生牌拿得到效果、让官方文本压过旧 payload（2026-12-11）
@@ -74,3 +74,19 @@
   - `hasPlayableAction` 只看手牌 —— 场上可攻击随从也是可用操作（要不要换怪仍需教练判断），漏掉会在优势场面白跳过。
   - 无感刷新时清空 steps 显示「思考中」—— 正是本次要治的闪烁症状；改成保留旧建议 + 轻提示。
   - 新增独立 midturn 防抖 timer —— 与现有 `_debounceTimer` 复用即可，多一个 timer 就多一处清理/竞态面。
+
+### D62 本地 Firestone 抽到/发现胜率增益接入（2026-12-12）
+
+- **问题**：Firestone 单卡统计（`抽到胜率(%)` / `抽到胜率增益(%)` / `发现胜率(%)` / `胜率增益(%)`）早已随 `mulligan_data.js` 落进 `state.dataClient.decks`，但 `playAdvisor` 一点不吃，`discoverCoach` 只读了发现胜率、把增益丢了。7B 于是只看牌面，不知道这张牌在本卡组抽到后到底赢不赢。
+- **为什么不直接加权主分**：`curMana*3.0` 的节奏分与斩杀/解场分差远大于统计波动；把百分比直接塞进 `scoreComboItem` 会让「高胜率牌」压过明显该先做的解场或该守的 D60 技能末位闸。所以统计只做近分决策的 tie-break。
+- **归一化**：`slotAdvisor.buildDeckCardStatsIndex(deck)` 从 `先后手留牌` 取单卡行，先/后手按 `抽到次数` 加权合并（缺一方取另一方），`CORE_` 前缀归一；合并后 `< 30` 次视为无统计。输出 `{ drawnGames, drawnWr, drawnImpact, mulliganWr, mulliganImpact }`。`rendererState` 按卡组对象身份缓存，100ms 推送不重算；零请求、零读盘。
+- **有界 tie-break**：`cardStatsTieBreak` 把 `drawnImpact` 按 0.04/pp 换算并限幅到 `[-0.3, +0.4]`；`searchBestCombo` 只在 `|分差| <= 0.5` 时让统计说话，英雄技能直接不查表。斩杀、补刀、解场与 D60 末位兜底闸保持原样。
+- **极简标签**：`|drawnImpact| >= 2.0%` 才在步骤与 `plan.plays[].statNote` 附 `+5.7%抽到` / `-3.2%抽到`（≤8 字）。它走 `tactical.steps` 进 Prompt 的【备选】，仍守 1200 字预算，超预算先丢攻略/习惯，姿态与 steps 规则不让位。
+- **发现侧**：`lookupDeckDiscoverRate` 补读 `胜率增益(%)`，沿用 `slotAdvisor.DISCOVER_IMPACT_MIN_N = 300` 门槛；`enrichDiscoverCandidates` 把 `(发现57%)` 升级为 `(发现57% +2.3%)`，负号照实，60 字效果上限与 1000 字发现 Prompt 预算不变。
+- **测试第 35 节**：先后手加权与 `CORE_` 归一、小样本过滤、限幅与近分选高增益、D60 末位闸/补刀不被统计破坏、高/低增益标签、发现正负增益与 200 次低样本、1200 预算守卫。
+- **被否**：
+  - 把 `drawnImpact` 直接乘系数加进 `scoreComboItem` —— 会越过斩杀/解场分差，属于「统计压过场面」，不可接受。
+  - 让英雄技能也吃单卡统计 —— 技能没有 `抽到次数` 语义，且 D60 刚把普通技能压成兜底，不能开这个口。
+  - 把整张统计表或 Top-N 列表塞进 Prompt —— 7B 会复读数字，1200 预算也会被吃光。
+  - 在 `playAdvisor` 里直接读 `mulligan_data.js` —— 破坏 core 的依赖注入边界；数据已经在 `state.dataClient.decks`，上层透传即可。
+  - 发现增益沿用 30 次门槛 —— 30 次的增益纯噪声；胜率可看 100 次，增益必须 300 次。

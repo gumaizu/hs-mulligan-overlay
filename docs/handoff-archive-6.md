@@ -1,7 +1,8 @@
-HANDOFF 归档 6：D73–D74 明细（2026-12-12）
+HANDOFF 归档 6：D73–D74 明细 + 选牌 / 实体表坑点（2026-12-12）
 
 > 承接 [`handoff-archive-5.md`](./handoff-archive-5.md)。D74 收尾时该卷已 16,907B，再迁入 D74 会破 18KB，
-> 按十进制口径把 D73 + D74 一起挪进本卷。结论仍在生效，操作红线见 `HANDOFF.md` §3。
+> 按十进制口径把 D73 + D74 一起挪进本卷。2026-12-12 又一次纯文档滚动归档时，`HANDOFF.md` §3 的
+> 选牌 / 实体表坑点整段迁入本卷 §附（`HANDOFF.md` 只留一行指针）。结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 ### D73 架构瘦身：下线主悬浮窗，记牌窗兼任唯一控制面板（2026-12-12）
 
@@ -25,3 +26,43 @@ HANDOFF 归档 6：D73–D74 明细（2026-12-12）
 - **样式**：`tracker-panels.css` 加 `.audit-bar` / `.audit-result` / `.audit-summary` / `.audit-issues` / `.audit-tag` / `.audit-file` / `.audit-clean`（+1,883B），零阴影零渐变、1px 发丝线分隔；第 27 节基线登记 24,909 → 26,792。
 - **测试**：22 节通道 17 → 18 条 + 四分支（空目录 / 无错题 / 有错题 / 抛错与未装配）；39 节加扫描层（mtime 排序、`auditFiles` 与 `scanReplayLogs` 同口径、`no-logs` / `no-turns`、`maxFiles`、冒烟模式不碰真实目录）；新增 `25b-audit-view.js` 专测渲染（加载清旧结果 / 空态 / 摘要与列表 / 收起展开不丢内容，因为塞进 25 节会把该文件顶到 22KB）。
 - **验收**：`replay:test` 39 节全过（含新增 25b）；`smoke` PASS（`Audit replay (没有找到 Power.log…)`，走空态分支）；`check:size` 165 文件 0 豁免。
+
+## 附：选牌 / 实体表坑点（D1–D41 期间发现，从 `HANDOFF.md` §3 迁入，全部仍在生效）
+
+> `HANDOFF.md` §3 只留一行指针，原文在此。日志解析（`dbf-map` / AOE / 召唤失调 / `availableMana`）见
+> [`handoff-archive-1.md` §日志解析坑点](./handoff-archive-1.md)，其余旧规矩见 [`archive-3` §附](./handoff-archive-3.md)。
+
+**`ChoiceType` 只有 `GENERAL` 和 `MULLIGAN`**
+
+- 没有 `GENERIC`。写错不报错，只是永远匹配不上——表现为「选牌块永远解析不出来」，最难查。
+
+**附魔实体跟着被附魔的牌躺在 `HAND` 区**
+
+- 不按 `CARDTYPE=ENCHANTMENT` 剔掉，`friendlyHand` / `handCount` 就会凭空多一张。手牌附魔只能靠 `tag=ATTACHED value=<目标ID>` 认。
+
+**发现选牌不能用 `CountMax` 当选项数**
+
+- `CountMax=1` 却有 3 个选项。收尾只有「块结束」和「已攒够 3 个」两条判据。
+- **发现块后面没有 GameState 行**，要等玩家点完（实测 16 秒）；「等下一条 GameState 再定稿」等于永不显示。
+
+**带 `cardId` 的选牌块属于本地玩家**
+
+- 对手的候选是 `UNKNOWN ENTITY`；而 `DebugPrintGame` 里的 `UNKNOWN HUMAN PLAYER` 反而是对手——很容易看反，用 `SendChoices` 确认。
+
+**回溯复用实体 ID 时选牌括号里是旧值**
+
+- 必须先用 `FULL_ENTITY - Updating` 更新实体表，并让 `tracked.cardId` 优先于行内 `cardId`。
+- **触发后的奥秘会拿到真 `cardId` 再进 `GRAVEYARD`**：不特判就会污染「已出」并白扣牌库。
+
+**对手挂奥秘时日志不泄露 `cardId`**
+
+- 只能给候选，不能当结论写。**`zone === "SECRET"` 不等于奥秘**（任务 / 支线同样占这个区），唯一可靠判据是 `tag=SECRET value=1`。
+
+**空场反幻觉必须两侧都做**
+
+- 出牌与发现是两条独立解析路径（`parseCoachResponse` / `parseDiscoverResponse`），只做一侧另一侧照样编「2费解场」。
+- 规则本体在 `coachContext.OPP_MINION_TALK_RE`，**Prompt 禁用语清单必须同步列全**；不传 `boardSnapshot` 就不拦（场面未知 ≠ 空场）。详见 [`handoff-archive-2.md`](./handoff-archive-2.md)。
+
+**桌面 `.lnk` 必须有 `Arguments`**
+
+- Target 是 `...\electron.exe` 时必须显式传项目路径，否则开的是 Electron 欢迎页；改图标只动 `IconLocation`（2026-12-11 弄坏过一次）。格式细节见 [`handoff-archive-2.md`](./handoff-archive-2.md)。

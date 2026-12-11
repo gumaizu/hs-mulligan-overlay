@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要、D63 与 D64。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D64 与 D65。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -102,20 +102,6 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
-### D63 纯本地必杀线与最优随从交换（2026-12-12）
-
-- **问题**：3B/7B 会把「3 场攻 + 寒冰箭」加错，也会把打不死的高攻随从当白吃推荐。D42 已有真斩杀搜索，但结果只在 `tactical` 里，没直接变成 Prompt 里的硬结论；随从交换仍让模型自己心算。
-- **真值源不另起炉灶**：新建 `core/combatSolver.js`（零 Electron）。`detectLethal` 优先吃 `boardSnapshot.tactical.hasLethal/maxTotalDamage/lethalSteps`；没有 tactical 时把快照还原成 raw board 交给 `tacticalEngine.evaluateBoard`，复用 lethalSolver 的直伤表、法强、英雄技能与有界过墙 DFS。summary 限 45 字，`>= 敌方血甲` 才算，`差 1 血` 判否。
-- **交换价值**：`suggestBestTrades` 只推本地能证明赚的：白吃（我方存活且击杀）、残血/低攻换高攻或嘲讽、活着破圣盾。目标攻击力照常反击；换不掉还白送一律不出。最多 2 条、总长 ≤55 字；已斩杀时直接返回空串，避免把模型带去多余解场。
-- **Prompt 优先级**：`aiCoach` 在姿态行后注入 `【必杀线】...优先走斩杀路线，勿多余解场。`；否则注入 `【推荐交换】...`。1200 超线时先丢 `【卡组思路】` 与 `【习惯】`，再让战斗行，最后才走既有 1600/1800 压缩梯度；姿态与 steps 规则永不丢。
-- **测试第 36 节**：3 场攻 + 寒冰箭（1 法强）斩 7 / 8 血判否、5 攻清墙 + 3 攻收脸、墙都没清掉不算、白吃、残血换 6/2 嘲讽、活着破盾、2/3 撞 5/5 与破盾白送均空、两条上限、必杀/交换双注入与两档预算守卫。
-- **被否**：
-  - 在 Prompt 里写「你自己算一下场攻和法术伤害」——正是本次要治的病。
-  - `combatSolver` 自建第二套斩杀表 —— 会和 lethalSolver 漂移；复用 evaluateBoard 才只有一个真值源。
-  - 简单把「全场攻 + 全场直伤」相加，不看攻击次数 —— 撞墙会消耗攻击次数，实测一张 5/2 撞完 2 血墙后不能再用同一张牌收脸；必须让有界过墙搜索算。
-  - 推荐「先撞一下没换掉」的亏血交换 —— 模型会照做，白给节奏，宁可不提。
-  - 已斩杀还塞推荐交换 —— 会诱导模型先解场，D63 的收益全丢。
-
 ### D64 出牌顺序铁律：过牌前置 / 爆牌闸 / 法强先手（2026-12-12）
 
 - **问题**：7B 会先把随从/法术拍光再想过牌，或先打直伤后拍法强随从，白亏节奏与伤害。F62/战斗行虽给了结论，但本地备选方案 A/B 的动作顺序仍只按费用升序 + D60 技能末位，没有「先找牌 / 先铺增益」的硬规则。
@@ -130,3 +116,18 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - 复制一份法强卡表到 planInputs —— 与 lethalActions 漂移；改为导出同一张表。
   - 满手仍强行过牌前置 —— 会多爆一张，正是要治的病。
   - 顺手做「先 Buff 再攻击」—— 属攻击侧，与 D63 交换行冲突，留到实战验货后再定。
+
+### D65 单回合局部推演（2026-12-12）
+
+- **问题**：D63 给必杀线/交换结论，D64 给出牌顺序，但 3B/7B 仍要自己拼「出牌 + 攻击」的完整回合结局；常出现先打直伤后拍法强、该换怪却盲目走脸。需要一个本地算过的最优终局结论。
+- **轻量引擎，不另起搜路**：新建 `core/turnSimulator.js`（零 Electron、零网络）。`simulateTurnLines` 从 `boardSnapshot` 克隆内存副本，对 3~5 条候选各跑一遍：扣法力 → 随从进场（含身材/嘲讽/法强）→ 直伤/AOE 结算 → 战斗阶段（trade 先过墙并换掉高攻残血怪 / face 走脸）。候选由 `simulateFromTactical` 从 `tactical.playSuggestion` 的 A/B/C 派生，不重新搜索组合，避免与 D63 战斗行、D64 排序打架。
+- **复用优先**：直伤表与费用用 `lethalSolver.DIRECT_DAMAGE_BY_NAME`（导出项，零重复定义）；AOE 用 `aoeSpec.getAoeSpec(cardId)`；法强加成把**在场随从自带 sp 也计入**（快照 `me.spellPower` 只含英雄/光环，不含随从，曾导致横扫少算 2 点）；斩杀得 `LETHAL_SCORE=100000` 自然压倒一切，不自建第二套斩杀表。
+- **评分阶梯**：敌方死亡 > 双方存活场面攻血差（嘲讽/高攻/法强加权）×12 > 压低敌方血线 ×1.5 > 法力利用率 ×4。交换会结算反击（攻方也可能阵亡），避免「白吃」过于乐观。
+- **Prompt 注入**：`aiCoach.buildCoachPrompt` 新入参 `turnSim`（外部可预注入，缺省从 tactical 现算）。只在**没有【必杀线】**时注入一行 `【最优推演】…`（≤55 字、防御性截断）；位置在 combatLine 后、习惯/攻略前；1200 预算让位顺序 playbook → habit → simLine → combat → 姿态/steps 永不丢。实测固定规则文本 <1200，加分行丢完攻略即达标，推演通常保留。
+- **测试第 38 节**：斩杀路线得分 ≥100000 压倒、法强横扫清 2 怪胜过来火球走脸、3/3 换 5/2 得分高于盲走脸、空/畸形候选不抛错、无 tactical 回退、Prompt 注入与必杀线让位、超预算先丢攻略且 steps/JSON schema 保留、超长摘要截断。
+- **被否**：
+  - 在 turnSimulator 里重写斩杀搜索 —— 与 lethalSolver 漂移；斩杀靠内存结算后敌方血甲≤0 自然触发。
+  - 让推演替代 D63【必杀线】—— 能斩杀时 D63 已给硬结论，推演重复只会抢 Prompt 位置。
+  - 泛化解析 `steps` 中文字符串当动作 —— 脆弱易错；改用结构化 `plan.plays`。
+  - 满手/法力不足仍硬打 —— 法力不够的动作跳过，不判废整条路线。
+  - 交换不结算反击 —— 3/3 撞 5/2 不该满血存活，否则交换分虚高误导模型。

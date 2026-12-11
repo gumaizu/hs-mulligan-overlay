@@ -13,12 +13,14 @@
 - 测试：`scripts/replay/index.js` 编排 `sections/01..36`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D64；更早见 §6）
+## 1. 近期核心改动（D65；更早见 §6）
 
-**出牌顺序铁律（2026-12-12，D64）**
+**单回合局部推演（2026-12-12，D65）**
 
-- `sortPlayActions` 单点扩档：抽牌技能前置 → 过牌/发现前置（`handCount<10`）→ 法强/减费先于伤害法术 → 普通技能末位 → 同档费用升序；满手（`>=10`）取消过牌前置先腾位。handCount 经 `formatAltOption` 透传。
-- 标记只用白名单 + 现成 tag（**不写泛正则**）：过牌/发现认四个确定中文名，法强复用 `lethalActions.SPELL_POWER_BY_NAME` + `spellPower>0`，减费只放符文秘银杖。不动攻击侧；任务进度/克苏恩身材无 tag 排除。测试第 37 节。
+- 新建 `core/turnSimulator.js`：内存克隆快照跑 3~5 条「出牌+攻击」候选，按回合末场面评分选最优；复用 lethalSolver 直伤表/aoeSpec/在场法强，斩杀得分 100000 压倒。
+- 评分：敌方死亡 > 场面攻血差(嘲讽/高攻加权) > 压血 > 法力利用率；交换算反击。`aiCoach` 入参 `turnSim`，无必杀线时注入 `【最优推演】`(≤55字)，守 1200 预算。测试第 38 节。
+
+**D64**：出牌顺序铁律（`sortPlayActions` 单点扩档 / 满手爆牌闸 / 白名单标记不泛正则）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
 **D63**：纯本地必杀线与最优随从交换（`combatSolver` 复用 lethalSolver 过墙搜索 / 白吃·以小换大·破盾交换 / 双 Prompt 注入与预算让位）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
@@ -75,9 +77,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~37 节全通过（`18i`~`37` 覆盖 D45 / D46 / D49~D64）。细目见归档 2/3/4/5。
+- `npm run replay:test`：退出码 **0**，1~38 节全通过（`18i`~`38` 覆盖 D45 / D46 / D49~D65）。细目见归档 2/3/4/5。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/统计/复盘/热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，165 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，167 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -95,6 +97,6 @@
 - **`docs/handoff-archive-2.md`**：D41–D49 明细（steps 协议 / 斩杀搜索 / 图标 / 视觉 / 战术定调 / 敌方持续 / tidy 与 `.lnk` / main.js 减负前两刀）。
 - **`docs/handoff-archive-3.md`**（已满）：D50–D55 明细 + **§附「已知边界与旧规矩」**（含解析事件与 IPC 路由、渲染态 / 记牌推送 / 卡组选择、core 层清债、`app.js` 拆六块、`styles.css` 拆两块、习惯账本）。
 - **`docs/handoff-archive-4.md`**：D55–D61 明细（残留三修 + 预热超时 + Prompt 提智 + 卡牌三源清洗 + 卡组攻略卡 + 英雄技能末位兜底 + 回合内实时重算）+ **§附 D38–D55 批次索引**。
-- **`docs/handoff-archive-5.md`**：D62 明细（抽到/发现胜率增益、归一化、有界 tie-break、提示标签）+ D63 明细（必杀线/交换）。
-- **`docs/decisions-tracker.md`**：D63–D64 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62。
+- **`docs/handoff-archive-5.md`**：D62 明细（抽到/发现胜率增益、归一化、有界 tie-break、提示标签）+ D63 明细（必杀线/交换）+ D64 明细（顺序铁律）。
+- **`docs/decisions-tracker.md`**：D64–D65 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63。
 - 更早查 `git log`。

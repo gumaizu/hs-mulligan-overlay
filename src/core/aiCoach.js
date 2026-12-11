@@ -23,6 +23,7 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
 const { detectLethal, suggestBestTrades } = require("./combatSolver");
 const { buildOppEffectLine } = require("./oppEffect");
+const { simulateFromTactical } = require("./turnSimulator");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -124,6 +125,7 @@ function buildCoachPrompt({
   cardTextIndex = null,
   habitAnchor = "",
   playbookHint = "",
+  turnSim = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -191,6 +193,14 @@ function buildCoachPrompt({
       ? `【推荐交换】${tradeText}`
       : "";
 
+  // D65 单回合局部推演：只在没有【必杀线】时给一句最优终局路线；有必杀线就让位不重复。
+  // 显式传入 turnSim（外部算好）优先，否则从 tactical 的备选现算；异常一律静默回退。
+  let simLine = "";
+  if (!lethal.isLethal) {
+    const sim = turnSim || simulateFromTactical(snap, tactical, { cardIdIndex: null });
+    if (sim && sim.summary && sim.score > 0) simLine = `【最优推演】${clipText(sim.summary, 55)}`;
+  }
+
   // D46 敌方持续效果：对面头上的法强、挂着的奥秘、场上的光环随从。
   // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
   const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
@@ -208,6 +218,7 @@ function buildCoachPrompt({
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     ...(postureLine ? [postureLine] : []),
     ...(combatLine ? [combatLine] : []),
+    ...(simLine ? [simLine] : []),
     ...(habitLine ? [habitLine] : []),
     ...(playbookLine ? [playbookLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
@@ -246,6 +257,11 @@ function buildCoachPrompt({
   if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) {
     header = header.replace(`${habitLine}\n`, "");
     prompt = prompt.replace(`${habitLine}\n`, "");
+  }
+  // D65：推演行低于必杀线、高于攻略/习惯；攻略习惯让完还不够才丢它。
+  if (simLine && prompt.length > NORMAL_PROMPT_BUDGET) {
+    header = header.replace(`${simLine}\n`, "");
+    prompt = prompt.replace(`${simLine}\n`, "");
   }
   // D63：战斗硬算高于攻略/习惯但低于姿态与 steps；超线时最后才让位。
   if (combatLine && prompt.length > NORMAL_PROMPT_BUDGET) {

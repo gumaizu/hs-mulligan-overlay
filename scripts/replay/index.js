@@ -54,6 +54,7 @@ const testMidturnReplan = require("./sections/34-midturn-replan");
 const testCardStatsWeight = require("./sections/35-card-stats-weight");
 const testCombatSolver = require("./sections/36-combat-solver");
 const testPlayOrderRules = require("./sections/37-play-order-rules");
+const testTurnSimulator = require("./sections/38-turn-simulator");
 
 async function runTests() {
   const ctx = {};
@@ -126,6 +127,8 @@ async function runTests() {
   await testCombatSolver();
   // 37: D64 出牌顺序铁律（过牌前置 / 爆牌闸 / 法强先手 / 技能末位共存）
   await testPlayOrderRules();
+  // 38: D65 单回合局部推演（斩杀 / 清场 / 交换 / 回退 / Prompt 预算）
+  await testTurnSimulator();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

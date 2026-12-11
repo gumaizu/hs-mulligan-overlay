@@ -27,6 +27,8 @@ const MAX_EFFECT_CHARS = 60;
 const MAX_DISCOVER_REASON_CHARS = 34;
 /** D57：索引里查不到、但按类型必然有效果的牌，显式标注，别让模型自由发挥。 */
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
+/** D59：发现侧只吃一句核心赢法，≤35 字，绝不引入配合锁/对阵预警。 */
+const MAX_PLAYBOOK_CHARS = 35;
 
 const TYPE_LABEL_MAP = {
   S: "法术",
@@ -180,6 +182,7 @@ function buildDiscoverPrompt({
   oppKeyCards = [],
   tactical = null,
   cardTextIndex = null,
+  playbookHint = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -224,10 +227,15 @@ function buildDiscoverPrompt({
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype });
   const postureLine = posture ? buildPostureLine(posture) : "";
   const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
+  // D59：只有命中攻略卡且有 winCondition 时才有这一行；core 已保证 ≤35 字，这里再挡一道。
+  const playbookLine = String(playbookHint || "").trim()
+    ? `【卡组思路】${trimEllipsis(String(playbookHint).trim(), MAX_PLAYBOOK_CHARS)}`
+    : "";
 
   const header = [
     `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
     ...(postureLine ? [postureLine] : []),
+    ...(playbookLine ? [playbookLine] : []),
     ...(oppMinionCount === 0
       ? ["敌方场上没有任何随从：只按质量、费用、后续配合选，严禁说「解场/解怪/清场/冻怪」这类针对敌方随从的话。"]
       : []),
@@ -305,6 +313,7 @@ module.exports = {
   MAX_DISCOVER_PROMPT_CHARS,
   MAX_EFFECT_CHARS,
   MAX_DISCOVER_REASON_CHARS,
+  MAX_PLAYBOOK_CHARS,
   stripCardText,
   buildDiscoverSchema,
   enrichDiscoverCandidates,

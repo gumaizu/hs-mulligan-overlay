@@ -81,3 +81,4 @@
   - 发现侧保留预警、只改示例 —— 预警是最强的模板信号，光改示例治不了复读。
   - 出牌侧删掉 `buildOppWarning` 只留 `buildKeyTurnWarning` —— 前者能吃到 `oppKeyCards` 里确认的解牌，更准；后者是职业模板。两者都要，只是不许同时出现。
   - 把 `NORMAL_PROMPT_BUDGET` 直接提到 1600 —— 等于取消常规预算，压缩阶梯失去意义。
+

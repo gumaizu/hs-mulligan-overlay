@@ -48,6 +48,7 @@ const testHabitMemory = require("./sections/28-habit-memory");
 const testCoachTimeout = require("./sections/29-coach-timeout");
 const testCoachPromptQuality = require("./sections/30-coach-prompt-quality");
 const testCardTextSource = require("./sections/31-card-text-source");
+const testDeckPlaybook = require("./sections/32-deck-playbook");
 
 async function runTests() {
   const ctx = {};
@@ -108,6 +109,8 @@ async function runTests() {
   await testCoachPromptQuality();
   // 31: D58 卡牌文本源与清洗（全量衍生牌 / preview 优先 / & 与 ~GAMEPLAY）
   await testCardTextSource();
+  // 32: D59 卡组攻略卡（命中 / 配合锁 / 对阵 / 90 字 / 双 Prompt 注入与预算让位）
+  await testDeckPlaybook();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -122,6 +122,7 @@ function buildCoachPrompt({
   oppKeyCards = [],
   cardTextIndex = null,
   habitAnchor = "",
+  playbookHint = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -184,11 +185,17 @@ function buildCoachPrompt({
   // D55 正向锚点：只在习惯累计 ≥2 次且当前场景命中时才有值（由 habitMemory 判定）。
   // 一行、≤25 字、紧贴姿态之后 —— 它只用来「别把做对的事改掉」，不参与选牌。
   const habitLine = String(habitAnchor || "").trim() ? `【习惯】${String(habitAnchor).trim()}` : "";
+  // D59 卡组攻略：由 core/deckPlaybook 按需提取（≤90 字），这里是唯一注入点。
+  // 它和习惯锚点都是「加分项」，超 1200 预算时先丢攻略、再丢习惯 —— 姿态与 steps 规则永不让位。
+  const playbookLine = String(playbookHint || "").trim()
+    ? `【卡组思路】${String(playbookHint).trim()}`
+    : "";
 
-  const header = [
+  let header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     ...(postureLine ? [postureLine] : []),
     ...(habitLine ? [habitLine] : []),
+    ...(playbookLine ? [playbookLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
     "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
     oppMinionCount === 0
@@ -215,9 +222,15 @@ function buildCoachPrompt({
   ];
 
   let prompt = header + bodyLines.join("\n");
-  // 预算守卫（D55）：常规局面 950 字是硬线，锚点是加分项 —— 宁可丢它，
+  // 预算守卫（D55 / D59）：1200 字是硬线，攻略与习惯锚点都是加分项 —— 宁可丢它们，
   // 也不能挤掉姿态与 steps 规则（那两行才是 7B 真正照着做的）。
+  // 从 `header` 变量本身删，后续压缩阶梯复用同一个 header，不会把丢掉的行又加回来。
+  if (playbookLine && prompt.length > NORMAL_PROMPT_BUDGET) {
+    header = header.replace(`${playbookLine}\n`, "");
+    prompt = prompt.replace(`${playbookLine}\n`, "");
+  }
   if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) {
+    header = header.replace(`${habitLine}\n`, "");
     prompt = prompt.replace(`${habitLine}\n`, "");
   }
   if (prompt.length > MAX_PROMPT_CHARS) {

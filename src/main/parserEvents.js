@@ -187,6 +187,19 @@ function setupParserEvents(ctx) {
         tactical: buildTacticalState(),
         // D46：光环随从的效果要从词库取，否则三选一看不到对面的持续收益
         cardTextIndex: state.cardTextIndex || null,
+        // D59：发现侧只按卡组赢法给一句极简思路，不给配合锁也不给对阵预警
+        playbookHint:
+          typeof state.resolvePlaybookHint === "function"
+            ? state.resolvePlaybookHint({
+                boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+                deckName,
+                deckArchetype:
+                  (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
+                deckClass: (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
+                oppArchetype: (oppPred && oppPred.best && oppPred.best.archetype) || "",
+                mode: "discover",
+              })
+            : "",
       });
     } catch {
       // Discover coach failure must never break overlay

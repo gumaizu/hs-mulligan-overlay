@@ -291,6 +291,7 @@ class CoachController {
     deck = null,
     tactical = null,
     cardTextIndex = null,
+    playbookHint = "",
   } = {}) {
     this._clearDebounce();
     this._clearDiscoverDebounce();
@@ -315,6 +316,8 @@ class CoachController {
       oppKeyCards,
       tactical,
       cardTextIndex,
+      // D59：发现侧只用核心赢法一句，由外层 resolver 以 mode:"discover" 算好
+      playbookHint,
     };
     this._discoverState = {
       mode: "discover",

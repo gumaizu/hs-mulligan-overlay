@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。本文保留 D52 摘要与 D58。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D59。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -84,21 +84,25 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效果 / 缺卡标 `[效果未知]` / 预警去重（同回合最多一处）/ `NORMAL_PROMPT_BUDGET` 1200 / 格式化拆出 `cardLineFormat.js` ——全文见 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。结论仍在生效。
 
-### D58 卡牌文本三源与清洗：让衍生牌拿得到效果、让官方文本压过旧 payload（2026-12-11）
+### D58 已归档
 
-- **问题**：D57 修好喂料后，真机仍会把「皎洁月光」当保命牌。查下去是**数据源**的两个洞。
-- **洞一 · 只读 collectible**：`cards.latest.json` 是 `cards.collectible.json` 的副本（8,342 张），而「皎洁月光」是 `TLC_100t12/t22/t32` 三张**非 collectible 衍生牌**（0 费法术，set `THE_LOST_CITY`，效果「你的下一个法术拥有法术伤害+1/+2/+4」），根本不在里面。查不到就标 `[效果未知]`，模型于是自由发挥。全量 `cards.json`（36,803 张）里才有它。
-- **洞二 · 旧 payload 压过官方**：`card_texts.js`（627 张，12-01 抓的）被当主源，`.preview` 只补缺，官方已改写的 105 张卡仍用旧文本；旧 payload 还自带 `&` 软换行与 `~GAMEPLAY ASPROXY <SET> <ID>` 内部占位——实测 97 条 `&` / 3 条 `~GAMEPLAY` 真的进了索引。
-- **修法一 · 三源优先级**：`cardTextIndex` 改为 `cards.all.json`（官方全量）→ `cards.latest.json`（collectible，老仓库回退）→ `card_texts.js`（只补前两源都缺的）。数据文件用 `curl` 直接下载覆盖，**不改爬虫代码、不提交爬虫仓库**。
-- **修法二 · 印刷值仍只取 collectible**：`baseStats` 是给「5/6(原3/4)」差量用的。全量在时用 `collectible === true` 从同一份 rows 里筛（实测与 `cards.collectible.json` 逐 id 相同，8,342 = 8,342，差 0 条），省掉 3.47MB 二次解析；筛不出来才回退读 `cards.latest.json`。36,803 条全建一遍既慢，又会用衍生牌数值顶掉真卡。
-- **修法三 · 清洗**：`stripCardText` 补 `&`（直接删，中文不需要空格）与 `~GAMEPLAY\b[\sA-Za-z0-9_-]*`（只删这段 ASCII 尾巴，`造成1~2点伤害` 这种区间不受影响）。顺带去掉末尾一次冗余的 `\s+` 归一——`stripCardText` 已经归一过，再走 `trimEllipsis` 是白跑。
-- **结果**：索引 6,652 → **30,695**（旧键一个没丢）；清洗后残留 `&` / `~GAMEPLAY` 均为 **0**；文本真正变了的只有 **17** 张——`&` 一清，另外 95 张就和官方一致了。`EDR_001` 从错的「战吼：随机获取一张梦境牌」变成「战吼：随机将2张法师法术牌置入你的手牌」；`JAIL_504t` / `BE_013t3` 旧文本里拼接重复的变体（「…造成5点伤害。0…造成20点伤害」）也没了。皎洁月光三张全部命中真实效果。
-- **代价**：启动 91ms → **~195ms**（10.27MB `JSON.parse` 占 130ms，31,617 条清洗 ~60ms），这一段在窗口创建前同步跑。要再降只有两条路：挪到窗口之后异步加载，或按 mtime 缓存一份瘦索引到 userData——都会引入新的失效/竞态面，本轮不做，先记账。
-- **测试第 `31` 节（9.1KB）**：`&` / `~GAMEPLAY` 清洗且 `1~2点伤害` 不误伤、全量压子集压旧 payload、缺 all 回退 latest、官方两源全缺才用旧 payload、全量表按 `collectible` 筛印刷值、皎洁月光三张命中真实效果且手牌行不再标未知（空索引反向对照仍标未知）。
+卡牌文本三源与清洗（`cards.all.json` → `cards.latest.json` → `card_texts.js`；非 collectible 衍生牌入库；`&` / `~GAMEPLAY` 清零；索引 6,652 → 30,695；启动 91ms → ~195ms）——全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
+
+### D59 卡组攻略卡按需注入：把「赢法」交给本地模型（2026-12-11）
+
+- **问题**：D57/D58 把牌面效果喂准了，但 3B/7B 仍不知道「这套牌靠什么赢」。真机里拿到皎洁月光就随手打，不会留给后面的伤害法术。盘面层（姿态）与牌面层（效果）都回答不了卡组层的问题。
+- **为什么不塞进 aiCoach**：`aiCoach.js` 已 17.7KB，攻略卡的变更频率（按卡组增改）与守门/预算/压缩阶梯完全不同；混进去下一次加卡组就要动 Prompt 引擎。
+- **结构**：`src/core/deckPlaybook.js`（零 Electron）两个出口：`loadPlaybooks(filePath)` 外层注入路径，缺文件/坏 JSON/结构不对都回 `[]`；`resolvePlaybookHints(playbooks, context)` 纯函数。
+- **命中**：`keywords` 命中卡组名或原型任一，`class` 给了且两边都认得时必须一致；`keywords` 空时只允许职业唯一命中，防止兜底卡命中所有卡组。不做反向包含（「德」不许命中「法强德」）。
+- **按需**：最多 2 条，优先级 `comboLocks` > `matchups` > `winCondition`。配合锁只有 `hand` 真有 `cards` 中任一张才触发（牌名或 `cardId`，认 `CORE_` 前缀）；一次只取第一条锁，避免两条提示讲同一个配合。对阵按对手职业 ENUM / 中文 / 原型名找，找不到落 `DEFAULT`。整行硬顶 90 字。
+- **发现侧**：`mode:"discover"` 只回 `winCondition` 一句 ≤35 字，不带配合锁、不带对阵——D57 已经证明三选一里复读预警会让 7B 硬套「保命防横扫」。
+- **装配**：`main.js` 只注入 `data/playbooks.json` 的绝对路径；resolver 收进 `src/main/playbookHint.js`（否则 main 19.8KB 再加就破 20KB）；出牌（`trackerPush`）与发现（`parserEvents`）共用同一个 resolver，`coachController` 状态机一行没改。
+- **预算**：出牌侧插 1 行在姿态之后、steps 规则之前，纳入 1200 硬预算；超预算先删攻略、再删习惯锚点，且从 `header` 变量本身删——压缩阶梯复用同一个 header，不会把丢掉的行加回来。
+- **示例数据**：`data/playbooks.json`（2.3KB）内置月光德 / 控场法两份，顶部 `_说明` 与 `_字段规范` 就是字段注释（JSON 不支持注释），照格式加卡组即可，零配置启动生效。
+- **测试第 32 节（12.3KB）**：加载三种失败回退、卡组/职业命中与未命中、手牌配合锁精确触发、`CORE_` 前缀、对阵 ENUM/中文/原型/DEFAULT、90 与 35 字硬顶、双 Prompt 注入、1200 预算让位、resolver 装配。
 - **被否**：
-  - 把 `cards.json` 改名覆盖 `cards.latest.json` —— 兄弟仓库的 `/discover` 与卡牌弹窗按 8,342 张的 collectible 结构消费，换全量表会把它们喂进一堆衍生牌；新增 `cards.all.json` 才互不影响。
-  - 全量当唯一源、删掉 collectible 分支 —— 老仓库没有 `cards.all.json`，删了就退化成空索引。
-  - 印刷值也从全量表建 —— 36,803 个对象常驻，且衍生牌数值可能顶掉真卡（拼装组件的印刷值不是它自己的）。
-  - `&` 换成空格 —— 中文里会变成「亡语： 召唤」，多一个空格既难看又占 Prompt 预算。
-  - 用 `~[^。]*` 整段删 `~` 之后的内容 —— 会把「造成1~2点伤害」这类区间砍掉半句。
-  - 加磁盘瘦索引缓存（mtime 校验）—— 能让稳态启动回到 30ms，但要处理失效、半写、userData 清理三件事，收益只有 100ms，先不做。
+  - 把攻略写死进 Prompt 模板 —— 每加一套卡组都要改引擎，且不管当前卡组是什么都喂同一段。
+  - 一次把 `winCondition` + 全部 `comboLocks` + 全部 `matchups` 都塞进去 —— 轻松过 200 字，7B 后半段直接丢，还容易把三条互相矛盾的提示拼成一句。
+  - 配合锁只判 `cardId` —— 手上经常只有牌名（尤其衍生牌），会静默漏触发。
+  - 对手职业只认 `opp.classZh` —— `choice:start` 时对手职业可能只体现在原型名里，原型兜底必需。
+  - 攻略行放在 header 最前面 —— 姿态才是这一回合的第一优先级，攻略排在它前面会让 7B 拿「赢法」盖过「这回合要保血」。

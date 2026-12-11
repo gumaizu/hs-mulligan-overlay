@@ -23,6 +23,8 @@ const { PowerLogParser } = require("../core/powerParser");
 const { DataClient } = require("../core/dataClient");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
 const { loadCardTextIndex } = require("../core/cardTextIndex");
+const { loadPlaybooks, resolvePlaybookHints } = require("../core/deckPlaybook");
+const { createPlaybookHint } = require("./playbookHint");
 const {
   DecksLogParser,
   matchDeckByCode,
@@ -184,6 +186,9 @@ function resolveHabitAnchor({ tactical, boardSnapshot, oppKeyCards } = {}) {
   }
 }
 
+// D59 卡组攻略：出牌与发现共用同一个 resolver（装配在 playbookHint.js），匹配口径只有一处。
+state.resolvePlaybookHint = createPlaybookHint({ state, resolvePlaybookHints }).resolvePlaybookHint;
+
 const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrackerPush({
   state,
   CLASS_COLORS,
@@ -191,6 +196,7 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   withPosture,
   buildKeyTurnWarning,
   resolveHabitAnchor,
+  resolvePlaybookHint: state.resolvePlaybookHint,
 });
 
 const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
@@ -430,6 +436,10 @@ app.whenReady().then(async () => {
   state.matchHistory = new MatchHistoryStore(path.join(userDataDir, "match-history.json"));
   // D55：正向习惯单独一本账（只记做对的），与 deviation-log 互不影响。
   state.habitMemory = new HabitMemory({ filePath: path.join(userDataDir, "habit-memory.json") });
+  // D59：卡组攻略卡只读仓库里的示例/自定义 JSON；文件缺失或损坏一律空数组，不挡启动。
+  state.playbooks = CLI.smokeTest
+    ? []
+    : loadPlaybooks(path.join(__dirname, "..", "..", "data", "playbooks.json"));
   state.deviationTracker = new DeviationTracker({
     filePath: path.join(userDataDir, "deviation-log.jsonl"),
     habitMemory: state.habitMemory,

@@ -23,10 +23,18 @@ const PUSH_INTERVAL_MS = 100;
  * @param {Function} ctx.withPosture    D45 姿态挂载（与横幅共用同一实现）
  * @param {Function} [ctx.buildKeyTurnWarning] D45 防关键回合预警（D55 起给习惯判定用）
  * @param {Function} [ctx.resolveHabitAnchor]  D55 正向锚点（累计 ≥2 且场景命中才有值）
+ * @param {Function} [ctx.resolvePlaybookHint] D59 卡组攻略（命中才有一行，≤90 字）
  */
 function createTrackerPush(ctx) {
-  const { state, CLASS_COLORS, buildTacticalState, withPosture, buildKeyTurnWarning, resolveHabitAnchor } =
-    ctx;
+  const {
+    state,
+    CLASS_COLORS,
+    buildTacticalState,
+    withPosture,
+    buildKeyTurnWarning,
+    resolveHabitAnchor,
+    resolvePlaybookHint,
+  } = ctx;
 
   function buildTrackerState() {
     const cfg = state.configStore ? state.configStore.getAll() : {};
@@ -130,6 +138,18 @@ function createTrackerPush(ctx) {
                   tactical,
                   boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
                   oppKeyCards,
+                })
+              : "",
+          // D59：与习惯锚点同一帧算，命中攻略卡才非空；超预算时 Prompt 会先丢它
+          playbookHint:
+            typeof resolvePlaybookHint === "function"
+              ? resolvePlaybookHint({
+                  boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+                  deckName,
+                  deckArchetype:
+                    (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
+                  deckClass: (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
+                  oppArchetype,
                 })
               : "",
         });

@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D71 明细（2026-12-12）
+HANDOFF 归档 5：D62–D72 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -81,4 +81,13 @@ HANDOFF 归档 5：D62–D71 明细（2026-12-12）
 - **推送侧只砍主窗**：`trackerPush.flushTrackerPush()` 不再 `windowManager.send("overlay:tactical", tactical)`，只留 `sendTracker("tracker:state")` + `sendTrackerSide("player", "overlay:tactical")`；`rendererState.buildRendererState()` 去掉 `tactical` 字段，`withPosture()` 的注释改为「给教练与玩家记牌卡用」。`preload` 的 `overlay:tactical` 通道保留（玩家记牌窗在用）。
 - **核心零改动**：`tacticalPosture.js` / `tacticalEngine.js` / `combatSolver.js` / `turnSimulator.js` 一字未改；`buildTrackerState()` 仍带 `tactical`，`aiCoach` 与离线 `replayAuditor` 照旧吃它。
 - **测试**：25 节删 `tacticalView` require / `names` 项 / 整段 `testTacticalView()`（6 组），标题与 PASS 行改「格式化 / 节点表 / 起手卡」，`app.js` 拼装守卫正则由 `tactical-step-item` 换成 `coach-order-step`；23 节 `out.tactical` 断言改「主窗投影不再带战术态」，flush 用例改为 `sendTracker` / `sendTrackerSide` 各 1 次且主窗 `send` 为 0，PASS 行改「教练/记牌窗同源」；27 节 `.tactical-bar` 归属断言换 `.recent-match-row`，`BASELINE_BYTES` 21,024 → 17,903。smoke `stepsB` / `stepsC` 删徽标点击与横幅 DOM 断言，改反向守卫（主窗不该有这 5 个 id），出牌建议与必斩/爆牌改由玩家记牌窗 `#trackerCoachCard` 断言，`index.js` PASS 行同步。
+- **验收**：`replay:test` 38 节全过（无 28 节，`reg.exe` 为已知噪声）；`smoke` PASS（`hotkey=registered`）；`check:size` 162 文件 0 豁免。
+
+### D72 功能瘦身：精简托盘菜单（2026-12-12）
+
+- **删掉的三项**：「打开 hs-mulligan.pages.dev」（纯本地运行，跳浏览器无意义，还让 `tray.js` 依赖 `shell` 与 `SITE_ORIGIN`）、「展开选牌面板」、「收起为迷你条」（主窗已有 `#miniExpandBtn` / `#collapseBtn`，Alt+M 的 `toggleVisibilityOrMode()` 本身就是三态切换，托盘再放显式尺寸项只是同一动作的重复入口）。
+- **保留的 5 组**：`显示 / 隐藏悬浮窗 (Alt+M)` → `切换记牌器显隐 (Alt+D)` → `显示我方牌库` / `显示对手记录`（checkbox）→ `锁定记牌器位置（鼠标穿透）`（checkbox）→ `刷新线上留牌数据` → `退出悬浮窗`。原「切换留牌窗」改名为「显示 / 隐藏悬浮窗」并标热键，语义与 `toggleVisibilityOrMode()` 对齐。
+- **两侧 checkbox 必须留**：记牌窗里点「×」走 `hideTrackerSide` 之后，只有托盘这两项能把那一侧叫回来；删掉就是「隐藏即永久消失」。
+- **依赖收窄**：`main.js` 的 `setupTray(state, {...})` 去掉 `shell` / `SITE_ORIGIN` 两个入参（两者仍被 `ipcHandlers` / `dataClient` / `rendererState` 使用，常量与 import 都保留）。`tray.js` 4,404 → 4,021B。
+- **测试**：replay / smoke 原本没有托盘菜单项数量、文案或回调断言（第 22 节只桩 `_refreshTrayMenu` 被 IPC 调 1 次）。新增第 22 节第 12 组源文本守卫：`tray.js` 不许出现 `openExternal` / `SITE_ORIGIN` / `展开选牌面板` / `收起为迷你条` / `打开 hs-mulligan`，五个核心项文案必须都在，`setupTray(...)` 入参块不许有 `shell` / `SITE_ORIGIN`。第 22 节 PASS 行加「托盘精简」。
 - **验收**：`replay:test` 38 节全过（无 28 节，`reg.exe` 为已知噪声）；`smoke` PASS（`hotkey=registered`）；`check:size` 162 文件 0 豁免。

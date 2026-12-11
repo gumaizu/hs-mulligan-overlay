@@ -13,11 +13,13 @@
 - 测试：`scripts/replay/index.js` 编排 `sections/01..39`（28 已删）；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D71；更早见 §6）
+## 1. 近期核心改动（D72；更早见 §6）
 
-**D71**：移除主悬浮窗的独立战术横幅（`tacticalView.js` / `#tacticalBar` / `#tacticalStepsBox` / `#miniTacticalBadge` 与全部 `.tactical-*` 样式），战术展示统一到玩家记牌窗教练卡；`tactical` 只发玩家侧记牌窗，核心四件套一字未改——明细见 [`archive-5`](./docs/handoff-archive-5.md) 与 [`decisions-tracker`](./docs/decisions-tracker.md)。
+**D72**：托盘菜单精简到 5 组（显示/隐藏悬浮窗 / 记牌器显隐 + 两侧开关 / 锁定 / 刷新 / 退出），删「打开站点」与两条重复的展开-收起项，`setupTray` 不再收 `shell` / `SITE_ORIGIN`——明细见 [`archive-5`](./docs/handoff-archive-5.md) 与 [`archive-11`](./docs/decisions-tracker-archive-11.md)。
 
-**D70**：移除正向习惯记忆（`habitMemory.js` / `HabitObserver` / `【习惯】` Prompt 与 1200 预算档位），消除与 `playbooks.json` 的重叠；Prompt 只留攻略 → 推演 → 战斗线——明细见 [`archive-5`](./docs/handoff-archive-5.md) 与 [`decisions-tracker`](./docs/decisions-tracker.md)。
+**D71**：移除主悬浮窗的独立战术横幅（`tacticalView.js` / `#tacticalBar` / `#tacticalStepsBox` / `#miniTacticalBadge` 与全部 `.tactical-*` 样式），战术展示统一到玩家记牌窗教练卡；`tactical` 只发玩家侧记牌窗，核心四件套一字未改——明细见 [`archive-5`](./docs/handoff-archive-5.md) 与 [`archive-11`](./docs/decisions-tracker-archive-11.md)。
+
+**D70**：移除正向习惯记忆（`habitMemory.js` / `HabitObserver` / `【习惯】` Prompt 与 1200 预算档位），消除与 `playbooks.json` 的重叠；Prompt 只留攻略 → 推演 → 战斗线——明细见 [`archive-5`](./docs/handoff-archive-5.md) 与 [`archive-11`](./docs/decisions-tracker-archive-11.md)。
 
 **D62–D69**：Firestone 胜率增益 / 必杀线与交换 / 顺序铁律 / 单回合推演 / 离线复盘 / 卡表索引 / 快照时机 / D69 复盘入口统一——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
@@ -29,7 +31,7 @@
 
 ## 2. 真实未闭环待办
 
-- **体积债已清零（D54）**：全仓 162 文件一律 `≤ 20,000B`、0 豁免。剩下只有**真机目视**：下面那条 UI 清单 + `styles-panels.css` 三块在 125%/150% 缩放下的观感（冒烟证不了像素）。
+- **体积债已清零（D54）**：全仓 163 文件一律 `≤ 20,000B`、0 豁免。剩下只有**真机目视**：下面那条 UI 清单 + `styles-panels.css` 三块在 125%/150% 缩放下的观感（冒烟证不了像素）。
 - **UI 真机目视**：贴牌条放大后压不压面板、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现右窗高度；玩家记牌窗教练卡里必斩步骤与「防关键回合」提示同现会不会挤掉建议（主窗横幅 D71 已移除，观感只需看记牌窗）。
 
 - **7B 延迟（D56 实测）**：热态 4.4~6.4s；6GB 卡装不下 5.0GB → 16% 层在 CPU。开游戏后更慢，必要时设置抽屉里切 3b（2.1GB / 100% GPU / 2.5s）。
@@ -66,7 +68,7 @@
 
 - `npm run replay:test`：退出码 **0**，1~39 中 38 节全通过（无 28 节；D70 删除习惯节，D71 把 25 节收成「格式化 / 节点表 / 起手卡」，39 节离线复盘保留）。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/战绩/热键（D69/D70 已删偏差、局后卡与习惯断言；D71 已删主窗横幅 DOM，改为反向守卫 + 玩家记牌窗教练卡断言）。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，162 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，163 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零；含 `docs/*.md` 归档卷）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -84,6 +86,6 @@
 - **`docs/handoff-archive-2.md`**：D41–D49 明细（steps 协议 / 斩杀搜索 / 图标 / 视觉 / 战术定调 / 敌方持续 / tidy 与 `.lnk` / main.js 减负前两刀）。
 - **`docs/handoff-archive-3.md`**（已满）：D50–D55 明细 + **§附「已知边界与旧规矩」**（含解析事件与 IPC 路由、渲染态 / 记牌推送 / 卡组选择、core 层清债、`app.js` 拆六块、`styles.css` 拆两块、习惯账本（D70 已移除））。
 - **`docs/handoff-archive-4.md`**：D55–D61 明细（残留三修 + 预热超时 + Prompt 提智 + 卡牌三源清洗 + 卡组攻略卡 + 英雄技能末位兜底 + 回合内实时重算）+ **§附 D38–D55 批次索引**。
-- **`docs/handoff-archive-5.md`**：D62–D71 明细（胜率增益 / 必杀线与交换 / 顺序铁律 / 单回合推演 / 离线复盘 / 卡表索引 / 快照时机 / 复盘瘦身 / 习惯瘦身 / 战术横幅瘦身）。
-- **`docs/decisions-tracker.md`**：D70–D71 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69。
+- **`docs/handoff-archive-5.md`**：D62–D72 明细（胜率增益 / 必杀线与交换 / 顺序铁律 / 单回合推演 / 离线复盘 / 卡表索引 / 快照时机 / 复盘瘦身 / 习惯瘦身 / 战术横幅瘦身 / 托盘精简）。
+- **`docs/decisions-tracker.md`**：D72 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D71。
 - 更早查 `git log`。

@@ -490,14 +490,13 @@ app.whenReady().then(async () => {
     return;
   }
 
+  // D72：托盘不再需要 shell / SITE_ORIGIN（「打开站点」已删），只传它真正用到的依赖。
   setupTray(state, {
     app,
     Menu,
     Tray,
     nativeImage,
-    shell,
     ICON_PATH,
-    SITE_ORIGIN,
     flushTrackerPush,
     loadOnlineData,
   });

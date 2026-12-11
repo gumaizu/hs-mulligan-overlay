@@ -240,5 +240,21 @@ module.exports = async function testMainIpc() {
     assert(spy.count("pushStateToRenderer") === 2, "读取与修复都要刷 UI");
   }
 
-  console.log("  [PASS] 零 Electron 依赖 + 22 条通道清单一致 + 外链/配置白名单/目录切换校验");
+  // 12) 托盘菜单（D72 精简）：只读源码文本，tray.js 要 Electron 才能跑。
+  // 守两件事：删掉的项不许回来，五个核心项不许丢。
+  {
+    const tray = fs.readFileSync(path.join(MAIN_DIR, "tray.js"), "utf8");
+    for (const gone of ["openExternal", "SITE_ORIGIN", "展开选牌面板", "收起为迷你条", "打开 hs-mulligan"]) {
+      assert(!tray.includes(gone), `托盘不该再有「${gone}」`);
+    }
+    for (const keep of ["显示 / 隐藏悬浮窗", "切换记牌器显隐", "锁定记牌器位置", "刷新线上留牌数据", "退出悬浮窗"]) {
+      assert(tray.includes(keep), `托盘核心项「${keep}」不许丢`);
+    }
+    const main = fs.readFileSync(path.join(MAIN_DIR, "main.js"), "utf8");
+    const call = main.slice(main.indexOf("setupTray(state, {"));
+    const args = call.slice(0, call.indexOf("});"));
+    assert(!/\bshell,/.test(args) && !/\bSITE_ORIGIN,/.test(args), "托盘不该再收到 shell / SITE_ORIGIN");
+  }
+
+  console.log("  [PASS] 零 Electron 依赖 + 22 条通道清单一致 + 外链/配置白名单/目录切换校验 + 托盘精简");
 };

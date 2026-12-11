@@ -45,6 +45,7 @@ const testRendererModules = require("./sections/25-renderer-modules");
 const testRendererViewModules = require("./sections/26-renderer-views");
 const testStyleSplit = require("./sections/27-style-split");
 const testHabitMemory = require("./sections/28-habit-memory");
+const testCoachTimeout = require("./sections/29-coach-timeout");
 
 async function runTests() {
   const ctx = {};
@@ -99,6 +100,8 @@ async function runTests() {
   await testStyleSplit();
   // 28: D55 正向稳健习惯记忆（四类判定 / 锚点 / 落盘 / 预算）
   await testHabitMemory();
+  // 29: D56 教练卡防残留（取消 / 非法选择 / 令牌）+ 冷启动预热与超时分档
+  await testCoachTimeout();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -325,6 +325,11 @@ function setupParserEvents(ctx) {
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     if (state.coachController) state.coachController.reset();
+    // D56：开局预热。起手换牌有 30~60 秒空窗，正好用来把模型加载进显存，
+    // 否则这一局第一个出牌请求会撞上冷启动（实测 72s）直接超时。后台跑，不阻塞对局。
+    if (state.ollamaClient && typeof state.ollamaClient.warmup === "function") {
+      state.ollamaClient.warmup().catch(() => {});
+    }
     if (state.postgameTracker) {
       try {
         state.postgameTracker.reset();

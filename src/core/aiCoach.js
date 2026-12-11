@@ -25,8 +25,11 @@ const { buildOppEffectLine } = require("./oppEffect");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
-// 冷加载实测 9.3s（num_ctx 2048），10s 只剩 0.7s 余量，开炉石必然误杀 → 12s
-const DEFAULT_TIMEOUT_MS = 12000;
+// D56：实测热态 150 token / 1169 token prompt 约 4.4~6.4s，12s 只剩 2x 余量，
+// 显存不足时 7B 会甩 16% 层到 CPU，抖动一下就误杀 → 15s
+const DEFAULT_TIMEOUT_MS = 15000;
+// D56：未预热（冷启动实测 72s，其中加载 36.7s）的首次请求单独放宽，预热命中后不再走这条
+const COLD_TIMEOUT_MS = 25000;
 // 手牌带上完整效果文本后 Prompt 明显变长（D38 效果上限 22 → 58 字）：
 // 超过 1600 就开始按「先砍高费不可打牌的效果」逐级压缩，压缩到底再硬顶 1800。
 const MAX_PROMPT_CHARS = 1600;
@@ -391,6 +394,7 @@ module.exports = {
   DEFAULT_OLLAMA_URL,
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_TIMEOUT_MS,
+  COLD_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
   NORMAL_PROMPT_BUDGET,
   MAX_PROMPT_CHARS_EXTREME,

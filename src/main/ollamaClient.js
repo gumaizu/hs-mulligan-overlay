@@ -4,6 +4,7 @@ const {
   DEFAULT_OLLAMA_URL,
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_TIMEOUT_MS,
+  COLD_TIMEOUT_MS,
   COACH_JSON_SCHEMA,
   parseCoachResponse,
 } = require("../core/aiCoach");
@@ -22,6 +23,12 @@ function normalizeBaseUrl(url) {
   return raw.replace(/\/+$/, "");
 }
 
+// D56：一局可能打超过 10 分钟，10m 保活会在局中掉回冷启动（实测冷启动 72s）
+const KEEP_ALIVE = "30m";
+// 预热请求的上下文必须与常规请求一致，否则 Ollama 会按不同 num_ctx 重新加载一遍
+const NUM_CTX = 2048;
+const WARMUP_TIMEOUT_MS = 90000;
+
 class OllamaClient {
   constructor({
     baseUrl = DEFAULT_OLLAMA_URL,
@@ -38,17 +45,83 @@ class OllamaClient {
     this._fetch = fetchImpl || globalThis.fetch;
     this._activeController = null;
     this._seq = 0;
+    // D56：模型是否已在显存里。false 时首个请求走 COLD_TIMEOUT_MS（25s）
+    this._warmed = false;
+    this._warmupPromise = null;
   }
 
   configure({ baseUrl, model, timeoutMs } = {}) {
     if (baseUrl !== undefined) this.baseUrl = normalizeBaseUrl(baseUrl);
     if (model !== undefined) {
-      this.model = String(model || "").trim() || DEFAULT_OLLAMA_MODEL;
+      const next = String(model || "").trim() || DEFAULT_OLLAMA_MODEL;
+      // 换模型等于换权重，之前的预热作废
+      if (next !== this.model) this._warmed = false;
+      this.model = next;
     }
     if (timeoutMs !== undefined) {
       const n = Number(timeoutMs);
       if (Number.isFinite(n) && n > 0) this.timeoutMs = n;
     }
+  }
+
+  /**
+   * D56：把「模型加载」从出牌请求里挪出去。
+   * 冷启动实测 72s（load 36.7s），塞进对局第一个请求里必定撞超时；改成开局与启动各预热一次，
+   * 加载时间藏进起手换牌那 30~60 秒空窗。预热只是优化，失败一律静默，不能变成新的错误源。
+   */
+  warmup() {
+    if (this._warmed) return Promise.resolve({ ok: true, status: "warm", latencyMs: 0, model: this.model });
+    if (this._warmupPromise) return this._warmupPromise;
+    const fetchFn = this._fetch;
+    if (typeof fetchFn !== "function") {
+      return Promise.resolve({ ok: false, status: "offline", error: "fetch unavailable", latencyMs: 0, model: this.model });
+    }
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      try {
+        controller.abort();
+      } catch {
+        // Ignore
+      }
+    }, WARMUP_TIMEOUT_MS);
+    this._warmupPromise = (async () => {
+      try {
+        const res = await fetchFn(`${this.baseUrl}/api/generate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: this.model,
+            prompt: "ok",
+            stream: false,
+            keep_alive: KEEP_ALIVE,
+            options: { num_predict: 1, num_ctx: NUM_CTX },
+          }),
+        });
+        const ok = Boolean(res && res.ok);
+        if (ok) this._warmed = true;
+        return {
+          ok,
+          status: ok ? "warm" : "error",
+          error: ok ? undefined : `HTTP ${res ? res.status : "error"}`,
+          latencyMs: Date.now() - startedAt,
+          model: this.model,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          status: "offline",
+          error: err && err.message ? err.message : "warmup failed",
+          latencyMs: Date.now() - startedAt,
+          model: this.model,
+        };
+      } finally {
+        clearTimeout(timer);
+        this._warmupPromise = null;
+      }
+    })();
+    return this._warmupPromise;
   }
 
   cancelInFlight() {
@@ -96,7 +169,13 @@ class OllamaClient {
     this.cancelInFlight();
     const seq = ++this._seq;
     const startedAt = Date.now();
-    const limitMs = Number(timeoutMs) > 0 ? Number(timeoutMs) : this.timeoutMs;
+    // D56：没预热过（例如中途才开应用）说明模型可能还在从磁盘加载，给 25s；预热命中后按 15s
+    const limitMs =
+      Number(timeoutMs) > 0
+        ? Number(timeoutMs)
+        : this._warmed
+          ? this.timeoutMs
+          : Math.max(this.timeoutMs, COLD_TIMEOUT_MS);
     const fetchFn = this._fetch;
     if (typeof fetchFn !== "function") {
       return {
@@ -130,13 +209,13 @@ class OllamaClient {
           prompt,
           stream: false,
           format,
-          keep_alive: "10m",
+          keep_alive: KEEP_ALIVE,
           options: {
             temperature: 0.35,
             top_p: 0.85,
             num_predict: numPredict,
             // 手牌带效果文本后 Prompt 常规已过 1000 字，1024 上下文会把【备选】截掉
-            num_ctx: 2048,
+            num_ctx: NUM_CTX,
           },
         }),
       });
@@ -155,6 +234,8 @@ class OllamaClient {
       }
       const data = await res.json();
       const advice = parseFn(data && data.response);
+      // 能跑完一次真实请求，说明权重已经在显存里，后续按短超时走
+      this._warmed = true;
       if (!advice) {
         return {
           ok: false,

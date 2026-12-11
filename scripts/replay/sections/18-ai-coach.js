@@ -40,7 +40,8 @@ function createStubConfig(overrides = {}) {
 module.exports = async function runSection18() {
   console.log("[18] 检查 AI Coach 守门、Prompt 长度、响应截断与 Mock Ollama 链路...");
 
-  assert(DEFAULT_TIMEOUT_MS === 12000, `默认超时应为 12000ms（num_ctx 2048 冷加载 9.3s 留余量），实际 ${DEFAULT_TIMEOUT_MS}`);
+  // D56：12s → 15s（热态实测 4.4~6.4s，12s 只有 2x 余量；显存不足时 7B 会甩 16% 层到 CPU）
+  assert(DEFAULT_TIMEOUT_MS === 15000, `默认超时应为 15000ms（D56 放宽），实际 ${DEFAULT_TIMEOUT_MS}`);
 
   const cardIdIndex = new Map([
     ["SW_450", { name: "禁忌序列", cost: 1, type: "S", isQuest: true }],

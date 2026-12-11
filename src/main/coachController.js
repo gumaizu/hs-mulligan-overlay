@@ -57,6 +57,9 @@ class CoachController {
     this._discoverState = null;
     this._lastEmittedJson = "";
     this._state = { status: "idle" };
+    // D56：出牌请求的自增令牌。被取消的旧请求只能在自己仍是「当前请求」时才动状态，
+    // 否则晚到的 cancelled 会踩掉新请求刚写进去的 loading。
+    this._runToken = 0;
     // 局后复盘独立于局中教练状态：它跨对局存在，但下一局 game:create 会清空。
     this._postgameState = null;
     this._postgameToken = 0;
@@ -292,12 +295,14 @@ class CoachController {
     this._clearDebounce();
     this._clearDiscoverDebounce();
     this._clearHandDebounce();
-    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
 
     const cfg = this._readConfig();
+    // D56：先判合法性再打断在飞的出牌请求 —— 顺序反过来时，一次「1 张牌的选择」
+    // 会把出牌请求打掉、自己又直接 return，界面上就永久停在「思考中...」。
     if (!cfg.enabled || !Array.isArray(cards) || cards.length < 2 || cards.length > 4) {
       return;
     }
+    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
 
     const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck });
     this._activeDiscover = {
@@ -374,7 +379,13 @@ class CoachController {
     }
     this._activeDiscover = null;
     this._discoverState = null;
-    this._emitCurrent();
+    // D56：发现期间被取消的出牌请求不会再回来，状态若还停在 loading 就地收尾，
+    // 否则 getState() 会回落到那条残留的 loading，卡片永久停在「思考中...」。
+    if (this._state.status === "loading") {
+      this._emitState({ status: "idle" });
+    } else {
+      this._emitCurrent();
+    }
   }
 
   onBoardUpdate(ctx) {
@@ -471,6 +482,8 @@ class CoachController {
       return this.getState();
     }
 
+    // 每次真正发请求才推进令牌：缓存命中 / 跳过都不算，免得把在飞的请求误判成「已被接管」
+    const runToken = ++this._runToken;
     const prompt = buildCoachPrompt(ctx);
     const parseContext = {
       boardSnapshot: ctx.boardSnapshot,
@@ -487,6 +500,13 @@ class CoachController {
 
     const res = await this.ollamaClient.generateCoachAdvice(prompt, parseContext);
     if (res.status === "cancelled") {
+      // D56：取消不等于「什么也没发生」。换回合 / 发现 / 手动重算都会取消在飞请求，
+      // 原来这里静默 return，loading 就永久留在界面上（底下本地兜底建议照常刷新，所以只看到卡在思考中）。
+      // 只有令牌仍是自己时才回落，否则说明新请求已经接管，别去踩它的状态。
+      if (runToken === this._runToken && this._state.status === "loading" && this._state.signature === signature) {
+        const cached = this._cache.get(signature);
+        this._emitState(cached ? { ...cached } : { status: "idle" });
+      }
       return this.getState();
     }
 

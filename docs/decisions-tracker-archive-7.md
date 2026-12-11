@@ -1,7 +1,7 @@
 # 决策记录归档 7：D50–D54（2026-12-11）
 
 > 承接 [](./decisions-tracker-archive-6.md)。该卷已到 17.1KB，D50 放不下，按规矩新开本卷；D51 收尾时 `decisions-tracker.md` 需要腾位给 D52，D51 全文顺延进本卷。
-> 结论仍在生效，操作红线见 `HANDOFF.md` §3。D53 / D54 收尾时 `decisions-tracker.md` 再次顶线，两段全文顺延进本卷。
+> 结论仍在生效，操作红线见 `HANDOFF.md` §3。D53 / D54 收尾时 `decisions-tracker.md` 再次顶线，两段全文顺延进本卷。D56 收尾时 D55 全文放不下，另开 `archive-8`。
 
 ### D50 main.js 减负第三刀：解析事件与 IPC 路由（2026-12-11）
 

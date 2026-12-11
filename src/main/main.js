@@ -532,6 +532,11 @@ app.whenReady().then(async () => {
   setupLogWatcher();
   await loadOnlineData({ force: false });
   setupLocalDataWatcher();
+  // D56：启动即预热，把冷启动加载（实测 36.7s 加载 / 72s 首个请求）挪到玩家还没进对局的时候。
+  // 纯后台、不 await：失败静默，绝不阻塞启动。
+  if (state.ollamaClient) {
+    state.ollamaClient.warmup().catch(() => {});
+  }
 });
 
 app.on("will-quit", () => {

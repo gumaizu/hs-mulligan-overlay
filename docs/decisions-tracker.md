@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D61 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D62。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D61 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要、D62 与 D63。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -117,3 +117,17 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - 把整张统计表或 Top-N 列表塞进 Prompt —— 7B 会复读数字，1200 预算也会被吃光。
   - 在 `playAdvisor` 里直接读 `mulligan_data.js` —— 破坏 core 的依赖注入边界；数据已经在 `state.dataClient.decks`，上层透传即可。
   - 发现增益沿用 30 次门槛 —— 30 次的增益纯噪声；胜率可看 100 次，增益必须 300 次。
+
+### D63 纯本地必杀线与最优随从交换（2026-12-12）
+
+- **问题**：3B/7B 会把「3 场攻 + 寒冰箭」加错，也会把打不死的高攻随从当白吃推荐。D42 已有真斩杀搜索，但结果只在 `tactical` 里，没直接变成 Prompt 里的硬结论；随从交换仍让模型自己心算。
+- **真值源不另起炉灶**：新建 `core/combatSolver.js`（零 Electron）。`detectLethal` 优先吃 `boardSnapshot.tactical.hasLethal/maxTotalDamage/lethalSteps`；没有 tactical 时把快照还原成 raw board 交给 `tacticalEngine.evaluateBoard`，复用 lethalSolver 的直伤表、法强、英雄技能与有界过墙 DFS。summary 限 45 字，`>= 敌方血甲` 才算，`差 1 血` 判否。
+- **交换价值**：`suggestBestTrades` 只推本地能证明赚的：白吃（我方存活且击杀）、残血/低攻换高攻或嘲讽、活着破圣盾。目标攻击力照常反击；换不掉还白送一律不出。最多 2 条、总长 ≤55 字；已斩杀时直接返回空串，避免把模型带去多余解场。
+- **Prompt 优先级**：`aiCoach` 在姿态行后注入 `【必杀线】...优先走斩杀路线，勿多余解场。`；否则注入 `【推荐交换】...`。1200 超线时先丢 `【卡组思路】` 与 `【习惯】`，再让战斗行，最后才走既有 1600/1800 压缩梯度；姿态与 steps 规则永不丢。
+- **测试第 36 节**：3 场攻 + 寒冰箭（1 法强）斩 7 / 8 血判否、5 攻清墙 + 3 攻收脸、墙都没清掉不算、白吃、残血换 6/2 嘲讽、活着破盾、2/3 撞 5/5 与破盾白送均空、两条上限、必杀/交换双注入与两档预算守卫。
+- **被否**：
+  - 在 Prompt 里写「你自己算一下场攻和法术伤害」——正是本次要治的病。
+  - `combatSolver` 自建第二套斩杀表 —— 会和 lethalSolver 漂移；复用 evaluateBoard 才只有一个真值源。
+  - 简单把「全场攻 + 全场直伤」相加，不看攻击次数 —— 撞墙会消耗攻击次数，实测一张 5/2 撞完 2 血墙后不能再用同一张牌收脸；必须让有界过墙搜索算。
+  - 推荐「先撞一下没换掉」的亏血交换 —— 模型会照做，白给节奏，宁可不提。
+  - 已斩杀还塞推荐交换 —— 会诱导模型先解场，D63 的收益全丢。

@@ -21,6 +21,7 @@ const {
 } = require("./coachSteps");
 const { getCardEffectText } = require("./cardTextIndex");
 const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
+const { detectLethal, suggestBestTrades } = require("./combatSolver");
 const { buildOppEffectLine } = require("./oppEffect");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
@@ -178,6 +179,18 @@ function buildCoachPrompt({
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
   const postureLine = buildPostureLine(posture, keyWarning);
 
+  // D63：本地硬算优先于模型心算。必杀线用 tactical 真值（缺时用 combatSolver 兜底）；
+  // 没斩杀才给最多两条已证明赚的交换，绝不把「可能是好交换」甩给 7B 自己加身材。
+  const lethal = detectLethal(snap, { tactical });
+  const tradeText = lethal.isLethal
+    ? ""
+    : suggestBestTrades(snap, { lethal, tactical });
+  const combatLine = lethal.isLethal
+    ? `【必杀线】${lethal.summary}；优先走斩杀路线，勿多余解场。`
+    : tradeText
+      ? `【推荐交换】${tradeText}`
+      : "";
+
   // D46 敌方持续效果：对面头上的法强、挂着的奥秘、场上的光环随从。
   // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
   const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
@@ -194,6 +207,7 @@ function buildCoachPrompt({
   let header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     ...(postureLine ? [postureLine] : []),
+    ...(combatLine ? [combatLine] : []),
     ...(habitLine ? [habitLine] : []),
     ...(playbookLine ? [playbookLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
@@ -232,6 +246,11 @@ function buildCoachPrompt({
   if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) {
     header = header.replace(`${habitLine}\n`, "");
     prompt = prompt.replace(`${habitLine}\n`, "");
+  }
+  // D63：战斗硬算高于攻略/习惯但低于姿态与 steps；超线时最后才让位。
+  if (combatLine && prompt.length > NORMAL_PROMPT_BUDGET) {
+    header = header.replace(`${combatLine}\n`, "");
+    prompt = prompt.replace(`${combatLine}\n`, "");
   }
   if (prompt.length > MAX_PROMPT_CHARS) {
     // 阶梯 1：只砍「当前法力打不起」那几张的效果，场面/备选原样保留

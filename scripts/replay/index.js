@@ -55,6 +55,7 @@ const testCardStatsWeight = require("./sections/35-card-stats-weight");
 const testCombatSolver = require("./sections/36-combat-solver");
 const testPlayOrderRules = require("./sections/37-play-order-rules");
 const testTurnSimulator = require("./sections/38-turn-simulator");
+const testReplayAuditor = require("./sections/39-replay-auditor");
 
 async function runTests() {
   const ctx = {};
@@ -129,6 +130,8 @@ async function runTests() {
   await testPlayOrderRules();
   // 38: D65 单回合局部推演（斩杀 / 清场 / 交换 / 回退 / Prompt 预算）
   await testTurnSimulator();
+  // 39: D66 Power.log 离线复盘（三类错题 / 不误报 / 异常回退 / CLI）
+  await testReplayAuditor();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

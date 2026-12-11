@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D64 明细（2026-12-12）
+HANDOFF 归档 5：D62–D66 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -24,3 +24,16 @@ HANDOFF 归档 5：D62–D64 明细（2026-12-12）
 
 - `sortPlayActions` 单点扩档：抽牌技能前置 → 过牌/发现前置（`handCount<10`）→ 法强/减费先于伤害法术 → 普通技能末位 → 同档费用升序；满手（`>=10`）取消过牌前置先腾位。handCount 经 `formatAltOption` 透传。
 - 标记只用白名单 + 现成 tag（**不写泛正则**）：过牌/发现认四个确定中文名，法强复用 `lethalActions.SPELL_POWER_BY_NAME` + `spellPower>0`，减费只放符文秘银杖。不动攻击侧；任务进度/克苏恩身材无 tag 排除。测试第 37 节。
+
+### D65 单回合局部推演明细（从 `HANDOFF.md` §1 迁入）
+
+**单回合局部推演（2026-12-12，D65）**
+
+- 新建 `core/turnSimulator.js`：内存克隆快照跑 3~5 条「出牌+攻击」候选，按回合末场面评分选最优；复用 lethalSolver 直伤表/aoeSpec/在场法强，斩杀得分 100000 压倒。
+- 评分：敌方死亡 > 场面攻血差(嘲讽/高攻加权) > 压血 > 法力利用率；交换算反击。`aiCoach` 入参 `turnSim`，无必杀线时注入 `【最优推演】`(≤55字)，守 1200 预算。测试第 38 节。
+
+### D66 离线复盘错题本明细（2026-12-12）
+
+- `core/replayAuditor.js`：`PowerLogParser.feedLine` 吃日志，`card:played` 拿玩家出牌、`getBoardState()` 拿 raw board；TURN 变化切回合、回合初克隆快照、我方 controller 用首张牌兜底（isMyTurn 在 fixture 不可靠）。
+- 三类错题：漏斩杀（本地可斩但回合末敌未死）、顺序（后过牌 / 先伤害后法强）、路线分歧（推演首步 ≠ 实打首牌）；复用 D63 斩杀判与 D65 turnSimulator，白名单识别不泛匹配。
+- `scripts/audit-replay.js` 挂 `npm run audit:replay`，支持文件/目录/--json，默认扫本机日志与 fixtures；空/损坏日志安全回退。测试第 39 节。

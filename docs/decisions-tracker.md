@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D64 与 D65。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D65 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要与 D66。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -102,32 +102,16 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
-### D64 出牌顺序铁律：过牌前置 / 爆牌闸 / 法强先手（2026-12-12）
 
-- **问题**：7B 会先把随从/法术拍光再想过牌，或先打直伤后拍法强随从，白亏节奏与伤害。F62/战斗行虽给了结论，但本地备选方案 A/B 的动作顺序仍只按费用升序 + D60 技能末位，没有「先找牌 / 先铺增益」的硬规则。
-- **改动集中单点**：只在 `playAdvisor.sortPlayActions` 扩展档位（三处调用共用，不新开排序处）：① D60 抽牌技能前置；② D64 过牌/发现前置（`handCount<10`）；③ D64 法强/减费源先于伤害法术；④ D60 普通技能末位；⑤ 同档费用升序。伤害法术用 sub 键在同档内后置一档半，仍在普通技能之前。
-- **爆牌闸**：`handCount>=10` 时取消过牌前置，回落到普通档按费用走 —— 满手先打低费牌腾位，绝不为了「先过牌」再爆一张。handCount 从 `planTurnPlay` 经 `formatAltOption` 透传；挂任务分支按 `handCount-1` 计。
-- **标记来源 = 白名单 + 现成 tag，不写泛正则**：`cardIdIndex`（dbf-map）只有 name/cost/type/isDamage/isQuest，**没有 text**（文本在独立 `cardTextIndex`，此处未引入）。过牌/发现只认四个已核实的确定中文名（奥术智慧 / 愤怒 / 滋养 / 远古雕文）；法强复用 `lethalActions.SPELL_POWER_BY_NAME`（导出它，零重复定义）+ 手牌实体 `spellPower>0` tag；减费只放符文秘银杖。新增必须先核实 text，禁止关键词猜。
-- **范围克制**：只做排序标记 + 爆牌闸，**不动**攻击侧（`boardTrades` / `combatSolver.suggestBestTrades`），避免与 D63 战斗行打架；**不做**任务进度 / 克苏恩身材喂入 —— tagApplier 只有 QUEST/SIDEQUEST 布尔标记，无 QUEST_PROGRESS / 成长 tag，parserViews 只产 activeQuestCardIds，拿不到数字，按「拿不到就先不做」排除。
-- **测试第 37 节**：未满前置、9 张仍未满、10 张取消前置且低费牌在前、法强/减费先于伤害法术、满手不改变法强先手、与 D60 技能末位/抽牌技能前置共存、planInputs 标记端到端透传（含满手分支）。
+### D66 Power.log 离线批量复盘与错题本（2026-12-12）
+
+- **问题**：D63–D65 的三件套（tactical / combatSolver / turnSimulator）只在实时教练里跑，玩家打完一局没有「我哪里打错」的离线结论。需要一个纯 Node、不调 Ollama、不新增窗口/网络的批量复盘脚本。
+- **复用解析管线，零改动解析层**：新建 `core/replayAuditor.js`（零 Electron）。用 `PowerLogParser.feedLine` 吃日志，`card:played` 事件拿玩家实际出牌（带 turn/controller），`getBoardState()` 拿 raw board；以 TURN tag 变化切回合、回合初克隆 raw board，回合末对手血用下一回合初血近似。`isMyTurn` 在部分 fixture 里不可靠（localPlayerId 推断失败），故我方 controller 用首个 card:played 的 controller 兜底。
+- **三类错题**：① `missed_lethal` 本地 detectLethal 判可斩但回合末对手未死（用下一回合初血判）；② `order_issue` 手牌未满却先打法术后过牌、或先伤害法术后拍法强（复用 lethalSolver 直伤表与 lethalActions 法强表做白名单识别，不泛匹配）；③ `line_divergence` turnSimulator 最优首步与玩家实打首张牌不一致（附引擎推荐 vs 玩家实打对比）。三类都只报可证明的，完美回合零误报。
+- **输出与 CLI**：`auditPowerLog` 返回 `{gameCount,turnCount,issueCounts,issues}`，`formatReport` 给中文错题本（计数 + Top 清单）。`scripts/audit-replay.js` 挂 `npm run audit:replay`，支持文件/目录入参、`--json`、默认扫本机日志目录与 fixtures；单文件损坏不影响整体。
+- **测试第 39 节**：三类检出、真斩杀/首步一致不误报、空/null/损坏日志回退、真实 fixture 提取回合、中文报告结构、CLI 入参解析与日志收集。
 - **被否**：
-  - 用 `/抽|发现|法强|减费/` 泛正则匹配卡名或文本 —— 会误伤「抽到后…」「法术伤害翻倍」这类描述，与斩杀同口径宁可漏不误报。
-  - 让 `sortPlayActions` 自己读 `cardTextIndex` —— core 依赖注入边界被破坏；文本源没透传进来，白名单足够。
-  - 复制一份法强卡表到 planInputs —— 与 lethalActions 漂移；改为导出同一张表。
-  - 满手仍强行过牌前置 —— 会多爆一张，正是要治的病。
-  - 顺手做「先 Buff 再攻击」—— 属攻击侧，与 D63 交换行冲突，留到实战验货后再定。
-
-### D65 单回合局部推演（2026-12-12）
-
-- **问题**：D63 给必杀线/交换结论，D64 给出牌顺序，但 3B/7B 仍要自己拼「出牌 + 攻击」的完整回合结局；常出现先打直伤后拍法强、该换怪却盲目走脸。需要一个本地算过的最优终局结论。
-- **轻量引擎，不另起搜路**：新建 `core/turnSimulator.js`（零 Electron、零网络）。`simulateTurnLines` 从 `boardSnapshot` 克隆内存副本，对 3~5 条候选各跑一遍：扣法力 → 随从进场（含身材/嘲讽/法强）→ 直伤/AOE 结算 → 战斗阶段（trade 先过墙并换掉高攻残血怪 / face 走脸）。候选由 `simulateFromTactical` 从 `tactical.playSuggestion` 的 A/B/C 派生，不重新搜索组合，避免与 D63 战斗行、D64 排序打架。
-- **复用优先**：直伤表与费用用 `lethalSolver.DIRECT_DAMAGE_BY_NAME`（导出项，零重复定义）；AOE 用 `aoeSpec.getAoeSpec(cardId)`；法强加成把**在场随从自带 sp 也计入**（快照 `me.spellPower` 只含英雄/光环，不含随从，曾导致横扫少算 2 点）；斩杀得 `LETHAL_SCORE=100000` 自然压倒一切，不自建第二套斩杀表。
-- **评分阶梯**：敌方死亡 > 双方存活场面攻血差（嘲讽/高攻/法强加权）×12 > 压低敌方血线 ×1.5 > 法力利用率 ×4。交换会结算反击（攻方也可能阵亡），避免「白吃」过于乐观。
-- **Prompt 注入**：`aiCoach.buildCoachPrompt` 新入参 `turnSim`（外部可预注入，缺省从 tactical 现算）。只在**没有【必杀线】**时注入一行 `【最优推演】…`（≤55 字、防御性截断）；位置在 combatLine 后、习惯/攻略前；1200 预算让位顺序 playbook → habit → simLine → combat → 姿态/steps 永不丢。实测固定规则文本 <1200，加分行丢完攻略即达标，推演通常保留。
-- **测试第 38 节**：斩杀路线得分 ≥100000 压倒、法强横扫清 2 怪胜过来火球走脸、3/3 换 5/2 得分高于盲走脸、空/畸形候选不抛错、无 tactical 回退、Prompt 注入与必杀线让位、超预算先丢攻略且 steps/JSON schema 保留、超长摘要截断。
-- **被否**：
-  - 在 turnSimulator 里重写斩杀搜索 —— 与 lethalSolver 漂移；斩杀靠内存结算后敌方血甲≤0 自然触发。
-  - 让推演替代 D63【必杀线】—— 能斩杀时 D63 已给硬结论，推演重复只会抢 Prompt 位置。
-  - 泛化解析 `steps` 中文字符串当动作 —— 脆弱易错；改用结构化 `plan.plays`。
-  - 满手/法力不足仍硬打 —— 法力不够的动作跳过，不判废整条路线。
-  - 交换不结算反击 —— 3/3 撞 5/2 不该满血存活，否则交换分虚高误导模型。
+  - 靠 `isMyTurn` 上升沿切回合 —— 真实样本里常为 false（起手阶段 localPlayerId 未定），改用 TURN tag + card:played controller。
+  - 在复盘引擎里重跑 Ollama —— 离线脚本必须零网络、零模型调用。
+  - 用文字泛正则判断过牌/法强 —— 与 D64 同口径，白名单优先，宁可漏不误报。
+  - 逐行解析日志自建状态机 —— PowerLogParser 已是唯一解析真值源，复用它才不会漂移。

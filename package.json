@@ -10,6 +10,7 @@
     "replay:stream": "node scripts/replay/index.js --stream",
     "smoke": "electron . --smoke-test",
     "gen:icons": "node scripts/gen-icons.js",
+    "audit:replay": "node scripts/audit-replay.js",
     "check:size": "node scripts/check-file-size.mjs --all"
   },
   "private": true,

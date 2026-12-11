@@ -57,6 +57,8 @@ const { registerIpcHandlers: registerIpcHandlersModule } = require("./ipcHandler
 const { createRendererState } = require("./rendererState");
 const { createTrackerPush } = require("./trackerPush");
 const { createDeckSelection } = require("./deckSelection");
+// D74：离线复盘装配（目录收集 + 卡表索引 + core 扫描）。
+const { createReplayAudit } = require("./replayAudit");
 
 // D48：冒烟夹具与三段断言整段搬到 scripts/smoke/（主进程只剩一句调用）。
 // 拆出去的文件不参与运行时代码路径，只在 --smoke-test 下被 require。
@@ -165,6 +167,13 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   buildTacticalState,
   withPosture,
   resolvePlaybookHint: state.resolvePlaybookHint,
+});
+
+// D74：冒烟不碰真实机器（不查注册表/进程、不扫真实日志）。
+const { auditReplay } = createReplayAudit({
+  state,
+  smokeTest: CLI.smokeTest,
+  watchFile: CLI.watchFile,
 });
 
 const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
@@ -388,6 +397,7 @@ function registerIpcHandlers() {
     locateLogsDir,
     pushPanelState,
     flushTrackerPush,
+    auditReplay,
   });
 }
 

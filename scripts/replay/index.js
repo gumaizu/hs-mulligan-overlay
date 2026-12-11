@@ -39,6 +39,7 @@ const testMainIpc = require("./sections/22-main-ipc");
 const testMainStatePushDeck = require("./sections/23-main-state-push-deck");
 const testCoreDebt = require("./sections/24-core-debt");
 const testRendererModules = require("./sections/25-renderer-modules");
+const testAuditViewSection = require("./sections/25b-audit-view");
 const testRendererViewModules = require("./sections/26-renderer-views");
 const testStyleSplit = require("./sections/27-style-split");
 const testCoachTimeout = require("./sections/29-coach-timeout");
@@ -98,7 +99,9 @@ async function runTests() {
   await testCoreDebt();
   // 25: D53 渲染层拆分（格式化 / 节点表 / 四块视图）
   await testRendererModules();
-  // 26: D53 渲染层拆分（战绩 / 偏差 / 卡组 / 设置 / 复盘）
+  // 25b: D74 记牌窗「复盘最近对局」结果渲染（加载 / 空 / 有错题 / 收起）
+  await testAuditViewSection();
+  // 26: D53 渲染层拆分（战绩视图 / 页签 / 量高）
   await testRendererViewModules();
   // 27: D54 样式拆分（链接顺序 / 归属 / 零膨胀）
   await testStyleSplit();

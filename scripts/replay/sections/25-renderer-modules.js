@@ -340,7 +340,7 @@ function testDeckPicker() {
 }
 
 module.exports = async function testRendererModules() {
-  console.log("\n=== 25. D53 渲染层拆分（一）格式化 / 记牌行 / 设置 / 卡组 ===");
+  console.log("\n=== 25. 渲染层拆分（一）格式化 / 记牌行 / 设置 / 卡组 ===");
   testElectronFree();
   testFormat();
   testTrackerRows();

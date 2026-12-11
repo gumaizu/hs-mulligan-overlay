@@ -494,3 +494,97 @@
   background: rgba(239, 68, 68, 0.25);
   color: #fecaca;
 }
+
+/* ---------------------------------------------------------------------------
+ * 离线复盘（D74）：战绩页顶部按钮 + 摘要 + Top 错题
+ * 零阴影零渐变，靠 1px 发丝线分隔；数字与回合号用等宽字阶保证纵向对齐。
+ * ------------------------------------------------------------------------- */
+.audit-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 2px;
+  flex-shrink: 0;
+}
+.audit-bar .primary-btn {
+  flex-shrink: 0;
+}
+.audit-bar .primary-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.audit-status {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.audit-status.ok {
+  color: #86efac;
+}
+.audit-status.warn {
+  color: #fde68a;
+}
+
+.audit-result {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  padding: 5px 7px;
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.audit-summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  line-height: 1.5;
+}
+.audit-issues {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.audit-issues li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-main);
+  padding-top: 3px;
+  border-top: 1px solid var(--border-subtle);
+}
+.audit-issues li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.audit-tag {
+  font-variant-numeric: tabular-nums;
+  color: #fde68a;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.audit-detail {
+  color: var(--text-main);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.audit-file {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.audit-clean {
+  color: #86efac;
+  font-size: 12px;
+}

@@ -131,6 +131,36 @@ module.exports = async function stepsC(ctx) {
     throw new Error(`Expected tracker stats view with 100% KPI, got ${JSON.stringify(statsViewDom)}`);
   }
 
+  // D74：「复盘最近对局」按钮要在战绩页，点一下必须给出中文反馈（不抛、不卡主进程）。
+  // 冒烟不碰真实机器（不定位注册表/进程），所以这里走的是「没有日志目录」分支。
+  const auditBtnDom = await pWin.webContents.executeJavaScript(`(() => {
+    const btn = document.getElementById('auditReplayBtn');
+    return { exists: Boolean(btn), text: btn ? btn.textContent.trim() : '' };
+  })()`);
+  if (!auditBtnDom.exists || !auditBtnDom.text.includes("复盘")) {
+    throw new Error(`Audit replay button missing: ${JSON.stringify(auditBtnDom)}`);
+  }
+  await pWin.webContents.executeJavaScript(`document.getElementById('auditReplayBtn').click()`);
+  await new Promise((r) => setTimeout(r, 800));
+  const auditAfterClick = await pWin.webContents.executeJavaScript(`(() => {
+    const btn = document.getElementById('auditReplayBtn');
+    const status = document.getElementById('auditStatus');
+    return {
+      status: status ? status.textContent.trim() : '',
+      statusClass: status ? status.className : '',
+      btnText: btn ? btn.textContent.trim() : '',
+      disabled: btn ? btn.disabled : null,
+      resultHidden: document.getElementById('auditResult').hidden,
+    };
+  })()`);
+  if (!auditAfterClick.status || auditAfterClick.disabled || auditAfterClick.resultHidden !== true) {
+    throw new Error(`Audit replay click gave no usable feedback: ${JSON.stringify(auditAfterClick)}`);
+  }
+  if (auditAfterClick.btnText !== "复盘最近对局") {
+    throw new Error(`Audit replay button should be clickable again, got '${auditAfterClick.btnText}'`);
+  }
+  results.auditStatus = auditAfterClick.status.slice(0, 40);
+
   // 删除该局后：最近对局清空、今日胜率回到破折号
   state.matchHistory.deleteMatch(smokeStats.recent[0].id);
   pushPanelState();

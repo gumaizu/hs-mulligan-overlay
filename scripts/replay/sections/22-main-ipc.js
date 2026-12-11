@@ -82,6 +82,7 @@ function mkIpc(over = {}) {
     locateLogsDir: () => ({ logsDir: "D:/Logs" }),
     pushPanelState: spy.fn("pushPanelState"),
     flushTrackerPush: spy.fn("flushTrackerPush"),
+    auditReplay: over.auditReplay,
   };
   registerIpcHandlers(ctx);
   return { handlers, spy, state };
@@ -102,6 +103,7 @@ module.exports = async function testMainIpc() {
       "panel:fix-log-config",
       "panel:choose-logs-dir",
       "stats:get",
+      "panel:audit-replay",
       "ai-coach:request",
       "ai-coach:update-config",
       "ai-coach:check",
@@ -139,7 +141,63 @@ module.exports = async function testMainIpc() {
     assert(spy.count("loadOnlineData") === 1, "应重新拉数据");
   }
 
-  // 4) 教练配置：只认白名单字段（渲染层可能被注入多余键）
+  // 4) D74 离线复盘：三种分支都返回同一形状，绝不抛
+  {
+    const noLogs = await mkIpc({
+      auditReplay: async () => ({
+        ok: false,
+        reason: "no-logs",
+        message: "没有找到 Power.log：请先在「设置」里选择炉石 Logs 目录。",
+        summary: { gameCount: 0, turnCount: 0, fileCount: 0, missedLethal: 0, orderIssue: 0, lineDivergence: 0 },
+        issues: [],
+        files: [],
+      }),
+    }).handlers["panel:audit-replay"]();
+    assert(noLogs.ok === false && noLogs.reason === "no-logs", "空目录要给 no-logs");
+    assert(noLogs.message.includes("Power.log"), "空目录要给中文提示");
+
+    const clean = await mkIpc({
+      auditReplay: async () => ({
+        ok: true,
+        reason: null,
+        message: "",
+        summary: { gameCount: 1, turnCount: 6, fileCount: 1, missedLethal: 0, orderIssue: 0, lineDivergence: 0 },
+        issues: [],
+        files: ["Power.log"],
+      }),
+    }).handlers["panel:audit-replay"]();
+    assert(clean.ok === true && clean.issues.length === 0, "无错题时 issues 为空");
+    assert(clean.summary.turnCount === 6, "摘要要带我方回合数");
+
+    const dirty = await mkIpc({
+      auditReplay: async () => ({
+        ok: true,
+        reason: null,
+        message: "",
+        summary: { gameCount: 2, turnCount: 11, fileCount: 2, missedLethal: 1, orderIssue: 1, lineDivergence: 1 },
+        issues: [
+          { type: "missed_lethal", label: "漏斩杀", turn: 7, detail: "本回合可斩", file: "Power.log" },
+        ],
+        files: ["Power.log", "Power_1.log"],
+      }),
+    }).handlers["panel:audit-replay"]();
+    assert(dirty.ok === true && dirty.issues[0].label === "漏斩杀", "有错题要带中文标签");
+
+    // 复盘本身抛错 / 未装配：都收成 ok:false，不把异常抛给渲染层
+    const boom = await mkIpc({
+      auditReplay: async () => {
+        throw new Error("disk gone");
+      },
+    }).handlers["panel:audit-replay"]();
+    assert(boom.ok === false && boom.reason === "error", "抛错要收成 error 分支");
+    assert(boom.message.includes("disk gone"), "错误信息要透出给玩家");
+
+    const missing = await mkIpc().handlers["panel:audit-replay"]();
+    assert(missing.ok === false && missing.reason === "unavailable", "未装配要给 unavailable");
+    assert(missing.summary && missing.summary.missedLethal === 0, "失败也要给完整 summary 形状");
+  }
+
+  // 5) 教练配置：只认白名单字段（渲染层可能被注入多余键）
   {
     const { handlers, spy } = mkIpc();
     const res = handlers["ai-coach:update-config"](null, {
@@ -160,7 +218,7 @@ module.exports = async function testMainIpc() {
     assert(spy.calls.sendTrackerSide[0][1] === "coach:state", "教练态通道应为 coach:state");
   }
 
-  // 5) 记牌窗：锁 / 隐藏侧 / 高度
+  // 6) 记牌窗：锁 / 隐藏侧 / 高度
   {
     const { handlers, spy } = mkIpc();
     assert(handlers["tracker:toggle-lock"]() === true, "toggle-lock 应翻转");
@@ -175,7 +233,7 @@ module.exports = async function testMainIpc() {
     assert(spy.count("setTrackerContentHeight") === 1, "非法载荷要静默忽略");
   }
 
-  // 6) 胜负统计（D69 起不再有偏差通道）
+  // 7) 胜负统计（D69 起不再有偏差通道）
   {
     const { handlers, spy } = mkIpc();
     assert(handlers["stats:get"]().games === 1, "stats:get 应返回统计");
@@ -189,7 +247,7 @@ module.exports = async function testMainIpc() {
     assert(spy.count("pushPanelState") === 3, "清理后都要刷面板");
   }
 
-  // 7) 选目录：取消不落配置；确认时两只 watcher 都要换目录
+  // 8) 选目录：取消不落配置；确认时两只 watcher 都要换目录
   {
     const canceled = mkIpc();
     const r1 = await canceled.handlers["panel:choose-logs-dir"]();
@@ -203,7 +261,7 @@ module.exports = async function testMainIpc() {
     assert(ok.spy.count("decksSetDir") === 1, "Decks.log watcher 也要换（漏了会认不出卡组）");
   }
 
-  // 8) 日志配置：读取与修复都要回写 state 并刷面板
+  // 9) 日志配置：读取与修复都要回写 state 并刷面板
   {
     const { handlers, spy, state } = mkIpc();
     assert(handlers["panel:inspect-log-config"]().exists === true, "应回 log.config 现状");
@@ -212,7 +270,7 @@ module.exports = async function testMainIpc() {
     assert(spy.count("pushPanelState") === 2, "读取与修复都要刷面板");
   }
 
-  // 9) 托盘菜单（D72 精简 / D73 换「打开设置」）：只读源码文本，tray.js 要 Electron 才能跑。
+  // 10) 托盘菜单（D72 精简 / D73 换「打开设置」）：只读源码文本，tray.js 要 Electron 才能跑。
   {
     const tray = fs.readFileSync(path.join(MAIN_DIR, "tray.js"), "utf8");
     for (const gone of ["openExternal", "SITE_ORIGIN", "展开选牌面板", "收起为迷你条", "打开 hs-mulligan", "显示 / 隐藏悬浮窗"]) {
@@ -227,13 +285,13 @@ module.exports = async function testMainIpc() {
     assert(!/\bshell,/.test(args) && !/\bSITE_ORIGIN,/.test(args), "托盘不该再收到 shell / SITE_ORIGIN");
   }
 
-  // 10) D73 主窗下线：preload 不再暴露窗口控制，main.js 不再建主窗
+  // 11) D73 主窗下线：preload 不再暴露窗口控制，main.js 不再建主窗
   {
     const preload = fs.readFileSync(path.join(MAIN_DIR, "preload.js"), "utf8");
     for (const gone of ["setMode", "togglePin", "setContentHeight", "hideWindow", "openExternal", "onState"]) {
       assert(!preload.includes(gone), `preload 不该再暴露 ${gone}`);
     }
-    for (const keep of ["getPanelState", "onPanel", "onView", "onTactical", "onAiCoach"]) {
+    for (const keep of ["getPanelState", "onPanel", "onView", "onTactical", "onAiCoach", "auditReplay"]) {
       assert(preload.includes(keep), `preload 必须保留 ${keep}`);
     }
     const main = fs.readFileSync(path.join(MAIN_DIR, "main.js"), "utf8");
@@ -244,5 +302,5 @@ module.exports = async function testMainIpc() {
     assert(!main.includes("hotkeyRegistered"), "主窗热键状态位已删除");
   }
 
-  console.log("  [PASS] 零 Electron 依赖 + 17 条通道清单一致 + 配置白名单/目录切换校验 + 托盘精简 + 主窗下线");
+  console.log("  [PASS] 零 Electron 依赖 + 18 条通道清单一致 + 配置白名单/目录切换校验 + 托盘精简 + 主窗下线 + 离线复盘三态");
 };

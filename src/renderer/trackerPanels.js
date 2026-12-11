@@ -33,6 +33,13 @@
       statsRecentBody: $("statsRecentBody"),
       clearTodayStatsBtn: $("clearTodayStatsBtn"),
       clearAllStatsBtn: $("clearAllStatsBtn"),
+      // 战绩 · 离线复盘（D74）
+      auditReplayBtn: $("auditReplayBtn"),
+      auditToggleBtn: $("auditToggleBtn"),
+      auditStatus: $("auditStatus"),
+      auditResult: $("auditResult"),
+      auditSummary: $("auditSummary"),
+      auditIssues: $("auditIssues"),
       // 设置
       deckPickerBtn: $("deckPickerBtn"),
       deckPickerClassDot: $("deckPickerClassDot"),
@@ -63,6 +70,7 @@
     let confirmClearTimer = null;
 
     const stats = window.HsStatsView.createStatsView({ els, format, syncHeight });
+    const audit = window.HsAuditView.createAuditView({ els, format });
     const setup = window.HsSetupView.createSetupView({ els, doc });
     const deck = window.HsDeckPicker.createDeckPicker({
       els,
@@ -144,6 +152,21 @@
 
       els.statsTabOverview.addEventListener("click", () => stats.setTab("overview"));
       els.statsTabRecent.addEventListener("click", () => stats.setTab("recent"));
+      els.auditReplayBtn.addEventListener("click", async () => {
+        audit.renderLoading();
+        syncHeight();
+        try {
+          const res = await api.auditReplay();
+          audit.renderResult(res);
+        } catch {
+          audit.renderMessage("复盘失败：主进程没有响应。");
+        }
+        syncHeight();
+      });
+      els.auditToggleBtn.addEventListener("click", () => {
+        audit.toggle();
+        syncHeight();
+      });
       els.statsRecentBody.addEventListener("click", async (ev) => {
         const btn = ev.target && ev.target.closest ? ev.target.closest(".match-del-btn") : null;
         if (!btn || !btn.dataset.matchId) return;

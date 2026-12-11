@@ -70,6 +70,19 @@
 
     <!-- ===================== 视图二：战绩 ===================== -->
     <section id="trackerViewStats" class="tracker-view tracker-panel no-drag" hidden>
+      <!-- D74：离线复盘入口（纯本地扫日志，零网络、不调 Ollama） -->
+      <div class="audit-bar">
+        <button id="auditReplayBtn" class="primary-btn" type="button" title="扫描本机 Power.log，列出漏斩杀 / 顺序 / 路线分歧">
+          复盘最近对局
+        </button>
+        <button id="auditToggleBtn" class="mini-action-btn" type="button" hidden>收起</button>
+        <span id="auditStatus" class="audit-status"></span>
+      </div>
+      <div id="auditResult" class="audit-result" hidden>
+        <div id="auditSummary" class="audit-summary"></div>
+        <ol id="auditIssues" class="audit-issues"></ol>
+      </div>
+
       <div class="stats-head-bar">
         <div class="stats-tabs">
           <button id="statsTabOverview" class="stats-tab-btn active" type="button">胜率概览</button>
@@ -156,6 +169,7 @@
   <script src="./trackerRows.js"></script>
   <script src="./trackerCoach.js"></script>
   <script src="./statsView.js"></script>
+  <script src="./auditView.js"></script>
   <script src="./setupView.js"></script>
   <script src="./deckPicker.js"></script>
   <script src="./trackerPanels.js"></script>

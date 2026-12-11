@@ -25,6 +25,7 @@
  * @param {Function} ctx.locateLogsDir          定位 Logs 目录
  * @param {Function} ctx.pushPanelState         面板状态推送
  * @param {Function} ctx.flushTrackerPush       立刻推一帧记牌器
+ * @param {Function} ctx.auditReplay            离线复盘最近对局（D74，纯 Node 扫日志，零网络）
  */
 function registerIpcHandlers(ctx) {
   const {
@@ -40,6 +41,7 @@ function registerIpcHandlers(ctx) {
     locateLogsDir,
     pushPanelState,
     flushTrackerPush,
+    auditReplay,
   } = ctx;
 
   ipcMain.handle("panel:get-state", () => buildPanelState());
@@ -96,6 +98,33 @@ function registerIpcHandlers(ctx) {
   ipcMain.handle("stats:get", () =>
     state.matchHistory ? state.matchHistory.getStats() : null
   );
+
+  // D74：离线复盘。核心是纯 Node（`replayAuditScan`），这里只负责「别抛、别卡」：
+  // 找不到目录 / 没有可复盘回合都走结构化提示，异常也收成同一形状回给渲染层。
+  ipcMain.handle("panel:audit-replay", async () => {
+    if (typeof auditReplay !== "function") {
+      return {
+        ok: false,
+        reason: "unavailable",
+        message: "离线复盘不可用：主进程未装配复盘模块。",
+        summary: { gameCount: 0, turnCount: 0, fileCount: 0, missedLethal: 0, orderIssue: 0, lineDivergence: 0 },
+        issues: [],
+        files: [],
+      };
+    }
+    try {
+      return await auditReplay();
+    } catch (err) {
+      return {
+        ok: false,
+        reason: "error",
+        message: `复盘失败：${err && err.message ? err.message : String(err)}`,
+        summary: { gameCount: 0, turnCount: 0, fileCount: 0, missedLethal: 0, orderIssue: 0, lineDivergence: 0 },
+        issues: [],
+        files: [],
+      };
+    }
+  });
 
   ipcMain.handle("ai-coach:request", async () =>
     state.coachController ? state.coachController.requestManual() : null

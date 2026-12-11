@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D71 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)。本文保留 D52 摘要与 D73。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D71 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)。本文保留 D52 摘要与 D73–D74。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -105,3 +105,20 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 托盘菜单精简到 5 组（删「打开站点」与两条重复尺寸项，`setupTray` 不再收 `shell` / `SITE_ORIGIN`）全文见 [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)。结论仍在生效。
 
+### D74 记牌窗「复盘最近对局」：离线复盘一键入口（2026-12-12）
+
+- **问题**：D66–D68 做好的离线复盘只有一条入口——`npm run audit:replay`。它要求玩家开终端、记得加路径参数，对「刚打完一局想知道哪里打错」的即时需求完全不成立；而复盘本身是纯本地读盘 + 纯函数判定，零网络零模型，天生适合放在战绩页上。
+- **取舍**：在战绩页顶部加一颗按钮，主进程新增 `panel:audit-replay` 通道，内部走 `core/replayAuditScan`（D74 新抽的扫描层）→ `core/replayAuditor`。**不新建窗口、不发请求、不调 Ollama**；扫描目录取当前 `watcherStatus` / `logsLocator` / `configStore.customLogsDir`，现算不缓存（玩家刚换目录就该扫新目录）。
+- **为什么抽 `replayAuditScan.js`**：扫描与多文件汇总原本只长在 CLI 里。要让按钮和 CLI 数字一致，只能共用同一份实现——各写一份迟早会漂（一边按 mtime 排序、一边按 readdir 自然序，出来的「最近对局」根本不是同一批）。现在 CLI 只剩参数解析与打印，`--json` 的字段名保持不变（对外契约）。
+- **按 mtime 从新到旧 + 最多 12 个文件**：入口叫「复盘最近对局」，拿到最新日志才算成立；Power.log 动辄几十 MB，全扫会让按钮点下去像卡死。CLI 也吃同一顺序（以前是 readdir 自然序，纯属偶然）。
+- **三种失败态都返回结构化提示，不抛**：`no-logs`（没找到 Power.log）/ `no-turns`（日志里没有可识别回合）/ `error`（读盘异常）。`ipcHandlers` 里再包一层 try/catch，连「主进程没装配复盘模块」都收成 `unavailable`——渲染层永远拿到同一形状的对象，不会出现「点了没反应」。
+- **UI 落在 `auditView.js`**（不是塞进 `statsView.js`）：只负责加载态 → 一行摘要 + Top 错题列表 + 收起/展开。摘要行照 `formatReport()` 的措辞（`复盘：N 局 / M 个我方回合 · 漏斩杀 a · 顺序可优化 b · 路线分歧 c`），无错题时给「未发现高价值复盘点，本批回合打得干净。」——与命令行逐字一致。
+- **防 20KB**：`trackerPanels.js` 只加接线（点击 → `api.auditReplay()` → `audit.renderResult()`），9,416 → 10,227B；`tracker.js` 一字未动（16,110B）。样式进 `tracker-panels.css`（+1,883B，第 27 节基线登记 24,909 → 26,792）。
+- **测试**：22 节通道 17 → 18 条，加四分支（空目录 / 无错题 / 有错题 / 抛错与未装配）；39 节加扫描层（mtime 排序、单文件汇总与 `scanReplayLogs` 口径一致、`no-logs` / `no-turns`、`maxFiles`、冒烟模式不碰真实目录）；新增 25b 节专测 `auditView`（加载清旧结果 / 空态提示 / 摘要与错题列表 / 收起展开不丢内容）。冒烟在战绩页点按钮，断言有中文反馈且按钮恢复可点。
+- **验收**：`replay:test` 39 节全过（新增 25b）；`smoke` PASS（`Audit replay (没有找到 Power.log…)`——冒烟不碰真实机器，走的是空态分支）；`check:size` 165 文件 0 豁免。
+- **被否**：
+  - 直接在渲染层 require core 模块扫盘 —— 渲染进程没有 fs 权限（`contextIsolation` + CSP），也违反「渲染层不碰 IO」的分层。
+  - 让按钮跑 `child_process` 调 CLI —— 多一个进程、多一份超时与编码问题，且 CLI 是给人看的，不该被 UI 复用。
+  - 每次点击都重建卡表索引 —— 几十毫秒 × 每次点击，纯浪费；改成整进程懒加载一次。
+  - 扫全部历史日志（不设上限）—— 「最近对局」的语义就不对，还会让按钮从「点一下」变成「等十秒」。
+  - 把结果渲染塞进 `statsView.js` —— 那个文件已经在管 KPI / 分组 / 最近对局三块，再塞复盘会让它变成第二个 `tracker.js`。

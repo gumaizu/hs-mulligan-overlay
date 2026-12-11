@@ -7,10 +7,14 @@
  * 用法：
  *   node scripts/audit-replay.js <Power.log 路径|目录> [--json]
  *   省略路径时，依次尝试本机炉石日志常见位置与 scripts/fixtures 样本。
+ *
+ * D74：扫描与汇总搬进 `src/core/replayAuditScan.js`，与记牌窗的「复盘最近对局」
+ * 按钮共用同一份实现——两边数字必须一致，CLI 只负责参数与打印。
  */
-const fs = require("fs");
 const path = require("path");
-const { auditPowerLog, formatReport, ISSUE_TYPES } = require("../src/core/replayAuditor");
+const fs = require("fs");
+const { formatReport } = require("../src/core/replayAuditor");
+const { scanReplayLogs, collectLogFiles } = require("../src/core/replayAuditScan");
 const { buildCardIdIndexFromLocal } = require("../src/core/cardTextIndex");
 
 function parseArgs(argv) {
@@ -18,39 +22,6 @@ function parseArgs(argv) {
   const json = args.includes("--json");
   const targets = args.filter((a) => a !== "--json" && !a.startsWith("-"));
   return { json, targets };
-}
-
-function collectLogs(targets) {
-  const out = [];
-  const push = (p) => {
-    try {
-      if (fs.statSync(p).isFile() && /\.log$/i.test(p)) out.push(p);
-    } catch {
-      /* ignore */
-    }
-  };
-  const walk = (dir) => {
-    let entries = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) walk(full);
-      else if (/\.log$/i.test(e.name)) push(full);
-    }
-  };
-  for (const t of targets) {
-    try {
-      if (fs.statSync(t).isDirectory()) walk(t);
-      else push(t);
-    } catch {
-      /* ignore missing target */
-    }
-  }
-  return out;
 }
 
 function defaultTargets() {
@@ -69,12 +40,6 @@ function defaultTargets() {
   return found.length ? found : [path.join(__dirname, "fixtures")];
 }
 
-function emptyResult() {
-  const counts = {};
-  for (const t of ISSUE_TYPES) counts[t] = 0;
-  return { gameCount: 0, turnCount: 0, issueCounts: counts, issues: [], files: [] };
-}
-
 function main() {
   const { json, targets } = parseArgs(process.argv);
   // D67：本地三源牌表构建 cardIdIndex（零网络），让离线复盘能识别牌名/费用/类型。
@@ -84,57 +49,44 @@ function main() {
   } catch {
     cardIdIndex = null; // 卡表缺失时仍可复盘，只是推荐侧信息少一些
   }
-  const files = collectLogs(targets.length ? targets : defaultTargets());
-  if (!files.length) {
-    const empty = emptyResult();
-    if (json) console.log(JSON.stringify(empty, null, 2));
-    else console.log("没有找到可分析的 Power.log（传入文件或目录路径）。");
-    return;
-  }
 
-  const total = emptyResult();
-  for (const file of files) {
-    let text = "";
-    try {
-      text = fs.readFileSync(file, "utf8");
-    } catch {
-      continue;
-    }
-    let res;
-    try {
-      res = auditPowerLog(text, { gameCount: 1, cardIdIndex });
-    } catch {
-      continue; // 单个损坏文件不影响整体
-    }
-    if (!res || !res.turnCount) continue;
-    total.gameCount += num(res.gameCount);
-    total.turnCount += num(res.turnCount);
-    for (const t of ISSUE_TYPES) total.issueCounts[t] = num(total.issueCounts[t]) + num(res.issueCounts && res.issueCounts[t]);
-    for (const it of res.issues || []) total.issues.push({ ...it, file: path.basename(file) });
-    total.files.push(path.basename(file));
-  }
-  total.issues.sort((a, b) => {
-    const ai = ISSUE_TYPES.indexOf(a.type);
-    const bi = ISSUE_TYPES.indexOf(b.type);
-    return ai - bi || (a.turn || 0) - (b.turn || 0);
-  });
-  total.issues = total.issues.slice(0, 30);
+  const res = scanReplayLogs({ dirs: targets.length ? targets : defaultTargets(), cardIdIndex });
 
   if (json) {
-    console.log(JSON.stringify(total, null, 2));
+    console.log(JSON.stringify(toLegacyShape(res), null, 2));
     return;
   }
-  console.log(formatReport(total));
-  if (total.files.length) {
-    console.log(`\n已扫描 ${total.files.length} 个日志文件：${total.files.slice(0, 5).join("、")}${total.files.length > 5 ? "…" : ""}`);
+  if (!res.ok) {
+    console.log(res.message);
+    return;
+  }
+  console.log(res.report);
+  if (res.files.length) {
+    console.log(
+      `\n已扫描 ${res.files.length} 个日志文件：${res.files.slice(0, 5).join("、")}${res.files.length > 5 ? "…" : ""}`
+    );
   }
 }
 
-function num(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+/**
+ * `--json` 的历史字段名（`issueCounts` / `gameCount` / `turnCount`）保持不变：
+ * 这是 CLI 的对外契约，改动会悄悄打断脚本调用方。
+ */
+function toLegacyShape(res) {
+  const s = res.summary || {};
+  return {
+    gameCount: s.gameCount || 0,
+    turnCount: s.turnCount || 0,
+    issueCounts: {
+      missed_lethal: s.missedLethal || 0,
+      order_issue: s.orderIssue || 0,
+      line_divergence: s.lineDivergence || 0,
+    },
+    issues: res.issues || [],
+    files: res.files || [],
+  };
 }
 
 if (require.main === module) main();
 
-module.exports = { main, parseArgs, collectLogs };
+module.exports = { main, parseArgs, collectLogs: (targets) => collectLogFiles(targets), formatReport };

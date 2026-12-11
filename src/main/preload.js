@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("hsOverlay", {
   fixLogConfig: () => ipcRenderer.invoke("panel:fix-log-config"),
   chooseLogsDir: () => ipcRenderer.invoke("panel:choose-logs-dir"),
   getMatchStats: () => ipcRenderer.invoke("stats:get"),
+  // D74：离线复盘最近对局（纯本地扫日志，零网络、不调 Ollama）
+  auditReplay: () => ipcRenderer.invoke("panel:audit-replay"),
   deleteMatch: (id) => ipcRenderer.invoke("stats:delete", id),
   clearTodayMatches: () => ipcRenderer.invoke("stats:clear-today"),
   clearAllMatches: () => ipcRenderer.invoke("stats:clear-all"),

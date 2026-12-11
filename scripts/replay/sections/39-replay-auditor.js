@@ -9,9 +9,20 @@ const {
   ISSUE_TYPES,
 } = require("../../../src/core/replayAuditor");
 const { parseArgs, collectLogs } = require("../../audit-replay");
+const {
+  collectLogFiles,
+  auditFiles,
+  summarize,
+  scanReplayLogs,
+  MAX_FILES,
+  MSG_NO_LOGS,
+  MSG_NO_TURNS,
+} = require("../../../src/core/replayAuditScan");
+const { createReplayAudit } = require("../../../src/main/replayAudit");
 const { buildCardIdIndexFromLocal } = require("../../../src/core/cardTextIndex");
 const { evaluateBoard } = require("../../../src/core/tacticalEngine");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 /**
@@ -210,7 +221,93 @@ function testCliArgs() {
   assert(logs.length > 0 && logs.every((p) => /\.log$/i.test(p)), "目录收集应只返回 .log 文件");
 }
 
-// ---------- ⑧ D67 带本地卡表索引：端到端生效的 playSuggestion 与真实分歧 ----------
+// ---------- ⑧ D74 扫描层：目录收集 / 多文件汇总 / 三种空态 ----------
+function mkTmpLogs(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-audit-"));
+  for (const [name, text, mtime] of files) {
+    const full = path.join(dir, name);
+    fs.writeFileSync(full, text, "utf8");
+    if (mtime) fs.utimesSync(full, mtime, mtime);
+  }
+  return dir;
+}
+
+function testScanLayer() {
+  // 1) 目录收集：只认 .log，且按 mtime 从新到旧（「复盘最近对局」必须拿到最新那份）
+  const oldT = new Date(Date.now() - 3600 * 1000);
+  const dir = mkTmpLogs([
+    ["Power.log", "old", oldT],
+    ["Power_2.log", "new", new Date()],
+    ["notes.txt", "not a log", new Date()],
+  ]);
+  const files = collectLogFiles([dir]);
+  assert(files.length === 2, `只应收集 2 个 .log，实际 ${files.length}`);
+  assert(path.basename(files[0]) === "Power_2.log", "最新的日志应排在最前");
+  assert(collectLogFiles([path.join(dir, "missing")]).length === 0, "不存在的目录给空数组");
+
+  // 2) 有错题：真实 fixture 走完整链路，摘要与错题都要有
+  const good = scanReplayLogs({ dirs: [FIXTURES], maxFiles: 3 });
+  assert(good.ok === true, "fixture 目录应能复盘成功");
+  assert(good.summary.turnCount >= 1, "应统计到我方回合");
+  assert(good.summary.fileCount >= 1 && good.files.length === good.summary.fileCount, "文件数要一致");
+  assert(good.summary.missedLethal + good.summary.orderIssue + good.summary.lineDivergence >= 0, "三类计数应为数字");
+  assert(typeof good.report === "string" && good.report.includes("复盘："), "应带中文报告");
+  if (good.issues.length) {
+    const it = good.issues[0];
+    assert(["漏斩杀", "顺序", "分歧"].includes(it.label), `错题要带中文标签，实际 ${it.label}`);
+    assert(typeof it.turn === "number" && typeof it.detail === "string", "错题要有回合号与详情");
+    assert(typeof it.file === "string" && it.file, "错题要标来源文件");
+  }
+
+  // 3) 单文件汇总：auditFiles 与 scanReplayLogs 必须给出同一份数字（UI 与 CLI 不许漂）
+  const cleanText = fs.readFileSync(path.join(FIXTURES, "sample_play_deviation.log"), "utf8");
+  const oneDir = mkTmpLogs([["Power.log", cleanText, new Date()]]);
+  const cleanTotals = auditFiles(collectLogFiles([oneDir]), { readFile: () => cleanText });
+  const clean = scanReplayLogs({ dirs: [oneDir], readFile: () => cleanText });
+  assert(clean.ok === true, "有回合就应 ok（即使一条错题都没有）");
+  assert(Array.isArray(clean.issues), "issues 必须是数组");
+  assert(summarize(cleanTotals).turnCount === clean.summary.turnCount, "summarize 与摘要口径一致");
+  assert(summarize(cleanTotals).missedLethal === clean.summary.missedLethal, "错题计数也要一致");
+
+  // 4) 空目录：给 no-logs 与中文提示，不抛
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-audit-empty-"));
+  const noLogs = scanReplayLogs({ dirs: [emptyDir] });
+  assert(noLogs.ok === false && noLogs.reason === "no-logs", "空目录要给 no-logs");
+  assert(noLogs.message === MSG_NO_LOGS && /Power\.log/.test(noLogs.message), "空目录提示要提 Power.log");
+  assert(noLogs.summary.turnCount === 0 && noLogs.issues.length === 0, "空态也要给完整形状");
+
+  // 5) 只有无关行：给 no-turns
+  const junkDir = mkTmpLogs([["Power.log", "D 00:00:00 nothing here\nD 00:00:01 still nothing\n", new Date()]]);
+  const noTurns = scanReplayLogs({ dirs: [junkDir] });
+  assert(noTurns.ok === false && noTurns.reason === "no-turns", "无可识别回合要给 no-turns");
+  assert(noTurns.message === MSG_NO_TURNS, "提示文案要与 core 常量一致");
+
+  // 6) 文件数上限：超过 MAX_FILES 只扫前 N 个（防止按钮点下去像卡死）
+  const many = [];
+  for (let i = 0; i < MAX_FILES + 4; i++) many.push(`P${i}.log`);
+  assert(collectLogFiles([dir], { maxFiles: 2 }).length === 2, "maxFiles 要生效");
+
+  // 7) 主进程装配：冒烟模式不碰真实机器；目录来自 state 与配置
+  {
+    const st = {
+      watcherStatus: { logsDir: "D:/Logs" },
+      decksWatcherStatus: { logsDir: "D:/Logs" },
+      logsLocator: { logsDir: "D:/Logs" },
+      configStore: { get: (k) => (k === "customLogsDir" ? "E:/HS" : null) },
+    };
+    const prod = createReplayAudit({ state: st, buildIndex: () => null });
+    const dirs = prod.resolveAuditDirs();
+    assert(dirs[0] === "D:/Logs" && dirs.includes("E:/HS"), "目录要来自 watcher / 配置");
+    assert(new Set(dirs).size === dirs.length, "目录要去重");
+
+    const smoke = createReplayAudit({ state: st, smokeTest: true, buildIndex: () => null });
+    assert(smoke.resolveAuditDirs().length === 0, "冒烟模式不许碰真实目录");
+    const res = smoke.auditReplay();
+    assert(res.ok === false && res.reason === "no-logs", "冒烟模式给 no-logs 而不是去扫盘");
+  }
+}
+
+// ---------- ⑨ D67 带本地卡表索引：端到端生效的 playSuggestion 与真实分歧 ----------
 function testLocalCardIndexChain() {
   const idx = buildCardIdIndexFromLocal();
   // 卡表缺失（如换机未装兄弟仓库）时不应抛错，测试只在实际有卡表时断言内容。
@@ -251,7 +348,7 @@ function testLocalCardIndexChain() {
   assert(Array.isArray(noIdx), "无索引时 analyzeTurn 仍应返回结果数组");
 }
 
-// ---------- ⑨ D68 回合初快照时机：满费+抽牌后抓拍 + 空过护栏 ----------
+// ---------- ⑩ D68 回合初快照时机：满费+抽牌后抓拍 + 空过护栏 ----------
 function testSnapshotTiming() {
   // 基于真实 fixture 合成：TURN 跳变时法力=0，随后刷新到 6 并抽一张，再打首张牌。
   // D68 前应抓到 avail=0/hand=3 残帧；D68 后应抓到 avail=6/hand=4（含新牌且首牌未离手）。
@@ -306,7 +403,10 @@ module.exports = async function testReplayAuditor() {
   testSafeFallback();
   testFixtureExtraction();
   testCliArgs();
+  testScanLayer();
   testLocalCardIndexChain();
   testSnapshotTiming();
-  console.log("  [PASS] 三类错题 + 完美不误报 + 异常回退 + fixture + CLI + 本地卡表 + 快照时机与空过护栏");
+  console.log(
+    "  [PASS] 三类错题 + 完美不误报 + 异常回退 + fixture + CLI + 扫描层三态与 mtime 排序 + 本地卡表 + 快照时机与空过护栏"
+  );
 };

@@ -37,6 +37,8 @@ const testTacticalPosture = require("./sections/18i-tactical-posture");
 const testOppEffect = require("./sections/18j-opp-effect");
 const testDiscoverCoach = require("./sections/19-discover-coach");
 const testMainModules = require("./sections/20-main-modules");
+const testMainEvents = require("./sections/21-main-events");
+const testMainIpc = require("./sections/22-main-ipc");
 
 async function runTests() {
   const ctx = {};
@@ -75,6 +77,10 @@ async function runTests() {
   await testDiscoverCoach();
   // 20: D49 主进程三块边界模块（日志监听 / 全局热键 / 贴牌条落位）——零 Electron 依赖与桩测
   await testMainModules();
+  // 21: D50 解析事件（对局流转分发）
+  await testMainEvents();
+  // 22: D50 IPC 路由（通道清单与输入校验）
+  await testMainIpc();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

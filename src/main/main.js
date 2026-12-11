@@ -51,6 +51,9 @@ const setupTray = require("./tray");
 const { setupLogWatchers, stopLogWatchers } = require("./logWatchers");
 const { registerHotkeys, unregisterHotkeys } = require("./hotkeys");
 const { createWindowRestore } = require("./windowRestore");
+// D50：解析事件与 IPC 路由各成一块（同样零 electron 直接引用，依赖全注入）。
+const { setupParserEvents: setupParserEventsModule } = require("./parserEvents");
+const { registerIpcHandlers: registerIpcHandlersModule } = require("./ipcHandlers");
 
 // D48：冒烟夹具与三段断言整段搬到 scripts/smoke/（主进程只剩一句调用）。
 // 拆出去的文件不参与运行时代码路径，只在 --smoke-test 下被 require。
@@ -627,301 +630,22 @@ async function loadOnlineData({ force = false } = {}) {
   }
 }
 
+/**
+ * 解析事件装配：实现在 `./parserEvents`（D50）。
+ */
 function setupParserEvents() {
-  state.decksParser.on("deck:selected", (payload) => {
-    state.manualDeckOverrideInGame = false;
-    state.pendingDecksLogPayload = payload;
-    if (state.dataClient && state.dataClient.dbfIdIndex.size > 0) {
-      state.trackerEngine.setInitialDeckFromCode(payload.code, {
-        dbfIdIndex: state.dataClient.dbfIdIndex,
-        deckName: payload.name,
-      });
-    }
-    applyDecksLogMatch(payload).catch(() => {});
-    flushTrackerPush();
-  });
-
-  state.parser.on("tracker:update", () => {
-    scheduleTrackerPush();
-  });
-
-  state.parser.on("card:played", (payload) => {
-    if (state.deviationTracker) {
-      try {
-        state.deviationTracker.onCardPlayed(payload);
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (state.postgameTracker) {
-      try {
-        state.postgameTracker.onCardPlayed(payload);
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-  });
-
-  state.parser.on("hero:power-used", () => {
-    if (state.deviationTracker) {
-      try {
-        state.deviationTracker.onHeroPowerUsed();
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (state.postgameTracker) {
-      try {
-        state.postgameTracker.onHeroPowerUsed();
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-  });
-
-  state.parser.on("mulligan:start", () => {
-    recomputeMulliganAdvice();
-    // 贴牌条已经把「留/换 + 增益」摆到每张牌正上方了，主面板就别再自动展开——
-    // 同一份数据在顶部和卡牌上方各说一遍，还会挡住选牌区（D24）。
-    // 贴不出来的情况（没选卡组 / 功能关掉）仍然展开，否则玩家什么都看不到。
-    const stripWillShow =
-      state.configStore.get("slotStripEnabled") && Boolean(resolveSlotStripData());
-    if (state.configStore.get("autoExpand") && !stripWillShow && state.windowManager) {
-      state.windowManager.setMode("expanded", { inactive: true });
-    }
-    if (state.configStore.get("trackerEnabled") && state.windowManager) {
-      state.windowManager.showTrackers({ inactive: true });
-    }
-    pushStateToRenderer();
-    flushTrackerPush();
-    maybeApplyPowerFallback(state.gameSeq).catch(() => {});
-
-    const missingShardDeck = state.selectedDeckFull;
-    if (
-      missingShardDeck &&
-      !missingShardDeck["先后手留牌"] &&
-      missingShardDeck["卡组原型英文"] &&
-      state.dataClient
-    ) {
-      const expectedSeq = state.gameSeq;
-      const expectedCode = missingShardDeck["卡组代码"];
-      state.dataClient
-        .loadArchShard(missingShardDeck["卡组原型英文"])
-        .then(() => {
-          if (
-            expectedSeq === state.gameSeq &&
-            state.selectedDeckFull &&
-            state.selectedDeckFull["卡组代码"] === expectedCode
-          ) {
-            recomputeMulliganAdvice();
-            pushStateToRenderer();
-          }
-        })
-        .catch(() => {});
-    }
-  });
-
-  state.parser.on("mulligan:end", () => {
-    recomputeMulliganAdvice();
-    if (!state.configStore.get("pinned") && state.windowManager) {
-      state.windowManager.setMode("mini", { inactive: true });
-    }
-    pushStateToRenderer();
-    flushTrackerPush();
-  });
-
-  // 发现选牌只影响贴牌条，不动主面板，所以不走 pushStateToRenderer。
-  state.parser.on("discover:start", () => {
-    syncSlotStrip();
-  });
-
-  state.parser.on("discover:end", () => {
-    syncSlotStrip();
-  });
-
-  state.parser.on("choice:start", (payload) => {
-    if (!state.coachController || !payload || !Array.isArray(payload.cards)) return;
-    try {
-      const trackerSnapshot = buildTrackerState();
-      const deckName =
-        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-        (state.autoMatch && state.autoMatch.userDeckName) ||
-        "";
-      const oppPred =
-        trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
-      state.coachController.onDiscoverStart({
-        choiceId: payload.choiceId,
-        cards: payload.cards,
-        boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-        deckName,
-        oppArchetype: (oppPred && oppPred.best && oppPred.best.archetype) || "",
-        oppKeyCards: (oppPred && oppPred.keyCards) || [],
-        cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-        entities: state.parser.entities,
-        deck: state.selectedDeckFull,
-        // D42：发现找牌要判「是不是在斩杀射程内」，必须带上战术态
-        tactical: buildTacticalState(),
-        // D46：光环随从的效果要从词库取，否则三选一看不到对面的持续收益
-        cardTextIndex: state.cardTextIndex || null,
-      });
-    } catch {
-      // Discover coach failure must never break overlay
-    }
-  });
-
-  state.parser.on("choice:end", () => {
-    if (state.coachController) {
-      state.coachController.onDiscoverEnd();
-    }
-  });
-
-  state.parser.on("game:end", (payload) => {
-    const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
-    let postgameTurns = null;
-    let postgameDeckName = "";
-    if (
-      state.matchHistory &&
-      !isCatchup &&
-      payload &&
-      !payload.ignoredMode &&
-      (payload.result === "win" || payload.result === "loss" || payload.result === "tie")
-    ) {
-      let oppArchetype = state.lastOppArchetype || "";
-      if (!oppArchetype && payload.oppClassZh && state.dataClient) {
-        const snap = state.trackerEngine.buildSnapshot({
-          parserState: { ...state.parser.getTrackerInput(), phase: "IN_GAME" },
-          cardIdIndex: state.dataClient.cardIdIndex,
-          dbfIdIndex: state.dataClient.dbfIdIndex,
-          decks: state.dataClient.decks,
-        });
-        if (
-          snap &&
-          snap.opponent &&
-          snap.opponent.prediction &&
-          snap.opponent.prediction.status === "matched" &&
-          snap.opponent.prediction.best
-        ) {
-          oppArchetype = snap.opponent.prediction.best.archetype || "";
-        }
-      }
-
-      const deckName =
-        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-        (state.autoMatch && state.autoMatch.userDeckName) ||
-        (payload.friendlyClassZh ? `未知${payload.friendlyClassZh}` : "未知卡组");
-
-      state.matchHistory.recordMatch({
-        fingerprint: payload.fingerprint,
-        timestamp: payload.gameEndTs || Date.now(),
-        deckName,
-        playerClassZh: payload.friendlyClassZh || "",
-        oppClassZh: payload.oppClassZh || "",
-        oppArchetype,
-        isCoin: payload.isCoin,
-        result: payload.result,
-        turns: payload.turns || 0,
-        durationSec: payload.durationSec || 0,
-      });
-
-      if (state.deviationTracker) {
-        try {
-          state.deviationTracker.endGame({
-            fingerprint: payload.fingerprint,
-            timestamp: payload.gameEndTs || Date.now(),
-            deckName,
-            playerClassZh: payload.friendlyClassZh || "",
-            oppClassZh: payload.oppClassZh || "",
-            isCoin: payload.isCoin,
-            result: payload.result,
-            turns: payload.turns || 0,
-            durationSec: payload.durationSec || 0,
-            // 赢在自己回合时不会有"对手回合开始"那一跳来关闭回合，只能在这里关；
-            // 而最后一次推送可能比最后一张牌早一个节流周期，必须把当前盘面显式传进去。
-            finalBoard: state.parser.getBoardState(),
-          });
-        } catch {
-          // Ignore bookkeeping errors
-        }
-      }
-
-      if (state.postgameTracker) {
-        try {
-          postgameTurns = state.postgameTracker.endGame({
-            result: payload.result,
-            finalBoard: state.parser.getBoardState(),
-          }).turns;
-        } catch {
-          postgameTurns = null;
-        }
-      }
-      postgameDeckName = deckName;
-    }
-
-    state.lastOppArchetype = null;
-    state.manualDeckOverrideInGame = false;
-    state.recentDecksLogMatch = null;
-    recomputeMulliganAdvice();
-    const hasPostgame = Boolean(postgameTurns && postgameTurns.length);
-    if (hasPostgame && state.windowManager) {
-      // 有复盘就展开：卡片在面板里，缩成迷你条等于没给看
-      state.windowManager.setMode("expanded", { inactive: true });
-    } else if (!state.configStore.get("pinned") && state.windowManager) {
-      state.windowManager.setMode("mini", { inactive: true });
-    }
-    if (state.windowManager) {
-      state.windowManager.hideTrackers();
-    }
-    if (state.coachController) {
-      state.coachController.reset();
-      if (hasPostgame) {
-        state.coachController
-          .startPostgameReview({
-            turns: postgameTurns,
-            result: payload ? payload.result : "",
-            deckName: postgameDeckName,
-            oppClassZh: (payload && payload.oppClassZh) || "",
-          })
-          .catch(() => {});
-      }
-    }
-    pushStateToRenderer();
-    flushTrackerPush();
-  });
-
-  state.parser.on("game:create", () => {
-    state.gameSeq += 1;
-    state.lastOppArchetype = null;
-    state.manualDeckOverrideInGame = false;
-    if (state.coachController) state.coachController.reset();
-    if (state.postgameTracker) {
-      try {
-        state.postgameTracker.reset();
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (state.deviationTracker) {
-      try {
-        state.deviationTracker.reset();
-      } catch {
-        // Ignore bookkeeping errors
-      }
-    }
-    if (
-      state.recentDecksLogMatch &&
-      Date.now() - state.recentDecksLogMatch.matchedAt > 90000
-    ) {
-      state.recentDecksLogMatch = null;
-    }
-    if (state.autoMatch && state.autoMatch.source === "power_fallback") {
-      state.autoMatch = null;
-    }
-    if (state.configStore.get("trackerEnabled") && state.windowManager) {
-      state.windowManager.showTrackers({ inactive: true });
-    }
-    recomputeMulliganAdvice();
-    pushStateToRenderer();
-    flushTrackerPush();
+  setupParserEventsModule({
+    state,
+    applyDecksLogMatch,
+    flushTrackerPush,
+    scheduleTrackerPush,
+    recomputeMulliganAdvice,
+    resolveSlotStripData,
+    syncSlotStrip,
+    pushStateToRenderer,
+    maybeApplyPowerFallback,
+    buildTrackerState,
+    buildTacticalState,
   });
 }
 
@@ -949,187 +673,24 @@ function registerHotkey() {
   registerHotkeys({ state, globalShortcut, flushTrackerPush });
 }
 
+/**
+ * IPC 路由：实现在 `./ipcHandlers`（D50）。
+ */
 function registerIpcHandlers() {
-  ipcMain.handle("overlay:get-state", () => buildRendererState());
-
-  ipcMain.handle("overlay:select-deck", async (_ev, deckCode) => {
-    await selectDeckByCode(deckCode, { isManual: true });
-    return buildRendererState();
-  });
-
-  ipcMain.handle("overlay:refresh-data", async () => {
-    await loadOnlineData({ force: true });
-    return buildRendererState();
-  });
-
-  ipcMain.handle("overlay:inspect-log-config", () => {
-    state.logConfigStatus = inspectLogConfig(state.logConfigPath);
-    pushStateToRenderer();
-    return state.logConfigStatus;
-  });
-
-  ipcMain.handle("overlay:fix-log-config", () => {
-    const res = ensurePowerLogConfig(state.logConfigPath);
-    state.logConfigStatus = res.status;
-    pushStateToRenderer();
-    return res;
-  });
-
-  ipcMain.handle("overlay:choose-logs-dir", async () => {
-    const win = state.windowManager ? state.windowManager.win : null;
-    const picked = await dialog.showOpenDialog(win, {
-      title: "选择炉石传说安装目录或 Logs 目录",
-      properties: ["openDirectory"],
-    });
-    if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) {
-      return { canceled: true };
-    }
-    const chosen = picked.filePaths[0];
-    const located = locateLogsDir(chosen);
-    const targetLogsDir = located.logsDir || chosen;
-    state.configStore.set({ customLogsDir: targetLogsDir });
-    if (state.watcher) {
-      state.watcher.setLogsDir(targetLogsDir);
-    }
-    if (state.decksWatcher) {
-      state.decksWatcher.setLogsDir(targetLogsDir);
-    }
-    pushStateToRenderer();
-    return { canceled: false, logsDir: targetLogsDir };
-  });
-
-  ipcMain.handle("overlay:set-mode", (_ev, mode) => {
-    if (state.windowManager) {
-      state.windowManager.setMode(mode, { inactive: false });
-    }
-    pushStateToRenderer();
-    return state.windowManager ? state.windowManager.getMode() : "mini";
-  });
-
-  ipcMain.handle("overlay:toggle-pin", () => {
-    const next = !state.configStore.get("pinned");
-    state.configStore.set({ pinned: next });
-    pushStateToRenderer();
-    return next;
-  });
-
-  ipcMain.handle("overlay:set-height", (_ev, height) => {
-    if (state.windowManager) {
-      state.windowManager.setExpandedHeight(height);
-    }
-  });
-
-  ipcMain.handle("overlay:hide", () => {
-    if (state.windowManager) state.windowManager.hide();
-  });
-
-  ipcMain.handle("overlay:open-external", (_ev, url) => {
-    if (typeof url === "string" && /^https?:\/\//i.test(url)) {
-      shell.openExternal(url);
-    }
-  });
-
-  ipcMain.handle("stats:get", () =>
-    state.matchHistory ? state.matchHistory.getStats() : null
-  );
-
-  ipcMain.handle("deviation:get", () =>
-    state.deviationTracker ? state.deviationTracker.getReport() : null
-  );
-
-  ipcMain.handle("deviation:clear", () => {
-    if (!state.deviationTracker) return null;
-    state.deviationTracker.clear();
-    pushStateToRenderer();
-    return state.deviationTracker.getReport();
-  });
-
-  ipcMain.handle("ai-coach:request", async () =>
-    state.coachController ? state.coachController.requestManual() : null
-  );
-
-  ipcMain.handle("ai-coach:update-config", (_ev, patch) => {
-    if (!state.configStore) return null;
-    const clean = {};
-    if (patch && typeof patch === "object") {
-      if (typeof patch.enabled === "boolean") clean.aiCoachEnabled = patch.enabled;
-      if (typeof patch.autoTrigger === "boolean") clean.aiCoachAutoTrigger = patch.autoTrigger;
-      if (typeof patch.url === "string") clean.aiCoachUrl = patch.url.trim();
-      if (typeof patch.model === "string") clean.aiCoachModel = patch.model.trim();
-    }
-    state.configStore.set(clean);
-    const coachState = state.coachController ? state.coachController.syncConfig() : null;
-    pushStateToRenderer();
-    if (state.windowManager && coachState) {
-      state.windowManager.send("overlay:ai-coach", coachState);
-      state.windowManager.sendTrackerSide("player", "overlay:ai-coach", coachState);
-    }
-    return coachState;
-  });
-
-  ipcMain.handle("ai-coach:check", async () =>
-    state.ollamaClient ? state.ollamaClient.checkHealth() : { ok: false, status: "offline" }
-  );
-
-  // 局后复盘卡片的「收起」：清状态 + 缩回迷你条（置顶时保持展开）
-  ipcMain.handle("postgame:dismiss", () => {
-    const next = state.coachController ? state.coachController.clearPostgame() : null;
-    if (!state.configStore.get("pinned") && state.windowManager) {
-      state.windowManager.setMode("mini", { inactive: true });
-    }
-    return next;
-  });
-
-  ipcMain.handle("stats:delete", (_ev, id) => {
-    if (!state.matchHistory) return null;
-    state.matchHistory.deleteMatch(id);
-    pushStateToRenderer();
-    return state.matchHistory.getStats();
-  });
-
-  ipcMain.handle("stats:clear-today", () => {
-    if (!state.matchHistory) return null;
-    state.matchHistory.clearToday();
-    pushStateToRenderer();
-    return state.matchHistory.getStats();
-  });
-
-  ipcMain.handle("stats:clear-all", () => {
-    if (!state.matchHistory) return null;
-    state.matchHistory.clearAll();
-    pushStateToRenderer();
-    return state.matchHistory.getStats();
-  });
-
-  ipcMain.handle("tracker:get-state", () => buildTrackerState());
-
-  ipcMain.handle("tracker:set-height", (_ev, payload) => {
-    if (state.windowManager && payload && payload.side) {
-      state.windowManager.setTrackerContentHeight(payload.side, payload.height);
-    }
-  });
-
-  ipcMain.handle("tracker:toggle-lock", () => {
-    const next = !state.configStore.get("trackerLocked");
-    state.configStore.set({ trackerLocked: next });
-    if (state.windowManager) {
-      state.windowManager.setTrackerLocked(next);
-    }
-    flushTrackerPush();
-    if (state._refreshTrayMenu) state._refreshTrayMenu();
-    return next;
-  });
-
-  ipcMain.handle("tracker:hide-side", (_ev, side) => {
-    if (side === "player") {
-      state.configStore.set({ showPlayerTracker: false });
-      if (state.windowManager) state.windowManager.setTrackerSideVisible("player", false);
-    } else if (side === "opponent") {
-      state.configStore.set({ showOpponentTracker: false });
-      if (state.windowManager) state.windowManager.setTrackerSideVisible("opponent", false);
-    }
-    flushTrackerPush();
-    if (state._refreshTrayMenu) state._refreshTrayMenu();
+  registerIpcHandlersModule({
+    ipcMain,
+    dialog,
+    shell,
+    state,
+    buildRendererState,
+    buildTrackerState,
+    selectDeckByCode,
+    loadOnlineData,
+    inspectLogConfig,
+    ensurePowerLogConfig,
+    locateLogsDir,
+    pushStateToRenderer,
+    flushTrackerPush,
   });
 }
 

@@ -66,3 +66,23 @@
   - 冒烟夹具改用 JSON 存（`fixtures/*.json`）——夹具里含大量函数与时间线构造，JSON 表达不了，反而要写一层解释器。
   - 把 `stepsA/B/C` 合并成一个 `steps.js`——合并后 44KB，直接破线。
   - 托盘用 `process.platform` 分支各写一份——现有一份已覆盖，加分支只增复杂度。
+
+### D49 main.js 减负第二刀：日志监听 / 全局热键 / 贴牌条落位（2026-12-11）
+
+- **问题**：D48 把 `main.js` 砍到 47.6KB 后，剩下的大块里还混着三件与「主进程编排」无关的事：① `setupLogWatcher` 里写着「哪个文件用 250ms、哪个用 300ms、Decks.log 要从哪个锚点开始读」；② `registerHotkey` 三只热键全inline 在编排里；③ `syncSlotStrip` 把「该贴什么」和「贴到屏幕哪儿」揉成 96 行。这三块都是**有明确输入输出、不依赖 Electron 生命周期**的逻辑，却是最常被改动的地方——每次微调轮询节奏都要翻主进程。
+- **方案**：按三条边界各成一块，依赖全显式注入：
+  - `src/main/logWatchers.js`（4.2KB）：定位策略（`--watch-file` / 自定义目录 / 盘符枚举）、轮转与截断判定、增量行分发集中一处；`main.js` 只告诉它「用哪个目录」和「轮转后要重算什么」。
+  - `src/main/hotkeys.js`（2.9KB）：三只热键逐个注册，`DEFAULT_HOTKEYS` 也搬进来，`unregisterHotkeys` 收 `will-quit`。
+  - `src/main/windowRestore.js`（4.8KB）：`createWindowRestore(ctx)` 返回 `resolveSlotStripData` / `syncSlotStrip`，把「该贴什么」与「贴哪儿」一起封起来。
+- **为什么不把主窗/记牌窗的 bounds 恢复也搬进 `windowRestore`**：那部分已经在 `windowManager.js`（`clampTrackerBounds` / `clampBounds` / `findDisplayForPoint`），再搬一份就是**同一条规矩两处实现**。`windowRestore` 只接管仍留在 `main.js` 的那一半（贴牌条），模块头注释里写清了这个边界。
+- **为什么 `main.js` 还留两行包装**：`resolveSlotStripData` / `syncSlotStrip` 在 `main.js` 内有 10+ 处调用点（`pushStateToRenderer`、`mulligan:start` 的 `stripWillShow` 等）。保留同名包装比逐个改调用点风险小，且包装本身零业务判断。
+- **热键隔离为什么要逐个 try/catch**：`globalShortcut.register` 遇到被占用的加速键会抛。原实现就是三只各包一层——**任一只失败不能让其余两只一起死**，这是「各管各的」的全部意义。拆出来时把这段语义写进了注释，免得以后有人「优化」成一个循环。
+- **`registerOne` 为什么返回 `Boolean()`**：`register()` 在部分环境返回 `undefined`，直接赋给状态位会让 `state.hotkeyRegistered` 变成 undefined；冒烟里 `? "registered" : "busy-nonfatal"` 结果虽相同，但状态位应当是明确的 true/false。
+- **验收**：`main.js` **47,610 → 43,046B**；`[SMOKE] PASS:` 整行仍逐字一致（`hotkey=registered` 不变）；新增 `replay` 第 `20` 节（15.6KB），用桩覆盖三块，其中一条硬断言是**源码里不许出现 `require("electron")`**——这是「无 Electron 环境可安全引用」唯一可自动验证的形式。
+- **踩过的坑**：那条硬断言第一版写成「不许出现 `BrowserWindow` 字样」，结果被 `windowRestore.js` 注释里解释边界的一句话误伤。断言收紧成 `new BrowserWindow` / `from "electron"`——**断言要盯代码，不要盯词**。
+- **顺手修的**：`check:size --all` 会扫到 `.workbuddy-ai/memory/*.md`（本机 agent 日志，`.gitignore` 已排除、从不入库），日志一长就把钩子顶红。加入 `PREFIX_SKIP`——它与「代码文件体积」这条规矩无关，且 `--all` 与 pre-commit 的口径本来就该一致（后者只看暂存区）。
+- **被否**：
+  - 把 `setupLocalDataWatcher` 也塞进 `logWatchers`——它监听的是兄弟仓库的 payload 目录、服务的是 `loadOnlineData`，与「日志文件轮转」不是一回事，混进去会让模块名说谎。
+  - 三个模块合成一个 `mainHelpers.js`——三块没有任何共享状态，合起来只会变成新的杂物间。
+  - 把 `state` 整个换成更细的参数逐项传——调用点太多且 `state` 本来就是主进程的单一事实源，逐项传会让签名膨胀到十几行，反而更难读。
+  - `windowRestore` 里缓存上一帧的 `display.bounds`——显示器分辨率/缩放随时可能变，每次重读 `getPrimaryDisplay()` 才是对的（这个调用本身很便宜）。

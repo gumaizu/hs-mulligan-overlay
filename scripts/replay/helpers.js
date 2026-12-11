@@ -230,8 +230,50 @@ function encodeSyntheticDeck({ format = 2, hero = 274, cardsMap }) {
   return Buffer.from(out).toString("base64");
 }
 
+/**
+ * 极简事件发射器桩（D50）：只实现 `on` / `emit` / `names`，
+ * 够用来驱动 `parserEvents` 这类「订阅 → 分发」模块，不引入 EventEmitter 的额外语义。
+ */
+function mkEmitter() {
+  const handlers = {};
+  return {
+    handlers,
+    on(ev, fn) {
+      (handlers[ev] = handlers[ev] || []).push(fn);
+      return this;
+    },
+    emit(ev, payload) {
+      for (const fn of handlers[ev] || []) fn(payload);
+    },
+    names() {
+      return Object.keys(handlers);
+    },
+  };
+}
+
+/**
+ * 调用计数器（D50）：`spy.count(name)` 断言次数，`spy.calls[name][0]` 取首次实参。
+ * 比给每个回调写一个 jest.fn 轻，且能一眼看出「谁没被调」。
+ */
+function mkSpy() {
+  const calls = {};
+  return {
+    calls,
+    fn(name) {
+      return (...args) => {
+        (calls[name] = calls[name] || []).push(args);
+      };
+    },
+    count(name) {
+      return (calls[name] || []).length;
+    },
+  };
+}
+
 module.exports = {
   assert,
+  mkEmitter,
+  mkSpy,
   fs,
   os,
   path,

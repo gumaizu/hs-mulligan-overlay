@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D48 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)。本文保留 D49 及以后。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)。本文保留 D50 及以后。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -40,27 +40,22 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 `steps: string[]` 替代 `→` 拼接 / `coachSteps` 收任意形态 / 幸运币与激活改当费用来源且禁止白打 / 空场写「空(无随从)」并两道拦截解怪话术。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
-### D45–D48 已归档
+### D45–D49 已归档
 
-自主战术定调四态（D45）、敌方持续效果法强/奥秘/光环（D46）、项目大扫除与 `.lnk` 修复（D47）、main.js 减负第一刀（D48）——全文见 [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)。结论仍在生效。
+自主战术定调四态（D45）、敌方持续效果法强/奥秘/光环（D46）、项目大扫除与 `.lnk` 修复（D47）、main.js 减负第一刀（D48）、日志/热键/贴牌条三块独立（D49）——全文见 [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)。结论仍在生效。
 
-### D49 main.js 减负第二刀：日志监听 / 全局热键 / 贴牌条落位（2026-12-11）
+### D50 main.js 减负第三刀：解析事件与 IPC 路由（2026-12-11）
 
-- **问题**：D48 把 `main.js` 砍到 47.6KB 后，剩下的大块里还混着三件与「主进程编排」无关的事：① `setupLogWatcher` 里写着「哪个文件用 250ms、哪个用 300ms、Decks.log 要从哪个锚点开始读」；② `registerHotkey` 三只热键全inline 在编排里；③ `syncSlotStrip` 把「该贴什么」和「贴到屏幕哪儿」揉成 96 行。这三块都是**有明确输入输出、不依赖 Electron 生命周期**的逻辑，却是最常被改动的地方——每次微调轮询节奏都要翻主进程。
-- **方案**：按三条边界各成一块，依赖全显式注入：
-  - `src/main/logWatchers.js`（4.2KB）：定位策略（`--watch-file` / 自定义目录 / 盘符枚举）、轮转与截断判定、增量行分发集中一处；`main.js` 只告诉它「用哪个目录」和「轮转后要重算什么」。
-  - `src/main/hotkeys.js`（2.9KB）：三只热键逐个注册，`DEFAULT_HOTKEYS` 也搬进来，`unregisterHotkeys` 收 `will-quit`。
-  - `src/main/windowRestore.js`（4.8KB）：`createWindowRestore(ctx)` 返回 `resolveSlotStripData` / `syncSlotStrip`，把「该贴什么」与「贴哪儿」一起封起来。
-- **为什么不把主窗/记牌窗的 bounds 恢复也搬进 `windowRestore`**：那部分已经在 `windowManager.js`（`clampTrackerBounds` / `clampBounds` / `findDisplayForPoint`），再搬一份就是**同一条规矩两处实现**。`windowRestore` 只接管仍留在 `main.js` 的那一半（贴牌条），模块头注释里写清了这个边界。
-- **为什么 `main.js` 还留两行包装**：`resolveSlotStripData` / `syncSlotStrip` 在 `main.js` 内有 10+ 处调用点（`pushStateToRenderer`、`mulligan:start` 的 `stripWillShow` 等）。保留同名包装比逐个改调用点风险小，且包装本身零业务判断。
-- **热键隔离为什么要逐个 try/catch**：`globalShortcut.register` 遇到被占用的加速键会抛。原实现就是三只各包一层——**任一只失败不能让其余两只一起死**，这是「各管各的」的全部意义。拆出来时把这段语义写进了注释，免得以后有人「优化」成一个循环。
-- **`registerOne` 为什么返回 `Boolean()`**：`register()` 在部分环境返回 `undefined`，直接赋给状态位会让 `state.hotkeyRegistered` 变成 undefined；冒烟里 `? "registered" : "busy-nonfatal"` 结果虽相同，但状态位应当是明确的 true/false。
-- **验收**：`main.js` **47,610 → 43,046B**；`[SMOKE] PASS:` 整行仍逐字一致（`hotkey=registered` 不变）；新增 `replay` 第 `20` 节（15.6KB），用桩覆盖三块，其中一条硬断言是**源码里不许出现 `require("electron")`**——这是「无 Electron 环境可安全引用」唯一可自动验证的形式。
-- **踩过的坑**：那条硬断言第一版写成「不许出现 `BrowserWindow` 字样」，结果被 `windowRestore.js` 注释里解释边界的一句话误伤。断言收紧成 `new BrowserWindow` / `from "electron"`——**断言要盯代码，不要盯词**。
-- **顺手修的**：`check:size --all` 会扫到 `.workbuddy-ai/memory/*.md`（本机 agent 日志，`.gitignore` 已排除、从不入库），日志一长就把钩子顶红。加入 `PREFIX_SKIP`——它与「代码文件体积」这条规矩无关，且 `--all` 与 pre-commit 的口径本来就该一致（后者只看暂存区）。
+- **问题**：D49 之后 `main.js` 剩 43,046B，其中两块是「一改就得翻主进程」的：`setupParserEvents` 近 300 行把 11 个解析事件、对局流转、结算四分支全揉在一起；`registerIpcHandlers` 180 行把 25 条通道与启动流程混着写。想知道「某个按钮点了走哪条路」或「某个事件谁在听」，都只能全文搜。
+- **方案**：各成一块，依赖全显式注入。`parserEvents.js`（12.3KB）承接全部订阅与分发；`ipcHandlers.js`（8.6KB）把 `ipcMain`/`dialog`/`shell` 当参数收，25 条通道集中注册。`main.js` 只留两段装配包装。
+- **为什么 `parserEvents` 的 ctx 有 11 个回调**：这块天生是「事件 → 一堆动作」的扇出，动作本身（推送、重算、兜底、投影）都是 `main.js` 的职责。把它们注入而不是让模块自己 require，是为了保持**单向依赖**：模块不知道谁实现了这些动作，只负责在正确时机调用。
+- **为什么 `ipcHandlers` 的 ctx 也要传 `state`**：IPC 处理函数本质上就是「读写共享状态 + 调窗口」。把 `state` 拆成几十个独立参数会让签名比函数体还长；`state` 本来就是主进程的单一事实源，注入它不破坏可测性——测试里传一个普通对象即可。
+- **测试为什么拆成两节**：合并版写出来 21,794B，直接破 20,000 红线。按「事件 / IPC」拆成 `21-main-events`（12.1KB）+ `22-main-ipc`（10.7KB），并把 `mkEmitter` / `mkSpy` 提到 `helpers.js` 复用——两节各自都能独立跑，失败时定位也更快。
+- **踩到的坑**：`game:end` 的桩漏了 `parser.getBoardState`，而它被两层 `try/catch` 包着（记账与局后记录都不能影响主流程），结果测试报的是「`endGame` 没被调用」而不是「方法不存在」。**桩必须补齐被测代码会读的全部方法**，否则断言失败点会被 try/catch 挪位。
+- **验收**：`main.js` **43,046 → 27,763B**；`[SMOKE] PASS:` 整行逐字一致；`replay` 1~22 节全过；`check:size` 125 文件 PASS。
+- **为什么没顺势移出豁免名单**：27,763B 距 20,000 还差约 7.8KB，需要再拆「数据加载 + 卡组选择」两块。硬挤到 19.xKB 看着达标，实际是**踩线**——下一个改动就破钩子，比留着豁免更糟。豁免名单的意义是「已知的技术债」，不是「必须今天清零」。
 - **被否**：
-  - 把 `setupLocalDataWatcher` 也塞进 `logWatchers`——它监听的是兄弟仓库的 payload 目录、服务的是 `loadOnlineData`，与「日志文件轮转」不是一回事，混进去会让模块名说谎。
-  - 三个模块合成一个 `mainHelpers.js`——三块没有任何共享状态，合起来只会变成新的杂物间。
-  - 把 `state` 整个换成更细的参数逐项传——调用点太多且 `state` 本来就是主进程的单一事实源，逐项传会让签名膨胀到十几行，反而更难读。
-  - `windowRestore` 里缓存上一帧的 `display.bounds`——显示器分辨率/缩放随时可能变，每次重读 `getPrimaryDisplay()` 才是对的（这个调用本身很便宜）。
+  - 把 `parserEvents` 再按对局阶段拆成多个文件（mulligan / game / choice）——它们共享同一个 `state` 与推送函数，拆开只会让「一局怎么走」散成三处，反而更难追。
+  - 让 `ipcHandlers` 自己 `require("electron")`——那样 `replay` 在纯 Node 下就加载不了这个模块，本节的两条硬断言（无 electron / 无 BrowserWindow）也无从谈起。
+  - 把 25 条通道改成表驱动（`[{channel, handler}]`）——注册顺序不影响语义，但表驱动会让每个 handler 都多一层闭包，调试栈变深，收益不抵成本。
 

@@ -86,3 +86,14 @@
 - **踩坑**：① 切分点差两行（`registerIpcHandlers` 实际收尾在 1384 而非 1385）→ 删多两个花括号 → `SyntaxError: Unexpected token '}'`，靠 `git checkout` 后逐行确认修回；② 冒烟搬走后**连环 6 个 `ReferenceError`**（`fs` / `inspectLogConfig` / `flushTrackerPush` / `screen` / `win` / `pWin` / `completeIdx`）——原代码全靠主进程模块级变量与闭包，搬走后一个都不在，统一改成显式注入 + `ctx.shared` 跨段传递。
 - **验收**：`[SMOKE] PASS:` 整行与拆分前**逐字一致**（13 项断言一条没少）。
 - **被否**：顺手把 `main.js` 一次拆到 20KB（剩余部分是窗口/生命周期/IPC 编排，互相咬得很紧，硬拆会把调用链拉成三跳，改按边界分批）；冒烟夹具改存 JSON（含函数与时间线构造，JSON 表达不了）；`stepsA/B/C` 合并成一个（44KB 直接破线）。
+
+**main.js 减负第二刀：日志监听 / 全局热键 / 贴牌条落位（2026-12-11，D49）**
+
+- `main.js` **47,610 → 43,046B**，只剩启动、IPC 路由与子模块装配。
+- `src/main/logWatchers.js`（4.2KB）：`Power.log` / `Decks.log` 的定位策略（`--watch-file` / 自定义目录 / 盘符枚举）、轮转与截断判定、增量行分发集中一处；`main.js` 只告诉它「用哪个目录」「轮转后要重算什么」。
+- `src/main/hotkeys.js`（2.9KB）：`registerHotkeys` / `unregisterHotkeys` / `DEFAULT_HOTKEYS`（Alt+M / Alt+D / Alt+A）。三只**逐个 try/catch**——任一只被占用不能让其余两只一起死，这是「各管各的」的全部意义。
+- `src/main/windowRestore.js`（4.8KB）：`createWindowRestore(ctx)` 返回 `resolveSlotStripData` / `syncSlotStrip`。**主窗与记牌窗的 bounds 恢复仍在 `windowManager`**，不搬过来重复一份。
+- **为什么不把 `setupLocalDataWatcher` 也塞进 `logWatchers`**：它监听兄弟仓库的 payload 目录、服务 `loadOnlineData`，与「日志文件轮转」不是一回事，混进去会让模块名说谎。
+- **`registerOne` 为什么返回 `Boolean()`**：`register()` 在部分环境返回 `undefined`，直接赋给状态位会让 `state.hotkeyRegistered` 变成 undefined；冒烟里 `? :` 结果虽同，但状态位应当明确 true/false。
+- **测试**：`replay` 第 `20` 节（15.6KB）用桩覆盖三块，硬断言**源码里不许出现 `require("electron")`**——这是「无 Electron 环境可安全引用」唯一可自动验证的形式。第一版写成「不许出现 `BrowserWindow` 字样」，被 `windowRestore.js` 注释误伤；**断言要盯代码，不要盯词**。
+- **顺手**：`check:size --all` 会扫到 `.workbuddy-ai/memory/*.md`（本机 agent 日志，`.gitignore` 已排除、从不入库），日志一长就把钩子顶红 → 加入 `PREFIX_SKIP`，与 pre-commit 只看暂存区的口径对齐。

@@ -10,7 +10,10 @@
  *   TEMPO             运营   —— 其余情况，按节奏换牌站场
  *
  * 只做「定调 + 一句预警」，不改战术面板的任何数值，也不替 lethalSearch 下结论。
+ * 场攻与嘲讽计数的实现都在 `coachContext`，这里只调用（D47 收拢）。
  */
+
+const { boardAttackPotential, countOppTaunts } = require("./coachContext");
 
 // ---------------------------------------------------------------------------
 // 文案与阈值（调手感先改这里）
@@ -111,13 +114,12 @@ function effectiveHp(hero) {
   return Math.max(0, toNum(h.hp)) + Math.max(0, toNum(h.armor));
 }
 
+/**
+ * 场攻只认 `coachContext.boardAttackPotential` 一处实现（D47 收拢）。
+ * 这里包一层只是为了入参顺手：那边吃 `{ me: { minions } }`，这边手上只有 hero。
+ */
 function boardAttack(hero) {
-  return ((hero && hero.minions) || []).reduce((sum, m) => {
-    if (!m) return sum;
-    const rem = m.rem == null ? 1 : toNum(m.rem, 0);
-    if (rem <= 0) return sum;
-    return sum + Math.max(0, toNum(m.atk)) * rem;
-  }, 0);
+  return boardAttackPotential({ me: hero });
 }
 
 /** 手牌里能当回合或下回合打出的「直伤 / 冲锋」估算，只看已知牌。
@@ -300,7 +302,8 @@ function buildKeyTurnWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
   }
   if (hit) return hit;
 
-  const taunts = ((opp.minions || []) || []).filter((m) => m && m.taunt).length;
+  // 嘲讽计数复用 `coachContext.countOppTaunts`（D47 收拢），别再内联一份 filter
+  const taunts = countOppTaunts(snap);
   if (taunts > 0) return `对面 ${taunts} 面墙，下回合要留过墙手段`;
   return "";
 }

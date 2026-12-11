@@ -71,3 +71,19 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
   - 全量注入敌方随从的卡面效果——Prompt 会爆，且 7B 抓不住重点。
   - 塞进 `coachContext`——它 18.0KB，再塞就破线；而且这是「敌方」语义，与「我方人设/语气」不是一类。
   - 只做奥秘、不做另两类——用户明确要求三种都补，且法强/光环是同一类缺口，分开做等于下次再改一遍。
+
+### D47 项目大扫除：过时文档 + 临界文件 + 规矩收拢（2026-12-11）
+
+- **问题**：agent 每次开工要读的东西里有两份是错的——`DESIGN.md` 还停在 D44 之前的圆角 8px/4px 与旧色板（`#1c1f24` / `#22c55e`），甚至写着「禁止装饰性 `border-left`」，而 D45 的姿态标签正在用 `border-left` 分四态；README 的目录结构只列了 17 个 `core` 模块（实际 41 个），且整本手册**没有 AI 教练这一节**。同时 `aiCoach.js` 19,634B、`playAdvisor.js` 19,409B 都贴着 20KB 钩子。
+- **方案**：只做减法，不加功能。① 重写 `DESIGN.md` 为 `--sd-*` 契约；② README 目录结构改成「四层一句话 + 指向 `HANDOFF.md` §0」，并补 AI 教练一节；③ 拆 `aiCoach` 的指纹与新牌检测到 `boardSignature.js`；④ 收拢 3 条重复规则；⑤ 实测钩子的拒绝路径。
+- **为什么重写 DESIGN 而不是删**：视觉契约本身有价值（「零毛玻璃/零阴影/唯一动画」这些硬约束不写在别处），删了等于让下一个 agent 重新猜。但把实现细节（选择器、具体类名）全部删掉，只留色板字阶与禁止清单，实现指向 `coach-theme.css`——那里是唯一真相。
+- **为什么拆 `boardSignature` 而不是 `handFormat`**：指纹与新牌检测是纯计算、零依赖、只有 3 个函数，拆出去不会产生新的跨模块耦合；`formatHandCard` / `buildHandText` 依赖 `cardTextIndex` 与动态状态格式，拆走会把一条调用链拉成两跳。拆完 `aiCoach` 降到 17,450B，留出 2.5KB 余量。
+- **为什么保留 re-export**：`aiCoach` 仍是教练模块的公共入口，`coachController` 与两个测试节从它引 `buildBoardSignature` 是合理的；re-export 不是第二份实现，只是转发，不违反单点规矩。等哪天 `coachController` 重构再一并改。
+- **规矩收拢的 3 条**：场攻 → `coachContext.boardAttackPotential`（`tacticalPosture` 原来自带一份 `reduce`，风怒剩余次数的算法完全一样）；嘲讽 → `countOppTaunts`（`tacticalPosture` 内联了一份 `filter`）；币识别 → `constants.isCoinCardId`（`countTempMana` 自己写了一遍 `COIN` 正则）。「激活」不是币，仍单独判。
+- **钩子实测**：造 22,145B 的 `src/core/__size_probe.js` → `git add` → `node scripts/check-file-size.mjs` 退出码 **1**，报错写明「21.6 KB (~5536 tokens)，请按功能拆分」。此前只验证过 PASS 路径，拒绝路径是空的。探针已清理，未进提交。
+- **没动的东西**：`main.js` 99KB / `app.js` 46.7KB / `styles.css` 22KB / `deviationTracker.js` 22KB 是已登记的历史豁免，按 tidy 规矩只列出、不顺手拆。`playAdvisor.js` 19.4KB 未超线，登记到 `HANDOFF.md` §2。
+- **被否**：
+  - 把 README 的目录结构补全到 41 个模块——那等于再维护一份索引，加一个模块要改两处，必然再次过时；
+  - 删掉 `DESIGN.md` 只在 AGENTS.md 留一行——视觉契约内容较多，塞进 AGENTS.md 会把它撑过 100 行；
+  - 顺手拆 `main.js`——它是最大债，但涉及 IPC/窗口/冒烟夹具，属独立批次，混进 tidy 会让这次改动没法快速验证；
+  - 把 `tacticalPosture.boardAttack` 整个删掉改叫 `boardAttackPotential`——调用点有 3 处，改名收益低于包装一层的成本。

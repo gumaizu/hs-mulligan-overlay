@@ -49,77 +49,12 @@ const COACH_JSON_SCHEMA = {
 // 敌方空场时不许出现的「针对敌方随从」话术（7B 特别爱套「冻结高攻怪保命」）。
 // 规则本体在 `coachContext.OPP_MINION_TALK_RE`，发现侧共用同一份。
 
-/**
- * Compute a stable board signature so unchanged board states do not re-trigger Ollama.
- */
-function buildBoardSignature(boardSnapshot, tactical) {
-  const snap = boardSnapshot || {};
-  if (!snap.active) return "inactive";
-  const me = snap.me || {};
-  const opp = snap.opp || {};
-  const mana = snap.mana || {};
-  const handKey = (me.hand || [])
-    .map((c) => `${c.cardId || c.name}:${c.cost == null ? "?" : c.cost}`)
-    .join(",");
-  const myMinions = (me.minions || [])
-    .map((m) => `${m.id}:${m.atk}/${m.hp}:${m.rem || 0}`)
-    .join(",");
-  const oppMinions = (opp.minions || [])
-    .map((m) => `${m.id}:${m.atk}/${m.hp}:${m.taunt ? "T" : ""}${m.shield ? "S" : ""}`)
-    .join(",");
-  const locs = (me.locations || []).map((l) => `${l.id}:${l.ready ? 1 : 0}`).join(",");
-  const wpn = me.weapon ? `${me.weapon.atk}/${me.weapon.durability}` : "-";
-  const hpReady = me.heroPower && me.heroPower.ready ? 1 : 0;
-  const lethal = tactical && tactical.hasLethal ? 1 : 0;
-
-  return [
-    `T${snap.turn || 0}`,
-    snap.isMyTurn ? 1 : 0,
-    `M${mana.avail || 0}`,
-    `HP${hpReady}`,
-    `W${wpn}`,
-    `L[${locs}]`,
-    `H[${handKey}]`,
-    `FM[${myMinions}]`,
-    `OM[${oppMinions}]`,
-    `K${lethal}`,
-  ].join("|");
-}
-
-/**
- * Diff two hand snapshots (`boardSnapshot.me.hand`) and return the cards that newly
- * became known in hand:
- *   - a brand-new entityId (draw / discover pick / generated card entering hand)
- *   - an existing entity that was unknown (no cardId) and is now revealed
- * Playing a card only removes entries, so it never produces a hit.
- */
-function detectNewHandCards(prevHand, nextHand) {
-  const prev = new Map();
-  for (const c of prevHand || []) {
-    if (!c || c.id == null) continue;
-    prev.set(String(c.id), String(c.cardId || ""));
-  }
-  const fresh = [];
-  for (const c of nextHand || []) {
-    if (!c || c.id == null) continue;
-    const cardId = String(c.cardId || "");
-    const before = prev.get(String(c.id));
-    const isNewEntity = before === undefined;
-    const becameKnown = before === "" && cardId !== "";
-    if (!isNewEntity && !becameKnown) continue;
-    fresh.push({
-      id: c.id,
-      cardId,
-      name: String(c.name || ""),
-      cost: Number.isFinite(Number(c.cost)) ? Number(c.cost) : null,
-    });
-  }
-  return fresh;
-}
-
-function hasNewKnownHandCard(prevHand, nextHand) {
-  return detectNewHandCards(prevHand, nextHand).length > 0;
-}
+// 盘面指纹与新牌检测已拆到 `boardSignature.js`（D47），这里 re-export 保持旧引用可用。
+const {
+  buildBoardSignature,
+  detectNewHandCards,
+  hasNewKnownHandCard,
+} = require("./boardSignature");
 
 /**
  * Local lethal ALWAYS takes precedence over LLM advice to prevent missed lethal.

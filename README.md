@@ -53,7 +53,15 @@ Windows PC 端炉石传说本地对局辅助悬浮窗（Electron + 纯 JS）。
 - **防爆牌预警**：手牌 9/10 张时提示，避免爆牌。
 - **每回合常规出牌建议**：无斩杀时给出当回合出牌组合（任务优先、优势换怪、1–3 张牌的费用组合、防滥用跳币、空过兜底），并在迷你条与顶部条展示。
 
-### 7. 回合偏差复盘
+### 7. AI 教练（本机 Ollama，零外网）
+
+- **出牌建议**：把盘面压成 A/B 备选 + 自主方案 C，让本机模型选一条并给出「动词 + 牌名」的竖排步骤。默认 `qwen2.5:7b`，超时 12s；本地已算出必斩时红卡短路，不走模型。
+- **战术定调**：本地自动判四态 `保命 / 叫杀 / 抢血 / 运营`（无手动切换），连同「对手下回合到费要防的那一手」注入 Prompt。
+- **敌方持续效果**：把对手法强、挂着的奥秘（只给候选、标注未鉴定）、场上光环随从压成一行 `【敌方持续】`，避免建议忽略它们。
+- **发现 / 抉择推荐**：三选一实时推荐，带费用硬闸与空场反幻觉。
+- **局后复盘**：局中轻量记录关键分歧回合，局末单次请求生成复盘卡；**只讲故事，不进任何胜率 / 偏差率统计**。
+
+### 8. 回合偏差复盘
 
 - 以「我的一个回合」为对齐单位，比对引擎建议与实际出牌，只统计**客观可判错**的四类决策点：`空过` / `白跳币` / `该换没换` / `漏斩杀`。
 - **「回合结束还剩法力」不计偏差**，单独统计为「留手」风格标记，并对比留手对局与不留手对局的胜率——留手是好是坏交给胜负数据判断，而不是交给引擎方案判断。
@@ -61,7 +69,7 @@ Windows PC 端炉石传说本地对局辅助悬浮窗（Electron + 纯 JS）。
 - 召唤失调（当回合打出且无冲锋/突袭）会豁免所有攻击类判定；空手牌时无可执行动作不算决策。
 - **只在赛后复盘**，对局中不弹任何提示，不干扰操作。报告在「战绩」抽屉的「偏差复盘」页签。
 
-### 8. 本地数据源（双源自动选新）
+### 9. 本地数据源（双源自动选新）
 
 卡组与留牌数据有两个来源，取 `数据更新时间` 较新的一方：
 
@@ -138,36 +146,13 @@ npx electron . --watch-file "<终端 1 打印的临时 Power.log 路径>"
 ## 目录结构
 
 ```
-src/
-  core/        纯 Node 业务逻辑，零 Electron 依赖，可离线测试
-    powerParser.js       实时解析 Power.log（留牌/盘面/资源/胜负/GAME_SEED）
-    deckDetector.js      监听 Decks.log 自动识别卡组
-    matcher.js           留牌匹配引擎
-    trackerEngine.js     双侧记牌器状态机
-    opponentPredictor.js 对手形态预测 + 防解牌提醒
-    tacticalEngine.js    斩杀计算 + 出牌建议 + 防爆牌
-    matchHistory.js      战绩原子写入、指纹去重、胜率聚合
-    deviationTracker.js  回合偏差对齐与复盘统计
-    logWatcher.js        日志增量 tail
-    logLocator.js        日志目录多源探测（自定义/注册表/进程/常见路径/Battle.net 默认装法）
-    logConfig.js         log.config 合并写入与备份
-    dataClient.js        线上数据拉取、解析与缓存 + 双源选新
-    localDataSource.js   兄弟仓库本地 payload 探测、解析与变更签名
-    aoeSpec.js           群体清场牌规格表（生成物，勿手改）
-    secretSpec.js        奥秘规格表（生成物，勿手改）
-    secretAdvisor.js     奥秘整理与候选集排序（不猜身份 / 触发隔离 / 构筑优先）
-    constants.js         站点地址、职业颜色与通用卡牌判定
-  main/        Electron 主进程、窗口管理、100ms 节流 IPC
-  renderer/    顶部悬浮窗 + 左右双侧记牌窗
-scripts/
-  replay/      离线回归 + 实时流模拟
-    index.js     入口：编排各分节 + --stream 实时流模拟
-    helpers.js   夹具数据、路径与共用工具（含 encodeSyntheticDeck）
-    sections/    按原 1~13 节拆开的用例（06/08/10 因超 20KB 再切一刀）
-  gen-aoe-spec.js  AOE 规格表生成器（读卡牌文本，产出 src/core/aoeSpec.js）
-  gen-secret-spec.js  奥秘规格表生成器（读全量卡牌 dump，产出 src/core/secretSpec.js；`--review` 只核对不写盘）
-  fixtures/    脱敏日志夹具
+src/core/      纯 Node 业务逻辑，零 Electron 依赖，可离线测试
+src/main/      Electron 主进程、窗口管理、100ms 节流 IPC
+src/renderer/  顶部悬浮窗 + 左右双侧记牌窗
+scripts/       离线回归（replay/）+ 规格表生成器（gen-*.js）
 ```
+
+`core/` 已有 40+ 个模块，按「解析 → 快照 → 战术 → 教练 → 渲染」分层，具体归属不再在这里维护——**见 [`HANDOFF.md` §0](./HANDOFF.md)**，那里是唯一索引（新模块只加一处）。
 
 ## 已知限制
 

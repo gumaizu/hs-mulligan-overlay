@@ -11,17 +11,20 @@
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..19`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。
 
-## 1. 近期核心改动（D46；更早见 §6）
+## 1. 近期核心改动（D47；更早见 §6）
 
-**敌方持续效果进 Prompt：法强 / 奥秘候选 / 光环随从（2026-12-11，D46）**
+**项目大扫除（tidy）：过时文档重写 + 临界文件拆分 + 规矩收拢（2026-12-11，D47）**
 
-- 明细见 [`handoff-archive-2.md` §D46](./docs/handoff-archive-2.md)：新建 `core/oppEffect.js`（3.8KB），把对面「头上挂什么」压成一行 `【敌方持续】`；`parserViews` 补对手法强汇总、`boardSnapshot` 补 `opp.spellPower` / `opp.secretHints`，出牌与发现 Prompt 共用。
+- `DESIGN.md` 重写：原文停在 D44 之前的圆角/旧色板，且「禁止 `border-left`」与姿态标签冲突；改成 `--sd-*` 契约（2.4→2.2KB）。
+- `aiCoach.js` **19,634 → 17,450B**：指纹与新牌检测拆到 `boardSignature.js`，aiCoach re-export 保持旧引用可用。
+- 规矩收拢 3 条：场攻 → `coachContext.boardAttackPotential`（`tacticalPosture` 不再自带 reduce）、嘲讽 → `countOppTaunts`、币识别 → `constants.isCoinCardId`。
+- 钩子「拒绝」路径实测：22KB 探针 → `exit 1`，报错写明大小与拆分建议（此前只验证过 PASS 路径）。
 
-**更早批次（D38–D45）**：战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1.md`、`handoff-archive-2.md`，结论仍在生效。
+**更早批次（D38–D46）**：敌方持续（D46）/ 战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1.md`、`handoff-archive-2.md`，结论仍在生效。
 
 ## 2. 真实未闭环待办
 
-- **`aiCoach.js` 已 19.6KB（距红线仅 366B）**：下轮动它之前**必须先拆**——建议把 `buildBoardSignature` / `detectNewHandCards` / `hasNewKnownHandCard` 挪到独立 `boardSignature.js`，或把 `formatHandCard` / `buildHandText` 挪到 `handFormat.js`。现在再加任何一行都会破 20KB 钩子。
+- **`playAdvisor.js` 19.4KB（距红线 591B）**：下轮动它前先拆（`aiCoach` 已在 D47 降到 17.5KB，不再是瓶颈）。
 - **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受。**D45 新增**：横幅上姿态标签（两字）与「防关键回合」chip 同现时会不会换行挤掉斩杀摘要。**D46 新增**：`【敌方持续】` 让 Prompt 多一行，真机看 7B 会不会被法强/奥秘带偏（比如对面 1 个奥秘就不敢铺场）。
 
 - **7B 实战延迟未验证**：实测都是关掉炉石跑的（5.0GB/6G、`16%/84% CPU/GPU`），开游戏后 VRAM 争用可能把更多层推到 CPU，必要时改回 3b。

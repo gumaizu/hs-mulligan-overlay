@@ -6,6 +6,7 @@
 
 // 手牌动态状态差量（减费/身材/词条/拼装/附魔）已拆到独立零依赖模块，这里再导出保持旧引用可用。
 const { MAX_DYNAMIC_STATE_CHARS, formatCardDynamicState } = require("./cardDynamicState");
+const { isCoinCardId } = require("./constants");
 
 const CLASS_AOE_BREAKPOINTS = {
   法师: [
@@ -171,7 +172,8 @@ function countTempMana(snapshot) {
     if (!c) continue;
     const id = String(c.cardId || "");
     const name = String(c.name || "");
-    if (c.isCoin || c.isCoinCard || /(?:^|_)COIN\d*[a-z]?$/i.test(id) || name === "激活" || /EX1_169/.test(id)) {
+    // 币的识别只认 constants 那一处（D47 收拢）；「激活」不是币，单独判。
+    if (c.isCoin || c.isCoinCard || isCoinCardId(id) || name === "激活" || id === "EX1_169") {
       n += 1;
     }
   }

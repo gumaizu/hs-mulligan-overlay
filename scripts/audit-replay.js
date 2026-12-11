@@ -11,6 +11,7 @@
 const fs = require("fs");
 const path = require("path");
 const { auditPowerLog, formatReport, ISSUE_TYPES } = require("../src/core/replayAuditor");
+const { buildCardIdIndexFromLocal } = require("../src/core/cardTextIndex");
 
 function parseArgs(argv) {
   const args = argv.slice(2);
@@ -76,6 +77,13 @@ function emptyResult() {
 
 function main() {
   const { json, targets } = parseArgs(process.argv);
+  // D67：本地三源牌表构建 cardIdIndex（零网络），让离线复盘能识别牌名/费用/类型。
+  let cardIdIndex = null;
+  try {
+    cardIdIndex = buildCardIdIndexFromLocal();
+  } catch {
+    cardIdIndex = null; // 卡表缺失时仍可复盘，只是推荐侧信息少一些
+  }
   const files = collectLogs(targets.length ? targets : defaultTargets());
   if (!files.length) {
     const empty = emptyResult();
@@ -94,7 +102,7 @@ function main() {
     }
     let res;
     try {
-      res = auditPowerLog(text, { gameCount: 1 });
+      res = auditPowerLog(text, { gameCount: 1, cardIdIndex });
     } catch {
       continue; // 单个损坏文件不影响整体
     }

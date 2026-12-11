@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D65 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要与 D66。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D65 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D66 与 D67。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -115,3 +115,15 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - 在复盘引擎里重跑 Ollama —— 离线脚本必须零网络、零模型调用。
   - 用文字泛正则判断过牌/法强 —— 与 D64 同口径，白名单优先，宁可漏不误报。
   - 逐行解析日志自建状态机 —— PowerLogParser 已是唯一解析真值源，复用它才不会漂移。
+
+### D67 离线复盘接入本地卡表索引（2026-12-12）
+
+- **问题**：D66 的离线复盘 CLI 没传 `cardIdIndex`，`evaluateBoard` / `planTurnPlay` 只能靠 raw board 自带字段选牌，牌名/费用/类型信息不足，`playSuggestion` 常为空 → 路线分歧类错题检不出。运行时卡表由 dataClient 联网取 dbf-map，离线脚本不能联网。
+- **复用本地三源，零网络**：`cardTextIndex.buildCardIdIndexFromLocal()` 复用本文件已有的 `resolveAllCardsFile` / `resolvePreviewCardsFile` / `resolveCardTextsFile` / `readRows` / `parseWindowAssignment`，按 D58 优先级 `cards.all.json → cards.latest.json → card_texts.js` 构建 `cardIdIndex`（cardId -> {name,cost,type,isDamage}）；type 映射为 M/S/W/L/H，id 走 `normalizeCardId` 归一。单源损坏跳过，全缺返回空 Map 不抛。实测加载 35,915 张。
+- **透传链**：CLI 构建索引传入 `auditPowerLog`；`replayAuditor.analyzeTurn` 已把索引透传 `evaluateBoard` / `detectLethal` / `buildBoardSnapshot` / `simulateFromTactical` / `sameCard`，本批只补 CLI 入口，不动解析层。
+- **测试第 39 节补**：带真实索引时 `evaluateBoard` 产生效 `playSuggestion`（结构化 `plan.plays` 非空）；玩家首步 ≠ 推荐首步时端到端检出 `line_divergence` 且详情含双方对比；无索引降级不抛。
+- **真实日志验货观察**：接索引后重跑本机最新 `Power.log`（7 个我方回合）仍 0 错题——调试发现多数回合 `playSuggestion.plan.plays` 为空（回合初快照捕获时手牌/法力尚未结算完整），属 D66 的快照时机边界，不在 D67 范围。三类判定逻辑本身在构造用例上均已证明生效。
+- **被否**：
+  - CLI 里联网取 dbf-map —— 离线脚本必须零网络。
+  - 在 CLI 里另写一份牌表解析 —— 与 cardTextIndex 漂移；复用它的 resolve/readRows 才是单一真值源。
+  - 覆盖已有索引项 —— 全量表优先，旧 payload 只补缺，避免低优先源污染。

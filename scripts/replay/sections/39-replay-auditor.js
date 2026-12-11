@@ -9,6 +9,8 @@ const {
   ISSUE_TYPES,
 } = require("../../../src/core/replayAuditor");
 const { parseArgs, collectLogs } = require("../../audit-replay");
+const { buildCardIdIndexFromLocal } = require("../../../src/core/cardTextIndex");
+const { evaluateBoard } = require("../../../src/core/tacticalEngine");
 const fs = require("fs");
 const path = require("path");
 
@@ -208,8 +210,49 @@ function testCliArgs() {
   assert(logs.length > 0 && logs.every((p) => /\.log$/i.test(p)), "目录收集应只返回 .log 文件");
 }
 
+// ---------- ⑧ D67 带本地卡表索引：端到端生效的 playSuggestion 与真实分歧 ----------
+function testLocalCardIndexChain() {
+  const idx = buildCardIdIndexFromLocal();
+  // 卡表缺失（如换机未装兄弟仓库）时不应抛错，测试只在实际有卡表时断言内容。
+  if (!idx || idx.size === 0) {
+    console.log("  [SKIP] 本地卡表未找到，跳过索引内容断言");
+    return;
+  }
+  assert(idx.get("CS2_029") && idx.get("CS2_029").name === "火球术", "索引应能查到火球术正确牌名");
+  assert(idx.get("CS2_023") && Number(idx.get("CS2_023").cost) === 3, "索引应带正确费用");
+
+  const raw = board({
+    hand: [
+      { cardId: "CS2_023", cardType: "SPELL", name: "奥术智慧", cost: 3 },
+      { cardId: "CS2_029", cardType: "SPELL", name: "火球术", cost: 4 },
+    ],
+    mine: [{ id: 1, cardId: "M", name: "3/3", atk: 3, health: 3, damage: 0 }],
+    enemy: [{ id: 2, cardId: "E", name: "2/3", atk: 2, health: 3, damage: 0 }],
+  });
+  // 用真实 evaluateBoard（带索引）产出 playSuggestion，确认它有结构化 plan.plays。
+  const tac = evaluateBoard(raw, { cardIdIndex: idx });
+  assert(tac && tac.playSuggestion, "带索引应产出 playSuggestion");
+  const planPlays = tac.playSuggestion.plan && tac.playSuggestion.plan.plays;
+  assert(Array.isArray(planPlays) && planPlays.length > 0, "playSuggestion 应带结构化 plan.plays");
+
+  // 引擎推荐先打（planPlays[0]），玩家实际打另一张不同牌 → 检出真实分歧。
+  const recommended = planPlays[0].name || planPlays[0].cardId;
+  const different = planPlays[0].cardId === "CS2_023"
+    ? play("火球术", "CS2_029", 4)
+    : play("奥术智慧", "CS2_023", 3);
+  const turn = { turn: 5, rawBoard: raw, plays: [different], oppEffHpAtEnd: 20 };
+  const issues = analyzeTurn(turn, { cardIdIndex: idx, tactical: tac });
+  const div = issues.find((i) => i.type === "line_divergence");
+  assert(div, `带索引的端到端链路应检出分歧（推荐=${recommended}），实际 ${JSON.stringify(issues)}`);
+  assert(div.detail.includes("引擎推荐") && div.detail.includes("玩家实际"), "分歧详情应含双方对比");
+
+  // 无索引时同一 analyzeTurn 仍不抛错（兼容降级）。
+  const noIdx = analyzeTurn(turn, { tactical: tac });
+  assert(Array.isArray(noIdx), "无索引时 analyzeTurn 仍应返回结果数组");
+}
+
 module.exports = async function testReplayAuditor() {
-  console.log("\n=== 39. D66 Power.log 离线复盘（三类错题 / 不误报 / 回退 / CLI）断言 ===");
+  console.log("\n=== 39. D66/D67 Power.log 离线复盘（三类错题 / 本地卡表 / 回退 / CLI）断言 ===");
   testMissedLethal();
   testOrderIssue();
   testLineDivergence();
@@ -217,5 +260,6 @@ module.exports = async function testReplayAuditor() {
   testSafeFallback();
   testFixtureExtraction();
   testCliArgs();
-  console.log("  [PASS] 漏斩杀 + 顺序 + 分歧 + 完美不误报 + 异常回退 + fixture 提取 + CLI 解析");
+  testLocalCardIndexChain();
+  console.log("  [PASS] 漏斩杀 + 顺序 + 分歧 + 完美不误报 + 异常回退 + fixture 提取 + CLI 解析 + 本地卡表链路");
 };

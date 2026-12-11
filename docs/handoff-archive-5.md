@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D66 明细（2026-12-12）
+HANDOFF 归档 5：D62–D67 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -37,3 +37,15 @@ HANDOFF 归档 5：D62–D66 明细（2026-12-12）
 - `core/replayAuditor.js`：`PowerLogParser.feedLine` 吃日志，`card:played` 拿玩家出牌、`getBoardState()` 拿 raw board；TURN 变化切回合、回合初克隆快照、我方 controller 用首张牌兜底（isMyTurn 在 fixture 不可靠）。
 - 三类错题：漏斩杀（本地可斩但回合末敌未死）、顺序（后过牌 / 先伤害后法强）、路线分歧（推演首步 ≠ 实打首牌）；复用 D63 斩杀判与 D65 turnSimulator，白名单识别不泛匹配。
 - `scripts/audit-replay.js` 挂 `npm run audit:replay`，支持文件/目录/--json，默认扫本机日志与 fixtures；空/损坏日志安全回退。测试第 39 节。
+
+### D66 离线复盘摘要（从 `HANDOFF.md` §1 迁入）
+
+**离线复盘错题本（2026-12-12，D66）**
+
+- `core/replayAuditor.js` 复用 PowerLogParser 逐回合跑三件套，抓漏斩杀/顺序/路线分歧三类错题；`npm run audit:replay <日志|目录> [--json]` 打印中文错题本。纯离线不调 Ollama。测试第 39 节，明细见 [`archive-5`](./docs/handoff-archive-5.md)。
+
+### D67 离线复盘接入本地卡表索引明细（2026-12-12）
+
+- `cardTextIndex.buildCardIdIndexFromLocal()`：复用 resolve/readRows，从 cards.all.json → cards.latest.json → card_texts.js 三源构建 `cardIdIndex`（name/cost/type、归一 id），零网络；卡表缺失时返回空 Map 不抛。
+- `scripts/audit-replay.js` 构建索引传入 `auditPowerLog`；`replayAuditor` 已把索引透传 evaluateBoard / detectLethal / buildBoardSnapshot / simulateFromTactical。
+- 第 39 节补：带真实索引时 evaluateBoard 产生效 playSuggestion（结构化 plan.plays）、端到端检出真实分歧、无索引降级不抛。

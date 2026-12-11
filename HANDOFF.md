@@ -13,11 +13,11 @@
 - 测试：`scripts/replay/index.js` 编排 `sections/01..36`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D66；更早见 §6）
+## 1. 近期核心改动（D67；更早见 §6）
 
-**离线复盘错题本（2026-12-12，D66）**
+**D67**：离线复盘接入本地卡表索引（`buildCardIdIndexFromLocal` 三源零网络，CLI 传 `cardIdIndex` 给三件套）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
-- `core/replayAuditor.js` 复用 PowerLogParser 逐回合跑三件套，抓漏斩杀/顺序/路线分歧三类错题；`npm run audit:replay <日志|目录> [--json]` 打印中文错题本。纯离线不调 Ollama。测试第 39 节，明细见 [`archive-5`](./docs/handoff-archive-5.md)。
+**D66**：离线复盘错题本（`replayAuditor` + `npm run audit:replay`）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
 **D65**：单回合推演（`turnSimulator` 选最优终局 / `【最优推演】` 注入）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
@@ -78,7 +78,7 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~39 节全通过（`18i`~`39` 覆盖 D45 / D46 / D49~D66）。细目见归档 2/3/4/5。
+- `npm run replay:test`：退出码 **0**，1~39 节全通过（`18i`~`39` 覆盖 D45 / D46 / D49~D67）。细目见归档 2/3/4/5。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/统计/复盘/热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
 - `npm run check:size`：**PASS**，171 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。

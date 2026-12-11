@@ -235,11 +235,76 @@ function getCardEffectText(cardId, cardTextIndex) {
   return cardTextIndex.get(normalizeCardId(cardId)) || "";
 }
 
+/**
+ * D67：从本地三源牌表构建 `cardIdIndex`（cardId -> {name,cost,type,isDamage}），零网络。
+ * 供离线复盘 CLI 用——运行时的 cardIdIndex 由 dataClient 从 dbf-map 构建，离线没法联网取，
+ * 但本地牌表字段足够（name/cost/type）。优先级与 loadCardTextIndex 一致：all → latest → card_texts。
+ * 只补缺失项，不覆盖已存在的（保住全量表的高优先）。任何异常都返回已建的部分，绝不抛。
+ */
+function buildCardIdIndexFromLocal({ dirs = null } = {}) {
+  const map = new Map();
+  const put = (id, name, cost, type) => {
+    const key = normalizeCardId(id);
+    if (!key || map.has(key)) return;
+    const rawType = String(type || "");
+    const t =
+      rawType === "MINION" ? "M"
+        : rawType === "SPELL" ? "S"
+          : rawType === "WEAPON" ? "W"
+            : rawType === "LOCATION" ? "L"
+              : rawType === "HERO" ? "H"
+                : rawType;
+    const numCost = Number(cost);
+    map.set(key, {
+      cardId: key,
+      name: String(name || key),
+      cost: cost === "-" || cost == null ? "-" : Number.isFinite(numCost) ? numCost : "-",
+      type: t,
+      isDamage: false,
+      isQuest: false,
+    });
+  };
+  const feedRows = (filePath) => {
+    if (!filePath) return;
+    try {
+      const rows = readRows(filePath);
+      if (!Array.isArray(rows)) return;
+      for (const c of rows) {
+        if (c && c.id) put(c.id, c.name, c.cost, c.type);
+      }
+    } catch {
+      /* 单源损坏不影响其他源 */
+    }
+  };
+  let allPath = null;
+  let previewPath = null;
+  try { allPath = resolveAllCardsFile(dirs); } catch { /* noop */ }
+  try { previewPath = resolvePreviewCardsFile(dirs); } catch { /* noop */ }
+  feedRows(allPath);
+  feedRows(previewPath);
+  // 旧 payload 只补缺：格式 {cardId: [名, 费, 文本]}
+  try {
+    const filePath = resolveCardTextsFile(dirs);
+    if (filePath) {
+      const raw = parseWindowAssignment(fs.readFileSync(filePath, "utf8"), VAR_MARKER);
+      if (raw && typeof raw === "object") {
+        for (const [id, row] of Object.entries(raw)) {
+          if (Array.isArray(row)) put(id, row[0], row[1], "");
+        }
+      }
+    }
+  } catch {
+    /* 旧 payload 坏就跳过 */
+  }
+  return map;
+}
+
 module.exports = {
   FILENAME,
   VAR_MARKER,
   PREVIEW_FILENAME,
   ALL_FILENAME,
+  buildCardIdIndexFromLocal,
   buildCardTextMap,
   buildBaseStats,
   mergePreviewCards,

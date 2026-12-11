@@ -51,6 +51,7 @@ const testCardTextSource = require("./sections/31-card-text-source");
 const testDeckPlaybook = require("./sections/32-deck-playbook");
 const testHeroPowerOrder = require("./sections/33-hero-power-order");
 const testMidturnReplan = require("./sections/34-midturn-replan");
+const testCardStatsWeight = require("./sections/35-card-stats-weight");
 
 async function runTests() {
   const ctx = {};
@@ -117,6 +118,8 @@ async function runTests() {
   await testHeroPowerOrder();
   // 34: D61 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）
   await testMidturnReplan();
+  // 35: D62 单卡抽到/发现胜率增益（归一化 / 有界 tie-break / 极简标签 / 预算）
+  await testCardStatsWeight();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -1,4 +1,4 @@
-决策台账归档 9：D58–D60 明细（2026-12-11）
+决策台账归档 9：D58–D61 明细（2026-12-11）
 
 > 承接 [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)。该卷已到 14.3KB，D58 全文迁入后会破 18KB，按规矩新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -56,3 +56,21 @@
   - 在 `coachSteps.sanitizeCoachSteps` 里强制重排技能到末尾 —— 那是展示层文本清洗，不掌握「抽牌/补刀」语义，会把合法的前置技能 cut 掉；顺序约束放在 Prompt 源头。
   - 新增一行 Prompt 规则 —— 1200 是常规局面的硬预算，第 32 节临界夹具本来贴着线；改成替换旧句，字数净增靠夹具手牌 7→6 消化。
   - 在 reason 里做关键词过滤「先激活」 —— 治标；错的是步骤顺序，改理由不如改 Prompt 与打分。
+
+### D61 回合内实时重算：解除整回合锁，改「局面签名 + 防抖」（2026-12-11；D62 收尾时迁入）
+
+- **问题**：教练卡整回合只算一次。`coachController.onBoardUpdate` 里的 `turnKey === _lastTurnKey` 把回合内所有更新挡掉，玩家打牌 / 偏离原计划 / 随从交换死亡召唤后，卡片停在过时建议上。本地 18b 节旧断言甚至写死「普通打牌不得触发」。
+- **为什么不直接去掉锁**：去掉后每条日志事件都会发一次请求（一次打牌引发手牌/法力/场面多条事件），本地 7B 会被打爆；且旧请求与被取消的新请求并发时，晚到的 cancelled 会踩状态。所以要「签名 + 防抖 + 令牌」三件套一起上。
+- **signature（core/midturnReplan.js）**：`buildMidturnSignature` 覆盖剩余法力 / 手牌 `cardId:cost`（稳定排序，换位置不算新动作）/ 双方随从 id:atk/hp/rem/嘲讽 / 英雄技能 ready+cost；刻意**不含 turn** —— 换回合首帧由 controller 的 `turnChanged` 分支负责，签名只回答「同回合内可行动局面是否变了」。
+- **守门**：`hasPlayableAction` = 有 `cost <= avail` 的手牌 ∨ 技能 ready 且费用够 ∨ 有 `rem>0` 的可攻击随从。0 费牌在 0 费时仍算可打（免费动作），术士 1 费技能同理。三者皆无 → `skipped/no_action`，不刷模型。
+- **触发**：`_lastTurnKey` 退役为 `_lastMidturnSig`。签名变 → `midturnDelayMs`（默认 700ms，未注入时取 `handDelayMs`）防抖，连续事件合并；换回合首帧走 `autoDelayMs`（600ms）。防抖到期若 `_state.status === "loading"` 先 `cancelInFlight()`，再 `_execute`。D56 `_runToken` 保证被取消的旧请求即使晚到也不踩新状态。
+- **发现让路**：发现三选一活跃（`_activeDiscover || _discoverState`）时暂缓出牌重算，只置 `_pendingReplan`；`onDiscoverEnd` 消费它、按 `_latestCtx` 最新手牌补一次（仍走 700ms 防抖 + silent）。
+- **无感刷新**：回合内重算用 `silent` —— 不推 loading 空壳，保留上一条 ready 的 steps/pick/reason，只加 `refreshing:true`；`trackerCoach.js` 在 ready 分支显示「更新中…」小标，且 `refreshing` 不进 `flashKey`（卡片不重闪）。换回合首帧仍推 loading 显示「思考中」。
+- **测试第 34 节（11.5KB）**：签名四要素与牌序无关、守门三类（有牌/无操作/可攻击随从/0费牌）、同回合打牌与偏离计划触发、连续事件合并为单次、无操作跳过、发现期间不抢跑且结束后补算、旧请求取消不留 loading。同步反转 18b「普通打牌不触发」断言、给 19 节抢占竞态夹具补一张可打牌。
+- **被否**：
+  - 直接删掉 `_lastTurnKey` 不加防抖 —— 一次打牌引发多条事件会发多次请求，本地 7B 扛不住。
+  - 签名里带 turn —— 换回合与回合内混成一个信号，无法区分「首帧 loading」和「重算 silent」两种体验。
+  - 手牌签名用原始顺序 —— 炉石手牌换位置不算新动作，会误触发；改稳定排序。
+  - `hasPlayableAction` 只看手牌 —— 场上可攻击随从也是可用操作（要不要换怪仍需教练判断），漏掉会在优势场面白跳过。
+  - 无感刷新时清空 steps 显示「思考中」—— 正是本次要治的闪烁症状；改成保留旧建议 + 轻提示。
+  - 新增独立 midturn 防抖 timer —— 与现有 `_debounceTimer` 复用即可，多一个 timer 就多一处清理/竞态面。

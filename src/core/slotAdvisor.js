@@ -27,6 +27,14 @@ const DISCOVER_WINRATE_MIN_N = 100;
 const DISCOVER_LOW_SAMPLE_MIN_N = 30;
 const DISCOVER_IMPACT_MIN_N = 300;
 
+// D62：抽到统计 < 30 次视为噪声（不展示、不进 tie-break）；增益先限幅再当
+// 同分/近分微调，幅度 [-0.3, +0.4]，绝不改主排序。
+const DRAW_STATS_MIN_N = 30;
+const DRAW_IMPACT_MIN_ABS = 2.0;
+const DRAW_TIEBREAK_MIN = -0.3;
+const DRAW_TIEBREAK_MAX = 0.4;
+const DRAW_TIEBREAK_PER_PP = 0.04;
+
 const TYPE_TAG = {
   S: "法术",
   M: "随从",
@@ -88,6 +96,84 @@ function buildDiscoverStatsIndex(deck) {
     byId.set(key, next);
   }
   return byId;
+}
+
+/**
+ * D62：从当前卡组的 `先后手留牌` 归一化单卡抽到统计。
+ *
+ * 先/后手按 `抽到次数` 加权合并；只有一方时直接用那一方。合并后仍 < 30 次
+ * 视为无统计。落盘键是中文字段，`mulliganImpact` / `drawnImpact` 只是 worker
+ * 内部变量名，这里只读 `抽到胜率(%)` / `抽到胜率增益(%)`。
+ */
+function buildDeckCardStatsIndex(deck) {
+  const sides = (deck && deck["先后手留牌"]) || {};
+  const acc = new Map();
+  for (const sideName of ["先手", "后手"]) {
+    const side = sides[sideName] || {};
+    const rows = Array.isArray(side["卡牌列表"]) ? side["卡牌列表"] : [];
+    for (const row of rows) {
+      const key = normalizeCardId(row && row["卡牌ID"]);
+      if (!key) continue;
+      const games = Number(row["抽到次数"] || 0);
+      if (!Number.isFinite(games) || games <= 0) continue;
+      const drawnWr = toNum(row["抽到胜率(%)"]);
+      const drawnImpact = toNum(row["抽到胜率增益(%)"]);
+      const mulliganWr = toNum(row["起手胜率(%)"]);
+      const mulliganImpact = toNum(row["起手胜率增益(%)"]);
+      const prev = acc.get(key) || {
+        drawnGames: 0,
+        wrSum: 0,
+        impactSum: 0,
+        wrWeight: 0,
+        impactWeight: 0,
+        mulliganWr: null,
+        mulliganImpact: null,
+        mullWeight: 0,
+      };
+      prev.drawnGames += games;
+      if (drawnWr !== null) {
+        prev.wrSum += drawnWr * games;
+        prev.wrWeight += games;
+      }
+      if (drawnImpact !== null) {
+        prev.impactSum += drawnImpact * games;
+        prev.impactWeight += games;
+      }
+      const mullN = Number(row["起手出现次数"] || 0);
+      if (mullN > prev.mullWeight && (mulliganWr !== null || mulliganImpact !== null)) {
+        prev.mullWeight = mullN;
+        prev.mulliganWr = mulliganWr;
+        prev.mulliganImpact = mulliganImpact;
+      }
+      acc.set(key, prev);
+    }
+  }
+  const out = new Map();
+  for (const [key, v] of acc) {
+    if (v.drawnGames < DRAW_STATS_MIN_N) continue;
+    out.set(key, {
+      drawnGames: v.drawnGames,
+      drawnWr: v.wrWeight > 0 ? v.wrSum / v.wrWeight : null,
+      drawnImpact: v.impactWeight > 0 ? v.impactSum / v.impactWeight : null,
+      mulliganWr: v.mulliganWr,
+      mulliganImpact: v.mulliganImpact,
+    });
+  }
+  return out;
+}
+
+/** D62：抽到增益只做同分/近分 tie-break，严格限幅，绝不改主排序。 */
+function cardStatsTieBreak(stat) {
+  const impact = stat && stat.drawnImpact;
+  if (!Number.isFinite(impact)) return 0;
+  return Math.max(DRAW_TIEBREAK_MIN, Math.min(DRAW_TIEBREAK_MAX, impact * DRAW_TIEBREAK_PER_PP));
+}
+
+/** D62：极短标签；小样本/低增益都不出，单条 ≤ 8 字。 */
+function formatDrawnImpactTag(stat) {
+  const impact = stat && stat.drawnImpact;
+  if (!Number.isFinite(impact) || Math.abs(impact) < DRAW_IMPACT_MIN_ABS) return "";
+  return `${impact > 0 ? "+" : "-"}${Math.abs(impact).toFixed(1)}%抽到`;
 }
 
 /**
@@ -226,11 +312,17 @@ module.exports = {
   buildMulliganSlots,
   buildDiscoverSlots,
   buildStripData,
+  buildDeckCardStatsIndex,
+  cardStatsTieBreak,
+  formatDrawnImpactTag,
   formatImpact,
   impactTone,
   DISCOVER_COUNT,
   DISCOVER_WINRATE_MIN_N,
   DISCOVER_LOW_SAMPLE_MIN_N,
   DISCOVER_IMPACT_MIN_N,
+  DRAW_STATS_MIN_N,
+  DRAW_TIEBREAK_MIN,
+  DRAW_TIEBREAK_MAX,
   TYPE_TAG,
 };

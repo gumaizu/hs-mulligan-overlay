@@ -35,6 +35,17 @@ HANDOFF 归档 4：D55–D58 明细（2026-12-11）
 
 ---
 
+**回合内实时重算（2026-12-11，D61；D62 收尾时从 `HANDOFF.md` §1 迁入）**
+
+- **症状**：教练卡整回合只算一次，打牌 / 偏离计划 / 随从交换后建议停在过时局面（`_lastTurnKey` 整回合锁）。
+- **新模块** `midturnReplan.js`（零 Electron）：`buildMidturnSignature`（法力 / 手牌 cardId:cost 稳定排序 / 双方随从血攻+rem / 技能 ready，**不含 turn**）；`hasPlayableAction`（可打牌 ∨ 技能 ∨ 可攻击随从；0 费牌在 0 费仍算可打）。
+- **触发**：`_lastTurnKey` → `_lastMidturnSig`；签名变 → **700ms 防抖**合并连续日志（`midturnDelayMs`，未注入取 `handDelayMs`），换回合首帧仍走 `autoDelayMs`。到期若旧请求在飞先 `cancelInFlight()`，D56 `_runToken` 保证晚到 cancelled 不踩新状态。
+- **两道守门**：无可用操作 → `skipped/no_action` 不刷模型；发现三选一活跃 → 暂缓，`_pendingReplan` 在 `onDiscoverEnd` 按最新手牌补一次。
+- **无感刷新**：回合内 `silent` 保留上一条 ready 的 steps，只加 `refreshing:true`；`trackerCoach.js` 显示「更新中…」，`refreshing` 不进 flashKey（不闪）。换回合首帧仍推 loading。
+- 测试第 34 节（11.5KB）：签名四要素、守门三类、打牌触发、事件合并、无操作跳过、发现让路、取消不留 loading；同步修 18b/19 夹具。
+
+---
+
 **Prompt 提智：把已有的卡牌效果真正喂进去 + 拆掉模板复读（2026-12-11，D57）**
 
 - **症状**：真机对局里模型按牌名瞎编效果（「皎洁月光」硬套「保命防横扫」）。**不是模型不听话，是三处喂料断了。**

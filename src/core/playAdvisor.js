@@ -4,6 +4,8 @@
 const { suggestBoardTrades } = require("./boardTrades");
 const { buildPlanInputs } = require("./planInputs");
 const { HERO_POWER_EFFECTS } = require("./lethalSolver");
+const { normalizeCardId } = require("./constants");
+const { cardStatsTieBreak, formatDrawnImpactTag } = require("./slotAdvisor");
 
 function trimSummary(text, maxLen = 18) {
   const s = String(text || "").trim();
@@ -31,6 +33,12 @@ function heroPowerDamage(name) {
 function isFrontLoadedHeroPower(item) {
   if (!item || !item.isHeroPower) return false;
   return FRONT_LOADED_HP_RE.test(String(item.name || ""));
+}
+
+// D62：英雄技能永远不吃单卡统计；只给普通手牌查已归一化的抽到增益。
+function getCardStat(cardStats, item) {
+  if (!cardStats || !item || item.isHeroPower || typeof cardStats.get !== "function") return null;
+  return cardStats.get(normalizeCardId(item.cardId)) || null;
 }
 
 /**
@@ -100,13 +108,16 @@ function searchBestCombo(
     usedCoin = false,
     baseMana = 0,
     maxCount = 3,
+    cardStats = null,
   } = {}
 ) {
-  let best = { score: 0, spentMana: 0, chosen: [] };
+  // D62：统计只在 |分差| <= 0.5 的近分决策里说话；斩杀/解场分差远大于此，不会被翻盘。
+  const TIE_EPS = 0.5;
+  let best = { score: 0, spentMana: 0, chosen: [], statValue: 0 };
   let secondBest = null;
   const scoreCtx = { survivingEnemies, survivingEnemyList, oppEffectiveHp };
 
-  function dfs(startIdx, remMana, remSlots, curMana, chosen, curItemValue) {
+  function dfs(startIdx, remMana, remSlots, curMana, chosen, curItemValue, curStatValue) {
     const validCoinUse =
       !usedCoin || (curMana > baseMana && chosen.some((x) => !x.isHeroPower));
     if (chosen.length > 0 && validCoinUse) {
@@ -118,11 +129,14 @@ function searchBestCombo(
       const totalScore = curMana * 3.0 + fullManaBonus + curItemValue + millBonus + coinPenalty;
       const sig = comboSignature(chosen);
       const bestSig = comboSignature(best.chosen);
+      const gap = totalScore - best.score;
+      const nearTie = Math.abs(gap) <= TIE_EPS;
+      const statGap = curStatValue - (best.statValue || 0);
+      const winsByScore = gap > TIE_EPS;
+      const winsByStat = nearTie && statGap > 1e-9;
+      const winsByMana = nearTie && Math.abs(statGap) <= 1e-9 && curMana > best.spentMana;
 
-      if (
-        totalScore > best.score ||
-        (totalScore === best.score && curMana > best.spentMana)
-      ) {
+      if (winsByScore || winsByStat || winsByMana) {
         if (best.chosen.length > 0 && sig !== bestSig) {
           secondBest = best;
         }
@@ -130,6 +144,7 @@ function searchBestCombo(
           score: totalScore,
           spentMana: curMana,
           chosen: [...chosen],
+          statValue: curStatValue,
         };
       } else if (
         totalScore > 0 &&
@@ -190,25 +205,26 @@ function searchBestCombo(
         remSlots - slotCost,
         curMana + it.cost,
         chosen,
-        curItemValue + scoreComboItem(it, scoreCtx)
+        curItemValue + scoreComboItem(it, scoreCtx),
+        curStatValue + cardStatsTieBreak(getCardStat(cardStats, it))
       );
       chosen.pop();
     }
   }
 
-  dfs(0, manaBudget, freeBoardSlots, 0, [], 0);
+  dfs(0, manaBudget, freeBoardSlots, 0, [], 0, 0);
   return { ...best, secondBest };
 }
 
 function formatAltOption(
   label,
   chosen,
-  { usedCoin = false, tempManaName = "幸运币", tradeSteps = [], locSteps = [] } = {}
+  { usedCoin = false, tempManaName = "幸运币", tradeSteps = [], locSteps = [], cardStats = null } = {}
 ) {
   const ordered = sortPlayActions(chosen);
   const steps = [...locSteps, ...tradeSteps];
   if (usedCoin) steps.push(`打出 ${tempManaName} (+1费)`);
-  for (const it of ordered) steps.push(formatPlayStep(it));
+  for (const it of ordered) steps.push(formatPlayStep(it, cardStats));
   let rawSummary;
   if (usedCoin && ordered.length > 0) {
     rawSummary =
@@ -225,13 +241,14 @@ function formatAltOption(
   };
 }
 
-function formatPlayStep(it) {
+function formatPlayStep(it, cardStats = null) {
+  const tag = formatDrawnImpactTag(getCardStat(cardStats, it));
   if (it.isHeroPower) return `使用英雄技能：${it.name} (${it.cost}费)`;
-  if (it.type === "M" || it.type === "L") return `打出 ${it.name} (${it.cost}费站场)`;
-  return `打出 ${it.name} (${it.cost}费)`;
+  if (it.type === "M" || it.type === "L") return `打出 ${it.name} (${it.cost}费站场)${tag ? ` ${tag}` : ""}`;
+  return `打出 ${it.name} (${it.cost}费)${tag ? ` ${tag}` : ""}`;
 }
 
-function toPlanItem(it) {
+function toPlanItem(it, cardStats = null) {
   const item = it || {};
   const cost = Number(item.cost);
   return {
@@ -239,18 +256,22 @@ function toPlanItem(it) {
     name: String(item.name || item.shortName || "").trim(),
     cost: Number.isFinite(cost) ? cost : null,
     isHeroPower: Boolean(item.isHeroPower),
+    statNote: formatDrawnImpactTag(getCardStat(cardStats, item)),
   };
 }
 
-function buildPlan(plays, useCoin, tradeSteps) {
+function buildPlan(plays, useCoin, tradeSteps, cardStats = null) {
   return {
-    plays: (plays || []).map(toPlanItem),
+    plays: (plays || []).map((it) => toPlanItem(it, cardStats)),
     useCoin: Boolean(useCoin),
     tradeSteps: (tradeSteps || []).map((s) => String(s)),
   };
 }
 
-function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponentMinions = [] } = {}) {
+function planTurnPlay(
+  boardState,
+  { cardIdIndex = null, attackers = [], opponentMinions = [], cardStats = null } = {}
+) {
   // 输入构造在 `./planInputs`（D52）：手牌分类 / 技能候选 / 存活敌人 / 地标与换怪步骤。
   const {
     availableMana,
@@ -287,6 +308,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       usedCoin: false,
       baseMana: remMana,
       maxCount: 2,
+      cardStats,
     });
     const followWithCoin = hasTempMana
       ? searchBestCombo(followItems, remMana + 1, freeBoardSlots, {
@@ -297,6 +319,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
           usedCoin: true,
           baseMana: remMana,
           maxCount: 2,
+          cardStats,
         })
       : { score: -1, spentMana: 0, chosen: [] };
 
@@ -310,7 +333,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     const steps = [...locSteps, ...tradeSteps, `挂任务：${playableQuest.name} (${playableQuest.cost}费)`];
     if (useCoinAfterQuest) steps.push(`打出 ${tempManaName} (+1费)`);
     const orderedFollow = sortPlayActions(follow.chosen);
-    for (const f of orderedFollow) steps.push(formatPlayStep(f));
+    for (const f of orderedFollow) steps.push(formatPlayStep(f, cardStats));
 
     const summary =
       orderedFollow.length > 0
@@ -335,6 +358,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
           tempManaName,
           tradeSteps,
           locSteps,
+          cardStats,
         })
       );
     }
@@ -342,7 +366,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
       summary,
       steps,
       reason: "优先挂任务启动进度",
-      plan: buildPlan([playableQuest, ...orderedFollow], useCoinAfterQuest, tradeSteps),
+      plan: buildPlan([playableQuest, ...orderedFollow], useCoinAfterQuest, tradeSteps, cardStats),
       alternatives,
     };
   }
@@ -355,6 +379,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     usedCoin: false,
     baseMana: availableMana,
     maxCount: 3,
+    cardStats,
   });
   const planWithCoin = hasTempMana
     ? searchBestCombo(allItems, availableMana + 1, freeBoardSlots, {
@@ -365,6 +390,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
         usedCoin: true,
         baseMana: availableMana,
         maxCount: 3,
+        cardStats,
       })
     : { score: -1, spentMana: 0, chosen: [] };
 
@@ -382,7 +408,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
         summary,
         steps,
         reason: "场面优势交换 / 解掉威胁",
-        plan: buildPlan([], false, tradeSteps),
+        plan: buildPlan([], false, tradeSteps, cardStats),
         alternatives: [{ label: "A", summary, steps }],
       };
     }
@@ -392,7 +418,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
         summary,
         steps: locSteps,
         reason: "场上地标冷却就绪可免费激活",
-        plan: buildPlan([], false, []),
+        plan: buildPlan([], false, [], cardStats),
         alternatives: [{ label: "A", summary, steps: locSteps }],
       };
     }
@@ -407,7 +433,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
 
   const steps = [...locSteps, ...tradeSteps];
   if (usedCoin) steps.push(`打出 ${tempManaName} (+1费)`);
-  for (const it of orderedChosen) steps.push(formatPlayStep(it));
+  for (const it of orderedChosen) steps.push(formatPlayStep(it, cardStats));
 
   let rawSummary;
   if (usedCoin) {
@@ -450,6 +476,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
         tempManaName,
         tradeSteps,
         locSteps,
+        cardStats,
       })
     );
   }
@@ -458,7 +485,7 @@ function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponent
     summary,
     steps,
     reason,
-    plan: buildPlan(orderedChosen, usedCoin, tradeSteps),
+    plan: buildPlan(orderedChosen, usedCoin, tradeSteps, cardStats),
     alternatives,
   };
 }

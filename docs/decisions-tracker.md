@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D60 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D61。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D61 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。本文保留 D52 摘要与 D62。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -98,20 +98,22 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 英雄技能末位兜底（`playAdvisor` 基础分 0.35 + 末位兜底闸 + `sortPlayActions` 抽牌前置/普通后置；`aiCoach` 位置硬约束）——全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
-### D61 回合内实时重算：解除整回合锁，改「局面签名 + 防抖」（2026-12-11）
+### D61 已归档
 
-- **问题**：教练卡整回合只算一次。`coachController.onBoardUpdate` 里的 `turnKey === _lastTurnKey` 把回合内所有更新挡掉，玩家打牌 / 偏离原计划 / 随从交换死亡召唤后，卡片停在过时建议上。本地 18b 节旧断言甚至写死「普通打牌不得触发」。
-- **为什么不直接去掉锁**：去掉后每条日志事件都会发一次请求（一次打牌引发手牌/法力/场面多条事件），本地 7B 会被打爆；且旧请求与被取消的新请求并发时，晚到的 cancelled 会踩状态。所以要「签名 + 防抖 + 令牌」三件套一起上。
-- **signature（core/midturnReplan.js）**：`buildMidturnSignature` 覆盖剩余法力 / 手牌 `cardId:cost`（稳定排序，换位置不算新动作）/ 双方随从 id:atk/hp/rem/嘲讽 / 英雄技能 ready+cost；刻意**不含 turn** —— 换回合首帧由 controller 的 `turnChanged` 分支负责，签名只回答「同回合内可行动局面是否变了」。
-- **守门**：`hasPlayableAction` = 有 `cost <= avail` 的手牌 ∨ 技能 ready 且费用够 ∨ 有 `rem>0` 的可攻击随从。0 费牌在 0 费时仍算可打（免费动作），术士 1 费技能同理。三者皆无 → `skipped/no_action`，不刷模型。
-- **触发**：`_lastTurnKey` 退役为 `_lastMidturnSig`。签名变 → `midturnDelayMs`（默认 700ms，未注入时取 `handDelayMs`）防抖，连续事件合并；换回合首帧走 `autoDelayMs`（600ms）。防抖到期若 `_state.status === "loading"` 先 `cancelInFlight()`，再 `_execute`。D56 `_runToken` 保证被取消的旧请求即使晚到也不踩新状态。
-- **发现让路**：发现三选一活跃（`_activeDiscover || _discoverState`）时暂缓出牌重算，只置 `_pendingReplan`；`onDiscoverEnd` 消费它、按 `_latestCtx` 最新手牌补一次（仍走 700ms 防抖 + silent）。
-- **无感刷新**：回合内重算用 `silent` —— 不推 loading 空壳，保留上一条 ready 的 steps/pick/reason，只加 `refreshing:true`；`trackerCoach.js` 在 ready 分支显示「更新中…」小标，且 `refreshing` 不进 `flashKey`（卡片不重闪）。换回合首帧仍推 loading 显示「思考中」。
-- **测试第 34 节（11.5KB）**：签名四要素与牌序无关、守门三类（有牌/无操作/可攻击随从/0费牌）、同回合打牌与偏离计划触发、连续事件合并为单次、无操作跳过、发现期间不抢跑且结束后补算、旧请求取消不留 loading。同步反转 18b「普通打牌不触发」断言、给 19 节抢占竞态夹具补一张可打牌（否则 D61 守门会让在途请求不成立）。
+回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
+
+### D62 本地 Firestone 抽到/发现胜率增益接入（2026-12-12）
+
+- **问题**：Firestone 单卡统计（`抽到胜率(%)` / `抽到胜率增益(%)` / `发现胜率(%)` / `胜率增益(%)`）早已随 `mulligan_data.js` 落进 `state.dataClient.decks`，但 `playAdvisor` 一点不吃，`discoverCoach` 只读了发现胜率、把增益丢了。7B 于是只看牌面，不知道这张牌在本卡组抽到后到底赢不赢。
+- **为什么不直接加权主分**：`curMana*3.0` 的节奏分与斩杀/解场分差远大于统计波动；把百分比直接塞进 `scoreComboItem` 会让「高胜率牌」压过明显该先做的解场或该守的 D60 技能末位闸。所以统计只做近分决策的 tie-break。
+- **归一化**：`slotAdvisor.buildDeckCardStatsIndex(deck)` 从 `先后手留牌` 取单卡行，先/后手按 `抽到次数` 加权合并（缺一方取另一方），`CORE_` 前缀归一；合并后 `< 30` 次视为无统计。输出 `{ drawnGames, drawnWr, drawnImpact, mulliganWr, mulliganImpact }`。`rendererState` 按卡组对象身份缓存，100ms 推送不重算；零请求、零读盘。
+- **有界 tie-break**：`cardStatsTieBreak` 把 `drawnImpact` 按 0.04/pp 换算并限幅到 `[-0.3, +0.4]`；`searchBestCombo` 只在 `|分差| <= 0.5` 时让统计说话，英雄技能直接不查表。斩杀、补刀、解场与 D60 末位兜底闸保持原样。
+- **极简标签**：`|drawnImpact| >= 2.0%` 才在步骤与 `plan.plays[].statNote` 附 `+5.7%抽到` / `-3.2%抽到`（≤8 字）。它走 `tactical.steps` 进 Prompt 的【备选】，仍守 1200 字预算，超预算先丢攻略/习惯，姿态与 steps 规则不让位。
+- **发现侧**：`lookupDeckDiscoverRate` 补读 `胜率增益(%)`，沿用 `slotAdvisor.DISCOVER_IMPACT_MIN_N = 300` 门槛；`enrichDiscoverCandidates` 把 `(发现57%)` 升级为 `(发现57% +2.3%)`，负号照实，60 字效果上限与 1000 字发现 Prompt 预算不变。
+- **测试第 35 节**：先后手加权与 `CORE_` 归一、小样本过滤、限幅与近分选高增益、D60 末位闸/补刀不被统计破坏、高/低增益标签、发现正负增益与 200 次低样本、1200 预算守卫。
 - **被否**：
-  - 直接删掉 `_lastTurnKey` 不加防抖 —— 一次打牌引发多条事件会发多次请求，本地 7B 扛不住。
-  - 签名里带 turn —— 换回合与回合内混成一个信号，无法区分「首帧 loading」和「重算 silent」两种体验。
-  - 手牌签名用原始顺序 —— 炉石手牌换位置不算新动作，会误触发；改稳定排序。
-  - `hasPlayableAction` 只看手牌 —— 场上可攻击随从也是可用操作（要不要换怪仍需教练判断），漏掉会在优势场面白跳过。
-  - 无感刷新时清空 steps 显示「思考中」—— 正是本次要治的闪烁症状；改成保留旧建议 + 轻提示。
-  - 新增独立 midturn 防抖 timer —— 与现有 `_debounceTimer` 复用即可，多一个 timer 就多一处清理/竞态面。
+  - 把 `drawnImpact` 直接乘系数加进 `scoreComboItem` —— 会越过斩杀/解场分差，属于「统计压过场面」，不可接受。
+  - 让英雄技能也吃单卡统计 —— 技能没有 `抽到次数` 语义，且 D60 刚把普通技能压成兜底，不能开这个口。
+  - 把整张统计表或 Top-N 列表塞进 Prompt —— 7B 会复读数字，1200 预算也会被吃光。
+  - 在 `playAdvisor` 里直接读 `mulligan_data.js` —— 破坏 core 的依赖注入边界；数据已经在 `state.dataClient.decks`，上层透传即可。
+  - 发现增益沿用 30 次门槛 —— 30 次的增益纯噪声；胜率可看 100 次，增益必须 300 次。

@@ -17,6 +17,7 @@ const {
 const { derivePosture, buildPostureLine } = require("./tacticalPosture");
 const { buildOppEffectLine } = require("./oppEffect");
 const { getCardEffectText } = require("./cardTextIndex");
+const { formatImpact, DISCOVER_IMPACT_MIN_N } = require("./slotAdvisor");
 
 // D42：斩杀找牌要额外塞费用硬约束，900 → 1000（num_ctx 2048 仍有余量）
 const MAX_DISCOVER_PROMPT_CHARS = 1000;
@@ -66,11 +67,24 @@ function lookupDeckDiscoverRate(cardId, deck) {
     if (n >= 30 && (!best || n > best.games)) {
       const wr = Number(row["发现胜率(%)"]);
       if (Number.isFinite(wr)) {
-        best = { games: n, winrate: Math.round(wr) };
+        // D62：增益沿用 slotAdvisor 的 300 次门槛，低样本只出胜率不出增益。
+        const rawImpact = Number(row["胜率增益(%)"]);
+        best = {
+          games: n,
+          winrate: Math.round(wr),
+          impact: n >= DISCOVER_IMPACT_MIN_N && Number.isFinite(rawImpact) ? rawImpact : null,
+        };
       }
     }
   }
   return best;
+}
+
+function formatDiscoverRate(stats) {
+  if (!stats) return "";
+  const base = `发现${stats.winrate}%`;
+  const impact = Number.isFinite(stats.impact) ? formatImpact(stats.impact) : "";
+  return impact ? `${base} ${impact}` : base;
 }
 
 function buildSynthesizedEffect({ entity, meta, aoeSpec, stats }) {
@@ -89,7 +103,7 @@ function buildSynthesizedEffect({ entity, meta, aoeSpec, stats }) {
     if (entity.spellPower > 0) parts.push(`法强+${entity.spellPower}`);
   }
   if (stats) {
-    parts.push(`发现${stats.winrate}%`);
+    parts.push(formatDiscoverRate(stats));
   }
   return trimEllipsis(parts.join(" · ") || "通用牌", MAX_EFFECT_CHARS);
 }
@@ -144,7 +158,7 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
         effect = `${UNKNOWN_EFFECT_LABEL}${effect && effect !== "通用牌" ? `（${effect}）` : ""}`;
       }
     } else if (stats) {
-      effect = trimEllipsis(`${effect}(发现${stats.winrate}%)`, MAX_EFFECT_CHARS);
+      effect = trimEllipsis(`${effect}(${formatDiscoverRate(stats)})`, MAX_EFFECT_CHARS);
     }
 
     return {

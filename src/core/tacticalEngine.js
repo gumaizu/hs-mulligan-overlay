@@ -50,7 +50,7 @@ function formatBoardContext(bs, cardIdIndex) {
  * Evaluate current board state for lethal, optimal taunt clears, mana-tempo
  * turn planning, and mill/board-context cues.
  */
-function evaluateBoard(boardState, { cardIdIndex = null } = {}) {
+function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null } = {}) {
   const bs = boardState || {};
   const handCount = Number(bs.handCount != null ? bs.handCount : (bs.friendlyHand || []).length) || 0;
   const warnings = [];
@@ -103,7 +103,12 @@ function evaluateBoard(boardState, { cardIdIndex = null } = {}) {
       tauntsCleared: false,
       lethalSteps: [],
       playSuggestion: bs.isMyTurn
-        ? planTurnPlay(bs, { cardIdIndex, attackers: [], opponentMinions: bs.opponentMinions })
+        ? planTurnPlay(bs, {
+            cardIdIndex,
+            attackers: [],
+            opponentMinions: bs.opponentMinions,
+            cardStats,
+          })
         : null,
       boardContext,
       warnings,
@@ -262,6 +267,7 @@ function evaluateBoard(boardState, { cardIdIndex = null } = {}) {
           cardIdIndex,
           attackers,
           opponentMinions: bs.opponentMinions,
+          cardStats,
         })
       : null;
 

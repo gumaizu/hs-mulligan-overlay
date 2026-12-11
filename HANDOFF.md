@@ -10,19 +10,20 @@
 - **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ **`tacticalPosture`（D45 四态定调 + 防关键回合）** + `coachSteps`（steps 清洗）+ `cardDynamicState`（手牌差量：减费/身材/词条/拼装/附魔）+ `discoverCoach` + `cardTextIndex`（三源词库）+ `deckPlaybook`（卡组攻略）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`index.html` 按 `styles.css`（基础 / 主窗 / 起手卡 / 抽屉 / 复盘 / 空闲总览）→ `styles-panels.css`（战绩 / 战术横幅 / 偏差复盘）→ `coach-theme.css`（D44 主题，**必须最后**）加载；记牌窗 `tracker.html` 只吃 `coach-theme.css`。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..34`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..35`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D61；更早见 §6）
+## 1. 近期核心改动（D62；更早见 §6）
 
-**回合内实时重算（2026-12-11，D61）**
+**本地 Firestone 抽到/发现胜率增益接入（2026-12-12，D62）**
 
-- **症状**：教练卡整回合只算一次，打牌 / 偏离计划 / 随从交换后建议停在过时局面（`_lastTurnKey` 整回合锁）。
-- **新模块** `midturnReplan.js`（零 Electron）：`buildMidturnSignature`（法力 / 手牌 cardId:cost 稳定排序 / 双方随从血攻+rem / 技能 ready，**不含 turn**）；`hasPlayableAction`（可打牌 ∨ 技能 ∨ 可攻击随从；0 费牌在 0 费仍算可打）。
-- **触发**：`_lastTurnKey` → `_lastMidturnSig`；签名变 → **700ms 防抖**合并连续日志（`midturnDelayMs`，未注入取 `handDelayMs`），换回合首帧仍走 `autoDelayMs`。到期若旧请求在飞先 `cancelInFlight()`，D56 `_runToken` 保证晚到 cancelled 不踩新状态。
-- **两道守门**：无可用操作 → `skipped/no_action` 不刷模型；发现三选一活跃 → 暂缓，`_pendingReplan` 在 `onDiscoverEnd` 按最新手牌补一次。
-- **无感刷新**：回合内 `silent` 保留上一条 ready 的 steps，只加 `refreshing:true`；`trackerCoach.js` 显示「更新中…」，`refreshing` 不进 flashKey（不闪）。换回合首帧仍推 loading。
-- 测试第 34 节（11.5KB）：签名四要素、守门三类、打牌触发、事件合并、无操作跳过、发现让路、取消不留 loading；同步修 18b/19 夹具。
+- **数据闸**：`slotAdvisor.buildDeckCardStatsIndex` 从当前卡组 `先后手留牌` 按 `抽到次数` 加权合并先/后手，`抽到次数 >= 30` 才入索引；只读中文落盘键，零请求、零读盘。`rendererState` 按卡组对象身份缓存，100ms 推送不重复归一化。
+- **出牌**：`planTurnPlay` 新增可选 `cardStats`；`tacticalEngine` 两处调用透传。统计只在 `|分差| <= 0.5` 的近分决策做 `[-0.3,+0.4]` 有界 tie-break，英雄技能不吃统计，D60 末位兜底/补刀/斩杀不变。
+- **标签**：`|drawnImpact| >= 2.0%` 才在步骤与 `plan.plays[].statNote` 附 `+5.7%抽到` 一类短标签；1200 预算守卫仍先丢攻略/习惯，姿态与 steps 规则不让位。
+- **发现**：`discoverCoach.lookupDeckDiscoverRate` 补读 `胜率增益(%)`，≥300 次才把 `(发现57%)` 升级成 `(发现57% +2.3%)`（负号照实），60 字效果上限不变。
+- 测试第 35 节：归一化/阈值、有界 tie-break、D60 闸不破、高/低增益标签、发现正负增益与小样本、1200 预算。
+
+**D61**：回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）——明细见 [`archive-4`](./docs/handoff-archive-4.md)。
 
 **D60**：英雄技能末位兜底（`playAdvisor` 基础分 0.35 + 末位兜底闸 + `sortPlayActions` 抽牌前置/普通后置，`aiCoach` 位置硬约束）——明细见 [`archive-4`](./docs/handoff-archive-4.md)。
 
@@ -73,7 +74,7 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~34 节全通过（`18i`~`34` 覆盖 D45 / D46 / D49~D61）。细目见归档 2/3/4。
+- `npm run replay:test`：退出码 **0**，1~35 节全通过（`18i`~`35` 覆盖 D45 / D46 / D49~D62）。细目见归档 2/3/4。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/统计/复盘/热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
 - `npm run check:size`：**PASS**，160 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
@@ -92,6 +93,6 @@
 - **`docs/handoff-archive-1.md`**：D17–D40 明细（贴牌条 / 体积债 / 回溯 / 奥秘 / AI 教练 D29–D40）+ 日志解析坑点 + 批次表 A–N。
 - **`docs/handoff-archive-2.md`**：D41–D49 明细（steps 协议 / 斩杀搜索 / 图标 / 视觉 / 战术定调 / 敌方持续 / tidy 与 `.lnk` / main.js 减负前两刀）。
 - **`docs/handoff-archive-3.md`**（已满）：D50–D55 明细 + **§附「已知边界与旧规矩」**（含解析事件与 IPC 路由、渲染态 / 记牌推送 / 卡组选择、core 层清债、`app.js` 拆六块、`styles.css` 拆两块、习惯账本）。
-- **`docs/handoff-archive-4.md`**：D55–D60 明细（残留三修 + 预热超时 + Prompt 提智 + 卡牌三源清洗 + 卡组攻略卡 + 英雄技能末位兜底）+ **§附 D38–D55 批次索引**；D61 在 §1。
-- **`docs/decisions-tracker.md`**：D60 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D60。
+- **`docs/handoff-archive-4.md`**：D55–D61 明细（残留三修 + 预热超时 + Prompt 提智 + 卡牌三源清洗 + 卡组攻略卡 + 英雄技能末位兜底 + 回合内实时重算）+ **§附 D38–D55 批次索引**。
+- **`docs/decisions-tracker.md`**：D62 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D61。
 - 更早查 `git log`。

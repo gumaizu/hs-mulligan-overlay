@@ -9,8 +9,10 @@
  * 三个函数都**只读快照、不写状态**（`withPosture` 只改传进来的 tactical 对象），
  * 所以可以放心地在 100ms 推送里反复调用。
  *
- * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块）。
+ * 依赖大部分由外层注入；D62 读卡组统计只调用纯函数 `buildDeckCardStatsIndex`，仍不碰 electron。
  */
+
+const { buildDeckCardStatsIndex } = require("../core/slotAdvisor");
 
 /**
  * @param {object} ctx
@@ -33,6 +35,19 @@ function createRendererState(ctx) {
     attachPosture,
   } = ctx;
 
+  // D62：当前卡组来自 dataClient 内存（selectedDeckFull 是它的完整对象），按对象身份缓存，
+  // 100ms 推送不会反复归一化整张统计表；选卡组换了对象自然重算，零请求、零读盘。
+  let cachedCardStats = { deck: null, map: null };
+  function currentCardStats() {
+    const dc = state.dataClient || {};
+    const decks = Array.isArray(dc.decks) ? dc.decks : [];
+    const deck = state.selectedDeckFull || decks[0] || null;
+    if (!deck) return null;
+    if (cachedCardStats.deck === deck) return cachedCardStats.map;
+    cachedCardStats = { deck, map: buildDeckCardStatsIndex(deck) };
+    return cachedCardStats.map;
+  }
+
   function summarizeDeckList() {
     return (state.dataClient ? state.dataClient.decks : []).map((d) => ({
       code: d["卡组代码"] || "",
@@ -50,6 +65,7 @@ function createRendererState(ctx) {
     const board = state.parser.getBoardState();
     return evaluateBoard(board, {
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+      cardStats: currentCardStats(),
     });
   }
 

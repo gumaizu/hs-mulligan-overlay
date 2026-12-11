@@ -127,18 +127,28 @@
       const sec = pg.latencyMs != null ? ` (${(Number(pg.latencyMs) / 1000).toFixed(1)}s)` : "";
       els.postgameTitle.textContent = `局后复盘${resultZh ? ` · ${resultZh}` : ""}${srcTag}${sec}`;
       const items = Array.isArray(pg.items) ? pg.items : [];
-      els.postgameBody.innerHTML = items.length
-        ? items
-            .map(
-              (it) =>
-                `<div class="postgame-item">` +
-                `<span class="postgame-turn" data-pad="${pad2(it.turn)}">T${esc(it.turn)}</span>` +
-                `<span class="postgame-diff">${esc(it.diff)}</span>` +
-                (it.takeaway ? `<span class="postgame-takeaway">${esc(it.takeaway)}</span>` : "") +
-                `</div>`
-            )
-            .join("")
-        : `<div class="postgame-hint">这局没抓到明显分歧</div>`;
+      // 稳健亮点（D55）：主进程已把习惯码翻成短标签（词表只在 core 的 habitMemory 里），
+      // 这里只负责排版；没有命中就整块不渲染，不占位。
+      const highlights = (Array.isArray(pg.highlights) ? pg.highlights : []).filter(Boolean);
+      const highlightHtml = highlights.length
+        ? `<div class="postgame-highlights">${highlights
+            .map((label) => `<span class="postgame-highlight">${esc(label)}</span>`)
+            .join("")}</div>`
+        : "";
+      els.postgameBody.innerHTML =
+        highlightHtml +
+        (items.length
+          ? items
+              .map(
+                (it) =>
+                  `<div class="postgame-item">` +
+                  `<span class="postgame-turn" data-pad="${pad2(it.turn)}">T${esc(it.turn)}</span>` +
+                  `<span class="postgame-diff">${esc(it.diff)}</span>` +
+                  (it.takeaway ? `<span class="postgame-takeaway">${esc(it.takeaway)}</span>` : "") +
+                  `</div>`
+              )
+              .join("")
+          : `<div class="postgame-hint">这局没抓到明显分歧</div>`);
     }
 
     return { renderDeckList, renderSetupDrawer, renderPostgame };

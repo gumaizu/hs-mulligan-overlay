@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D51 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。本文保留 D52 及以后。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。本文保留 D52 摘要与 D55 及以后。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -40,7 +40,7 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 `steps: string[]` 替代 `→` 拼接 / `coachSteps` 收任意形态 / 幸运币与激活改当费用来源且禁止白打 / 空场写「空(无随从)」并两道拦截解怪话术。全文见 [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)。
 
-### D45–D50 已归档
+### D45–D49 已归档
 
 自主战术定调四态（D45）、敌方持续效果法强/奥秘/光环（D46）、项目大扫除与 `.lnk` 修复（D47）、main.js 减负第一刀（D48）、日志/热键/贴牌条三块独立（D49）——全文见 [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)。结论仍在生效。
 
@@ -68,43 +68,35 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
   - 让 `planInputs` 顺手把「搜索后的选优」也包进去——那就成了换个名字的 `playAdvisor`，且会把变更频率高的部分和低的部分重新缝在一起。
   - 给 `recent` 的排序加 `(a && a.timestamp)` 兜底——治标：下一次有人写第二个 `[...list]` 又会踩同一个坑。
 
-### D53 渲染层大债清零：`app.js` 按视图拆六块并移出豁免（2026-12-11）
+### D53–D54 已归档
 
-- **问题**：`src/renderer/app.js` 46,707B，是最后一个代码体积豁免。它把五件事揉在一个 IIFE 里：DOM 节点表、格式化工具、六个面板的 HTML 拼装、窗口高度同步、还有 60 多条事件绑定。改任何一处视觉细节都要在 1,133 行里翻，且 `esc` / 胜率格式这类规则被复写三遍。
-- **方案**：按「一块 DOM 一个文件」拆六块，`app.js` 只留装配与事件。
-  - `format.js`（2.4KB）：纯函数格式化（`esc` / `pad2` / `formatBeijing` / `fmtImpact` / `fmtWr` / `wrTone` / `fmtLocalHHMM` / `getStatusDotClass`），**零 DOM**。
-  - `domRefs.js`（2.6KB）：`collectEls(doc)` 把 70 个 id 收成一张表。
-  - `mulliganView.js`（5.2KB）：起手卡片 / 空闲总览。
-  - `tacticalView.js`（7.4KB）：战术横幅 / 姿态 / 斩杀摘要 / 步骤抽屉。
-  - `statsView.js`（13.7KB）：战绩 / 偏差复盘。
-  - `panelViews.js`（6.7KB）：卡组抽屉 / 设置抽屉 / 局后复盘卡。
-- **为什么按 DOM 边界切，而不是按「工具 / 状态 / 渲染」切**：视觉改动几乎总是「只动一块面板」，按 DOM 切能把改动面关在一个文件里；按技术分层切，改一个面板要同时碰三个文件，反而更贵。
-- **状态放哪**：只在某个面板内有意义的状态跟着面板走——`tacticalView` 拿 `latestTactical` 与 `tacticalStepsOpen`，`statsView` 拿 `latestDeviation` / `deviationDirty` / `activeTab`。跨面板的（`latestState`、三个抽屉开关、`gridOverride`）留在入口。这样「必斩时姿态让位」「留手样本不足不给数字」都只有一处实现。
-- **注入方式**：一律走工厂入参。`createStatsView({ els, format, api, syncHeight, isDrawerOpen })`——`isDrawerOpen` 用函数而不是布尔，是因为抽屉开关属于入口状态，传值会在每次开合后失效。
-- **兼容红线**：`index.html` 只在 `app.js` 前插六条 `<script>`（顺序固定「工具 → 节点表 → 视图 → 入口」），DOM 选择器、`coach-theme.css` 类名与冒烟断言文本**一字未动**；`window.hsOverlay` 的调用面也没变。
-- **验收**：`app.js` **46,707 → 15,901B**，从 `LEGACY_OVERSIZE` 摘除；豁免名单 2 → 1（只剩 `styles.css`）。`replay` 1~26 全过，`smoke` 的 `PASS` 行逐字一致，`check:size` 142 文件 PASS。
-- **测试**：新增第 `25` 节（11.9KB，格式化 / 节点表 / 起手 / 战术）+ 第 `26` 节（10.8KB，战绩 / 偏差 / 卡组 / 设置 / 复盘）。假元素桩（`mkEl` / `mkEls`）提到 `helpers.js`，避免两节各写一份。
+渲染层 `app.js` 按视图拆六块（D53）、`styles.css` 按面板拆两块且豁免名单归零（D54）——全文见 [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。结论仍在生效。
+
+### D55 正向稳健习惯记忆：只记做对的，不翻失误旧账（2026-12-11）
+
+- **问题**：`deviationTracker` 记的全是「做错了什么」——空过、白打币、该换没换、漏斩。玩家打得好的一局，复盘卡上只有一句「本局无偏差」，正反馈为零。而「别翻旧账、只强化做对的」在行为设计上比纠错有效得多，尤其是新手：纠错会让人不敢出牌，正反馈才会形成习惯。
+- **方案**：新建 `src/core/habitMemory.js`（10,581B，零 Electron），两本账彻底分开——偏差账本仍只算客观错，习惯账本只记正面。
+  - 四类正向命中：`CLEAN_LETHAL`（干净斩杀）/ `DISCOVER_FIRST`（先找再打）/ `RESPECTED_PLAY_AROUND`（防住关键回合）/ `DISCIPLINED_DEFEND`（保命控场）。
+  - 纯函数 `detectHabits(ctx)` / `detectTurnHabits(turn, ctx)` / `buildHabitAnchor(memory, currentContext)` + `HabitMemory` 负责落盘（`filePath` 外层显式注入，损坏或缺失一律回退空态，绝不抛）。
+  - 记累计次数、最近命中时间，同类单局最多 1 次。
+- **克制靠三道闸**：① 单局 `Set` 去重，同类只记一次；② 锚点仅在同类**累计 ≥ `ANCHOR_MIN_COUNT`(2) 次**时才有资格出现；③ 还必须**命中当前场景**，且只取次数最高的一类、只给**一句 `≤ MAX_ANCHOR_CHARS`(25) 字**的话。任一不满足返回空串，界面上不占位。
+- **为什么锚点必须这么吝啬**：习惯提示是「加分项」，一旦高频出现就会退化成噪声，玩家会连带忽略姿态与斩杀警戒。宁可十局不提一次，也不能每局都提。
+- **接入三处**：
+  - `deviationTracker` 回合收口：新增 `onDiscoverStart()`，`onState` 透传 `keyTurnWarning`，`_openTurn` 额外记 `postureCode` / `keyTurn` / `minionsAtStart` / `sawDiscover` / `discoverBeforePlay`；`endGame` 里**在「有没有评估回合」早退之前**落盘（干净斩杀那局常常一个评估回合都没有）。
+  - `trackerPush` 每帧算锚点（`resolveHabitAnchor`，按 `hasLethal` / DEFEND / `keyTurnWarning` / 手牌含发现或抽牌组 kinds）→ 出牌 Prompt 头部姿态之后插一行 `【习惯】`。
+  - `panelViews.renderPostgame` 局后复盘卡「稳健亮点」区块，复用现有字阶与细线，零渐变零阴影；无命中整块不渲染。
+- **Prompt 预算守卫**：`NORMAL_PROMPT_BUDGET = 950` 是硬线，锚点是加分项。`buildCoachPrompt` 里 `if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) prompt = prompt.replace(...)`——**宁可丢锚点，也绝不挤掉姿态与 steps 规则**。
+- **验收**：`replay` 1~28 全过（新增第 28 节 17,215B）；`smoke` 的 `PASS` 行逐字一致；`check:size` 146 文件 PASS、豁免仍为 0（`deviationTracker` 19,381B、`aiCoach` 18,313B、`main.js` 18,891B 均在线上）。
+- **测试**：四类识别与单局去重、累计门槛（1 次不给、2 次才给）、损坏 JSON 回退空态、950 预算两组临界夹具（紧凑盘面 864 → 881 证明「有空间就注入」；6 张手牌盘面 944 证明「空间不够就丢锚点」）、复盘卡有/无命中两态。
 - **踩到的坑**：
-  - `pad2(null)` 的既有行为是补成 `"00"` 而不是空串（`String("").padStart(2,"0")`）。拆分时「看着不优雅」想改，差点顺手改了口径——**搬家的批次不许顺手改行为**，测试里现在明确钉着 `"00"`。
-  - 步骤抽屉的展开态在 `tacticalView` 内部，测试里连点两次才回到收起；写断言时忘了这层状态会串组。
-  - `statsView.setTab()` 依赖「上一份 stats」缓存重渲染，第一次没调 `renderMatchStats` 就切页签会什么都不画。
+  - `detectHabits(null)` 抛 `Cannot read properties of null (reading 'sawLethal')`——默认参数 `= {}` 挡不住**显式传 `null`**。改签名为 `detectHabits(ctx)`，函数体首行 `const c = ctx && typeof ctx === "object" ? ctx : {};` 再全量替换引用。
+  - 判定逻辑一开始写在 `deviationTracker` 里，体积冲到 21,114B 直接破线。改由 `habitMemory` 导出 `detectTurnHabits` / `countEnemyKills`，tracker 内只剩一行循环，回到 19,381B。
+  - 「无评估回合」早退把习惯吞了：`if (!cur.evaluatedTurns) return` 在落盘之前，而干净斩杀那局往往一个评估回合都没有。修法是把 `recordGame` 移到早退之前，返回值里带上 `habits`。
+  - 锚点「从未注入」的假象（953 → 953）：常规测试盘面 base 已经 953 字，预算守卫每次都把锚点丢掉。**不是代码错，是夹具选错**——必须用「有余量」和「无余量」两组盘面分别证明。
+  - 第 `27` 节「零膨胀」断言被 D55 新增的 569B 样式顶红。修法是把基线改成 `22494 + 569` 并在注释里登记增量，而不是放宽断言。
 - **被否**：
-  - 让子模块自己 `window.hsOverlay`（省掉 `api` 注入）——那样每个模块都能偷偷发 IPC，入口就再也说不清「谁会改主进程状态」。
-  - `domRefs` 直接用全局 `document`——测试就得把整个 jsdom 拖进来，而这一节只需要一张 70 键的表。
-  - 把 `render()` 里的编排也拆进一个 `layout.js`——它读 20 个字段再分发给五个视图，拆出去只是把「谁负责什么」藏得更深。
-  - 一次性把 `styles.css` 也拆了——纯 CSS 拆完要逐个面板真机目视，和这一批的验证手段（冒烟文本一致）不匹配，另案。
-
-### D54 体积债清零：`styles.css` 按面板拆两块，豁免名单归零（2026-12-11）
-
-- **问题**：`src/renderer/styles.css` 22,494B，是最后一个体积豁免。1203 行里混着基础变量、迷你条、展开面板、五个抽屉、起手卡、局后复盘、战绩、战术横幅与偏差复盘。它也是唯一没有测试覆盖的文件——样式搬家一旦改错，冒烟只能证明 DOM 与文本没变，证不了像素。
-- **方案**：末尾连续三段（战绩 / 战术横幅 / 偏差复盘，共 8,742B）整体搬进 `styles-panels.css`；`styles.css` 留基础与主面板，13,758B。两块都 ≤ 14,000B，各留 5KB+ 余量。
-- **为什么切在文件末尾而不是按「基础 / 组件」重排**：搬末尾连续块能保证**层叠顺序零变化**——原文里这三块本来就在最后，搬出去后仍是最后（`styles.css` → `styles-panels.css` → `coach-theme.css`）。任何重排都会改变同权重规则的胜负，那就不再是搬家了。
-- **纯搬家的验收方式**：把两块拼回去（去掉新增的文件头注释）与原文做**逐字节比对**，结果 `true`。这比「看起来一样」可靠得多，也是本批唯一能自动化的等价性证明。
-- **新文件头注释是唯一新增内容**（238B）：写明来源、以及「必须在 coach-theme.css 之前」。除此之外选择器、属性值、`!important` 一处未动（panels 里 0 处）。
-- **验收**：`LEGACY_OVERSIZE` 从 1 项变为**空集**；`check:size` 144 文件 PASS 且不再打印历史超标警告；`replay` 1~27 全过；`smoke` 的 `PASS` 行逐字一致。
-- **测试**：新增第 `27` 节（2.4KB），只守结构不守像素——三表链接顺序（且都排在 `coach-theme.css` 前）、面板三块归属（`.stats-kpi-card` / `.tactical-bar` / `.dev-chip` 只在 panels，`.stats-scroll-body` 的滚动条属于抽屉容器、留在 base）、总体积落在 `[基线, 基线+头注释预算]` 区间、panels 无 `!important`、`coach-theme.css` 不许 `@import`。
-- **踩到的坑**：`git checkout` 还原工作副本时 CRLF 会回来，同一份内容体积凭空 +758B（每行一个 `\r`）。拆分脚本先统一按 LF 处理再写回，否则「零膨胀」的断言会被行尾符顶红——**量体积前先确认行尾符**。
-- **被否**：
-  - 按「变量 / 布局 / 组件 / 主题」重排成三四个文件——每次移动都可能改变同权重规则的先后，纯搬家变成视觉回归风险。
-  - 把 `coach-theme.css` 的覆盖规则合并进来做成单一主题文件——那是重写，不是清零体积债，且会让 D44 的视觉基准失去参照。
-  - 只拆不改 `LEGACY_OVERSIZE`（留着名单但标 0 项）——空名单就是空名单，留一个「以后可能加回来」的口子等于没有硬约束。
+  - 同时记失误、做「反向账本」——那就是第二套偏差统计，与「复盘口径不许混进统计」的红线直接冲突，还会让玩家重新回到「怕出错」的心态。
+  - 锚点直接拼进 Prompt、不设预算守卫——常规盘面 953 字已贴线，锚点必然挤掉姿态或 steps 规则，本末倒置。
+  - 复盘卡无命中时也渲染空区块占位——视觉上等于告诉玩家「这局没有亮点」，与「只记正面」的初衷相反。
+  - 把习惯写进 `match-history.json`——那是战绩账本，混进去会让胜率口径跟着变。
+  - 锚点放宽到「累计 1 次就提」——单次命中更可能是运气，不是习惯。

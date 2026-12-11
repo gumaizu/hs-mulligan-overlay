@@ -1,6 +1,6 @@
-# HANDOFF 归档 3：D50–D53 明细（2026-12-11）
+# HANDOFF 归档 3：D50–D55 明细（2026-12-11）
 
-> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51–D53 收尾时 `HANDOFF.md` 顶到 15KB 强制线，明细顺延进本卷。
+> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51–D55 收尾时 `HANDOFF.md` 顶到 15KB 强制线，明细顺延进本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 **main.js 减负第三刀：解析事件与 IPC 路由各成一块（2026-12-11，D50）**
@@ -53,3 +53,72 @@
 - **测试第 `25` / `26` 节**（11.9KB + 10.8KB）：合并版 23.0KB 破线才拆两节；假元素桩 `mkEl` / `mkEls` 提到 `helpers.js`。
 - **踩到的坑**：① `pad2(null)` 的既有行为是 `"00"`（`String("").padStart(2,"0")`），拆分时「看着不优雅」差点顺手改掉——**搬家批次不许顺手改行为**，测试现在钉着它；② 步骤抽屉展开态在 `tacticalView` 内部，测试忘复位会串组；③ `statsView.setTab()` 依赖上一份 stats 缓存，没先 `renderMatchStats` 就切页签什么都不画。
 - **被否**：让子模块自己摸 `window.hsOverlay`（入口就说不清谁会改主进程状态）；`domRefs` 直接用全局 `document`（测试得拖进整个 jsdom）；把 `render()` 编排拆进 `layout.js`（只是把「谁负责什么」藏得更深）；同一批把 `styles.css` 也拆了（纯 CSS 要逐面板真机目视，验证手段不匹配，另案）。
+
+---
+
+**体积债清零：`styles.css` 按面板拆两块，豁免名单归零（2026-12-11，D54）**
+
+- `src/renderer/styles.css` **22,494 → 13,758B**，新建 `styles-panels.css` 8,974B；`LEGACY_OVERSIZE` 从 1 项变为**空集**。
+- **只搬文件末尾的连续块**（战绩 / 战术横幅 / 偏差复盘，原文件本来就在最后）：这样才能保证层叠顺序零变化。按「基础 / 组件」重排会改变同权重规则的胜负，那就不再是搬家。
+- 纯搬家的证明：两块拼回去（去掉 238B 文件头注释）与原文**逐字节一致**；`git diff --stat` 只有 445 行删除、0 行修改。
+- 顺序 `styles.css → styles-panels.css → coach-theme.css`（D44 主题必须最后），`tracker.html` 仍只吃 coach-theme。
+- 测试第 `27` 节（2.4KB）只守结构不守像素：三表顺序、面板三块归属（`.stats-kpi-card` / `.tactical-bar` / `.dev-chip` 只在 panels；`.stats-scroll-body` 的滚动条属抽屉容器留 base）、总体积落在 `[基线, 基线+头注释预算]`、panels 无 `!important`、coach-theme 无 `@import`。
+- **踩到的坑**：`git checkout` 还原工作副本会带回 CRLF，同一内容体积凭空 +758B（每行一个 `\r`），「零膨胀」断言会被行尾符顶红——**量体积前先统一 LF**。
+- **被否**：按「变量 / 布局 / 组件 / 主题」重排成三四个文件（改变层叠顺序，纯搬家变成视觉回归风险）；把 coach-theme 的覆盖规则并进来做单一主题文件（那是重写）；留一个空名单但保留「以后可能加回来」的口子（等于没有硬约束）。
+
+---
+
+**正向稳健习惯记忆：只记做对的，不翻失误旧账（2026-12-11，D55）**
+
+- 新建 `src/core/habitMemory.js`（10,581B，零 Electron 依赖）：四类正向命中 `CLEAN_LETHAL` / `DISCOVER_FIRST` / `RESPECTED_PLAY_AROUND` / `DISCIPLINED_DEFEND`，纯函数 `detectHabits` / `detectTurnHabits` / `buildHabitAnchor` + `HabitMemory` 落盘（`filePath` 外层显式注入，损坏或缺失一律回退空态）。
+- **两本账彻底分开**：偏差账本（`deviationTracker`）只算客观错，习惯账本只记正面。`deviationRate` 不因习惯改变，习惯也**不进任何胜率 / 偏差率口径**——与 §3「复盘口径不许混进统计」同一条红线。
+- **克制用三道闸实现**：① 同类单局最多 1 次（`cur.habits = new Set()` 去重）；② 锚点仅在同类**累计 ≥ `ANCHOR_MIN_COUNT`(2) 次**时才有资格；③ 还必须**命中当前场景**，且只取次数最高的一类、只给**一句 `≤ MAX_ANCHOR_CHARS`(25) 字**的话。任一不满足返回空串，界面上不占位。
+- **接入三处**：`deviationTracker` 回合收口（新增 `onDiscoverStart()`，`onState` 透传 `keyTurnWarning`，`_openTurn` 记 `postureCode` / `keyTurn` / `minionsAtStart` / `sawDiscover` / `discoverBeforePlay`）→ `trackerPush` 每帧算锚点（`resolveHabitAnchor`）→ 出牌 Prompt 头部姿态之后插一行 `【习惯】` → `panelViews.renderPostgame` 局后复盘卡「稳健亮点」区块（无命中整块不渲染）。
+- **Prompt 预算守卫**：`NORMAL_PROMPT_BUDGET = 950` 是硬线，锚点是加分项。`buildCoachPrompt` 里加 `if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) prompt = prompt.replace(...)`——**宁可丢锚点，也绝不挤掉姿态与 steps 规则**。
+- **为什么判定逻辑不在 tracker 里**：初版把 `detectHabits` 调用与 `_countEnemyKills` 写进 `deviationTracker`，体积冲到 21,114B 直接破线。改为 `habitMemory` 导出 `detectTurnHabits(turn, ctx)` / `countEnemyKills(turn, board)`，tracker 内只剩一行循环，最终 19,381B。
+- **测试第 `28` 节（17,215B）**：四类识别与单局去重、累计门槛、损坏 JSON 回退、950 预算（两组临界夹具：紧凑盘面 864 → 881 证明「有空间就注入」，6 张手牌盘面 944 证明「空间不够就丢锚点」）、复盘卡两态。
+- **踩到的坑**：
+  - `detectHabits(null)` 抛 `Cannot read properties of null (reading 'sawLethal')`——默认参数 `= {}` 挡不住**显式传 `null`**。改签名为 `detectHabits(ctx)`，函数体首行 `const c = ctx && typeof ctx === "object" ? ctx : {};`。
+  - **「无评估回合」早退吞掉习惯**：`if (!cur.evaluatedTurns) return` 在落盘之前，而干净斩杀那局常常一个评估回合都没有。修法是把 `habitMemory.recordGame` 移到该早退**之前**，并在返回值里带上 `habits`。
+  - 锚点从未注入（953 → 953）：常规测试盘面 base 已 953 字，预算守卫每次都把锚点丢掉。不是 bug，是夹具选错——必须用「有余量」和「无余量」两组盘面分别证明。
+  - 第 `27` 节「零膨胀」断言被 D55 新增的 569B 样式顶红。修法是把基线改成 `22494 + 569` 并在注释里登记增量，而不是放宽断言。
+- **被否**：记失误做「反向账本」（会变成第二套偏差统计，与 §3 红线冲突）；锚点直接拼进 Prompt 不设预算守卫（常规盘面 953 字已贴线，一定挤掉核心规则）；复盘卡无命中时也渲染空区块占位（视觉上像「这局没有亮点」的负反馈，与「只记正面」的初衷相反）；把习惯写进 `match-history.json`（那是战绩账本，混进去会让胜率口径跟着变）。
+
+---
+
+## 附：已知边界与旧规矩（D55 收尾时从 `HANDOFF.md` 迁入，全部仍在生效）
+
+> `HANDOFF.md` §2 / §3 只留一行摘要 + 指针，原文在此。
+
+**发现牌胜率的覆盖上限（已知边界）**
+
+- 只查当前卡组（前 80 + 81~600 中 `≥30` 次）；`30~99` 是小样本档，`<30` 或查不到显示 `无统计`。口径见 [`handoff-archive-1.md`](./handoff-archive-1.md) §验收口径。
+
+**手牌差量依赖 `dbf-map` 补字段**
+
+- `applyCardBaseStats()` 只在 `loadOnlineData` 成功后执行且只补 `atk`/`hp`；离线或拉取失败时 `5/6(原3/4)` 会静默不显示。
+
+**旧建议有效期**
+
+- 新牌进手到结果回来（最长 12s）之间卡片仍显示上一条，玩家可能照着出牌；若觉得误导，改成轻量 `loading`。
+
+**复盘判据的已知边界**
+
+- `card:played` 只覆盖本地手牌→战场的打出，`attacksMade` 靠结算盘面 `numAttacksThisTurn > 0` 反推——攻击后死掉的随从会让 `pass` 误报（判据宁可偏严）。复盘卡不点「收起」会一直展开，直到下一局 `game:create` 清空。
+
+**斩杀搜索的覆盖面（已知边界）**
+
+- `lethalActions` 只认表里列出的牌（硬解 9 / AOE 4 / 法强 3 / Buff 4，直伤沿用 `lethalSolver` 表）；表外的发现牌 / 随机伤害 / 复制 / 减费爆发不建模，靠【斩杀警戒】让 7B 自己算——**警戒是提醒不是结论**，红卡仍以本地 `found:true` 为准。AOE 不折算打脸。`isNearLethal` 的 15 血 / 差 4 伤是手感值，偏了先调常量。
+
+**日志解析坑点（`dbf-map` / AOE / 日志噪声）**
+
+- **`dbf-map` 的 `isDamage` 不能判 AOE**；**AOE 五类措辞**（"对所有" / "对所有敌方" / "随机分配" / "每个" / "分别"）；**召唤失调**与 `availableMana` 口径；日志 `tag` 噪声（同名字段在不同实体上语义不同）。全文见 [`handoff-archive-1.md` §日志解析坑点](./handoff-archive-1.md)，改 `aoeSpec` / `powerParser` / `playAdvisor` 前必读。
+
+**其余仍在生效的旧规矩**
+
+- `logLocator` 按盘符枚举 `{C..G}:\Battle.net\Hearthstone\Logs`。
+- `consumed` 与 `knownHand` 必须拆开（否则明牌被当已出）。
+- 行数上限：活跃 `≤6` + 已出 `≤2` + `+N`。
+- `oppDiscardCount` 只在 `cardId` 为空时计数。
+- 关键牌概率取整写进行内。
+- 原型锁定：`confidence !== low` 时建立、换原型需 `hits ≥ 3` 且高出 2。

@@ -31,6 +31,7 @@ const {
 const { TrackerEngine } = require("../core/trackerEngine");
 const { MatchHistoryStore } = require("../core/matchHistory");
 const { DeviationTracker } = require("../core/deviationTracker");
+const { HabitMemory, buildHabitAnchor } = require("../core/habitMemory");
 const { PostgameReviewTracker } = require("../core/postgameReview");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { derivePosture, buildKeyTurnWarning, attachPosture } = require("../core/tacticalPosture");
@@ -123,6 +124,7 @@ const state = {
   matchHistory: null,
   deviationTracker: null,
   postgameTracker: null,
+  habitMemory: null,
   ollamaClient: null,
   coachController: null,
   lastOppArchetype: null,
@@ -160,11 +162,35 @@ const rendererState = createRendererState({
 });
 const { buildRendererState, buildTacticalState, withPosture } = rendererState;
 
+// D55 正向习惯锚点：只在「同类累计 ≥2 次」且「当前场景命中」时返回一句 ≤25 字的话。
+// 场景信号全部来自本帧已有的 tactical / snapshot，不额外读盘、不发请求。
+function resolveHabitAnchor({ tactical, boardSnapshot, oppKeyCards } = {}) {
+  if (!state.habitMemory) return "";
+  const snap = boardSnapshot || {};
+  const kinds = [];
+  if (tactical && tactical.hasLethal) kinds.push("CLEAN_LETHAL");
+  if (tactical && tactical.posture && tactical.posture.code === "DEFEND") {
+    kinds.push("DISCIPLINED_DEFEND");
+  }
+  if (buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards })) kinds.push("RESPECTED_PLAY_AROUND");
+  if (((snap.me && snap.me.hand) || []).some((c) => /发现|抽/.test(String(c.name || "")))) {
+    kinds.push("DISCOVER_FIRST");
+  }
+  if (!kinds.length) return "";
+  try {
+    return buildHabitAnchor(state.habitMemory.snapshot(), { kinds });
+  } catch {
+    return "";
+  }
+}
+
 const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrackerPush({
   state,
   CLASS_COLORS,
   buildTacticalState,
   withPosture,
+  buildKeyTurnWarning,
+  resolveHabitAnchor,
 });
 
 const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
@@ -402,8 +428,11 @@ app.whenReady().then(async () => {
   // 个人关注牌名（D12）：改完需重启，与 localDataDir 一致。
   state.trackerEngine.setFocusCards(state.configStore.get("focusCards"));
   state.matchHistory = new MatchHistoryStore(path.join(userDataDir, "match-history.json"));
+  // D55：正向习惯单独一本账（只记做对的），与 deviation-log 互不影响。
+  state.habitMemory = new HabitMemory({ filePath: path.join(userDataDir, "habit-memory.json") });
   state.deviationTracker = new DeviationTracker({
     filePath: path.join(userDataDir, "deviation-log.jsonl"),
+    habitMemory: state.habitMemory,
   });
   // 局后复盘只活在内存里（每局一份），不落盘：下一局 game:create 直接丢。
   state.postgameTracker = new PostgameReviewTracker();

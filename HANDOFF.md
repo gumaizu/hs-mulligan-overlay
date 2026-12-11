@@ -6,37 +6,35 @@
 - 数据：`dataClient` 线上 `hs-mulligan.pages.dev` + 兄弟仓库本地 payload（`mulligan_data.js` / `card_texts.js`），双源选新、只读。
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
-- **模块归属**：`powerParser` 只剩行管线/实体表/块解析（`choiceParser` 选牌状态机 / `tagApplier` 落库 / `gameLifecycle` 结算 / `parserViews` 投影）；`trackerEngine` 的归类与卡牌行在 `entityScan` / `cardRowBuilder` / `cardMeta`；`tacticalEngine` 拆出 `boardSnapshot` / `lethalSolver` / `lethalSearch`（有界 DFS）/ `lethalActions`（手牌→动作池）/ `planInputs`（候选池）/ `playAdvisor`（打分选优）；偏差报表聚合在 `deviationReport`。
+- **模块归属**：`powerParser` 只剩行管线/实体表/块解析（`choiceParser` 选牌状态机 / `tagApplier` 落库 / `gameLifecycle` 结算 / `parserViews` 投影）；`trackerEngine` 的归类与卡牌行在 `entityScan` / `cardRowBuilder` / `cardMeta`；`tacticalEngine` 拆出 `boardSnapshot` / `lethalSolver` / `lethalSearch`（有界 DFS）/ `lethalActions`（手牌→动作池）/ `planInputs`（候选池）/ `playAdvisor`（打分选优）；偏差报表聚合在 `deviationReport`；**习惯账本在 `habitMemory`（与 `deviationTracker` 的偏差账本分开，只记正面）**。
 - **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ **`tacticalPosture`（D45 四态定调 + 防关键回合）** + `coachSteps`（steps 清洗）+ `cardDynamicState`（手牌差量：减费/身材/词条/拼装/附魔）+ `discoverCoach` + `cardTextIndex`（双源词库）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`index.html` 按 `styles.css`（基础 / 主窗 / 起手卡 / 抽屉 / 复盘 / 空闲总览）→ `styles-panels.css`（战绩 / 战术横幅 / 偏差复盘）→ `coach-theme.css`（D44 主题，**必须最后**）加载；记牌窗 `tracker.html` 只吃 `coach-theme.css`。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..24`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..28`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D54；更早见 §6）
+## 1. 近期核心改动（D55；更早见 §6）
 
-**体积债清零：`styles.css` 按面板拆两块，豁免名单归零（2026-12-11，D54）**
+**正向稳健习惯记忆：只记做对的，不翻失误旧账（2026-12-11，D55）**
 
-- `src/renderer/styles.css` **22,494 → 13,758B**，新建 `styles-panels.css`（8,974B）。`LEGACY_OVERSIZE` 正式**清空**——全仓 144 个文件一律受 20,000B 硬约束，不再有历史豁免。
-- 切法：基础 / 主悬浮窗 / 起手卡 / 抽屉 / 局后复盘 / 空闲总览留在 `styles.css`；**战绩 / 战术横幅 / 偏差复盘**三块（原文件末尾连续三段）整体搬进 `styles-panels.css`。
-- **纯搬家**：选择器、属性值、优先级一字未改，两块拼回去与原文逐字节一致（只多一个文件头注释）。顺序 `styles.css → styles-panels.css → coach-theme.css`，D44 主题仍最后覆盖。
-- 测试第 `27` 节（2.4KB）：三表顺序 + 面板三块归属（`.stats-kpi-card` / `.tactical-bar` / `.dev-chip` 只在 panels）+ 总体积零膨胀 + panels 无 `!important`。
+- `src/core/habitMemory.js`（10.5KB，零 Electron）：四类正向命中 `CLEAN_LETHAL` / `DISCOVER_FIRST` / `RESPECTED_PLAY_AROUND` / `DISCIPLINED_DEFEND`，纯函数 `detectHabits` / `detectTurnHabits` / `buildHabitAnchor` + `HabitMemory` 落盘（路径注入，损坏回退空态）。
+- **两本账彻底分开**：偏差账本（`deviationTracker`）只算客观错，习惯账本只记正面；`deviationRate` 不因习惯改变，习惯也不进任何胜率口径。
+- **克制**：同类单局最多 1 次（Set 去重）；锚点仅在「累计 ≥2 次 + 当前场景命中」时给一句 ≤25 字的话，取次数最高的一类，只给一句。
+- 接入三处：`deviationTracker` 回合收口（`onDiscoverStart` + `keyTurnWarning` 透传）→ `trackerPush` 每帧算锚点 → 出牌 Prompt 加一行 `【习惯】`（**预算守卫：超 950 字就丢锚点，绝不挤掉姿态与 steps 规则**）→ 局后复盘卡「稳健亮点」（无命中整块不渲染）。
+- 测试第 `28` 节（17.2KB）：四类识别与单局去重、累计门槛、损坏 JSON 回退、950 预算（含「空间不够时丢锚点」的临界夹具）、复盘卡两态。
 
-**更早批次（D38–D53）**：渲染层拆六块（D53）/ core 层清债（D52）/ 渲染态 / 记牌推送 / 卡组选择（D51）/ 解析事件与 IPC 路由（D50）/ 日志监听 / 热键 / 贴牌条落位（D49）/ main.js 第一刀（D48）/ tidy 大扫除（D47）/ 敌方持续（D46）/ 战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1/2/3.md`。
+**更早批次（D38–D54）**：样式拆两块与豁免归零（D54）/ 渲染层拆六块（D53）/ core 层清债（D52）/ 渲染态 / 记牌推送 / 卡组选择（D51）/ 解析事件与 IPC 路由（D50）/ 日志监听 / 热键 / 贴牌条落位（D49）/ main.js 第一刀（D48）/ tidy 大扫除（D47）/ 敌方持续（D46）/ 战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1/2/3.md`。
 
 ## 2. 真实未闭环待办
 
-- **体积债已全部清零（D54）**：`LEGACY_OVERSIZE` 为空，全仓 144 文件一律 `≤ 20,000B`。剩下的只有**真机目视**——下面那条 UI 清单，以及 `styles-panels.css` 搬家后「战绩 / 战术 / 偏差」三块在 125% / 150% 缩放下的实际观感（冒烟只能证明 DOM 与文本没变，证不了像素）。
-- **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受；姿态标签与「防关键回合」chip 同现会不会挤掉斩杀摘要；`【敌方持续】` 多一行后 7B 会不会被法强/奥秘带偏。
+- **体积债已全部清零（D54）**：`LEGACY_OVERSIZE` 为空，全仓 146 文件一律 `≤ 20,000B`。剩下的只有**真机目视**——下面那条 UI 清单，以及 `styles-panels.css` 搬家后「战绩 / 战术 / 偏差」三块在 125% / 150% 缩放下的实际观感（冒烟只能证明 DOM 与文本没变，证不了像素）。
+- **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受；姿态标签与「防关键回合」chip 同现会不会挤掉斩杀摘要；`【敌方持续】` 多一行后 7B 会不会被法强/奥秘带偏；**复盘卡「稳健亮点」与标题同现时会不会挤成两行**。
 
 - **7B 实战延迟未验证**：实测都是关掉炉石跑的（5.0GB/6G），开游戏后 VRAM 争用可能把更多层推到 CPU，必要时改回 3b。
 - **`tacticalPosture` 的阈值是手感值**：`MY_HP_DANGER=12` / `OPP_ATK_PRESSURE=6`（保命要 `敌场攻 ≥ 我场攻×2+5`）/ `TWO_TURN_LETHAL_RATIO=0.6` / `BURN_PER_MANA=1.6` 全是估值；`estimateBurn` 只认卡面写死的「造成 N 点伤害」与「冲锋」，带条件/随机/成长的一律不算。偏了就调常量，别加特例分支。
+- **习惯锚点的门槛也是手感值（D55）**：`ANCHOR_MIN_COUNT=2`（累计两次才敢提）/ `MAX_ANCHOR_CHARS=25`（一句、不啰嗦）——偏了先调常量，别加特例分支，也别为「多提一次」放宽到 1。
 - **兜底后 `reason` 与 `steps` 不同源**：步骤被换成本地版时理由仍是模型原话，可能对不上（只影响措辞）。
-- **发现牌胜率的覆盖上限（已知边界）**：只查当前卡组（前 80 + 81~600 中 `≥30` 次）；`30~99` 是小样本档，`<30` 或查不到显示 `无统计`。口径见 [归档 1 §验收口径](./docs/handoff-archive-1.md)。
-- **手牌差量依赖 `dbf-map` 补字段**：`applyCardBaseStats()` 只在 `loadOnlineData` 成功后执行且只补 `atk`/`hp`；离线或拉取失败时 `5/6(原3/4)` 会静默不显示。
-- **旧建议有效期**：新牌进手到结果回来（最长 12s）之间卡片仍显示上一条，玩家可能照着出牌；若觉得误导，改成轻量 `loading`。
-- **复盘判据的已知边界**：`card:played` 只覆盖本地手牌→战场的打出，`attacksMade` 靠结算盘面 `numAttacksThisTurn > 0` 反推——攻击后死掉的随从会让 `pass` 误报（判据宁可偏严）。复盘卡不点「收起」会一直展开，直到下一局 `game:create` 清空。
-- **斩杀搜索的覆盖面（已知边界）**：`lethalActions` 只认表里列出的牌（硬解 9 / AOE 4 / 法强 3 / Buff 4，直伤沿用 `lethalSolver` 表）；表外的发现牌 / 随机伤害 / 复制 / 减费爆发不建模，靠【斩杀警戒】让 7B 自己算——**警戒是提醒不是结论**，红卡仍以本地 `found:true` 为准。AOE 不折算打脸。`isNearLethal` 的 15 血 / 差 4 伤是手感值，偏了先调常量。
+- **已知边界（明细见 [`archive-3` §附](./docs/handoff-archive-3.md)）**：发现牌胜率只查当前卡组（`30~99` 是小样本档）；手牌差量依赖 `dbf-map` 补 `atk`/`hp`；旧建议最长 12s 才换；复盘判据对「攻击后死掉的随从」会误报 `pass`（宁可偏严）；`lethalActions` 只认表内牌，表外靠 7B 自己算（**警戒是提醒不是结论**）。
 
 ## 3. 关键坑点 / 红线
 
@@ -53,20 +51,20 @@
 - **发现选牌不能用 `CountMax` 当选项数**（`CountMax=1` 却有 3 个选项），收尾只有「块结束」和「已攒够 3 个」；**发现块后面没有 GameState 行**，要等玩家点完（实测 16 秒），「等下一条 GameState 再定稿」等于永不显示。
 - **带 `cardId` 的选牌块属于本地玩家**（对手是 `UNKNOWN ENTITY`）；`DebugPrintGame` 的 `UNKNOWN HUMAN PLAYER` 反而是对手，容易看反——用 `SendChoices` 确认。
 - **回溯复用实体 ID 时选牌括号里是旧值**：必须先用 `FULL_ENTITY - Updating` 更新实体表，并让 `tracked.cardId` 优先于行内 `cardId`。**触发后的奥秘会拿到真 `cardId` 再进 `GRAVEYARD`**，不特判就会污染「已出」并白扣牌库。
-- **`dbf-map` 的 `isDamage` 不能判 AOE**、**AOE 五类措辞**、召唤失调/`availableMana` 口径/日志 `tag` 噪声——全文见 [`handoff-archive-1.md` §日志解析坑点](./docs/handoff-archive-1.md)，改 `aoeSpec` / `powerParser` / `playAdvisor` 前必读。
+- **改 `aoeSpec` / `powerParser` / `playAdvisor` 前必读**：`dbf-map` 的 `isDamage` 不判 AOE、AOE 五类措辞、召唤失调 / `availableMana` 口径 / 日志 `tag` 噪声——全文见 [`archive-3` §日志解析坑点](./docs/handoff-archive-3.md)。
 - **应用运行中会整体重写 `deviation-log.jsonl`**（`endGame` 用内存 records 覆盖），迁移数据前必须先退出应用。
 - **改完 `src/core` 必须重启**：Electron 启动即加载进内存，否则测的是旧逻辑。本机 smoke 必须带 `env -u ELECTRON_RUN_AS_NODE` 前缀，否则 `electron .` 退化为纯 Node（`app.setPath` undefined）。
 - **桌面 `.lnk` 必须有 `Arguments`，否则开的是 Electron 欢迎页**：Target 是 `...\electron.exe` 时必须显式传路径；改图标只动 `IconLocation`（2026-12-11 弄坏过一次）。格式细节见 [`handoff-archive-2.md`](./docs/handoff-archive-2.md)。
-- **其余仍在生效的旧规矩**：`logLocator` 按盘符枚举 `{C..G}:\Battle.net\Hearthstone\Logs`；`consumed` 与 `knownHand` 必须拆开（否则明牌被当已出），行数上限 活跃 ≤6 + 已出 ≤2 + `+N`，`oppDiscardCount` 只在 `cardId` 为空时计数；关键牌概率取整写进行内；原型锁定 `confidence !== low` 时建立、换原型需 `hits ≥ 3` 且高出 2。
+- **其余仍在生效的旧规矩**（`logLocator` 按盘符枚举、`consumed`/`knownHand` 拆分、行数上限 `≤6+≤2+N`、`oppDiscardCount` 只在 `cardId` 为空时计、关键牌概率取整、原型锁定 `confidence !== low` 时建立且换原型需 `hits ≥ 3` 且高出 2）——全文见 [`archive-3` §其余旧规矩](./docs/handoff-archive-3.md)。
 - **「3 局全输 + 0 偏差」是设计边界不是 bug**：这四类判据解释不了输法（曲线 / 节奏 / 留牌），别再去「修」它。
 - **【常驻规矩】文档自动滚动归档**：任何批次**写文档前先量体积**——`HANDOFF.md > 15KB` 或 `docs/decisions-tracker.md > 16KB` 时，**无需询问用户、直接执行**：把最早的已完结批次整段迁进对应 `*-archive-N.md`；迁入后将超 18KB 则新建 `archive-(N+1).md` 并更新索引。腾出空间再写本轮内容，收口只写一句「已自动滚动归档 Dxx」。（12KB 理想 / 15KB 强制归档 / 钩子上限 20KB。）
 - **`HANDOFF.md` 只写摘要**：明细先进 `docs/handoff-archive-*.md` 与 `docs/decisions-tracker*.md`。
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~27 节全通过（`18i`~`27` 覆盖 D45 / D46 / D49 / D50 / D51 / D52 / D53 / D54）。细目见归档 2/3。
+- `npm run replay:test`：退出码 **0**，1~28 节全通过（`18i`~`28` 覆盖 D45 / D46 / D49 / D50 / D51 / D52 / D53 / D54 / D55）。细目见归档 2/3。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/统计/复盘/热键。**本机若已有实例在跑，热键项会报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，144 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，146 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -82,6 +80,6 @@
 
 - **`docs/handoff-archive-1.md`**：D17–D40 明细（贴牌条 / 体积债 / 回溯 / 奥秘 / AI 教练 D29–D40）+ 日志解析坑点（含「拼装」Tag 特征）+ 批次表 A–N。
 - **`docs/handoff-archive-2.md`**：D41–D49 明细（steps 协议 / 斩杀搜索 / 图标 / 视觉 / 战术定调 / 敌方持续 / tidy 与 `.lnk` / main.js 减负前两刀）。
-- **`docs/handoff-archive-3.md`**：D50–D53 明细（解析事件与 IPC 路由、桩漏方法的坑；渲染态 / 记牌推送 / 卡组选择；core 层清债与「先怀疑断言」；app.js 拆六块与「搬家不许改行为」）。
-- **`docs/decisions-tracker.md`**：D54 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D52。
+- **`docs/handoff-archive-3.md`**（17.6KB，下一批需新开 `archive-4`）：D50–D55 明细 + **§附「已知边界与旧规矩」**（D55 收尾时从本文件迁入）。含解析事件与 IPC 路由、桩漏方法的坑；渲染态 / 记牌推送 / 卡组选择；core 层清债与「先怀疑断言」；`app.js` 拆六块与「搬家不许改行为」；`styles.css` 拆两块与「量体积前先统一 LF」；习惯账本与「两本账分离 / 三道闸」。
+- **`docs/decisions-tracker.md`**：D55 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D52。
 - 更早查 `git log`。

@@ -148,6 +148,14 @@ function setupParserEvents(ctx) {
 
   // 发现选牌只影响贴牌条，不动主面板，所以不走 pushStateToRenderer。
   state.parser.on("discover:start", () => {
+    // D55：只给习惯判定记一笔「这回合先找了牌」，不参与偏差统计
+    if (state.deviationTracker) {
+      try {
+        state.deviationTracker.onDiscoverStart();
+      } catch {
+        // 习惯记账不能影响贴牌条
+      }
+    }
     syncSlotStrip();
   });
 
@@ -195,6 +203,8 @@ function setupParserEvents(ctx) {
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
     let postgameTurns = null;
     let postgameDeckName = "";
+    // D55：本局命中的正向习惯（复盘卡「稳健亮点」只读这个）
+    let habitKinds = [];
     if (
       state.matchHistory &&
       !isCatchup &&
@@ -241,7 +251,7 @@ function setupParserEvents(ctx) {
 
       if (state.deviationTracker) {
         try {
-          state.deviationTracker.endGame({
+          const habitRes = state.deviationTracker.endGame({
             fingerprint: payload.fingerprint,
             timestamp: payload.gameEndTs || Date.now(),
             deckName,
@@ -255,6 +265,10 @@ function setupParserEvents(ctx) {
             // 而最后一次推送可能比最后一张牌早一个节流周期，必须把当前盘面显式传进去。
             finalBoard: state.parser.getBoardState(),
           });
+          habitKinds =
+            habitRes && Array.isArray(habitRes.habits)
+              ? habitRes.habits
+              : (habitRes && habitRes.record && habitRes.record.habits) || [];
         } catch {
           // Ignore bookkeeping errors
         }
@@ -296,6 +310,8 @@ function setupParserEvents(ctx) {
             result: payload ? payload.result : "",
             deckName: postgameDeckName,
             oppClassZh: (payload && payload.oppClassZh) || "",
+            // D55：有正向命中才带亮点，没有就是空数组（卡片不占位）
+            highlights: habitKinds,
           })
           .catch(() => {});
       }

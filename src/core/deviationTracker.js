@@ -7,6 +7,8 @@ const { getRemainingAttacks } = require("./tacticalEngine");
 
 // 决策点种类、小工具与报表聚合都在 `./deviationReport`（D52 拆出，纯函数可单测）。
 const { toFiniteNumber, buildDeviationReport } = require("./deviationReport");
+// 正向习惯（D55）：与偏差账本完全独立，只记做对的，不记失误。
+const { detectTurnHabits, countEnemyKills } = require("./habitMemory");
 
 const RECORD_SCHEMA = 2;
 const DEFAULT_MAX_GAMES = 500;
@@ -43,9 +45,11 @@ const DEFAULT_MAX_GAMES = 500;
  * Pure Node/JS on purpose: no Electron imports, offline testable.
  */
 class DeviationTracker {
-  constructor({ filePath = null, maxGames = DEFAULT_MAX_GAMES } = {}) {
+  constructor({ filePath = null, maxGames = DEFAULT_MAX_GAMES, habitMemory = null } = {}) {
     this.filePath = filePath || null;
     this.maxGames = Math.max(1, Math.round(toFiniteNumber(maxGames, DEFAULT_MAX_GAMES)));
+    // 正向习惯落盘由外层注入（D55）：本类只判「这局命中了什么」，累计在 HabitMemory。
+    this.habitMemory = habitMemory || null;
     this.records = [];
     this.current = null;
     this._load();
@@ -105,6 +109,8 @@ class DeviationTracker {
       // Style marker, not a mistake: turns that ended with half the mana unused.
       heldManaTurns: [],
       openTurn: null,
+      // 正向习惯：同类单局最多计 1 次，用 Set 天然去重（D55）。
+      habits: new Set(),
     };
   }
 
@@ -126,7 +132,7 @@ class DeviationTracker {
     return count;
   }
 
-  _openTurn(board, tactical, turnKey) {
+  _openTurn(board, tactical, turnKey, keyTurnWarning = "") {
     const cur = this._ensureCurrent();
     const suggestion = tactical && tactical.playSuggestion ? tactical.playSuggestion : null;
     const plan = suggestion && suggestion.plan ? suggestion.plan : null;
@@ -152,6 +158,12 @@ class DeviationTracker {
       plays: [],
       heroPowerUsed: false,
       lastBoard: board,
+      // --- 正向习惯用的观测点（D55），只读、不参与偏差判定 ---
+      postureCode: (tactical && tactical.posture && tactical.posture.code) || "",
+      keyTurn: Boolean(keyTurnWarning),
+      minionsAtStart: (board.friendlyMinions || []).length,
+      sawDiscover: false,
+      discoverBeforePlay: false,
     };
   }
 
@@ -177,6 +189,10 @@ class DeviationTracker {
 
     // Winning on the turn is not a missed lethal; losing after skipping one is.
     const lethalMissed = turn.sawLethal && !(gameEnded && result === "win");
+
+    // 正向习惯（D55）必须在所有 early return 之前判：干净斩杀往往正好落在
+    // 「没有出牌建议」那条分支里，放到函数末尾会漏掉最典型的一类。
+    for (const kind of detectTurnHabits(turn, { gameEnded, result, finalBoard })) cur.habits.add(kind);
 
     // Lethal turns have no play suggestion; they are handled by missed_lethal below.
     if (!turn.plan) {
@@ -257,11 +273,7 @@ class DeviationTracker {
 
     const playedCoin = coinPlays.length > 0;
 
-    const oppIdsNow = new Set((board.opponentMinions || []).map((m) => m.id));
-    let enemyMinionsKilled = 0;
-    for (const id of turn.oppMinionIds) {
-      if (!oppIdsNow.has(id)) enemyMinionsKilled += 1;
-    }
+    const enemyMinionsKilled = countEnemyKills(turn, board);
     const attacksMade = (board.friendlyMinions || []).filter(
       (m) => toFiniteNumber(m.numAttacksThisTurn, 0) > 0
     ).length;
@@ -354,7 +366,7 @@ class DeviationTracker {
     return entry;
   }
 
-  onState({ board, tactical } = {}) {
+  onState({ board, tactical, keyTurnWarning = "" } = {}) {
     if (!board || !board.active) return;
     const cur = this._ensureCurrent();
     const turnKey = `${board.turn}|${board.displayTurn}`;
@@ -369,7 +381,7 @@ class DeviationTracker {
 
     if (!cur.openTurn || cur.openTurn.turnKey !== turnKey) {
       this._closeOpenTurn();
-      this._openTurn(board, tactical, turnKey);
+      this._openTurn(board, tactical, turnKey, keyTurnWarning);
       return;
     }
     cur.openTurn.lastBoard = board;
@@ -396,6 +408,17 @@ class DeviationTracker {
     cur.openTurn.heroPowerUsed = true;
   }
 
+  /**
+   * 发现 / 找牌（D55）：只用来判「先找牌再打」，不参与偏差判定。
+   * 记录「本回合出现过发现」以及「发现发生在任何出牌之前」两件事。
+   */
+  onDiscoverStart() {
+    const cur = this._ensureCurrent();
+    if (!cur.openTurn) return;
+    cur.openTurn.sawDiscover = true;
+    if ((cur.openTurn.plays || []).length === 0) cur.openTurn.discoverBeforePlay = true;
+  }
+
   endGame(meta = {}) {
     if (!this.current) return { added: false, reason: "no_active_game" };
     this._closeOpenTurn({
@@ -410,11 +433,21 @@ class DeviationTracker {
     if (result !== "win" && result !== "loss" && result !== "tie") {
       return { added: false, reason: "invalid_result" };
     }
+    // 正向习惯先落盘（D55）：放在「有没有评估回合」之前，因为干净斩杀那一局
+    // 常常一个评估回合都没有 —— 做对的事不该被偏差账本的准入门槛挡掉。
+    const timestamp = toFiniteNumber(meta.timestamp, Date.now()) || Date.now();
+    const habits = Array.from(cur.habits || []);
+    if (this.habitMemory) {
+      try {
+        this.habitMemory.recordGame(habits, timestamp);
+      } catch {
+        // 习惯记忆是加分项，写失败不许影响主流程
+      }
+    }
     if (!cur.evaluatedTurns) {
-      return { added: false, reason: "no_evaluated_turns" };
+      return { added: false, reason: "no_evaluated_turns", habits };
     }
 
-    const timestamp = toFiniteNumber(meta.timestamp, Date.now()) || Date.now();
     const record = {
       schema: RECORD_SCHEMA,
       fingerprint: String(meta.fingerprint || ""),
@@ -431,6 +464,8 @@ class DeviationTracker {
       deviatedTurns: cur.deviations.length,
       deviations: cur.deviations,
       heldManaTurns: cur.heldManaTurns,
+      // 本局命中的正向习惯（D55）：复盘卡只读这个，不参与任何统计口径。
+      habits,
       // null = 这局不是「在自己回合结束」，或没有旧盘面可比
       boardRefresh: cur.boardRefresh || null,
     };

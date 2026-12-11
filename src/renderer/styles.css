@@ -479,6 +479,26 @@ body {
   color: var(--warn);
   text-align: right;
 }
+
+/* 稳健亮点（D55）：一行细边框小标签，与标题同字阶；零渐变、零阴影。
+   它只讲「这局你做对了什么」，所以用主文字色而不是警告色，别抢复盘的戏。 */
+.postgame-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.postgame-highlight {
+  font-size: 10px;
+  line-height: 1.5;
+  padding: 0 4px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+}
 .card-grid.cols-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

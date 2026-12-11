@@ -44,6 +44,7 @@ const testCoreDebt = require("./sections/24-core-debt");
 const testRendererModules = require("./sections/25-renderer-modules");
 const testRendererViewModules = require("./sections/26-renderer-views");
 const testStyleSplit = require("./sections/27-style-split");
+const testHabitMemory = require("./sections/28-habit-memory");
 
 async function runTests() {
   const ctx = {};
@@ -96,6 +97,8 @@ async function runTests() {
   await testRendererViewModules();
   // 27: D54 样式拆分（链接顺序 / 归属 / 零膨胀）
   await testStyleSplit();
+  // 28: D55 正向稳健习惯记忆（四类判定 / 锚点 / 落盘 / 预算）
+  await testHabitMemory();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -14,8 +14,10 @@ const { assert } = require("../helpers");
 
 const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 
-// 搬家前的基线体积（styles.css 原样 22,494 字节，LF）。
-const BASELINE_BYTES = 22494;
+// 搬家时的基线（styles.css 原样 22,494 字节，LF）。
+// 有意加样式要在这里登记增量，否则说明体积是「没人打招呼自己长上去的」：
+//   D55 稳健亮点（.postgame-highlights / .postgame-highlight）  +569
+const BASELINE_BYTES = 22494 + 569;
 // 新文件头注释的预算，超出说明有人顺手加了规则而不是只搬家。
 const HEADER_BUDGET = 300;
 

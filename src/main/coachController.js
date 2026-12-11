@@ -17,6 +17,18 @@ const {
   buildFallbackReview,
   MAX_REVIEW_TURNS,
 } = require("../core/postgameReview");
+const { HABIT_LABELS } = require("../core/habitMemory");
+
+/**
+ * 习惯码 → 复盘卡上的短标签（D55）。
+ * 词表只在 `habitMemory` 一处，渲染层只收成品字符串 —— 免得两处各维护一份中文名。
+ */
+function toHighlightLabels(kinds) {
+  return (Array.isArray(kinds) ? kinds : [])
+    .map((kind) => HABIT_LABELS[kind])
+    .filter(Boolean)
+    .slice(0, 4);
+}
 
 class CoachController {
   constructor({
@@ -208,7 +220,7 @@ class CoachController {
    * 失败 / 超时 / 模型返回不合格 → 静默降级成规则版（建议 vs 实际 + 固定建议），
    * 不弹错误、不阻塞下一局；无分歧时调用方根本不会进来。
    */
-  async startPostgameReview({ turns = [], result = "", deckName = "", oppClassZh = "" } = {}) {
+  async startPostgameReview({ turns = [], result = "", deckName = "", oppClassZh = "", highlights = [] } = {}) {
     const list = (turns || []).slice(0, MAX_REVIEW_TURNS);
     if (!list.length) return this.getState();
     const cfg = this._readConfig();
@@ -219,6 +231,8 @@ class CoachController {
       result,
       count: list.length,
       turns: list.map((t) => t.turn),
+      // D55：本局命中的正向习惯（空数组 = 不渲染亮点区块）
+      highlights: toHighlightLabels(highlights),
       model: cfg.model,
     };
     this._emitCurrent();
@@ -243,6 +257,7 @@ class CoachController {
         result: this._postgameState ? this._postgameState.result : "",
         items: res.advice.items,
         latencyMs: res.latencyMs,
+        highlights: (this._postgameState && this._postgameState.highlights) || [],
         model: res.model,
       };
     } else {
@@ -254,6 +269,7 @@ class CoachController {
         result: this._postgameState ? this._postgameState.result : "",
         items: buildFallbackReview(turns),
         reason: forceReason || (res && res.status) || "error",
+        highlights: (this._postgameState && this._postgameState.highlights) || [],
         model: this._readConfig().model,
       };
     }

@@ -21,9 +21,12 @@ const PUSH_INTERVAL_MS = 100;
  * @param {object} ctx.CLASS_COLORS     职业配色表
  * @param {Function} ctx.buildTacticalState 战术引擎评估
  * @param {Function} ctx.withPosture    D45 姿态挂载（与横幅共用同一实现）
+ * @param {Function} [ctx.buildKeyTurnWarning] D45 防关键回合预警（D55 起给习惯判定用）
+ * @param {Function} [ctx.resolveHabitAnchor]  D55 正向锚点（累计 ≥2 且场景命中才有值）
  */
 function createTrackerPush(ctx) {
-  const { state, CLASS_COLORS, buildTacticalState, withPosture } = ctx;
+  const { state, CLASS_COLORS, buildTacticalState, withPosture, buildKeyTurnWarning, resolveHabitAnchor } =
+    ctx;
 
   function buildTrackerState() {
     const cfg = state.configStore ? state.configStore.getAll() : {};
@@ -98,6 +101,14 @@ function createTrackerPush(ctx) {
         state.deviationTracker.onState({
           board: state.parser.getBoardState(),
           tactical,
+          // D55：防关键回合预警只算一次，习惯判定（未盲铺）与 Prompt 用的是同一句
+          keyTurnWarning:
+            typeof buildKeyTurnWarning === "function"
+              ? buildKeyTurnWarning({
+                  boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+                  oppKeyCards,
+                })
+              : "",
         });
       } catch {
         // Bookkeeping must never break the overlay
@@ -112,6 +123,15 @@ function createTrackerPush(ctx) {
           oppArchetype,
           oppKeyCards,
           cardTextIndex: state.cardTextIndex || null,
+          // D55：只在「累计 ≥2 次且当前场景命中」时非空，空串等于没这行
+          habitAnchor:
+            typeof resolveHabitAnchor === "function"
+              ? resolveHabitAnchor({
+                  tactical,
+                  boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
+                  oppKeyCards,
+                })
+              : "",
         });
       } catch {
         // AI coach must never block 100ms push

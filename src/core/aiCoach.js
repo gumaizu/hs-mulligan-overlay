@@ -31,6 +31,8 @@ const DEFAULT_TIMEOUT_MS = 12000;
 // 超过 1600 就开始按「先砍高费不可打牌的效果」逐级压缩，压缩到底再硬顶 1800。
 const MAX_PROMPT_CHARS = 1600;
 const MAX_PROMPT_CHARS_EXTREME = 1800;
+/** 常规局面的 Prompt 硬预算：超过这个数 7B 就开始丢后半段的 steps 规则。 */
+const NORMAL_PROMPT_BUDGET = 950;
 const MAX_REASON_CHARS = 22;
 const MAX_TOTAL_DISPLAY_CHARS = 60;
 const COACH_PICKS = ["A", "B", "C"];
@@ -156,6 +158,7 @@ function buildCoachPrompt({
   oppArchetype = "",
   oppKeyCards = [],
   cardTextIndex = null,
+  habitAnchor = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -206,9 +209,14 @@ function buildCoachPrompt({
   // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
   const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
 
+  // D55 正向锚点：只在习惯累计 ≥2 次且当前场景命中时才有值（由 habitMemory 判定）。
+  // 一行、≤25 字、紧贴姿态之后 —— 它只用来「别把做对的事改掉」，不参与选牌。
+  const habitLine = String(habitAnchor || "").trim() ? `【习惯】${String(habitAnchor).trim()}` : "";
+
   const header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     ...(postureLine ? [postureLine] : []),
+    ...(habitLine ? [habitLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
     "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；非补刀或空过不要硬点英雄技能；自主方案C必须当前法力打得起。",
     oppMinionCount === 0
@@ -234,6 +242,11 @@ function buildCoachPrompt({
   ];
 
   let prompt = header + bodyLines.join("\n");
+  // 预算守卫（D55）：常规局面 950 字是硬线，锚点是加分项 —— 宁可丢它，
+  // 也不能挤掉姿态与 steps 规则（那两行才是 7B 真正照着做的）。
+  if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) {
+    prompt = prompt.replace(`${habitLine}\n`, "");
+  }
   if (prompt.length > MAX_PROMPT_CHARS) {
     // 阶梯 1：只砍「当前法力打不起」那几张的效果，场面/备选原样保留
     const playableOnly = [
@@ -379,6 +392,7 @@ module.exports = {
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_TIMEOUT_MS,
   MAX_PROMPT_CHARS,
+  NORMAL_PROMPT_BUDGET,
   MAX_PROMPT_CHARS_EXTREME,
   MAX_TOTAL_DISPLAY_CHARS,
   MAX_ORDER_CHARS,

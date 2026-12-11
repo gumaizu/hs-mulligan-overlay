@@ -24,9 +24,9 @@ const PREFIX_SKIP = [
 // them from this list. Do NOT add new files here.
 // 2026-12-11 (D51): src/main/main.js 已从本名单摘除（99,384 → 17,565 字节），
 // 此后它与其他模块一样受 20,000 字节硬约束，再加功能就必须先拆。
+// 2026-12-11 (D52): src/core/deviationTracker.js 摘除（22,092 → 17,375 字节，报表聚合迁到 deviationReport.js）。
 const LEGACY_OVERSIZE = new Set([
   "src/renderer/app.js",
-  "src/core/deviationTracker.js",
   "src/renderer/styles.css",
 ]);
 

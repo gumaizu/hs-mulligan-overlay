@@ -1,6 +1,6 @@
-# HANDOFF 归档 3：D50 明细（2026-12-11）
+# HANDOFF 归档 3：D50–D51 明细（2026-12-11）
 
-> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷。
+> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51 收尾时 `HANDOFF.md` 顶到 15KB 强制线，D51 明细顺延进本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 **main.js 减负第三刀：解析事件与 IPC 路由各成一块（2026-12-11，D50）**
@@ -16,3 +16,14 @@
   - 把 `parserEvents` 再按对局阶段拆成多个文件（mulligan / game / choice）——它们共享同一个 `state` 与推送函数，拆开只会让「一局怎么走」散成三处，反而更难追。
   - 让 `ipcHandlers` 自己 `require("electron")`——那样 `replay` 在纯 Node 下就加载不了这个模块，两条硬断言（无 electron / 无 BrowserWindow）也无从谈起。
   - 把 25 条通道改成表驱动（`[{channel, handler}]`）——注册顺序不影响语义，但表驱动会让每个 handler 都多一层闭包，调试栈变深，收益不抵成本。
+
+---
+
+**main.js 减负收尾：渲染态 / 记牌推送 / 卡组选择（2026-12-11，D51）**
+
+- `main.js` **27,763 → 17,565B**，**已正式移出 `LEGACY_OVERSIZE` 豁免**，此后与其他模块一样受 20,000B 硬约束。累计 99,384 → 17,565（-82%）。豁免名单 4 → 3。
+- **`src/main/rendererState.js`（4.9KB）**：`buildRendererState` / `buildTacticalState` / `withPosture` / `summarizeDeckList`。纯投影，不写状态。
+- **`src/main/trackerPush.js`（5.7KB）**：100ms 节流合并 + 三端分发，`PUSH_INTERVAL_MS=100`。核心不变量是**三端（偏差 / 教练 / 复盘）拿到同一份 `tactical`**，姿态只算一次——否则横幅说「抢血」而 Prompt 写「保命」，7B 会照 Prompt 走。节流语义是「覆盖」不是「排队」：窗口内多次触发只留一个定时器，到点补最新一帧。
+- **`src/main/deckSelection.js`（6.0KB）**：手动 > Decks.log 精确匹配 > Power.log 职业+起手牌兜底，`DECKS_MATCH_TTL_MS=90000`。三条入口共用一个不变量：**手动覆盖之后自动匹配一律让路**；`maybeApplyPowerFallback` 另有四道让路（手动覆盖 / 90 秒内已有匹配 / 已选且职业一致 / 异步回来 `gameSeq` 已变）。
+- **测试第 `23` 节（19.4KB）**：三模块零 Electron + 渲染态组装与必斩让位 + 节流合并与三端同源 + 三级优先级。踩到的坑：`buildTrackerState()` **不带**姿态（它是纯投影），姿态只在 `flushTrackerPush` 里挂——按「快照带姿态」写断言会直接失败。
+- **被否**：把 `pushStateToRenderer` 搬进 `rendererState`（它要调 `syncSlotStrip`，会和 `windowRestore` 互相引用）；把 `recomputeMulliganAdvice` 搬进 `deckSelection`（`parserEvents` 与 `game:end` 也要调，依赖方向会倒过来）；节流改 `setInterval` 常驻（空转也跑，且丢掉「有变化才推」）；三模块合并成 `mainCore.js`（无共享状态，只是新杂物间且立刻超 15KB）。

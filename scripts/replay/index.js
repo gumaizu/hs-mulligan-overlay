@@ -40,6 +40,7 @@ const testMainModules = require("./sections/20-main-modules");
 const testMainEvents = require("./sections/21-main-events");
 const testMainIpc = require("./sections/22-main-ipc");
 const testMainStatePushDeck = require("./sections/23-main-state-push-deck");
+const testCoreDebt = require("./sections/24-core-debt");
 
 async function runTests() {
   const ctx = {};
@@ -84,6 +85,8 @@ async function runTests() {
   await testMainIpc();
   // 23: D51 渲染态 / 记牌推送 / 卡组选择
   await testMainStatePushDeck();
+  // 24: D52 core 层清债（偏差报表聚合 / 出牌候选池）
+  await testCoreDebt();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

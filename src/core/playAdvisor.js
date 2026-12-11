@@ -1,18 +1,9 @@
 "use strict";
 
-const { isCoinCardId, classifyQuestCard } = require("./constants");
-const {
-  stripCorePrefix,
-  getCardMetaName,
-  getCardCost,
-  calcDurability,
-} = require("./boardSnapshot");
+// 手牌分类 / 技能候选 / 地标与换怪都搬到了 `./planInputs`（D52），这里只留打分与选优要用的。
 const { suggestBoardTrades } = require("./boardTrades");
-const {
-  HERO_POWER_EFFECTS,
-  HERO_POWER_BY_ID,
-  DIRECT_DAMAGE_BY_NAME,
-} = require("./lethalSolver");
+const { buildPlanInputs } = require("./planInputs");
+const { HERO_POWER_EFFECTS } = require("./lethalSolver");
 
 function trimSummary(text, maxLen = 18) {
   const s = String(text || "").trim();
@@ -26,15 +17,6 @@ const HERO_POWER_BASE_SCORE = 0.6;
 const HERO_POWER_FINISH_SCORE = 4.0;
 const HERO_POWER_RACE_SCORE = 2.2;
 const HERO_POWER_RACE_HP = 12;
-
-// 0 费临时加费牌（D41）：幸运币 / 激活。它们本身不产出场面，
-// 只有「差这 1 费才能打出关键牌」时才有价值，水晶够用时打出去纯属浪费手牌。
-const TEMP_MANA_NAMES = new Set(["激活"]);
-function isTempManaCard(cardId, name) {
-  const baseId = stripCorePrefix(String(cardId || "").trim());
-  if (baseId === "EX1_169") return true; // 激活（经典 / 核心 / 怀旧版同一个 baseId）
-  return TEMP_MANA_NAMES.has(String(name || "").trim());
-}
 
 function heroPowerDamage(name) {
   const effect = HERO_POWER_EFFECTS[name];
@@ -227,142 +209,23 @@ function buildPlan(plays, useCoin, tradeSteps) {
   };
 }
 
-function getReadyLocationNames(boardState, cardIdIndex) {
-  const names = [];
-  for (const loc of (boardState && boardState.friendlyLocations) || []) {
-    if (!loc || loc.dormant || loc.exhausted || Number(loc.locationCooldown) > 0) continue;
-    if (calcDurability(loc) <= 0) continue;
-    names.push(getCardMetaName(loc, cardIdIndex) || String(loc.cardId || "地标"));
-  }
-  return names;
-}
-
 function planTurnPlay(boardState, { cardIdIndex = null, attackers = [], opponentMinions = [] } = {}) {
-  const bs = boardState || {};
-  const availableMana = Math.max(0, Number(bs.availableMana || 0));
-  const handCount = Number(bs.handCount != null ? bs.handCount : (bs.friendlyHand || []).length) || 0;
-  const freeBoardSlots = Math.max(
-    0,
-    7 - (bs.friendlyMinions || []).length - (bs.friendlyLocations || []).length
-  );
-
-  const readyLocations = getReadyLocationNames(bs, cardIdIndex);
-  const locSteps = readyLocations.length > 0 ? [`可激活地标：${readyLocations.join("、")}`] : [];
-
-  const { tradeSteps, killedEnemyIds } = suggestBoardTrades(attackers, opponentMinions, cardIdIndex);
-  const aliveEnemies = (opponentMinions || []).filter(
-    (om) => om && !om.stealth && !om.immune && !om.dormant && (om.health || 0) - (om.damage || 0) > 0
-  );
-  const survivingEnemies = Math.max(0, aliveEnemies.length - killedEnemyIds.size);
-  const survivingEnemyList = aliveEnemies.filter((om) => !killedEnemyIds.has(om.id));
-  const oppHero = bs.opponentHero || {};
-  const oppEffectiveHp = Math.max(
-    0,
-    (Number(oppHero.health) || 0) - (Number(oppHero.damage) || 0) + (Number(oppHero.armor) || 0)
-  );
-
-  let hasCoin = false;
-  const tempManaNames = [];
-  const handCandidates = [];
-  let playableQuest = null;
-  const activeQuestIds = new Set(
-    (bs.activeQuestCardIds || []).map((id) => String(id || "").trim()).filter(Boolean)
-  );
-
-  for (const c of bs.friendlyHand || []) {
-    if (!c) continue;
-    const rawId = String(c.cardId || "").trim();
-    const isCoin = Boolean(c.isCoinCard || (rawId && isCoinCardId(rawId)));
-    if (isCoin) {
-      hasCoin = true;
-      tempManaNames.push("幸运币");
-      continue;
-    }
-
-    const meta = rawId && cardIdIndex && typeof cardIdIndex.get === "function" ? cardIdIndex.get(rawId) : null;
-    const name = getCardMetaName(c, cardIdIndex) || rawId || "手牌";
-    const cost = getCardCost(c, null, cardIdIndex);
-    if (cost === null || !Number.isFinite(cost)) continue;
-
-    // 激活这类 0 费跳费牌同样只当「费用来源」，不能当一张 0 费牌打出去占名额（D41）
-    if (isTempManaCard(rawId, name)) {
-      tempManaNames.push(name);
-      continue;
-    }
-
-    const { isMainQuest, isSideQuest, isQuestLike } = classifyQuestCard(c, meta);
-    if (isQuestLike && rawId && activeQuestIds.has(rawId)) continue;
-    if (isMainQuest && !isSideQuest && bs.hasActiveQuest) continue;
-
-    const inferredType =
-      (meta && meta.type) ||
-      (c.cardType === "MINION"
-        ? "M"
-        : c.cardType === "WEAPON"
-          ? "W"
-          : c.cardType === "LOCATION"
-            ? "L"
-            : c.cardType === "HERO"
-              ? "H"
-              : "S");
-    const isDamage = Boolean((meta && meta.isDamage) || DIRECT_DAMAGE_BY_NAME[name]);
-
-    const candidate = {
-      id: c.id,
-      cardId: rawId,
-      name,
-      shortName: name,
-      cost,
-      type: inferredType,
-      isQuest: isQuestLike,
-      isMainQuest,
-      isSideQuest,
-      isQuestLike,
-      isDamage,
-      isHeroPower: false,
-      needsBoardSlot: inferredType === "M" || inferredType === "L",
-    };
-
-    if (isQuestLike && cost <= availableMana && !playableQuest) {
-      playableQuest = candidate;
-    } else {
-      handCandidates.push(candidate);
-    }
-  }
-
-  // 手牌里任何一张 0 费跳费牌都等价于「本回合可多 1 费」，统一按费用来源处理
-  const hasTempMana = hasCoin || tempManaNames.length > 0;
-  const tempManaName = hasCoin ? "幸运币" : tempManaNames[0] || "幸运币";
-
-  let hpCandidate = null;
-  if (bs.friendlyHeroPower && !bs.friendlyHeroPower.exhausted) {
-    const hp = bs.friendlyHeroPower;
-    const rawId = String(hp.cardId || "").trim();
-    const baseId = stripCorePrefix(rawId);
-    const hpName =
-      getCardMetaName(hp, cardIdIndex) ||
-      HERO_POWER_BY_ID[rawId] ||
-      HERO_POWER_BY_ID[baseId] ||
-      "英雄技能";
-    const hpCost = getCardCost(hp, 2, cardIdIndex);
-    hpCandidate = {
-      id: hp.id || "hero_power",
-      cardId: rawId,
-      name: hpName,
-      shortName: "技能",
-      cost: hpCost,
-      type: "HP",
-      isQuest: false,
-      isMainQuest: false,
-      isSideQuest: false,
-      isQuestLike: false,
-      isDamage: Boolean(HERO_POWER_EFFECTS[hpName] && HERO_POWER_EFFECTS[hpName].kind === "spell_hp"),
-      isHeroPower: true,
-      needsBoardSlot: false,
-    };
-  }
-
-  const allItems = hpCandidate ? [...handCandidates, hpCandidate] : [...handCandidates];
+  // 输入构造在 `./planInputs`（D52）：手牌分类 / 技能候选 / 存活敌人 / 地标与换怪步骤。
+  const {
+    availableMana,
+    handCount,
+    freeBoardSlots,
+    readyLocations,
+    locSteps,
+    tradeSteps,
+    allItems,
+    hasTempMana,
+    tempManaName,
+    survivingEnemies,
+    survivingEnemyList,
+    oppEffectiveHp,
+    playableQuest,
+  } = buildPlanInputs(boardState, { cardIdIndex, attackers, opponentMinions });
 
   if (playableQuest) {
     const remMana = Math.max(0, availableMana - playableQuest.cost);

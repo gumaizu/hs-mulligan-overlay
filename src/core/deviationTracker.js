@@ -5,35 +5,11 @@ const path = require("path");
 const { formatLocalDateKey } = require("./matchHistory");
 const { getRemainingAttacks } = require("./tacticalEngine");
 
-// Decision-point kinds only. Each one is objectively checkable at turn end and
-// has a defensible right/wrong answer, so the resulting rate is a real signal.
-// Deliberately excluded: "missed / off_plan" (single-plan comparison), because
-// the engine only emits ONE best plan while a turn usually has several sane lines.
-const DEVIATION_KINDS = ["pass", "coin", "trade", "missed_lethal"];
+// 决策点种类、小工具与报表聚合都在 `./deviationReport`（D52 拆出，纯函数可单测）。
+const { toFiniteNumber, buildDeviationReport } = require("./deviationReport");
+
 const RECORD_SCHEMA = 2;
 const DEFAULT_MAX_GAMES = 500;
-
-// A winrate split only means something once both sides have a few games. Below
-// this, the two percentages are coin flips wearing a conclusion's clothes: with
-// 3 games one side is 0% or 100% by accident, and the reader has no way to tell.
-const HELD_MANA_MIN_GAMES_PER_SIDE = 5;
-
-function toFiniteNumber(value, fallback = 0) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function emptyKindCounts() {
-  const out = {};
-  for (const k of DEVIATION_KINDS) out[k] = 0;
-  return out;
-}
-
-function winrateOf(bucket) {
-  const decided = bucket.wins + bucket.losses;
-  if (decided <= 0) return null;
-  return Number(((bucket.wins / decided) * 100).toFixed(1));
-}
 
 /**
  * Decision-point deviation tracker.
@@ -472,113 +448,9 @@ class DeviationTracker {
   }
 
   getReport() {
-    const byKind = emptyKindCounts();
-    const withDev = { wins: 0, losses: 0 };
-    const withoutDev = { wins: 0, losses: 0 };
-    // Held-mana style comparison: does holding mana correlate with winning?
-    const heldGame = { wins: 0, losses: 0 };
-    const noHeldGame = { wins: 0, losses: 0 };
-    const missedCounter = new Map();
-    const turnMap = new Map();
-    let evaluatedTurns = 0;
-    let deviatedTurns = 0;
-    let heldManaTurns = 0;
-    let games = 0;
-
-    for (const rec of this.records) {
-      if (!rec) continue;
-      games += 1;
-      evaluatedTurns += toFiniteNumber(rec.evaluatedTurns, 0);
-      deviatedTurns += toFiniteNumber(rec.deviatedTurns, 0);
-      const bucket = toFiniteNumber(rec.deviatedTurns, 0) > 0 ? withDev : withoutDev;
-      if (rec.result === "win") bucket.wins += 1;
-      else if (rec.result === "loss") bucket.losses += 1;
-
-      const heldCount = Array.isArray(rec.heldManaTurns) ? rec.heldManaTurns.length : 0;
-      heldManaTurns += heldCount;
-      const heldBucket = heldCount > 0 ? heldGame : noHeldGame;
-      if (rec.result === "win") heldBucket.wins += 1;
-      else if (rec.result === "loss") heldBucket.losses += 1;
-
-      for (const dev of rec.deviations || []) {
-        for (const kind of dev.kinds || []) {
-          if (byKind[kind] != null) byKind[kind] += 1;
-        }
-        for (const name of dev.missed || []) {
-          missedCounter.set(name, (missedCounter.get(name) || 0) + 1);
-        }
-        const t = toFiniteNumber(dev.turn, 0);
-        if (t > 0) {
-          const cur = turnMap.get(t) || { turn: t, evaluated: 0, deviated: 0 };
-          cur.deviated += 1;
-          turnMap.set(t, cur);
-        }
-      }
-    }
-
-    const topMissed = Array.from(missedCounter.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-      .slice(0, 5);
-
-    const byTurn = Array.from(turnMap.values())
-      .sort((a, b) => a.turn - b.turn)
-      .slice(0, 12);
-
-    const recent = [...this.records]
-      .sort((a, b) => toFiniteNumber(b.timestamp, 0) - toFiniteNumber(a.timestamp, 0))
-      .slice(0, 8)
-      .map((r) => ({
-        dateKey: r.dateKey,
-        timestamp: r.timestamp,
-        deckName: r.deckName,
-        oppClassZh: r.oppClassZh,
-        result: r.result,
-        evaluatedTurns: r.evaluatedTurns,
-        deviatedTurns: r.deviatedTurns,
-        heldManaTurns: Array.isArray(r.heldManaTurns) ? r.heldManaTurns.length : 0,
-        deviations: (r.deviations || []).map((d) => ({
-          turn: d.turn,
-          kinds: d.kinds || [],
-          missed: d.missed || [],
-          offPlan: d.offPlan || [],
-          played: d.played || [],
-          heroPowerUsed: d.heroPowerUsed === true,
-          mana: d.mana,
-          manaLeft: d.manaLeft,
-        })),
-      }));
-
-    return {
-      games,
-      evaluatedTurns,
-      deviatedTurns,
-      deviationRate: evaluatedTurns > 0 ? Number(((deviatedTurns / evaluatedTurns) * 100).toFixed(1)) : null,
-      byKind,
-      winrate: {
-        withDev: { ...withDev, winrate: winrateOf(withDev) },
-        withoutDev: { ...withoutDev, winrate: winrateOf(withoutDev) },
-      },
-      // Style marker, deliberately NOT part of deviationRate: holding mana is a
-      // choice, and the winrate split is what tells us whether it pays off.
-      heldMana: {
-        turns: heldManaTurns,
-        gamesWithHold: heldGame.wins + heldGame.losses,
-        gamesWithoutHold: noHeldGame.wins + noHeldGame.losses,
-        winrateWithHold: winrateOf(heldGame),
-        winrateWithoutHold: winrateOf(noHeldGame),
-        minGamesPerSide: HELD_MANA_MIN_GAMES_PER_SIDE,
-        // The UI must not print "0% vs 0%" as if it were a finding.
-        sampleSufficient:
-          heldGame.wins + heldGame.losses >= HELD_MANA_MIN_GAMES_PER_SIDE &&
-          noHeldGame.wins + noHeldGame.losses >= HELD_MANA_MIN_GAMES_PER_SIDE,
-      },
-      topMissed,
-      byTurn,
-      recent,
-    };
+    // 聚合逻辑在 `./deviationReport`（D52）：纯函数，能单独喂样本测边界。
+    return buildDeviationReport(this.records);
   }
-
   clear() {
     const removed = this.records.length;
     this.records = [];

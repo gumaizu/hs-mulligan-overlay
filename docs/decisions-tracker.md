@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。本文保留 D51 及以后。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D51 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。本文保留 D52 及以后。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -48,19 +48,22 @@ AI 教练回合内新牌入脑静默重算（D33）、语气拟人化 + 温度 0
 
 解析事件（`parserEvents`）与 IPC 路由（`ipcHandlers`）拆出，测试因合并版破线拆成两节——全文见 [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。结论仍在生效。
 
-### D51 main.js 减负收尾：渲染态 / 记牌推送 / 卡组选择（2026-12-11）
+### D51 已归档
 
-- **问题**：D50 之后 `main.js` 剩 27,763B，剩下三块都是「一改就得翻主进程」的：`buildRendererState` 把主面板要的 20 个字段拼在一起（还夹着战术态与姿态）、`flushTrackerPush` 把 100ms 节流与三端分发混成 65 行、`selectDeckByCode` 三条入口的优先级散在三个函数里各写一遍。
-- **方案**：各成一块，依赖全显式注入。`rendererState.js`（4.9KB）纯投影、不写状态；`trackerPush.js`（5.7KB）只管节流与分发；`deckSelection.js`（6.0KB）把三级优先级收到一处。
-- **为什么 `rendererState` 用工厂而不是直接导出函数**：`buildRendererState` 要读 `state`、`CLASS_COLORS`、`SITE_ORIGIN` 与三个战术函数，直接导出就得在每个函数签名里重复一遍这六个依赖。工厂把依赖收在闭包里，导出仍是零参函数，`main.js` 的调用点一个字都不用改。
-- **`trackerPush` 的核心不变量**：三端（偏差统计 / 教练 Prompt / 局后复盘）必须拿到**同一个 `tactical` 对象**，姿态只算一次。否则横幅说「抢血」而 Prompt 里写「保命」，7B 会照着 Prompt 走，玩家看到两张互相矛盾的卡。
-- **节流的语义是「覆盖」不是「排队」**：窗口内多次触发只留一个定时器，到点补一帧**最新**状态。排队会让一局打出几百帧积压，而中间帧对玩家毫无价值。
-- **`deckSelection` 的优先级**：手动 > Decks.log 精确匹配 > Power.log 职业+起手牌兜底。三者共用一个不变量——**手动覆盖之后自动匹配一律让路**；`DECKS_MATCH_TTL_MS=90000` 让 Decks.log 的结果在 CREATE_GAME 前后都有效，同时挡住过期的挡路。
-- **`maybeApplyPowerFallback` 的四道让路**：手动覆盖 / 90 秒内有 Decks.log 匹配 / 已选卡组且职业一致 / 异步回来时 `gameSeq` 已变。前三条是「不该猜」，第四条是「猜完了但对局已经换了」。
-- **验收**：`main.js` **27,763 → 17,565B**，并**正式从 `check-file-size.mjs` 的 `LEGACY_OVERSIZE` 摘除**——此后它与其他模块一样受 20,000B 硬约束。豁免名单从 4 个降到 3 个（`app.js` / `styles.css` / `deviationTracker.js`）。
-- **测试**：新增第 `23` 节（19.4KB）。写的时候撞到一个真实口径：`buildTrackerState()` **不带**姿态（它是纯投影），姿态只在 `flushTrackerPush` 里挂——一开始按「快照带姿态」写断言直接失败，改成「快照不该自己挂姿态」才对。
+渲染态 / 记牌推送 / 卡组选择三块拆出，`main.js` 正式移出体积豁免——全文见 [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)。结论仍在生效。
+
+### D52 core 层清债：偏差报表聚合 / 出牌候选池（2026-12-11）
+
+- **问题**：`deviationTracker.js` 22,092B、`playAdvisor.js` 19,409B，两个都在 `LEGACY_OVERSIZE` 豁免里。前者把「落库 / 状态机 / 报表聚合」混在一个类里，后者 325 行的 `planTurnPlay` 前 125 行全是「准备搜索输入」。D51 已把 `main.js` 移出豁免，这两个是最后的代码债（剩 `app.js` / `styles.css` 属渲染层，另案）。
+- **方案**：`deviationReport.js`（5.8KB）只导出 `buildDeviationReport(records)` 等纯函数，`getReport()` 缩成一句；`planInputs.js`（7.0KB）导出 `buildPlanInputs(boardState, opts)`，把候选池构造整块搬走。
+- **为什么按这条线切**：候选池「加一张牌就要改」，搜索选优「改口径才动」——两者变更频率差一个量级。混在一个函数里，每次加牌都得在 325 行里翻，且改动面覆盖到搜索逻辑，测试也跟着变脏。
+- **搬家的第一原则是不改口径**：`deviationRate` 仍只算四类客观错，「留法力」仍只走 winrate 分组；`planTurnPlay` 的候选顺序（币/激活先当费用来源 → 任务牌单拎 → 费用未知跳过 → 技能追加在末尾）逐条保持原序。测试第 24 节的第 9 组专门钉这件事：`DeviationTracker.getReport()` 必须与 `buildDeviationReport(records)` 的 `JSON.stringify` **逐字节一致**。
+- **验收**：`deviationTracker.js` 22,092 → **17,375B**、`playAdvisor.js` 19,409 → **14,470B**；`LEGACY_OVERSIZE` 从 3 项降到 2 项（只剩 `app.js` 45.6KB / `styles.css` 22.0KB）。
+- **测试**：新增第 `24` 节（13.6KB）。报表 9 组（空样本给 null 而不是 0% / 偏差率不含留法力 / 两侧样本门槛 / topMissed 排序 / byTurn 上限 / recent 裁剪 / 脏数据 / 与 tracker 一致），候选池 9 组（币与激活 / 任务 / 未知费用 / 空位 / 技能 / 存活敌人 / 地标 / 端到端）。
+- **踩到的坑**：
+  - `buildDeviationReport` 主循环跳过了 falsy 记录，但 `recent` 用 `[...list].sort()` 排**原始数组**，null 照样进比较器 → `Cannot read properties of null (reading 'timestamp')`。修法是在入口统一 `.filter(Boolean)`，而不是给比较器加兜底。**同一个函数里「跳过脏数据」的逻辑只许有一处**，否则两处口径迟早分叉。
+  - 两处断言本身写错了：脏数据组期望 `games === 2`（实际只有 1 条有效记录）、期望 `deviationRate === 0`（与第 1 组「无评估回合必须是 null」自相矛盾）；地标组夹具没给 `durability`，`calcDurability` 返回 0 于是全被跳过。**断言写错时先怀疑断言**——这三处都是测试的错，代码一直是对的。
 - **被否**：
-  - 把 `pushStateToRenderer` 一起搬进 `rendererState`——它要调 `syncSlotStrip`（贴牌条），而贴牌条在 `windowRestore`；搬进去会让两个模块互相引用。它留在 `main.js` 当装配层正合适。
-  - 把 `recomputeMulliganAdvice` 搬进 `deckSelection`——`parserEvents` 与 `game:end` 也要调它，搬走会把依赖方向倒过来（事件模块反过来依赖卡组模块）。
-  - 节流改用 `setInterval` 常驻——空转时也在跑，且「有变化才推」的语义会丢；`setTimeout` + 覆盖才是对的最小实现。
-  - 三个模块合并成 `mainCore.js`——三者没有共享状态，合起来只是新的杂物间，且会立刻超过 15KB。
+  - 把 `deviationReport` 做成 `DeviationTracker` 的方法集合（`this.buildReport()`）——那样仍然要 new 一个 tracker 才能测报表，边界问题原样保留。
+  - 让 `planInputs` 顺手把「搜索后的选优」也包进去——那就成了换个名字的 `playAdvisor`，且会把变更频率高的部分和低的部分重新缝在一起。
+  - 给 `recent` 的排序加 `(a && a.timestamp)` 兜底——治标：下一次有人写第二个 `[...list]` 又会踩同一个坑。

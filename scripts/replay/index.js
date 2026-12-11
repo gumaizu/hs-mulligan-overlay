@@ -36,6 +36,7 @@ const testLethalWatch = require("./sections/18h-lethal-watch");
 const testTacticalPosture = require("./sections/18i-tactical-posture");
 const testOppEffect = require("./sections/18j-opp-effect");
 const testDiscoverCoach = require("./sections/19-discover-coach");
+const testMainModules = require("./sections/20-main-modules");
 
 async function runTests() {
   const ctx = {};
@@ -72,6 +73,8 @@ async function runTests() {
   await testOppEffect();
   // 19: Phase 2 方案 2：「发现 / 抉择」实时 AI 推荐与抢占竞态离线单测
   await testDiscoverCoach();
+  // 20: D49 主进程三块边界模块（日志监听 / 全局热键 / 贴牌条落位）——零 Electron 依赖与桩测
+  await testMainModules();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

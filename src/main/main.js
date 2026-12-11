@@ -47,6 +47,10 @@ const { WindowManager } = require("./windowManager");
 const { OllamaClient } = require("./ollamaClient");
 const { CoachController } = require("./coachController");
 const setupTray = require("./tray");
+// D49：日志监听 / 全局热键 / 贴牌条落位各成一块，依赖全部显式注入（三份都不 require electron）。
+const { setupLogWatchers, stopLogWatchers } = require("./logWatchers");
+const { registerHotkeys, unregisterHotkeys } = require("./hotkeys");
+const { createWindowRestore } = require("./windowRestore");
 
 // D48：冒烟夹具与三段断言整段搬到 scripts/smoke/（主进程只剩一句调用）。
 // 拆出去的文件不参与运行时代码路径，只在 --smoke-test 下被 require。
@@ -118,8 +122,6 @@ const state = {
   gameSeq: 0,
   _trackerPushTimer: null,
   _refreshTrayMenu: null,
-  hotkeyRegistered: false,
-  trackerHotkeyRegistered: false,
   aiCoachHotkeyRegistered: false,
   // 贴牌条：上一帧的签名，用来避免每来一次 state 就重设窗口（会闪）。
   slotStripKey: null,
@@ -127,6 +129,17 @@ const state = {
   // 主面板靠它判断「卡片数据是否已经在牌上」，从而避免重复渲染。
   slotStripKind: null,
 };
+
+// 贴牌条落位与显隐的唯一实现（D49）。state 是稳定引用，工厂只存不放。
+const windowRestore = createWindowRestore({
+  state,
+  screen,
+  buildStripData,
+  layoutFor,
+  computeStripFrame,
+  clampFrameToBounds,
+  COMPACT_STRIP_HEIGHT,
+});
 
 function summarizeDeckList() {
   return (state.dataClient ? state.dataClient.decks : []).map((d) => ({
@@ -230,100 +243,15 @@ function pushStateToRenderer() {
 }
 
 /**
- * 当前该贴什么：发现优先于起手（发现只在游戏内出现，两者不会同时成立）。
- * 返回 null 表示「不该贴」。
+ * 当前该贴什么 / 贴牌条落位：实现在 `./windowRestore`（D49）。
+ * 这两个包装只为保持 `main.js` 内部调用点不变，不承载任何业务判断。
  */
 function resolveSlotStripData() {
-  const game = state.parser.getState();
-  if (game.discoverCards && game.discoverCards.length) {
-    return buildStripData({
-      kind: "discover",
-      discoverCards: game.discoverCards,
-      cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-      focusCards: state.configStore ? state.configStore.get("focusCards") : [],
-      // 发现胜率是按卡组统计的（shard 里的 `发现牌胜率` 表），所以要把当前卡组传进去。
-      deck: state.selectedDeckFull,
-    });
-  }
-  if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
-    return buildStripData({ kind: "mulligan", mulliganAdvice: state.mulliganAdvice });
-  }
-  return null;
+  return windowRestore.resolveSlotStripData();
 }
 
-/**
- * 贴牌条的唯一同步点。
- *
- * 几何按「主屏 bounds × 实测比例」算，拿不到炉石窗口矩形时这就是最稳的近似（D24）；
- * 偏差用 config.slotStripOffset 的 dx/dy 校准，改完下一局生效。
- */
 function syncSlotStrip() {
-  const wm = state.windowManager;
-  if (!wm) return;
-
-  const hide = () => {
-    if (state.slotStripKey === null) return;
-    state.slotStripKey = null;
-    state.slotStripKind = null;
-    wm.hideSlotStrip();
-  };
-
-  if (!state.configStore || !state.configStore.get("slotStripEnabled")) {
-    hide();
-    return;
-  }
-
-  const data = resolveSlotStripData();
-  if (!data) {
-    hide();
-    return;
-  }
-
-  const layout = layoutFor(data.kind, data.slots.length);
-  if (!layout) {
-    hide();
-    return;
-  }
-
-  const display = screen.getPrimaryDisplay();
-  const offset = state.configStore.get("slotStripOffset") || {};
-  const frame = computeStripFrame({
-    gameRect: display.bounds,
-    layout,
-    offsetX: Number(offset.dx) || 0,
-    offsetY: Number(offset.dy) || 0,
-  });
-  if (!frame) {
-    hide();
-    return;
-  }
-
-  // 槽位是窗口内局部坐标，窗口整体被夹回屏幕内时它们会跟着走，不需要重算。
-  const clamped = clampFrameToBounds(frame, display.bounds);
-  // 两份数据要合起来：frame.slots 只有几何（left/width），data.slots 只有内容。
-  const slots = data.slots.map((slot, i) => ({
-    ...slot,
-    left: frame.slots[i] ? frame.slots[i].left : 0,
-    width: frame.slots[i] ? frame.slots[i].width : 0,
-  }));
-
-  const key = [
-    data.kind,
-    clamped.x,
-    clamped.bottom,
-    clamped.width,
-    clamped.maxHeight,
-    JSON.stringify(slots),
-  ].join("|");
-  if (key === state.slotStripKey) return;
-  state.slotStripKey = key;
-  state.slotStripKind = data.kind;
-  // 可用高度不够放放大后的两行时降回紧凑字号（见 COMPACT_STRIP_HEIGHT 注释）。
-  wm.showSlotStrip(clamped, {
-    kind: data.kind,
-    slots,
-    compact: clamped.maxHeight < COMPACT_STRIP_HEIGHT,
-  });
+  windowRestore.syncSlotStrip();
 }
 
 function buildTrackerState() {
@@ -997,116 +925,28 @@ function setupParserEvents() {
   });
 }
 
+/**
+ * 日志监听装配：实现在 `./logWatchers`（D49）。
+ * 这里只负责把「当前该用哪个目录、轮转后要重算什么」告诉它。
+ */
 function setupLogWatcher() {
-  const customLogsDir = state.configStore.get("customLogsDir");
-  state.logConfigStatus = inspectLogConfig(state.logConfigPath);
-
-  if (CLI.watchFile) {
-    state.watcher = new PowerLogWatcher({
-      explicitFile: CLI.watchFile,
-      startFromTail: false,
-      pollIntervalMs: 150,
-      rescanIntervalMs: 2000,
-    });
-  } else {
-    state.logsLocator = locateLogsDir(customLogsDir);
-    state.watcher = new PowerLogWatcher({
-      logsDir: state.logsLocator.logsDir,
-      fileName: "Power.log",
-      startFromTail: true,
-      pollIntervalMs: 250,
-      rescanIntervalMs: 3000,
-    });
-
-    state.decksWatcher = new PowerLogWatcher({
-      logsDir: state.logsLocator.logsDir,
-      fileName: "Decks.log",
-      tailAnchorRegex:
-        /(?:Finding Game With Deck|Starting Game With Deck|Playing With Deck|Selected Deck)\s*:/i,
-      startFromTail: true,
-      pollIntervalMs: 300,
-      rescanIntervalMs: 3000,
-    });
-    state.decksWatcher.on("line", (line) => {
-      state.decksParser.feedLine(line);
-    });
-    state.decksWatcher.on("status", (st) => {
-      state.decksWatcherStatus = st;
-      pushStateToRenderer();
-    });
-    state.decksWatcher.on("file-change", ({ filePath, reason }) => {
-      if (reason === "rotated" || reason === "truncated") {
-        state.decksParser.reset();
-      }
-      state.decksWatcherStatus = {
-        ...state.decksWatcherStatus,
-        status: "watching",
-        filePath,
-      };
-      pushStateToRenderer();
-    });
-    state.decksWatcher.start();
-  }
-
-  state.watcher.on("line", (line) => {
-    state.parser.feedLine(line);
+  setupLogWatchers({
+    state,
+    inspectLogConfig,
+    locateLogsDir,
+    PowerLogWatcher,
+    watchFile: CLI.watchFile,
+    customLogsDir: state.configStore.get("customLogsDir"),
+    onStateChange: () => pushStateToRenderer(),
+    onRotate: () => recomputeMulliganAdvice(),
   });
-
-  state.watcher.on("status", (st) => {
-    state.watcherStatus = st;
-    pushStateToRenderer();
-  });
-
-  state.watcher.on("file-change", ({ filePath, reason }) => {
-    if (reason === "rotated" || reason === "truncated") {
-      state.parser.reset();
-      recomputeMulliganAdvice();
-    }
-    state.watcherStatus = {
-      ...state.watcherStatus,
-      status: "watching",
-      filePath,
-    };
-    pushStateToRenderer();
-  });
-
-  state.watcher.start();
 }
 
+/**
+ * 全局热键：实现在 `./hotkeys`（D49）。
+ */
 function registerHotkey() {
-  const hotkey = state.configStore.get("hotkey") || "Alt+M";
-  try {
-    state.hotkeyRegistered = globalShortcut.register(hotkey, () => {
-      if (state.windowManager) {
-        state.windowManager.toggleVisibilityOrMode();
-      }
-    });
-  } catch {
-    state.hotkeyRegistered = false;
-  }
-
-  const trackerHotkey = state.configStore.get("trackerHotkey") || "Alt+D";
-  try {
-    state.trackerHotkeyRegistered = globalShortcut.register(trackerHotkey, () => {
-      if (state.windowManager) {
-        state.windowManager.toggleTrackersVisible();
-        flushTrackerPush();
-      }
-    });
-  } catch {
-    state.trackerHotkeyRegistered = false;
-  }
-
-  const aiCoachHotkey = state.configStore.get("aiCoachHotkey") || "Alt+A";
-  try {
-    state.aiCoachHotkeyRegistered = globalShortcut.register(aiCoachHotkey, () => {
-      if (state.coachController) {
-        state.coachController.requestManual().catch(() => {});
-      }
-    });
-  } catch {
-    state.aiCoachHotkeyRegistered = false;
-  }
+  registerHotkeys({ state, globalShortcut, flushTrackerPush });
 }
 
 function registerIpcHandlers() {
@@ -1403,10 +1243,9 @@ app.whenReady().then(async () => {
 });
 
 app.on("will-quit", () => {
-  globalShortcut.unregisterAll();
+  unregisterHotkeys(globalShortcut);
   if (state.coachController) state.coachController.dispose();
-  if (state.watcher) state.watcher.stop();
-  if (state.decksWatcher) state.decksWatcher.stop();
+  stopLogWatchers(state);
   if (state.localDataTimer) clearInterval(state.localDataTimer);
 });
 

@@ -1,0 +1,134 @@
+"use strict";
+
+/**
+ * 窗口位置/尺寸的恢复与贴牌条同步（D49）。
+ *
+ * 边界说明：
+ * - **主悬浮窗与双记牌窗**的 bounds 持久化与恢复在 `windowManager.js`（那里本来就管几何与 `BrowserWindow`）；
+ *   本模块不重复一份，避免同一条规矩两处实现。
+ * - 本模块只接管仍留在 `main.js` 的那一半：**贴牌条的落位与显隐**。它没有自己的持久化状态，
+ *   每次同步都按「主屏 bounds × 实测比例 + `config.slotStripOffset` 校准」重算，
+ *   所以「恢复」= 从配置读偏移 + 从屏幕读边界，改完下一局生效（D24）。
+ *
+ * 依赖全部由外层注入（本文件不 require electron），可在纯 Node 下用桩测几何。
+ */
+
+/**
+ * @param {object} ctx
+ * @param {object} ctx.state                    主进程共享状态（读 parser / configStore / dataClient / selectedDeckFull，写 slotStripKey）
+ * @param {object} ctx.screen                   Electron `screen`（或同形桩，只需 `getPrimaryDisplay()`）
+ * @param {Function} ctx.buildStripData         核心：算出「该贴什么」（内容）
+ * @param {Function} ctx.layoutFor              核心：按张数给槽位比例
+ * @param {Function} ctx.computeStripFrame      核心：按 gameRect × layout + 偏移算窗口矩形
+ * @param {Function} ctx.clampFrameToBounds     核心：把矩形夹回屏幕内
+ * @param {number} ctx.COMPACT_STRIP_HEIGHT     紧凑档阈值（可用高度不够放放大后的两行就降级）
+ */
+function createWindowRestore(ctx) {
+  const {
+    state,
+    screen,
+    buildStripData,
+    layoutFor,
+    computeStripFrame,
+    clampFrameToBounds,
+    COMPACT_STRIP_HEIGHT,
+  } = ctx;
+
+  /**
+   * 当前该贴什么：发现优先于起手（发现只在游戏内出现，两者不会同时成立）。
+   * 返回 null 表示「不该贴」。
+   */
+  function resolveSlotStripData() {
+    const game = state.parser.getState();
+    if (game.discoverCards && game.discoverCards.length) {
+      return buildStripData({
+        kind: "discover",
+        discoverCards: game.discoverCards,
+        cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+        focusCards: state.configStore ? state.configStore.get("focusCards") : [],
+        // 发现胜率是按卡组统计的（shard 里的 `发现牌胜率` 表），所以要把当前卡组传进去。
+        deck: state.selectedDeckFull,
+      });
+    }
+    if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
+      return buildStripData({ kind: "mulligan", mulliganAdvice: state.mulliganAdvice });
+    }
+    return null;
+  }
+
+  /**
+   * 贴牌条的唯一同步点。幂等：位置与内容都没变就直接返回，不重复 `showSlotStrip`。
+   */
+  function syncSlotStrip() {
+    const wm = state.windowManager;
+    if (!wm) return;
+
+    const hide = () => {
+      if (state.slotStripKey === null) return;
+      state.slotStripKey = null;
+      state.slotStripKind = null;
+      wm.hideSlotStrip();
+    };
+
+    if (!state.configStore || !state.configStore.get("slotStripEnabled")) {
+      hide();
+      return;
+    }
+
+    const data = resolveSlotStripData();
+    if (!data) {
+      hide();
+      return;
+    }
+
+    const layout = layoutFor(data.kind, data.slots.length);
+    if (!layout) {
+      hide();
+      return;
+    }
+
+    const display = screen.getPrimaryDisplay();
+    const offset = state.configStore.get("slotStripOffset") || {};
+    const frame = computeStripFrame({
+      gameRect: display.bounds,
+      layout,
+      offsetX: Number(offset.dx) || 0,
+      offsetY: Number(offset.dy) || 0,
+    });
+    if (!frame) {
+      hide();
+      return;
+    }
+
+    // 槽位是窗口内局部坐标，窗口整体被夹回屏幕内时它们会跟着走，不需要重算。
+    const clamped = clampFrameToBounds(frame, display.bounds);
+    // 两份数据要合起来：frame.slots 只有几何（left/width），data.slots 只有内容。
+    const slots = data.slots.map((slot, i) => ({
+      ...slot,
+      left: frame.slots[i] ? frame.slots[i].left : 0,
+      width: frame.slots[i] ? frame.slots[i].width : 0,
+    }));
+
+    const key = [
+      data.kind,
+      clamped.x,
+      clamped.bottom,
+      clamped.width,
+      clamped.maxHeight,
+      JSON.stringify(slots),
+    ].join("|");
+    if (key === state.slotStripKey) return;
+    state.slotStripKey = key;
+    state.slotStripKind = data.kind;
+    // 可用高度不够放放大后的两行时降回紧凑字号（见 COMPACT_STRIP_HEIGHT 注释）。
+    wm.showSlotStrip(clamped, {
+      kind: data.kind,
+      slots,
+      compact: clamped.maxHeight < COMPACT_STRIP_HEIGHT,
+    });
+  }
+
+  return { resolveSlotStripData, syncSlotStrip };
+}
+
+module.exports = { createWindowRestore };

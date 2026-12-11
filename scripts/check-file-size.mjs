@@ -10,7 +10,14 @@ const EXACT_SKIP = new Set([
   // 生成物（scripts/gen-secret-spec.js），体积随卡池增长，不按手写文件算。
   "src/core/secretSpec.js",
 ]);
-const PREFIX_SKIP = ["node_modules/", ".git/", "scripts/fixtures/"];
+const PREFIX_SKIP = [
+  "node_modules/",
+  ".git/",
+  "scripts/fixtures/",
+  // 本机 agent 工作日志（.gitignore 已排除、不进版本库）。`--all` 模式下若扫到它，
+  // 日志一长就会把钩子顶红，而它与「代码文件体积」这条规矩无关。
+  ".workbuddy-ai/",
+];
 
 // Files that were already oversized when the hook was introduced (2026-12-08 baseline).
 // They are reported as warnings instead of blocking; split them when touched and remove

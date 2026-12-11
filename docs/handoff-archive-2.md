@@ -77,3 +77,12 @@
 - **根因**：`.lnk` 的 Target 是 `node_modules\electron\dist\electron.exe` 时，Electron **不会**拿「起始位置」当 app 路径，必须在 Arguments 里显式传；该快捷方式 `HasArguments` 为 False，`Arguments` 段整个不存在。
 - **修复**：`.lnk` 是二进制——`HasArguments` 在偏移 20 的 LinkFlags 的 `0x20` 位；`Arguments` 段必须插在 StringData 的 WORKING_DIR 与 ICON_LOCATION 之间，格式 `count(2) + UTF-16LE`。改完用同格式重扫校验，备份至 `.workbuddy-ai/backup/炉石留牌助手.lnk.bak`。本机 COM（`WScript.Shell`）被安全策略拦截，只能走二进制。
 - **红线**：正确三件套 = Target `...\electron.exe` + **Arguments = 项目绝对路径** + 起始位置 = 项目根。改图标只动 `IconLocation`，**别在「目标」框里连带把参数删掉**——2026-12-11 就是这么弄坏过一次。
+
+**main.js 减负第一刀：冒烟夹具与托盘菜单拆出（2026-12-11，D48）**
+
+- `main.js` **99,384 → 47,610B（-52%）**，只留窗口 / 生命周期 / IPC 编排。
+- 冒烟整段搬到 `scripts/smoke/`：`index.js`（15s 保险丝 + 编排 + 拼 PASS 行 + 清临时目录 + `app.exit`）、`fixtures.js`（夹具数据）、`stepsA/B/C.js`（原三段断言），`main.js` 只在 `--smoke-test` 下 require。拆成 4 个文件而不是 1 个，是因为原 `runSmokeTest` 有 1,100 行，整段搬进单文件必然再破 20KB 钩子。
+- `setupTray` 抽到 `src/main/tray.js`，`deps` 显式注入 `Menu`/`Tray`/`nativeImage`/`shell`/`flushTrackerPush`/`loadOnlineData`，不读模块级状态（否则无 Electron 环境无法引用）。
+- **踩坑**：① 切分点差两行（`registerIpcHandlers` 实际收尾在 1384 而非 1385）→ 删多两个花括号 → `SyntaxError: Unexpected token '}'`，靠 `git checkout` 后逐行确认修回；② 冒烟搬走后**连环 6 个 `ReferenceError`**（`fs` / `inspectLogConfig` / `flushTrackerPush` / `screen` / `win` / `pWin` / `completeIdx`）——原代码全靠主进程模块级变量与闭包，搬走后一个都不在，统一改成显式注入 + `ctx.shared` 跨段传递。
+- **验收**：`[SMOKE] PASS:` 整行与拆分前**逐字一致**（13 项断言一条没少）。
+- **被否**：顺手把 `main.js` 一次拆到 20KB（剩余部分是窗口/生命周期/IPC 编排，互相咬得很紧，硬拆会把调用链拉成三跳，改按边界分批）；冒烟夹具改存 JSON（含函数与时间线构造，JSON 表达不了）；`stepsA/B/C` 合并成一个（44KB 直接破线）。

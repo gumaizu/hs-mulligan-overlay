@@ -49,3 +49,20 @@
   - 删掉 `DESIGN.md` 只在 AGENTS.md 留一行——视觉契约内容较多，塞进 AGENTS.md 会把它撑过 100 行；
   - 顺手拆 `main.js`——它是最大债，但涉及 IPC/窗口/冒烟夹具，属独立批次，混进 tidy 会让这次改动没法快速验证；
   - 把 `tacticalPosture.boardAttack` 整个删掉改叫 `boardAttackPotential`——调用点有 3 处，改名收益低于包装一层的成本。
+
+### D48 main.js 减负：冒烟夹具与托盘菜单拆出（2026-12-11）
+
+- **问题**：`main.js` 99,384B（约 24.8K token），是仓库最大单文件债，已登记豁免。里面塞了三类完全不同的东西：应用生命周期与 IPC 编排、托盘菜单与图标、以及**只在 `--smoke-test` 下才跑的 1,100 行冒烟夹具与断言**。后两类占了 52%，却让每次读主进程都要为它们付 token。
+- **方案**：① 冒烟整体搬到 `scripts/smoke/`（`index.js` 编排 + `fixtures.js` 夹具数据 + `stepsA/B/C.js` 原三段），`main.js` 按需 require；② `setupTray` 抽到 `src/main/tray.js`。**零业务逻辑改动**，对外行为与既有断言完全一致。
+- **为什么冒烟要拆成 4 个文件而不是 1 个**：原 `runSmokeTest` 有 1,100 行，整段搬进单文件必然再破 20KB 钩子。按「编排 / 夹具数据 / 三段断言」切，每段 13~17KB，都在线内，且以后加断言只需动对应 `stepsX`。
+- **为什么冒烟不留在主进程用 `if (isSmokeTest)` 分支包**：那样每读主进程都得跳过一大段；拆出去后主进程只留 3 行 require，且 `--smoke-test` 之外的路径根本不加载这些文件。
+- **为什么 `tray.js` 用 deps 注入而不是直接 require Electron**：`tray.js` 里 `Menu`/`Tray`/`nativeImage`/`shell` 如果自己 require，就没法在无 Electron 环境（replay 测试）里引用；注入后它跟 `windowManager` 一样是纯参数化模块。`flushTrackerPush` / `loadOnlineData` 同理——它们是 `main.js` 的闭包状态，只能传。
+- **踩过的坑**：
+  - 切分点差两行（`registerIpcHandlers` 实际收尾在 1384 而非 1385）→ 删多了两个花括号 → `SyntaxError: Unexpected token '}'`。靠 `git checkout` 后逐行确认修回。
+  - 冒烟搬走后**连环 6 个 `ReferenceError`**（依次 `fs` / `inspectLogConfig` / `flushTrackerPush` / `screen` / `win` / `pWin` / `completeIdx`）：原代码全靠主进程模块级变量与闭包，搬走后一个都不在。统一改成显式注入（`ctx` 里带 `screen` / `helpers`）或 `ctx.shared` 跨段传递。
+- **验收**：`[SMOKE] PASS:` 整行与拆分前**逐字一致**（13 项断言一条没少），`replay:test` 全绿，`check:size` PASS。`main.js` **99,384 → 47,610B（-52%）**。
+- **被否**：
+  - 顺手把 `main.js` 拆到 20KB 以内——剩下的 47.6KB 是窗口/生命周期/IPC 编排，互相咬得很紧，硬拆会把一条调用链拉成三跳；按「日志监听 / 热键 / 窗口恢复」分批拆更稳，属后续批次。
+  - 冒烟夹具改用 JSON 存（`fixtures/*.json`）——夹具里含大量函数与时间线构造，JSON 表达不了，反而要写一层解释器。
+  - 把 `stepsA/B/C` 合并成一个 `steps.js`——合并后 44KB，直接破线。
+  - 托盘用 `process.platform` 分支各写一份——现有一份已覆盖，加分支只增复杂度。

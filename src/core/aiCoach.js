@@ -123,7 +123,6 @@ function buildCoachPrompt({
   oppArchetype = "",
   oppKeyCards = [],
   cardTextIndex = null,
-  habitAnchor = "",
   playbookHint = "",
   turnSim = null,
 } = {}) {
@@ -205,11 +204,8 @@ function buildCoachPrompt({
   // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
   const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
 
-  // D55 正向锚点：只在习惯累计 ≥2 次且当前场景命中时才有值（由 habitMemory 判定）。
-  // 一行、≤25 字、紧贴姿态之后 —— 它只用来「别把做对的事改掉」，不参与选牌。
-  const habitLine = String(habitAnchor || "").trim() ? `【习惯】${String(habitAnchor).trim()}` : "";
   // D59 卡组攻略：由 core/deckPlaybook 按需提取（≤90 字），这里是唯一注入点。
-  // 它和习惯锚点都是「加分项」，超 1200 预算时先丢攻略、再丢习惯 —— 姿态与 steps 规则永不让位。
+  // 它是加分项，超 1200 预算时先丢攻略 —— 姿态与 steps 规则永不让位。
   const playbookLine = String(playbookHint || "").trim()
     ? `【卡组思路】${String(playbookHint).trim()}`
     : "";
@@ -219,7 +215,6 @@ function buildCoachPrompt({
     ...(postureLine ? [postureLine] : []),
     ...(combatLine ? [combatLine] : []),
     ...(simLine ? [simLine] : []),
-    ...(habitLine ? [habitLine] : []),
     ...(playbookLine ? [playbookLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
     "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；普通英雄技能默认仅作余费兜底并排在出牌之后，除非需要抽牌或补刀解场；自主方案C必须当前法力打得起。",
@@ -247,23 +242,19 @@ function buildCoachPrompt({
   ];
 
   let prompt = header + bodyLines.join("\n");
-  // 预算守卫（D55 / D59）：1200 字是硬线，攻略与习惯锚点都是加分项 —— 宁可丢它们，
+  // 预算守卫（D59）：1200 字是硬线，攻略是加分项 —— 宁可丢它，
   // 也不能挤掉姿态与 steps 规则（那两行才是 7B 真正照着做的）。
   // 从 `header` 变量本身删，后续压缩阶梯复用同一个 header，不会把丢掉的行又加回来。
   if (playbookLine && prompt.length > NORMAL_PROMPT_BUDGET) {
     header = header.replace(`${playbookLine}\n`, "");
     prompt = prompt.replace(`${playbookLine}\n`, "");
   }
-  if (habitLine && prompt.length > NORMAL_PROMPT_BUDGET) {
-    header = header.replace(`${habitLine}\n`, "");
-    prompt = prompt.replace(`${habitLine}\n`, "");
-  }
-  // D65：推演行低于必杀线、高于攻略/习惯；攻略习惯让完还不够才丢它。
+  // D65：推演行低于必杀线、高于攻略；攻略让完还不够才丢它。
   if (simLine && prompt.length > NORMAL_PROMPT_BUDGET) {
     header = header.replace(`${simLine}\n`, "");
     prompt = prompt.replace(`${simLine}\n`, "");
   }
-  // D63：战斗硬算高于攻略/习惯但低于姿态与 steps；超线时最后才让位。
+  // D63：战斗硬算高于攻略但低于姿态与 steps；超线时最后才让位。
   if (combatLine && prompt.length > NORMAL_PROMPT_BUDGET) {
     header = header.replace(`${combatLine}\n`, "");
     prompt = prompt.replace(`${combatLine}\n`, "");

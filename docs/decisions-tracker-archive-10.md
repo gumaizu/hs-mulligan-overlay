@@ -1,4 +1,4 @@
-决策台账归档 10：D63–D67 明细（2026-12-12）
+决策台账归档 10：D63–D68 明细（2026-12-12）
 
 > 承接 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。该卷已到 17,585B，D63 全文（约 2.3KB）迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -71,3 +71,16 @@
   - CLI 里联网取 dbf-map —— 离线脚本必须零网络。
   - 在 CLI 里另写一份牌表解析 —— 与 cardTextIndex 漂移；复用它的 resolve/readRows 才是单一真值源。
   - 覆盖已有索引项 —— 全量表优先，旧 payload 只补缺，避免低优先源污染。
+
+### D68 修复离线复盘的回合初快照时机（2026-12-12）
+
+- **问题**：D66/D67 在 TURN tag 上升沿抓回合初快照，但那一刻法力常未刷新（RESOURCES tag 更晚）、有时回合初抽牌也没结算；`evaluateBoard` 因此选不出牌，`playSuggestion` 空 → CLI 误报「空过 / 路线分歧」。实测全扫 6 份日志出现 2 条「推荐冰川裂片·理由空过」的假分歧。
+- **改为首张出牌前抓拍**：`extractTurns` 逐行 feed，在 feedLine **之前**记 `prevRaw`（含未离手手牌）与 `manaOfPlayer(parser, ctrl)`（从 `parser.players` 直接算 `resources+temp-used-overload`）。当本行 `card:played` 触发且是该回合首张我方牌时，用 `prevRaw` + 真实法力覆盖定死回合初快照——此刻法力已刷新、抽牌已结算、首牌未扣费离手。纯空过/只走脸的回合无 card:played，兜底用回合内 `fallbackByTurn` 的最新快照。
+- **法力不能用 getBoardState().availableMana**：真实日志里 `localPlayerId` 推断常失败（undefined），导致该字段恒 0；`parser.players` 里的 resources/resourcesUsed 才准，故新增 `manaOfPlayer` + `applyManaToRaw` 覆盖。
+- **空过护栏**：`analyzeTurn` 报 `line_divergence` 前，若引擎 `playSuggestion.steps` 为空、summary 含「空过/结束回合」、或 sim 推荐首步是「无/空过」占位、或 sim.summary 含空过，一律不报——快照残缺时推荐不可信，宁可漏报。
+- **测试第 39 节补**：基于真实 fixture 合成「TURN 跳变法力=0 → 刷新到 6 + 抽一张 CS2_023 → 打首张 CS2_029」序列，断言快照是满费 6、含新抽牌、首牌仍在手，且记录首张出牌；空过 tac 不误报分歧。
+- **被否**：
+  - 继续用 TURN 上升沿快照 —— 正是本次要治的残帧根因。
+  - 用 `getBoardState().availableMana` —— localId 推断失败时恒 0，不可信。
+  - 空过推荐也报分歧 —— 那只是快照残缺的假阳性，会误导玩家。
+  - 在事件回调里抓快照（牌已离手）—— 费用已扣、手牌已少一张，不是回合初局面；改在 feedLine 前抓。

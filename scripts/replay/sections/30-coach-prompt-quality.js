@@ -15,7 +15,6 @@ const {
 } = require("../../../src/core/discoverCoach");
 const { buildMacroContextLine } = require("../../../src/core/coachContext");
 const { MINION_EFFECT_CHARS, UNKNOWN_EFFECT_LABEL } = require("../../../src/core/cardLineFormat");
-const { ANCHOR_TEXTS } = require("../../../src/core/habitMemory");
 
 /**
  * 30. D57 教练 Prompt 质量：把「已有的卡牌效果」真正喂进去 + 拆掉模板复读。
@@ -232,7 +231,7 @@ function testCoachPromptEffects() {
   assert(prompt.includes("严禁自己编效果"), "出牌侧也要有防编造硬规则");
 }
 
-// ---------- ④ 1200 预算下 D55 锚点能正常注入 ----------
+// ---------- ④ 常规局面 1200 预算守卫 ----------
 
 function testAnchorFitsUnderNewBudget() {
   const snap = makeSnap({
@@ -257,18 +256,7 @@ function testAnchorFitsUnderNewBudget() {
     oppKeyCards: [],
     cardTextIndex: TEXT_INDEX,
   });
-  const withAnchor = buildCoachPrompt({
-    boardSnapshot: snap,
-    tactical: TACTICAL,
-    deckName: "德鲁伊",
-    oppArchetype: "节奏",
-    oppKeyCards: [],
-    cardTextIndex: TEXT_INDEX,
-    habitAnchor: ANCHOR_TEXTS.DISCIPLINED_DEFEND,
-  });
   assert(base.length <= NORMAL_PROMPT_BUDGET, "常规局面 base 不许超预算");
-  assert(withAnchor.includes("【习惯】"), "1200 预算下锚点必须能真的注入");
-  assert(withAnchor.length <= NORMAL_PROMPT_BUDGET, "注入锚点后仍不许超预算");
 }
 
 // ---------- ⑤ 大局观可单独关掉预警 ----------
@@ -294,5 +282,5 @@ module.exports = async function testCoachPromptQuality() {
   testCoachPromptEffects();
   testAnchorFitsUnderNewBudget();
   testMacroLineToggle();
-  console.log("  [PASS] 发现候选带真实效果 + 缺卡标未知 + 场上随从带效果 + 发现侧无横扫 + 预警只一处 + 1200 预算可注入锚点");
+  console.log("  [PASS] 发现候选带真实效果 + 缺卡标未知 + 场上随从带效果 + 发现侧无横扫 + 预警只一处 + 1200 预算守卫");
 };

@@ -126,8 +126,6 @@ function testPromptInjectionAndBudget() {
   });
   assert(prompt.includes("【最优推演】"), "Prompt 应注入【最优推演】行");
   assert(prompt.includes(sim.summary), "推演摘要应出现在 Prompt 中");
-  assert(prompt.indexOf("【最优推演】") < prompt.indexOf("【习惯】") || !prompt.includes("【习惯】"),
-    "推演行应在习惯/攻略之前");
   assert(prompt.length <= NORMAL_PROMPT_BUDGET, `常规 Prompt 守 1200，实际 ${prompt.length}`);
   assert(prompt.includes("steps 每条"), "steps 规则不能被挤掉");
   assert(prompt.includes("仅输出JSON"), "JSON schema 不能被挤掉");
@@ -138,7 +136,7 @@ function testPromptInjectionAndBudget() {
   assert(lethalPrompt.includes("【必杀线】"), "必杀线仍应注入");
   assert(!lethalPrompt.includes("【最优推演】"), "有必杀线时推演行必须让位");
 
-  // 超预算让位顺序：先丢攻略/习惯，推演行排在它们之后才轮到。
+  // 超预算让位顺序：先丢攻略，推演行排在攻略之后才轮到。
   // 用长手牌 + 超长攻略把 Prompt 顶过 1200，验证攻略先被丢、推演仍在、steps 规则不丢。
   const heavySnap = board({
     mana: 10,
@@ -154,7 +152,6 @@ function testPromptInjectionAndBudget() {
     boardSnapshot: heavySnap,
     tactical: tac,
     playbookHint: "攻略".repeat(120),
-    habitAnchor: "习惯".repeat(40),
     turnSim: sim55,
   });
   assert(!heavy.includes("【卡组思路】"), "超预算先丢攻略");

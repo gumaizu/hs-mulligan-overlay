@@ -4,11 +4,9 @@
  * 记牌器推送（D51）。
  *
  * `Power.log` 每来一行都会触发 `tracker:update`，实测一局能到几百次；这里用 100ms 节流
- * 合并成「一帧」，再把同一份盘面同时分发给三端：
- * 偏差统计（客观错）、AI 教练（Prompt）、局后复盘（讲故事）——外加双记牌窗与主窗横幅。
+ * 合并成「一帧」，再把同一份盘面同时分发给 AI 教练（Prompt）与双记牌窗 / 主窗横幅。
  *
- * **三端必须看到同一份 `tactical`**（姿态/防关键回合只算一次），否则横幅说的和 Prompt
- * 里写的会对不上。
+ * **教练与横幅必须看到同一份 `tactical`**（姿态/防关键回合只算一次），否则两边说的会对不上。
  *
  * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块）。
  */
@@ -21,8 +19,6 @@ const PUSH_INTERVAL_MS = 100;
  * @param {object} ctx.CLASS_COLORS     职业配色表
  * @param {Function} ctx.buildTacticalState 战术引擎评估
  * @param {Function} ctx.withPosture    D45 姿态挂载（与横幅共用同一实现）
- * @param {Function} [ctx.buildKeyTurnWarning] D45 防关键回合预警（D55 起给习惯判定用）
- * @param {Function} [ctx.resolveHabitAnchor]  D55 正向锚点（累计 ≥2 且场景命中才有值）
  * @param {Function} [ctx.resolvePlaybookHint] D59 卡组攻略（命中才有一行，≤90 字）
  */
 function createTrackerPush(ctx) {
@@ -31,8 +27,6 @@ function createTrackerPush(ctx) {
     CLASS_COLORS,
     buildTacticalState,
     withPosture,
-    buildKeyTurnWarning,
-    resolveHabitAnchor,
     resolvePlaybookHint,
   } = ctx;
 
@@ -104,24 +98,6 @@ function createTrackerPush(ctx) {
       oppArchetype,
       oppKeyCards,
     });
-    if (state.habitObserver) {
-      try {
-        state.habitObserver.onState({
-          board: state.parser.getBoardState(),
-          tactical,
-          // D55：防关键回合预警只算一次，习惯判定（未盲铺）与 Prompt 用的是同一句
-          keyTurnWarning:
-            typeof buildKeyTurnWarning === "function"
-              ? buildKeyTurnWarning({
-                  boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-                  oppKeyCards,
-                })
-              : "",
-        });
-      } catch {
-        // 习惯观测不能打断 100ms 推送
-      }
-    }
     if (state.coachController) {
       try {
         state.coachController.onBoardUpdate({
@@ -131,16 +107,7 @@ function createTrackerPush(ctx) {
           oppArchetype,
           oppKeyCards,
           cardTextIndex: state.cardTextIndex || null,
-          // D55：只在「累计 ≥2 次且当前场景命中」时非空，空串等于没这行
-          habitAnchor:
-            typeof resolveHabitAnchor === "function"
-              ? resolveHabitAnchor({
-                  tactical,
-                  boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
-                  oppKeyCards,
-                })
-              : "",
-          // D59：与习惯锚点同一帧算，命中攻略卡才非空；超预算时 Prompt 会先丢它
+          // D59：命中攻略卡才非空；超预算时 Prompt 会先丢它
           playbookHint:
             typeof resolvePlaybookHint === "function"
               ? resolvePlaybookHint({

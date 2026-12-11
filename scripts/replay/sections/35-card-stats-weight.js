@@ -248,7 +248,6 @@ function testPromptBudget() {
     tactical: tac,
     deckName: "法师",
     oppArchetype: "猎人-快攻",
-    habitAnchor: "按计划打完低费法术再做任务",
     playbookHint: "前期紧盯任务进度，靠低费法术与发现做完任务",
   });
   assert(prompt.includes("+5.7%抽到"), "标签应随本地备选进入 Prompt");

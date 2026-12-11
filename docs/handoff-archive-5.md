@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D69 明细（2026-12-12）
+HANDOFF 归档 5：D62–D70 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -65,3 +65,10 @@ HANDOFF 归档 5：D62–D69 明细（2026-12-12）
 - **接口与 UI**：`ipcHandlers` / `preload` 摘掉 `deviation:get` / `deviation:clear` / `postgame:dismiss`；`coachController` / `ollamaClient` 摘掉局后复盘请求链；`app.js` / `statsView.js` / `domRefs.js` / `index.html` 摘掉偏差页签与复盘卡；`styles.css` / `coach-theme.css` / `styles-panels.css` 同步删样式。
 - **保留**：`habitMemory.HabitObserver` 承接 D55 正向习惯观测（`recordGame` / `buildHabitAnchor` 不改）；`matchHistory` 基础战绩保留；`replayAuditor.js` / `scripts/audit-replay.js` / `npm run audit:replay` 完整不动。
 - **测试**：replay 删除 10a / 10b / 18e 三节，21 / 22 / 23 / 24 / 26 / 27 / 28 节改 stub 与断言；smoke 删除偏差报表与局后卡断言；第 39 节离线复盘测试保留。三项基线全绿，165 文件 0 豁免。
+
+### D70 功能瘦身：移除正向习惯记忆（2026-12-12）
+
+- **删除**：`src/core/habitMemory.js` 整文件（`HabitMemory` / `HabitObserver` / `buildHabitAnchor` / 四类判定 / 落盘）。`main.js` 去掉 require、state 字段、`resolveHabitAnchor` 与初始化；`parserEvents` 去掉 `card:played` 订阅及 `discover:start` / `game:end` / `game:create` 的习惯分支；`trackerPush` 去掉观察器与 `habitAnchor` 透传。
+- **Prompt**：`aiCoach.buildCoachPrompt` 删除 `habitAnchor` 入参与 `【习惯】` 行，预算让位只保留「攻略 → 推演 → 战斗线」，姿态与 steps 永不让位。`coachController` 不再经 `_latestCtx` 透传习惯字段。
+- **测试**：删除 `scripts/replay/sections/28-habit-memory.js` 与入口；21 节事件覆盖 10→9；23 节去掉习惯观察器与三端同源；30 / 35 / 36 / 38 节去掉 `habitAnchor` / `【习惯】` 断言，保留 1200 预算与攻略让位。smoke 无习惯断言，保持原样。
+- **验收**：`replay:test` 38 节全过（无 28 节）；`smoke` PASS（`hotkey=registered`）；`check:size` 163 文件 0 豁免。

@@ -32,7 +32,6 @@ const {
 } = require("../core/deckDetector");
 const { TrackerEngine } = require("../core/trackerEngine");
 const { MatchHistoryStore } = require("../core/matchHistory");
-const { HabitMemory, HabitObserver, buildHabitAnchor } = require("../core/habitMemory");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { derivePosture, buildKeyTurnWarning, attachPosture } = require("../core/tacticalPosture");
 const { evaluateMulligan, getDeckOverviewTips } = require("../core/matcher");
@@ -122,8 +121,6 @@ const state = {
   recentDecksLogMatch: null,
   pendingDecksLogPayload: null,
   matchHistory: null,
-  habitMemory: null,
-  habitObserver: null,
   ollamaClient: null,
   coachController: null,
   lastOppArchetype: null,
@@ -161,28 +158,6 @@ const rendererState = createRendererState({
 });
 const { buildRendererState, buildTacticalState, withPosture } = rendererState;
 
-// D55 正向习惯锚点：只在「同类累计 ≥2 次」且「当前场景命中」时返回一句 ≤25 字的话。
-// 场景信号全部来自本帧已有的 tactical / snapshot，不额外读盘、不发请求。
-function resolveHabitAnchor({ tactical, boardSnapshot, oppKeyCards } = {}) {
-  if (!state.habitMemory) return "";
-  const snap = boardSnapshot || {};
-  const kinds = [];
-  if (tactical && tactical.hasLethal) kinds.push("CLEAN_LETHAL");
-  if (tactical && tactical.posture && tactical.posture.code === "DEFEND") {
-    kinds.push("DISCIPLINED_DEFEND");
-  }
-  if (buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards })) kinds.push("RESPECTED_PLAY_AROUND");
-  if (((snap.me && snap.me.hand) || []).some((c) => /发现|抽/.test(String(c.name || "")))) {
-    kinds.push("DISCOVER_FIRST");
-  }
-  if (!kinds.length) return "";
-  try {
-    return buildHabitAnchor(state.habitMemory.snapshot(), { kinds });
-  } catch {
-    return "";
-  }
-}
-
 // D59 卡组攻略：出牌与发现共用同一个 resolver（装配在 playbookHint.js），匹配口径只有一处。
 state.resolvePlaybookHint = createPlaybookHint({ state, resolvePlaybookHints }).resolvePlaybookHint;
 
@@ -191,8 +166,6 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   CLASS_COLORS,
   buildTacticalState,
   withPosture,
-  buildKeyTurnWarning,
-  resolveHabitAnchor,
   resolvePlaybookHint: state.resolvePlaybookHint,
 });
 
@@ -431,9 +404,6 @@ app.whenReady().then(async () => {
   // 个人关注牌名（D12）：改完需重启，与 localDataDir 一致。
   state.trackerEngine.setFocusCards(state.configStore.get("focusCards"));
   state.matchHistory = new MatchHistoryStore(path.join(userDataDir, "match-history.json"));
-  // D55/D69：正向习惯单独一本账（只记做对的），观察器只留判定所需的最小盘面。
-  state.habitMemory = new HabitMemory({ filePath: path.join(userDataDir, "habit-memory.json") });
-  state.habitObserver = new HabitObserver({ habitMemory: state.habitMemory });
   // D59：卡组攻略卡只读仓库里的示例/自定义 JSON；文件缺失或损坏一律空数组，不挡启动。
   state.playbooks = CLI.smokeTest
     ? []

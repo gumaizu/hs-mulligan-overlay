@@ -243,7 +243,7 @@ function testPromptInjection() {
   assert(tradePrompt.length <= 1200, `交换 Prompt 守 1200，实际 ${tradePrompt.length}`);
 }
 
-// ---------- ⑥ 1200 预算守卫：先丢攻略/习惯，再让战斗行，姿态与 steps 永不让 ----------
+// ---------- ⑥ 1200 预算守卫：先丢攻略，再让战斗行，姿态与 steps 永不让 ----------
 function longPrompt(handCount) {
   const hand = Array.from({ length: handCount }, (_, i) => ({
     id: 400 + i,
@@ -265,18 +265,17 @@ function longPrompt(handCount) {
     tactical: base.tactical,
     deckName: "法师",
     oppArchetype: "猎人-快攻",
-    habitAnchor: "按计划打完低费法术再做任务别贪脸",
     playbookHint: "前期紧盯任务进度，靠低费法术与发现做完任务后期靠奖励终结",
     cardTextIndex: textIndex,
   });
 }
 
 function testBudgetGuard() {
-  // 临界档：攻略/习惯让位后战斗行仍保留，且压回 1200。
+  // 临界档：攻略让位后战斗行仍保留，且压回 1200。
   const tight = longPrompt(5);
   assert(tight.length <= 1200, `临界长效果 + 战斗行应压回 1200，实际 ${tight.length}`);
-  assert(tight.includes("【推荐交换】"), "战斗行优先级高于攻略/习惯");
-  assert(!tight.includes("【卡组思路】") && !tight.includes("【习惯】"), "超 1200 先丢攻略/习惯");
+  assert(tight.includes("【推荐交换】"), "战斗行优先级高于攻略");
+  assert(!tight.includes("【卡组思路】"), "超 1200 先丢攻略");
 
   // 更长的牌表：连战斗行也让位，但绝不挤掉姿态与 steps（走既有 1600 压缩梯度）。
   const longer = longPrompt(6);

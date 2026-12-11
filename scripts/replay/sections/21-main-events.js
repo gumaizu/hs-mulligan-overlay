@@ -44,12 +44,6 @@ function mkEventState(over = {}) {
       onDiscoverEnd: spy.fn("onDiscoverEnd"),
       getState: () => ({ status: "idle" }),
     },
-    habitObserver: {
-      onCardPlayed: spy.fn("habitOnCardPlayed"),
-      onDiscoverStart: spy.fn("habitOnDiscoverStart"),
-      endGame: spy.fn("habitEndGame"),
-      reset: spy.fn("habitReset"),
-    },
     matchHistory: { recordMatch: spy.fn("recordMatch") },
     cardTextIndex: new Map(),
     watcher: { isCatchup: false },
@@ -99,7 +93,6 @@ module.exports = async function testMainEvents() {
     setupParserEvents(mkEventCtx(state, spy));
     const got = state.parser.names().sort();
     const expect = [
-      "card:played",
       "choice:end",
       "choice:start",
       "discover:end",
@@ -131,29 +124,7 @@ module.exports = async function testMainEvents() {
     assert(state.manualDeckOverrideInGame === false, "应清掉手动覆盖标记");
   }
 
-  // 3) 出牌 / 发现只喂正向习惯观察器（偏差与局后复盘已在 D69 移除）
-  {
-    const { state, spy } = mkEventState();
-    setupParserEvents(mkEventCtx(state, spy));
-    state.parser.emit("card:played", { cardId: "X" });
-    state.parser.emit("discover:start");
-    assert(spy.count("habitOnCardPlayed") === 1, "出牌要喂习惯观察器");
-    assert(spy.count("habitOnDiscoverStart") === 1, "发现要喂习惯观察器");
-  }
-
-  // 4) 习惯观测抛异常不能打断后续分发（每次推送都跑，抛一次就整局静默）
-  {
-    const { state, spy } = mkEventState();
-    state.habitObserver.onCardPlayed = () => {
-      throw new Error("boom");
-    };
-    setupParserEvents(mkEventCtx(state, spy));
-    state.parser.emit("card:played", { cardId: "X" });
-    state.parser.emit("discover:start");
-    assert(spy.count("syncSlotStrip") === 1, "习惯观测炸了，贴牌条仍要同步");
-  }
-
-  // 5) mulligan:start：贴牌条能贴时主面板不自动展开；贴不出来才展开
+  // 3) mulligan:start：贴牌条能贴时主面板不自动展开；贴不出来才展开
   {
     const a = mkEventState();
     setupParserEvents(mkEventCtx(a.state, a.spy, { stripData: { kind: "mulligan" } }));
@@ -223,7 +194,7 @@ module.exports = async function testMainEvents() {
     assert(noCoach.spy.count("onDiscoverEnd") === 0, "没有教练时不能抛");
   }
 
-  // 9) game:end：写历史 + 结算习惯 + 教练重置 + 缩回迷你条（不再开局后卡）
+  // 9) game:end：写历史 + 教练重置 + 缩回迷你条
   {
     const { state, spy } = mkEventState();
     setupParserEvents(mkEventCtx(state, spy));
@@ -235,7 +206,6 @@ module.exports = async function testMainEvents() {
       turns: 8,
     });
     assert(spy.count("recordMatch") === 1, "应写对局历史");
-    assert(spy.count("habitEndGame") === 1, "应结算习惯观察器");
     assert(spy.count("coachReset") === 1, "教练要重置");
     assert(spy.calls.setMode[0][0] === "mini", "局后不再展开，直接缩回迷你条");
     assert(state.lastOppArchetype === null, "对手原型要清空");
@@ -254,7 +224,6 @@ module.exports = async function testMainEvents() {
       setupParserEvents(mkEventCtx(state, spy));
       state.parser.emit("game:end", payload);
       assert(spy.count("recordMatch") === 0, `${label} 不该写历史`);
-      assert(spy.count("habitEndGame") === 0, `${label} 不该结算习惯`);
     }
   }
 
@@ -266,12 +235,11 @@ module.exports = async function testMainEvents() {
     setupParserEvents(mkEventCtx(state, spy));
     state.parser.emit("game:create");
     assert(state.gameSeq === 1, "局序号要 +1");
-    assert(spy.count("habitReset") === 1, "习惯观察器要重置");
     assert(spy.count("coachReset") === 1, "教练要重置");
     assert(state.recentDecksLogMatch === null, "超过 90 秒的残留要清空");
     assert(state.autoMatch === null, "Power.log 兜底的自动匹配要清空");
     assert(spy.count("showTrackers") === 1, "记牌器要显示");
   }
 
-  console.log("  [PASS] 零 Electron 依赖 + 10 个事件全覆盖 + 习惯观测与异常隔离 + 结算四分支");
+  console.log("  [PASS] 零 Electron 依赖 + 9 个事件全覆盖 + 结算四分支");
 };

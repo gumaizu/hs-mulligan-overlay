@@ -59,16 +59,6 @@ function setupParserEvents(ctx) {
     scheduleTrackerPush();
   });
 
-  state.parser.on("card:played", (payload) => {
-    if (state.habitObserver) {
-      try {
-        state.habitObserver.onCardPlayed(payload);
-      } catch {
-        // 习惯观测失败不能影响出牌分发
-      }
-    }
-  });
-
   state.parser.on("mulligan:start", () => {
     recomputeMulliganAdvice();
     // 贴牌条已经把「留/换 + 增益」摆到每张牌正上方了，主面板就别再自动展开——
@@ -124,14 +114,6 @@ function setupParserEvents(ctx) {
 
   // 发现选牌只影响贴牌条，不动主面板，所以不走 pushStateToRenderer。
   state.parser.on("discover:start", () => {
-    // D55/D69：只给习惯判定记一笔「这回合先找了牌」
-    if (state.habitObserver) {
-      try {
-        state.habitObserver.onDiscoverStart();
-      } catch {
-        // 习惯记账不能影响贴牌条
-      }
-    }
     syncSlotStrip();
   });
 
@@ -234,19 +216,6 @@ function setupParserEvents(ctx) {
         durationSec: payload.durationSec || 0,
       });
 
-      if (state.habitObserver) {
-        try {
-          // 赢在自己回合不会有「对手回合开始」那一跳，只能在这里关最后一口回合；
-          // 用最终盘面算解场数，避免最后一次节流推送早于最后一张牌。
-          state.habitObserver.endGame({
-            result: payload.result,
-            timestamp: payload.gameEndTs || Date.now(),
-            finalBoard: state.parser.getBoardState(),
-          });
-        } catch {
-          // 习惯记账失败不能影响结算
-        }
-      }
     }
 
     state.lastOppArchetype = null;
@@ -275,13 +244,6 @@ function setupParserEvents(ctx) {
     // 否则这一局第一个出牌请求会撞上冷启动（实测 72s）直接超时。后台跑，不阻塞对局。
     if (state.ollamaClient && typeof state.ollamaClient.warmup === "function") {
       state.ollamaClient.warmup().catch(() => {});
-    }
-    if (state.habitObserver) {
-      try {
-        state.habitObserver.reset();
-      } catch {
-        // 习惯记账失败不能影响开局
-      }
     }
     // Decks.log 的选卡组行可能比 CREATE_GAME 早一点点，留 90 秒窗口复用；
     // 超时视为上一局的残留，不能带到新局。

@@ -41,7 +41,6 @@ const testCoreDebt = require("./sections/24-core-debt");
 const testRendererModules = require("./sections/25-renderer-modules");
 const testRendererViewModules = require("./sections/26-renderer-views");
 const testStyleSplit = require("./sections/27-style-split");
-const testHabitMemory = require("./sections/28-habit-memory");
 const testCoachTimeout = require("./sections/29-coach-timeout");
 const testCoachPromptQuality = require("./sections/30-coach-prompt-quality");
 const testCardTextSource = require("./sections/31-card-text-source");
@@ -103,8 +102,6 @@ async function runTests() {
   await testRendererViewModules();
   // 27: D54 样式拆分（链接顺序 / 归属 / 零膨胀）
   await testStyleSplit();
-  // 28: D55 正向稳健习惯记忆（四类判定 / 锚点 / 落盘 / 预算）
-  await testHabitMemory();
   // 29: D56 教练卡防残留（取消 / 非法选择 / 令牌）+ 冷启动预热与超时分档
   await testCoachTimeout();
   // 30: D57 Prompt 质量（效果喂料 / 未知标注 / 预警去重 / 预算）

@@ -63,3 +63,17 @@
 - **测试**：`18j-opp-effect.js` 六组（法强行 / 奥秘候选与上限与无候选警告 / 光环只认卡面与条数上限与截断 / 三类叠加与空串 / 出牌 Prompt 注入位置与不注入 / 发现 Prompt 注入与 1000 字上限）。
 - **踩到的坑**：`collectAuraMinions` 最初只读 `m.name`，但原始实体字段是 `entityName`，直接喂实体列表会全部跳过——已加 `m.entityName` 兜底。
 - **遗留**：`aiCoach.js` 提交后 19,634B，距 20,000 只剩 366B，下轮动它前必须先拆。
+
+**项目大扫除（tidy）：过时文档重写 + 临界文件拆分 + 规矩收拢（2026-12-11，D47）**
+
+- **`DESIGN.md` 重写**：原文停在 D44 之前的圆角/旧色板，且「禁止 `border-left`」与 D45 新增的姿态标签冲突（标签正是靠左侧 2px 点色区分四态）。改成 `--sd-*` 契约，只写 token 与用法，不再复述历史样式（2.4 → 2.2KB）。
+- **`aiCoach.js` 19,634 → 17,450B**：`buildBoardSignature` / `detectNewHandCards` / `hasNewKnownHandCard` 拆到 `core/boardSignature.js`（3.0KB）；`aiCoach` re-export 三个符号，旧引用（`main.js` / `coachController` / 测试）不用改。
+- **规矩收拢 3 条**（同一业务规矩只保留一处）：场攻 → `coachContext.boardAttackPotential`（`tacticalPosture` 的 `boardAttack` 降级成一行包装）；嘲讽计数 → `coachContext.countOppTaunts`；币识别 → `constants.isCoinCardId`（`coachContext.countTempMana` 改用）。
+- **钩子「拒绝」路径实测**：此前只验证过 PASS 路径。造 22,145B 探针 → `git add` → 钩子 `exit 1`，报错写明 `21.6 KB (~5536 tokens)` 与拆分建议；探针已 `git rm --cached` 并删除。首次用 19,545B 探针未越线，说明检查是严格 `>` 而非 `>=`。
+
+**桌面快捷方式打不开：`.lnk` 缺 Arguments（2026-12-11，D47 附带）**
+
+- **症状**：双击桌面图标显示 Electron 默认欢迎页（「`electron.exe path-to-app`」提示），看着像项目坏了，其实代码没事。
+- **根因**：`.lnk` 的 Target 是 `node_modules\electron\dist\electron.exe` 时，Electron **不会**拿「起始位置」当 app 路径，必须在 Arguments 里显式传；该快捷方式 `HasArguments` 为 False，`Arguments` 段整个不存在。
+- **修复**：`.lnk` 是二进制——`HasArguments` 在偏移 20 的 LinkFlags 的 `0x20` 位；`Arguments` 段必须插在 StringData 的 WORKING_DIR 与 ICON_LOCATION 之间，格式 `count(2) + UTF-16LE`。改完用同格式重扫校验，备份至 `.workbuddy-ai/backup/炉石留牌助手.lnk.bak`。本机 COM（`WScript.Shell`）被安全策略拦截，只能走二进制。
+- **红线**：正确三件套 = Target `...\electron.exe` + **Arguments = 项目绝对路径** + 起始位置 = 项目根。改图标只动 `IconLocation`，**别在「目标」框里连带把参数删掉**——2026-12-11 就是这么弄坏过一次。

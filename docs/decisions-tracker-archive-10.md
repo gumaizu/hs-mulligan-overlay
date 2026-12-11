@@ -1,4 +1,4 @@
-决策台账归档 10：D63–D65 明细（2026-12-12）
+决策台账归档 10：D63–D66 明细（2026-12-12）
 
 > 承接 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。该卷已到 17,585B，D63 全文（约 2.3KB）迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -46,3 +46,16 @@
   - 复制一份法强卡表到 planInputs —— 与 lethalActions 漂移；改为导出同一张表。
   - 满手仍强行过牌前置 —— 会多爆一张，正是要治的病。
   - 顺手做「先 Buff 再攻击」—— 属攻击侧，与 D63 交换行冲突，留到实战验货后再定。
+
+### D66 Power.log 离线批量复盘与错题本（2026-12-12）
+
+- **问题**：D63–D65 的三件套（tactical / combatSolver / turnSimulator）只在实时教练里跑，玩家打完一局没有「我哪里打错」的离线结论。需要一个纯 Node、不调 Ollama、不新增窗口/网络的批量复盘脚本。
+- **复用解析管线，零改动解析层**：新建 `core/replayAuditor.js`（零 Electron）。用 `PowerLogParser.feedLine` 吃日志，`card:played` 事件拿玩家实际出牌（带 turn/controller），`getBoardState()` 拿 raw board；以 TURN tag 变化切回合、回合初克隆 raw board，回合末对手血用下一回合初血近似。`isMyTurn` 在部分 fixture 里不可靠（localPlayerId 推断失败），故我方 controller 用首个 card:played 的 controller 兜底。
+- **三类错题**：① `missed_lethal` 本地 detectLethal 判可斩但回合末对手未死（用下一回合初血判）；② `order_issue` 手牌未满却先打法术后过牌、或先伤害法术后拍法强（复用 lethalSolver 直伤表与 lethalActions 法强表做白名单识别，不泛匹配）；③ `line_divergence` turnSimulator 最优首步与玩家实打首张牌不一致（附引擎推荐 vs 玩家实打对比）。三类都只报可证明的，完美回合零误报。
+- **输出与 CLI**：`auditPowerLog` 返回 `{gameCount,turnCount,issueCounts,issues}`，`formatReport` 给中文错题本（计数 + Top 清单）。`scripts/audit-replay.js` 挂 `npm run audit:replay`，支持文件/目录入参、`--json`、默认扫本机日志目录与 fixtures；单文件损坏不影响整体。
+- **测试第 39 节**：三类检出、真斩杀/首步一致不误报、空/null/损坏日志回退、真实 fixture 提取回合、中文报告结构、CLI 入参解析与日志收集。
+- **被否**：
+  - 靠 `isMyTurn` 上升沿切回合 —— 真实样本里常为 false（起手阶段 localPlayerId 未定），改用 TURN tag + card:played controller。
+  - 在复盘引擎里重跑 Ollama —— 离线脚本必须零网络、零模型调用。
+  - 用文字泛正则判断过牌/法强 —— 与 D64 同口径，白名单优先，宁可漏不误报。
+  - 逐行解析日志自建状态机 —— PowerLogParser 已是唯一解析真值源，复用它才不会漂移。

@@ -47,33 +47,92 @@ function resolveLocalController(parser, plays) {
 }
 
 /**
- * 从 Power.log 文本提取逐回合记录。
+ * 从玩家实体直接算「出牌前可用法力」。
+ * getBoardState().availableMana 在 localId 推断失败时恒为 0，不可用；
+ * 但 parser.players 里 resources/resourcesUsed 是准的（D68）。
+ */
+function manaOfPlayer(parser, controller) {
+  const pl = parser && typeof parser.players === "object" && parser.players.get
+    ? parser.players.get(controller)
+    : null;
+  if (!pl) return null;
+  const res = num(pl.resources);
+  const used = num(pl.resourcesUsed);
+  const temp = num(pl.tempResources);
+  const overload = num(pl.overloadLocked);
+  return {
+    availableMana: Math.max(0, res + temp - used - overload),
+    resources: res,
+    resourcesUsed: used,
+    tempResources: temp,
+    overloadLocked: overload,
+  };
+}
+
+/** 把真实法力覆盖进回合初快照（getBoardState 的 availableMana 可能失真）。 */
+function applyManaToRaw(raw, mana) {
+  if (!raw || !mana) return raw;
+  raw.availableMana = mana.availableMana;
+  raw.resources = mana.resources;
+  raw.resourcesUsed = mana.resourcesUsed;
+  raw.tempResources = mana.tempResources;
+  raw.overloadLocked = mana.overloadLocked;
+  return raw;
+}
+
+/**
+ * 从 Power.log 文本提取逐回合记录（D68：快照时机修正）。
  * 每条记录：{ turn, rawBoard, plays:[{cardId,name,cost,turn}], oppEffHpAtStart }
+ *
+ * 关键：不再在 TURN 上升沿定死快照（那会抓到法力未刷新/未抽牌的残帧）。
+ * 改为逐行 feed，在 feedLine **之前**记 prevRaw（含未离手的手牌）+ 玩家出牌前法力；
+ * 当本行触发 card:played 且是该回合首张我方牌时，用 prevRaw 作回合初快照——
+ * 此时法力已刷新、回合初抽牌已结算、首牌尚未扣费离手，正是引擎要评估的局面。
+ * 纯空过 / 只走脸的回合没有 card:played，兜底用 TURN 变化后法力刷新后的最新快照。
  */
 function extractTurns(logText) {
   if (typeof logText !== "string" || !logText.trim()) return [];
   const parser = new PowerLogParser();
   const allPlays = [];
+  // 本行 feed 期间是否触发了出牌（事件回调同步置位），以及触发时的 controller。
+  let playedThisLine = null;
   parser.on("card:played", (e) => {
-    allPlays.push({
+    const p = {
       cardId: String(e.cardId || ""),
       name: String(e.name || ""),
       cost: num(e.cost, null),
       turn: num(e.turn),
       controller: e.controller,
-    });
+    };
+    allPlays.push(p);
+    if (!playedThisLine) playedThisLine = p;
   });
 
   const lines = logText.split(/\r?\n/);
   const turns = new Map();
-  let curTurn = null;
-  let lastOppEffHp = null;
+  const fallbackByTurn = new Map(); // turn -> 法力刷新后的兜底快照
+  let local = null;
   for (const line of lines) {
+    // feed 前的快照：手牌未离手、首牌费用未扣，且法力已由前面行刷新完毕。
+    let prevRaw = null;
+    let prevMana = null;
+    try {
+      const st = parser.getBoardState();
+      if (st && st.active) prevRaw = cloneRaw(st);
+    } catch {
+      /* ignore */
+    }
+    const ctrl = local != null ? local : (parser.localPlayerId != null ? parser.localPlayerId : 1);
+    prevMana = manaOfPlayer(parser, ctrl);
+
+    playedThisLine = null;
     try {
       parser.feedLine(line);
     } catch {
       continue; // 损坏行安全跳过
     }
+    if (!local && playedThisLine && playedThisLine.controller != null) local = playedThisLine.controller;
+
     let st;
     try {
       st = parser.getBoardState();
@@ -82,19 +141,35 @@ function extractTurns(logText) {
     }
     if (!st || !st.active) continue;
     const t = num(st.turn);
-    if (t > 0 && t !== curTurn) {
-      curTurn = t;
-      // 回合初快照：此刻的 raw board + 敌方有效血
-      const raw = cloneRaw(st);
-      const opp = raw && raw.opponentHero;
-      lastOppEffHp = opp ? Math.max(0, effHp(opp) + num(opp.armor)) : null;
-      if (!turns.has(t)) {
-        turns.set(t, { turn: t, rawBoard: raw, plays: [], oppEffHpAtStart: lastOppEffHp });
-      }
+    if (t <= 0) continue;
+
+    const opp = st.opponentHero;
+    const oppEffHp = opp ? Math.max(0, effHp(opp) + num(opp.armor)) : null;
+
+    // 兜底快照：本回合内法力刷新后的最新帧（供纯空过回合用）。
+    const manaNow = manaOfPlayer(parser, local != null ? local : ctrl);
+    fallbackByTurn.set(t, {
+      turn: t,
+      rawBoard: applyManaToRaw(cloneRaw(st), manaNow),
+      plays: [],
+      oppEffHpAtStart: oppEffHp,
+    });
+
+    // 首张我方出牌：用 feed 前快照定死回合初（法力刷新+抽牌后、首牌未扣）。
+    if (playedThisLine && (local == null || playedThisLine.controller === local) && !turns.has(t) && prevRaw) {
+      turns.set(t, {
+        turn: t,
+        rawBoard: applyManaToRaw(prevRaw, prevMana),
+        plays: [],
+        oppEffHpAtStart: oppEffHp,
+      });
     }
   }
 
-  const local = resolveLocalController(parser, allPlays);
+  // 纯空过 / 只走脸回合：没有首张出牌，用兜底快照。
+  for (const [t, rec] of fallbackByTurn) {
+    if (!turns.has(t)) turns.set(t, rec);
+  }
   for (const play of allPlays) {
     if (local != null && play.controller != null && play.controller !== local) continue;
     const rec = turns.get(play.turn);
@@ -181,10 +256,24 @@ function analyzeTurn(turn, opts = {}) {
     } catch {
       sim = null;
     }
-    if (sim && sim.bestLine && sim.score > 0) {
+    // D68 护栏：引擎自己都「空过 / 无有效步骤」时不算高价值分歧——
+    // 那说明回合初快照残缺（法力未刷新/未抽牌），推荐本身不可信，报出来只会误导。
+    const simSteps = Array.isArray(tac && tac.playSuggestion && tac.playSuggestion.steps)
+      ? tac.playSuggestion.steps
+      : [];
+    const suggestionIsEmpty =
+      !simSteps.length ||
+      (tac && tac.playSuggestion && /空过|结束回合/.test(String(tac.playSuggestion.summary || "")));
+    if (sim && sim.bestLine && sim.score > 0 && !suggestionIsEmpty) {
       const recommended = firstPlayName(sim.bestLine);
+      const recPlays = Array.isArray(sim.bestLine.plays) ? sim.bestLine.plays : [];
+      const recIsEmpty =
+        !recPlays.length ||
+        !recommended ||
+        /^(无|空过|结束回合)$/.test(String(recommended).trim()) ||
+        /空过/.test(String(sim.summary || ""));
       const actual = String(plays[0].name || plays[0].cardId || "");
-      if (recommended && actual && !sameCard(recommended, actual, cardIdIndex)) {
+      if (!recIsEmpty && actual && !sameCard(recommended, actual, cardIdIndex)) {
         issues.push({
           type: "line_divergence",
           turn: turn.turn,

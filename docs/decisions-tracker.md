@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D65 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D66 与 D67。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D65 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)。本文保留 D52 摘要、D67 与 D68。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -103,19 +103,6 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）全文见 [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)。结论仍在生效。
 
 
-### D66 Power.log 离线批量复盘与错题本（2026-12-12）
-
-- **问题**：D63–D65 的三件套（tactical / combatSolver / turnSimulator）只在实时教练里跑，玩家打完一局没有「我哪里打错」的离线结论。需要一个纯 Node、不调 Ollama、不新增窗口/网络的批量复盘脚本。
-- **复用解析管线，零改动解析层**：新建 `core/replayAuditor.js`（零 Electron）。用 `PowerLogParser.feedLine` 吃日志，`card:played` 事件拿玩家实际出牌（带 turn/controller），`getBoardState()` 拿 raw board；以 TURN tag 变化切回合、回合初克隆 raw board，回合末对手血用下一回合初血近似。`isMyTurn` 在部分 fixture 里不可靠（localPlayerId 推断失败），故我方 controller 用首个 card:played 的 controller 兜底。
-- **三类错题**：① `missed_lethal` 本地 detectLethal 判可斩但回合末对手未死（用下一回合初血判）；② `order_issue` 手牌未满却先打法术后过牌、或先伤害法术后拍法强（复用 lethalSolver 直伤表与 lethalActions 法强表做白名单识别，不泛匹配）；③ `line_divergence` turnSimulator 最优首步与玩家实打首张牌不一致（附引擎推荐 vs 玩家实打对比）。三类都只报可证明的，完美回合零误报。
-- **输出与 CLI**：`auditPowerLog` 返回 `{gameCount,turnCount,issueCounts,issues}`，`formatReport` 给中文错题本（计数 + Top 清单）。`scripts/audit-replay.js` 挂 `npm run audit:replay`，支持文件/目录入参、`--json`、默认扫本机日志目录与 fixtures；单文件损坏不影响整体。
-- **测试第 39 节**：三类检出、真斩杀/首步一致不误报、空/null/损坏日志回退、真实 fixture 提取回合、中文报告结构、CLI 入参解析与日志收集。
-- **被否**：
-  - 靠 `isMyTurn` 上升沿切回合 —— 真实样本里常为 false（起手阶段 localPlayerId 未定），改用 TURN tag + card:played controller。
-  - 在复盘引擎里重跑 Ollama —— 离线脚本必须零网络、零模型调用。
-  - 用文字泛正则判断过牌/法强 —— 与 D64 同口径，白名单优先，宁可漏不误报。
-  - 逐行解析日志自建状态机 —— PowerLogParser 已是唯一解析真值源，复用它才不会漂移。
-
 ### D67 离线复盘接入本地卡表索引（2026-12-12）
 
 - **问题**：D66 的离线复盘 CLI 没传 `cardIdIndex`，`evaluateBoard` / `planTurnPlay` 只能靠 raw board 自带字段选牌，牌名/费用/类型信息不足，`playSuggestion` 常为空 → 路线分歧类错题检不出。运行时卡表由 dataClient 联网取 dbf-map，离线脚本不能联网。
@@ -127,3 +114,16 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - CLI 里联网取 dbf-map —— 离线脚本必须零网络。
   - 在 CLI 里另写一份牌表解析 —— 与 cardTextIndex 漂移；复用它的 resolve/readRows 才是单一真值源。
   - 覆盖已有索引项 —— 全量表优先，旧 payload 只补缺，避免低优先源污染。
+
+### D68 修复离线复盘的回合初快照时机（2026-12-12）
+
+- **问题**：D66/D67 在 TURN tag 上升沿抓回合初快照，但那一刻法力常未刷新（RESOURCES tag 更晚）、有时回合初抽牌也没结算；`evaluateBoard` 因此选不出牌，`playSuggestion` 空 → CLI 误报「空过 / 路线分歧」。实测全扫 6 份日志出现 2 条「推荐冰川裂片·理由空过」的假分歧。
+- **改为首张出牌前抓拍**：`extractTurns` 逐行 feed，在 feedLine **之前**记 `prevRaw`（含未离手手牌）与 `manaOfPlayer(parser, ctrl)`（从 `parser.players` 直接算 `resources+temp-used-overload`）。当本行 `card:played` 触发且是该回合首张我方牌时，用 `prevRaw` + 真实法力覆盖定死回合初快照——此刻法力已刷新、抽牌已结算、首牌未扣费离手。纯空过/只走脸的回合无 card:played，兜底用回合内 `fallbackByTurn` 的最新快照。
+- **法力不能用 getBoardState().availableMana**：真实日志里 `localPlayerId` 推断常失败（undefined），导致该字段恒 0；`parser.players` 里的 resources/resourcesUsed 才准，故新增 `manaOfPlayer` + `applyManaToRaw` 覆盖。
+- **空过护栏**：`analyzeTurn` 报 `line_divergence` 前，若引擎 `playSuggestion.steps` 为空、summary 含「空过/结束回合」、或 sim 推荐首步是「无/空过」占位、或 sim.summary 含空过，一律不报——快照残缺时推荐不可信，宁可漏报。
+- **测试第 39 节补**：基于真实 fixture 合成「TURN 跳变法力=0 → 刷新到 6 + 抽一张 CS2_023 → 打首张 CS2_029」序列，断言快照是满费 6、含新抽牌、首牌仍在手，且记录首张出牌；空过 tac 不误报分歧。
+- **被否**：
+  - 继续用 TURN 上升沿快照 —— 正是本次要治的残帧根因。
+  - 用 `getBoardState().availableMana` —— localId 推断失败时恒 0，不可信。
+  - 空过推荐也报分歧 —— 那只是快照残缺的假阳性，会误导玩家。
+  - 在事件回调里抓快照（牌已离手）—— 费用已扣、手牌已少一张，不是回合初局面；改在 feedLine 前抓。

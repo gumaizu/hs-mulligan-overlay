@@ -1,4 +1,4 @@
-HANDOFF 归档 5：D62–D67 明细（2026-12-12）
+HANDOFF 归档 5：D62–D68 明细（2026-12-12）
 
 > 承接 [`handoff-archive-4.md`](./handoff-archive-4.md)。D63 收尾时 `handoff-archive-4.md` 已到 17,321B，D62 明细迁入会破 18KB，按十进制口径新开本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -49,3 +49,12 @@ HANDOFF 归档 5：D62–D67 明细（2026-12-12）
 - `cardTextIndex.buildCardIdIndexFromLocal()`：复用 resolve/readRows，从 cards.all.json → cards.latest.json → card_texts.js 三源构建 `cardIdIndex`（name/cost/type、归一 id），零网络；卡表缺失时返回空 Map 不抛。
 - `scripts/audit-replay.js` 构建索引传入 `auditPowerLog`；`replayAuditor` 已把索引透传 evaluateBoard / detectLethal / buildBoardSnapshot / simulateFromTactical。
 - 第 39 节补：带真实索引时 evaluateBoard 产生效 playSuggestion（结构化 plan.plays）、端到端检出真实分歧、无索引降级不抛。
+
+### D67 摘要（从 `HANDOFF.md` §1 迁入）
+
+**D67**：离线复盘接入本地卡表索引（`buildCardIdIndexFromLocal` 三源零网络，CLI 传 `cardIdIndex` 给三件套）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
+
+### D68 复盘快照时机修正摘要（2026-12-12）
+
+- `extractTurns` 逐行 feed，在 feedLine 前抓 prevRaw + `manaOfPlayer`（从 parser.players 算真实法力），首张 card:played 时用其覆盖法力定死回合初快照；空过回合用 fallbackByTurn 兜底。
+- 空过护栏：引擎建议空过/summary 含空过时报 line_divergence 一律拦下，杜绝快照残缺假阳性。第 39 节补合成日志（法力0→满费6+抽牌→出首牌）验证满费+抽牌后快照。

@@ -251,8 +251,54 @@ function testLocalCardIndexChain() {
   assert(Array.isArray(noIdx), "无索引时 analyzeTurn 仍应返回结果数组");
 }
 
+// ---------- ⑨ D68 回合初快照时机：满费+抽牌后抓拍 + 空过护栏 ----------
+function testSnapshotTiming() {
+  // 基于真实 fixture 合成：TURN 跳变时法力=0，随后刷新到 6 并抽一张，再打首张牌。
+  // D68 前应抓到 avail=0/hand=3 残帧；D68 后应抓到 avail=6/hand=4（含新牌且首牌未离手）。
+  const base = fs.readFileSync(path.join(FIXTURES, "sample_play_deviation.log"), "utf8").split(/\r?\n/);
+  const lines = [];
+  for (const l of base) {
+    lines.push(l);
+    if (l.includes("tag=TURN value=1")) {
+      lines.push("D 22:10:10.1500000 GameState.DebugPrintPower() - TAG_CHANGE Entity=LocalHero#5123 tag=RESOURCES value=0");
+    }
+  }
+  const playIdx = lines.findIndex((l) => l.includes("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"));
+  assert(playIdx > 0, "合成日志应找到首张出牌行");
+  lines.splice(
+    playIdx,
+    0,
+    "D 22:10:19.9000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=LocalHero#5123 tag=RESOURCES value=6",
+    "D 22:10:19.9500000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=103 CardID=CS2_023",
+    "D 22:10:19.9510000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1",
+    "D 22:10:19.9520000 GameState.DebugPrintPower() -     tag=CARDTYPE value=SPELL",
+    "D 22:10:19.9530000 GameState.DebugPrintPower() -     tag=COST value=3",
+    "D 22:10:19.9540000 GameState.DebugPrintPower() -     tag=ZONE value=HAND",
+    "D 22:10:19.9550000 GameState.DebugPrintPower() -     tag=ZONE_POSITION value=4"
+  );
+  const turns = extractTurns(lines.join("\n"));
+  const t1 = turns.find((t) => t.turn === 1);
+  assert(t1, "应提取到首个我方回合");
+  assert(Number(t1.rawBoard.availableMana) === 6, `快照应是满费 6（非 TURN 跳变时的 0），实际 ${t1.rawBoard.availableMana}`);
+  const handIds = (t1.rawBoard.friendlyHand || []).map((c) => c.cardId);
+  assert(handIds.includes("CS2_023"), "快照应包含回合中抽到的新牌（抽牌已结算）");
+  assert(handIds.includes("CS2_029"), "快照应仍含首张待打牌（未扣费离手）");
+  assert(t1.plays.length > 0 && t1.plays[0].cardId === "CS2_029", "该回合应记录玩家首张出牌");
+
+  // 护栏：引擎空过 / 无有效步骤时不报 line_divergence。
+  const emptyTac = {
+    hasLethal: false,
+    playSuggestion: { summary: "空过 / 结束回合", steps: [], plan: { plays: [] } },
+  };
+  const withEmpty = analyzeTurn(
+    { turn: 1, rawBoard: board(), plays: [play("奥术智慧", "CS2_023", 3)], oppEffHpAtEnd: 20 },
+    { tactical: emptyTac }
+  );
+  assert(!withEmpty.some((i) => i.type === "line_divergence"), "引擎空过时不应误报路线分歧");
+}
+
 module.exports = async function testReplayAuditor() {
-  console.log("\n=== 39. D66/D67 Power.log 离线复盘（三类错题 / 本地卡表 / 回退 / CLI）断言 ===");
+  console.log("\n=== 39. D66/D67/D68 Power.log 离线复盘（三类错题 / 本地卡表 / 快照时机 / 回退）断言 ===");
   testMissedLethal();
   testOrderIssue();
   testLineDivergence();
@@ -261,5 +307,6 @@ module.exports = async function testReplayAuditor() {
   testFixtureExtraction();
   testCliArgs();
   testLocalCardIndexChain();
-  console.log("  [PASS] 漏斩杀 + 顺序 + 分歧 + 完美不误报 + 异常回退 + fixture 提取 + CLI 解析 + 本地卡表链路");
+  testSnapshotTiming();
+  console.log("  [PASS] 三类错题 + 完美不误报 + 异常回退 + fixture + CLI + 本地卡表 + 快照时机与空过护栏");
 };

@@ -10,22 +10,16 @@
 - **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ **`tacticalPosture`（D45 四态定调 + 防关键回合）** + `coachSteps`（steps 清洗）+ `cardDynamicState`（手牌差量：减费/身材/词条/拼装/附魔）+ `discoverCoach` + `cardTextIndex`（三源词库）+ `deckPlaybook`（卡组攻略）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`index.html` 按 `styles.css`（基础 / 主窗 / 起手卡 / 抽屉 / 复盘 / 空闲总览）→ `styles-panels.css`（战绩 / 战术横幅 / 偏差复盘）→ `coach-theme.css`（D44 主题，**必须最后**）加载；记牌窗 `tracker.html` 只吃 `coach-theme.css`。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..36`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..39`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D67；更早见 §6）
+## 1. 近期核心改动（D68；更早见 §6）
 
-**D67**：离线复盘接入本地卡表索引（`buildCardIdIndexFromLocal` 三源零网络，CLI 传 `cardIdIndex` 给三件套）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
+**D68**：复盘快照时机修正（首张出牌前抓拍满费+抽牌快照，空过护栏防误报）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
-**D66**：离线复盘错题本（`replayAuditor` + `npm run audit:replay`）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
+**D67**：离线复盘接本地卡表索引（三源零网络）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
-**D65**：单回合推演（`turnSimulator` 选最优终局 / `【最优推演】` 注入）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
-
-**D64**：出牌顺序铁律（`sortPlayActions` 单点扩档 / 满手爆牌闸 / 白名单标记不泛正则）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
-
-**D63**：纯本地必杀线与最优随从交换（`combatSolver` 复用 lethalSolver 过墙搜索 / 白吃·以小换大·破盾交换 / 双 Prompt 注入与预算让位）——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
-
-**D62**：本地 Firestone 抽到/发现胜率增益接入——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
+**D62–D66**：Firestone 胜率增益 / 必杀线与交换 / 出牌顺序铁律 / 单回合推演 / 离线复盘错题本——明细见 [`archive-5`](./docs/handoff-archive-5.md)。
 
 **D61**：回合内实时重算（签名 / 防抖 / 双守门 / 无感刷新）——明细见 [`archive-4`](./docs/handoff-archive-4.md)。
 
@@ -78,7 +72,7 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~39 节全通过（`18i`~`39` 覆盖 D45 / D46 / D49~D67）。细目见归档 2/3/4/5。
+- `npm run replay:test`：退出码 **0**，1~39 节全通过（`18i`~`39` 覆盖 D45 / D46 / D49~D68）。细目见归档 2/3/4/5。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/统计/复盘/热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
 - `npm run check:size`：**PASS**，171 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
@@ -98,6 +92,6 @@
 - **`docs/handoff-archive-2.md`**：D41–D49 明细（steps 协议 / 斩杀搜索 / 图标 / 视觉 / 战术定调 / 敌方持续 / tidy 与 `.lnk` / main.js 减负前两刀）。
 - **`docs/handoff-archive-3.md`**（已满）：D50–D55 明细 + **§附「已知边界与旧规矩」**（含解析事件与 IPC 路由、渲染态 / 记牌推送 / 卡组选择、core 层清债、`app.js` 拆六块、`styles.css` 拆两块、习惯账本）。
 - **`docs/handoff-archive-4.md`**：D55–D61 明细（残留三修 + 预热超时 + Prompt 提智 + 卡牌三源清洗 + 卡组攻略卡 + 英雄技能末位兜底 + 回合内实时重算）+ **§附 D38–D55 批次索引**。
-- **`docs/handoff-archive-5.md`**：D62 明细（抽到/发现胜率增益、归一化、有界 tie-break、提示标签）+ D63 明细（必杀线/交换）+ D64 明细（顺序铁律）。
-- **`docs/decisions-tracker.md`**：D66 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D65。
+- **`docs/handoff-archive-5.md`**：D62–D68 明细（胜率增益 / 必杀线与交换 / 顺序铁律 / 单回合推演 / 离线复盘 / 卡表索引 / 快照时机）。
+- **`docs/decisions-tracker.md`**：D67–D68 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D66。
 - 更早查 `git log`。

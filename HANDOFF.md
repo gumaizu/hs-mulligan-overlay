@@ -9,25 +9,24 @@
 - **模块归属**：`powerParser` 只剩行管线/实体表/块解析（`choiceParser` 选牌状态机 / `tagApplier` 落库 / `gameLifecycle` 结算 / `parserViews` 投影）；`trackerEngine` 的归类与卡牌行在 `entityScan` / `cardRowBuilder` / `cardMeta`；`tacticalEngine` 拆出 `boardSnapshot` / `lethalSolver` / `lethalSearch`（有界 DFS）/ `lethalActions`（手牌→动作池）/ `planInputs`（候选池）/ `playAdvisor`（打分选优）；偏差报表聚合在 `deviationReport`。
 - **AI 教练**：`aiCoach`（守门/指纹/Prompt/解析/费用闸）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ **`tacticalPosture`（D45 四态定调 + 防关键回合）** + `coachSteps`（steps 清洗）+ `cardDynamicState`（手牌差量：减费/身材/词条/拼装/附魔）+ `discoverCoach` + `cardTextIndex`（双源词库）+ `ollamaClient` / `coachController` + **`postgameReview`（局后复盘：局中记录 → 分歧筛选 → 单次请求）**。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
+- **样式**：`index.html` 按 `styles.css`（基础 / 主窗 / 起手卡 / 抽屉 / 复盘 / 空闲总览）→ `styles-panels.css`（战绩 / 战术横幅 / 偏差复盘）→ `coach-theme.css`（D44 主题，**必须最后**）加载；记牌窗 `tracker.html` 只吃 `coach-theme.css`。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..24`；新用例进对应分节，工具放 `helpers.js`，跨节状态走 `ctx`。冒烟在 `scripts/smoke/`（`index` 编排 + `fixtures` 夹具 + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager`（窗口几何）/ `logWatchers` / `hotkeys` / `windowRestore`（贴牌条落位）/ `parserEvents`（对局流转分发）/ `ipcHandlers`（IPC 通道表）/ `rendererState`（渲染态投影）/ `trackerPush`（100ms 节流推送）/ `deckSelection`（三级卡组优先级）/ `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D53；更早见 §6）
+## 1. 近期核心改动（D54；更早见 §6）
 
-**渲染层大债清零：`app.js` 按视图拆六块并移出豁免（2026-12-11，D53）**
+**体积债清零：`styles.css` 按面板拆两块，豁免名单归零（2026-12-11，D54）**
 
-- `src/renderer/app.js` **46,707 → 15,901B**，**已从 `LEGACY_OVERSIZE` 摘除**，豁免只剩 `styles.css`。
-- 新增六块（依赖方向单向：入口 → 子模块，子模块互不引用）：
-  - `format.js`（2.4KB）纯函数格式化（`esc` / `pad2` / `fmtWr` / `wrTone` / `getStatusDotClass` 等），零 DOM 可 Node 直测；`domRefs.js`（2.6KB）`collectEls(doc)` 把 70 个 id 收成一张表，改 id 只改一处。
-  - 视图四块：`mulliganView`（5.2KB）起手卡 / 空闲总览；`tacticalView`（7.4KB）横幅 / 姿态 / 斩杀摘要 / 步骤抽屉（自带必斩让位）；`statsView`（13.7KB）战绩 / 偏差复盘（自带页签与留手样本门槛）；`panelViews`（6.7KB）卡组 / 设置 / 局后复盘卡。
-- `index.html` 只在 `app.js` 前插入六条 `<script>`，顺序固定「工具 → 节点表 → 视图 → 入口」；DOM 选择器、类名与冒烟断言文本一字未动。
-- 测试第 `25` / `26` 节（11.9KB + 10.8KB）：格式化与节点表纯函数 + 四块视图的让位、去重、样本门槛与兜底；假元素桩提到 `helpers.js` 复用。
+- `src/renderer/styles.css` **22,494 → 13,758B**，新建 `styles-panels.css`（8,974B）。`LEGACY_OVERSIZE` 正式**清空**——全仓 144 个文件一律受 20,000B 硬约束，不再有历史豁免。
+- 切法：基础 / 主悬浮窗 / 起手卡 / 抽屉 / 局后复盘 / 空闲总览留在 `styles.css`；**战绩 / 战术横幅 / 偏差复盘**三块（原文件末尾连续三段）整体搬进 `styles-panels.css`。
+- **纯搬家**：选择器、属性值、优先级一字未改，两块拼回去与原文逐字节一致（只多一个文件头注释）。顺序 `styles.css → styles-panels.css → coach-theme.css`，D44 主题仍最后覆盖。
+- 测试第 `27` 节（2.4KB）：三表顺序 + 面板三块归属（`.stats-kpi-card` / `.tactical-bar` / `.dev-chip` 只在 panels）+ 总体积零膨胀 + panels 无 `!important`。
 
-**更早批次（D38–D52）**：core 层清债（D52）/ 渲染态 / 记牌推送 / 卡组选择（D51）/ 解析事件与 IPC 路由（D50）/ 日志监听 / 热键 / 贴牌条落位（D49）/ main.js 第一刀（D48）/ tidy 大扫除（D47）/ 敌方持续（D46）/ 战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1/2/3.md`。
+**更早批次（D38–D53）**：渲染层拆六块（D53）/ core 层清债（D52）/ 渲染态 / 记牌推送 / 卡组选择（D51）/ 解析事件与 IPC 路由（D50）/ 日志监听 / 热键 / 贴牌条落位（D49）/ main.js 第一刀（D48）/ tidy 大扫除（D47）/ 敌方持续（D46）/ 战术定调（D45）/ 视觉（D44）/ 图标（D43）/ 斩杀搜索（D42）/ steps 协议（D41）/ 局后复盘（D40）/ 拼装解析（D39）/ 手牌三修（D38）——明细见 `handoff-archive-1/2/3.md`。
 
 ## 2. 真实未闭环待办
 
-- **`styles.css` 22.0KB（唯一豁免）**：纯 CSS 只能按面板分段（悬浮窗 / 记牌窗 / 贴牌条 / 抽屉），拆时注意 `coach-theme.css` 的变量继承顺序。**所有 JS 代码文件已全部清出豁免**（`main.js` D51、core 两文件 D52、`app.js` D53），加功能前先看体积。
+- **体积债已全部清零（D54）**：`LEGACY_OVERSIZE` 为空，全仓 144 文件一律 `≤ 20,000B`。剩下的只有**真机目视**——下面那条 UI 清单，以及 `styles-panels.css` 搬家后「战绩 / 战术 / 偏差」三块在 125% / 150% 缩放下的实际观感（冒烟只能证明 DOM 与文本没变，证不了像素）。
 - **UI 真机目视**：贴牌条放大后会不会压横幅、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放时 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现时右窗高度是否可接受；姿态标签与「防关键回合」chip 同现会不会挤掉斩杀摘要；`【敌方持续】` 多一行后 7B 会不会被法强/奥秘带偏。
 
 - **7B 实战延迟未验证**：实测都是关掉炉石跑的（5.0GB/6G），开游戏后 VRAM 争用可能把更多层推到 CPU，必要时改回 3b。
@@ -65,9 +64,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~26 节全通过（`18i`~`26` 覆盖 D45 / D46 / D49 / D50 / D51 / D52 / D53）。细目见归档 2/3。
+- `npm run replay:test`：退出码 **0**，1~27 节全通过（`18i`~`27` 覆盖 D45 / D46 / D49 / D50 / D51 / D52 / D53 / D54）。细目见归档 2/3。
 - `npm run smoke`：退出码 **0**，自动 `app.exit(0)`，PASS 行覆盖图标/留牌条/记牌器/奥秘/发现/建议/统计/复盘/热键。**本机若已有实例在跑，热键项会报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，142 个文件全部 `≤ 20000` 字节（**豁免只剩 1 个**：`styles.css` 22.0KB）。`main.js`（D51）、`deviationTracker.js` / `playAdvisor.js`（D52）、`app.js`（D53）均已移出豁免。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，144 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）、`deviation-log.jsonl` schema 2 共 7 条（0 偏差）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -83,6 +82,6 @@
 
 - **`docs/handoff-archive-1.md`**：D17–D40 明细（贴牌条 / 体积债 / 回溯 / 奥秘 / AI 教练 D29–D40）+ 日志解析坑点（含「拼装」Tag 特征）+ 批次表 A–N。
 - **`docs/handoff-archive-2.md`**：D41–D49 明细（steps 协议 / 斩杀搜索 / 图标 / 视觉 / 战术定调 / 敌方持续 / tidy 与 `.lnk` / main.js 减负前两刀）。
-- **`docs/handoff-archive-3.md`**：D50–D52 明细（解析事件与 IPC 路由、测试拆两节、桩漏方法的坑；渲染态 / 记牌推送 / 卡组选择与豁免摘除；core 层清债与「断言先怀疑断言」）。
-- **`docs/decisions-tracker.md`**：D53 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D52。
+- **`docs/handoff-archive-3.md`**：D50–D53 明细（解析事件与 IPC 路由、桩漏方法的坑；渲染态 / 记牌推送 / 卡组选择；core 层清债与「先怀疑断言」；app.js 拆六块与「搬家不许改行为」）。
+- **`docs/decisions-tracker.md`**：D54 决策全文（含被否）；`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D52。
 - 更早查 `git log`。

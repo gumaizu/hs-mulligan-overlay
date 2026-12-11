@@ -1,6 +1,6 @@
-# HANDOFF 归档 3：D50–D52 明细（2026-12-11）
+# HANDOFF 归档 3：D50–D53 明细（2026-12-11）
 
-> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51 与 D52 收尾时 `HANDOFF.md` 顶到 15KB 强制线，明细顺延进本卷。
+> 承接 [`handoff-archive-2.md`](./handoff-archive-2.md)。该卷已到 16.8KB，D50 明细放不下，按规矩新开本卷；D51–D53 收尾时 `HANDOFF.md` 顶到 15KB 强制线，明细顺延进本卷。
 > 结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 **main.js 减负第三刀：解析事件与 IPC 路由各成一块（2026-12-11，D50）**
@@ -39,3 +39,17 @@
 - **测试第 `24` 节（13.6KB）**：报表 9 组 + 候选池 9 组，其中第 9 组钉死「`DeviationTracker.getReport()` 必须与 `buildDeviationReport(records)` 逐字节一致」。
 - **踩到的坑**：① `buildDeviationReport` 主循环跳过 falsy 记录，但 `recent` 用 `[...list].sort()` 排**原始数组**，null 照样进比较器 → `Cannot read properties of null (reading 'timestamp')`。修法是入口统一 `.filter(Boolean)`，而不是给比较器加兜底——**同一个函数里「跳过脏数据」的逻辑只许有一处**。② 三处断言本身写错了（期望 `games===2` 实为 1、期望 `deviationRate===0` 与「无评估回合必须 null」自相矛盾、地标夹具缺 `durability` 被 `calcDurability<=0` 全过滤）。**断言错时先怀疑断言**——这三处代码一直是对的。
 - **被否**：把 `deviationReport` 做成 tracker 的方法集合（仍要 new 一个 tracker 才能测报表）；让 `planInputs` 顺手把搜索后的选优也包进去（那就是换个名字的 `playAdvisor`）；给 `recent` 排序加 `(a && a.timestamp)` 兜底（治标，下一个 `[...list]` 又会踩）。
+
+---
+
+**渲染层大债清零：`app.js` 按视图拆六块并移出豁免（2026-12-11，D53）**
+
+- `src/renderer/app.js` **46,707 → 15,901B**，已从 `LEGACY_OVERSIZE` 摘除。
+- 按「一块 DOM 一个文件」切，而不是按「工具 / 状态 / 渲染」分层切：视觉改动几乎总是只动一块面板，按 DOM 切能把改动面关在一个文件里；按技术分层切，改一个面板要同时碰三个文件。
+- 六块：`format.js`（2.4KB）纯函数格式化 / `domRefs.js`（2.6KB）70 个 id 收成一张表 / `mulliganView.js`（5.2KB）起手卡与空闲总览 / `tacticalView.js`（7.4KB）横幅与步骤抽屉 / `statsView.js`（13.7KB）战绩与偏差 / `panelViews.js`（6.7KB）卡组与设置与复盘。
+- **状态放哪**：只在某个面板内有意义的状态跟着面板走（`latestTactical` / `tacticalStepsOpen` / `latestDeviation` / `activeTab`），跨面板的（`latestState`、三个抽屉开关、`gridOverride`）留在入口。于是「必斩时姿态让位」「留手样本不足不给数字」都只有一处实现。
+- **注入方式**：一律走工厂入参；`isDrawerOpen` 传函数而非布尔——抽屉开合后布尔值就失效了。
+- **兼容红线**：`index.html` 只在 `app.js` 前插六条 `<script>`（工具 → 节点表 → 视图 → 入口），DOM 选择器、`coach-theme.css` 类名与冒烟断言文本一字未动。
+- **测试第 `25` / `26` 节**（11.9KB + 10.8KB）：合并版 23.0KB 破线才拆两节；假元素桩 `mkEl` / `mkEls` 提到 `helpers.js`。
+- **踩到的坑**：① `pad2(null)` 的既有行为是 `"00"`（`String("").padStart(2,"0")`），拆分时「看着不优雅」差点顺手改掉——**搬家批次不许顺手改行为**，测试现在钉着它；② 步骤抽屉展开态在 `tacticalView` 内部，测试忘复位会串组；③ `statsView.setTab()` 依赖上一份 stats 缓存，没先 `renderMatchStats` 就切页签什么都不画。
+- **被否**：让子模块自己摸 `window.hsOverlay`（入口就说不清谁会改主进程状态）；`domRefs` 直接用全局 `document`（测试得拖进整个 jsdom）；把 `render()` 编排拆进 `layout.js`（只是把「谁负责什么」藏得更深）；同一批把 `styles.css` 也拆了（纯 CSS 要逐面板真机目视，验证手段不匹配，另案）。

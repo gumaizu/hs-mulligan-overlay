@@ -59,6 +59,8 @@ const testCardRoleTagger = require("./sections/41-card-role-tagger");
 const testDiscoverScorer = require("./sections/42-discover-scorer");
 // D76：高分段 AI 教练读牌（对手手牌留存 / 长捏核心牌 / 组合技死捏预警）
 const testHandRead = require("./sections/43-hand-read");
+// D77：双路线对比（Line A vs Line B）与强制取舍理由
+const testDualLine = require("./sections/44-dual-line");
 
 async function runTests() {
   const ctx = {};
@@ -141,6 +143,8 @@ async function runTests() {
   await testDiscoverScorer();
   // 43: D76 读牌（留存元数据 / 长捏核心牌 / 组合技死捏 / Prompt 顺序 / 返场豁免）
   await testHandRead();
+  // 44: D77 双路线对比（意图轴 / 量化差值 / 静默兜底 / 取舍句抽取与兜底 / 卡片渲染）
+  await testDualLine();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

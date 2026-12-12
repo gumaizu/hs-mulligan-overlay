@@ -218,6 +218,18 @@ body {
   border-bottom: 1px solid var(--sd-hair);
 }
 
+/* 取舍句（D77）：左侧 2px 冰灰竖线，独立一行，语气比理由更「下判断」 */
+.coach-tradeoff {
+  padding: 3px 0 3px 9px !important;
+  margin: 2px 0 0 !important;
+  border-left: 2px solid var(--sd-cyan) !important;
+  color: var(--sd-paper) !important;
+  font-size: var(--sd-fs-meta) !important;
+  font-weight: 400 !important;
+  line-height: 1.45 !important;
+  word-break: break-word;
+}
+
 /* 理由区：句首 5px 朱红实点，不用彩色胶囊 */
 .coach-reason {
   position: relative;

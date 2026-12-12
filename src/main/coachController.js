@@ -16,6 +16,9 @@ const { deriveBeatdown, buildBeatdownLine } = require("../core/tacticalPosture")
 const { speedFromText } = require("../core/deckProfile");
 // D76：对手手牌留存 → 读牌预警，同样在 core 里算，这里只负责接线。
 const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
+// D77：双路线对比（Line A vs Line B）+ 取舍句兜底，推演只跑一次，两处共用。
+const { buildLineComparison } = require("../core/lineComparator");
+const { simulateFromTactical } = require("../core/turnSimulator");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -389,19 +392,37 @@ class CoachController {
     });
     // D76 读牌：留存元数据来自记牌器快照（对手手牌槽位上的 turnsInHand），
     // 没有快照时静默返回空串，Prompt 里不会多出空行。
-    const handReadLine = buildHandReadLine(
-      buildHandRead({
-        trackerSnapshot: ctx.trackerSnapshot || null,
-        boardSnapshot: ctx.boardSnapshot,
-        oppArchetype: ctx.oppArchetype,
-        oppDeckProfile: ctx.oppDeckProfile || null,
-        cardTextIndex: ctx.cardTextIndex || null,
-      })
-    );
+    const handRead = buildHandRead({
+      trackerSnapshot: ctx.trackerSnapshot || null,
+      boardSnapshot: ctx.boardSnapshot,
+      oppArchetype: ctx.oppArchetype,
+      oppDeckProfile: ctx.oppDeckProfile || null,
+      cardTextIndex: ctx.cardTextIndex || null,
+    });
+    const handReadLine = buildHandReadLine(handRead);
+    // D77：推演只跑一次——【最优推演】与【备选对比】读同一份结果，绝不各算一遍。
+    let turnSim = ctx.turnSim || null;
+    if (!turnSim) {
+      try {
+        turnSim = simulateFromTactical(ctx.boardSnapshot, ctx.tactical, {});
+      } catch {
+        turnSim = null;
+      }
+    }
+    const lineCompare = buildLineComparison({
+      boardSnapshot: ctx.boardSnapshot,
+      tactical: ctx.tactical,
+      turnSim,
+      beatdown,
+      handRead,
+    });
     const prompt = buildCoachPrompt({
       ...ctx,
+      turnSim,
       beatdownLine: buildBeatdownLine(beatdown),
       handReadLine,
+      lineCompareBlock: lineCompare.promptBlock,
+      requireTradeoff: Boolean(lineCompare.alternative),
     });
     const parseContext = {
       boardSnapshot: ctx.boardSnapshot,
@@ -432,12 +453,15 @@ class CoachController {
     }
 
     if (res.ok && res.advice) {
+      // D77：模型漏写取舍句时用纯规则兜底补齐，保证每个有备选线的回合都有理由可看。
+      const tradeoff = res.advice.tradeoff || lineCompare.fallbackTradeoff || "";
       const readyState = {
         status: "ready",
         signature,
         pick: res.advice.pick,
         steps: res.advice.steps,
         reason: res.advice.reason,
+        tradeoff,
         latencyMs: res.latencyMs,
         model: res.model,
       };

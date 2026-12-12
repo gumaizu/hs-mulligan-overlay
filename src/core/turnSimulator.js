@@ -89,6 +89,34 @@ function cloneState(snap) {
   };
 }
 
+/** 打出的牌从手牌副本里扣掉一张（D77 要算「留牌 / 交资源」差值）。 */
+function consumeHand(state, play) {
+  const name = String(play.name || "").trim();
+  const cardId = String(play.cardId || "").trim();
+  const idx = state.hand.findIndex(
+    (c) => (cardId && c.cardId === cardId) || (name && c.name === name)
+  );
+  if (idx >= 0) state.hand.splice(idx, 1);
+}
+
+/** 回合末量化结果（D77 双路线对比用）：血线 / 场攻 / 随从数 / 剩余手牌与法力。 */
+function lineMetrics(state) {
+  const alive = (list) => (Array.isArray(list) ? list : []).filter((m) => m && m.hp > 0);
+  const oppMinions = alive(state.opp.minions);
+  const meMinions = alive(state.me.minions);
+  return {
+    oppHp: heroEffectiveHp(state.opp),
+    meHp: heroEffectiveHp(state.me),
+    oppBoardAtk: oppMinions.reduce((sum, m) => sum + num(m.atk), 0),
+    meBoardAtk: meMinions.reduce((sum, m) => sum + num(m.atk), 0),
+    oppMinions: oppMinions.length,
+    meMinions: meMinions.length,
+    handLeft: (state.hand || []).length,
+    manaLeft: num(state.mana),
+    lethal: heroEffectiveHp(state.opp) <= 0,
+  };
+}
+
 function heroEffectiveHp(side) {
   return Math.max(0, num(side.hp) + num(side.armor));
 }
@@ -110,6 +138,7 @@ function applyPlay(state, play) {
   const cost = num(play.cost);
   if (cost > state.mana) return null; // 法力不够，这条动作不生效
   state.mana -= cost;
+  consumeHand(state, play);
 
   const type = String(play.type || "").toUpperCase();
   if (type === "M" || type === "MINION") {
@@ -326,7 +355,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   const strategies = Array.isArray(opts.strategies) && opts.strategies.length
     ? opts.strategies
     : ["trade", "face"];
-  let best = null;
+  const scoredList = [];
   try {
     for (const line of lines) {
       for (const strategy of strategies) {
@@ -340,14 +369,16 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         }
         const attacks = applyAttack(state, strategy);
         const score = scoreEndOfTurn(state);
-        const scored = { line, strategy, score, state, applied, attacks };
-        if (!best || score > best.score) best = scored;
+        scoredList.push({ line, strategy, score, state, applied, attacks });
       }
     }
   } catch {
     return null;
   }
-  if (!best) return null;
+  if (!scoredList.length) return null;
+  // 稳定排序：同分保留「先被枚举到的」那条，与旧版「严格大于才替换」的结果一致。
+  scoredList.sort((a, b) => b.score - a.score);
+  const best = scoredList[0];
 
   const outLine = { ...best.line, attack: best.strategy };
   outLine._applied = best.applied;
@@ -362,6 +393,19 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
     score: best.score,
     summary: buildSummary(outLine, best.state, best.score),
     oppEffectiveHp: heroEffectiveHp(best.state.opp),
+    // D77：全部已结算路线（按分数降序），双路线对比器只读这里，不重复推演。
+    lines: scoredList.map((item, idx) => ({
+      id: item.line.id || `L${idx + 1}`,
+      label: item.line.label,
+      attack: item.strategy,
+      score: item.score,
+      plays: item.line.plays.map((p) => ({
+        name: p.name || "",
+        cardId: p.cardId || "",
+        cost: num(p.cost),
+      })),
+      metrics: lineMetrics(item.state),
+    })),
   };
 }
 
@@ -426,6 +470,7 @@ module.exports = {
   simulateFromTactical,
   scoreEndOfTurn,
   cloneState,
+  lineMetrics,
   MAX_SUMMARY_CHARS,
   LETHAL_SCORE,
 };

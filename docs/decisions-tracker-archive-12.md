@@ -1,7 +1,7 @@
-决策台账归档 12：D52 / D74–D75 明细（2026-12-12）
+决策台账归档 12：D52 / D74–D76 明细（2026-12-12）
 
 > 承接 [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)（D70–D72）。
-> 主卷写入 D75 前按十进制口径检查：14,808B + D75 约 4.7KB 会破 16KB，故把最早已完结的 D52 整段迁入本卷（约 3.7KB）；写完后主卷 16,463B 仍超 16KB，再把 D74 整段迁入。D76 写完后主卷 17,472B 再破 16KB，D75 整段迁入本卷（约 4.8KB）。
+> 主卷写入 D75 前按十进制口径检查：14,808B + D75 约 4.7KB 会破 16KB，故把最早已完结的 D52 整段迁入本卷（约 3.7KB）；写完后主卷 16,463B 仍超 16KB，再把 D74 整段迁入。D76 写完后主卷 17,472B 再破 16KB，D75 整段迁入本卷（约 4.8KB）；D77 写完后主卷 17,720B 又破 16KB，D76 整段迁入本卷（约 4.5KB）。
 > D72 只是主卷里的指针，全文早在 `archive-11`，本卷不重复收录。结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 ### D52 core 层清债：偏差报表聚合 / 出牌候选池（2026-12-11）
@@ -66,3 +66,30 @@
   - 用 LLM 给三选一打分 —— 120ms 窗口等不起，且同一手牌两次打分可能不一样，玩家没法信任。
   - 直接改 `发现牌胜率` 的排序 —— 静态胜率是「这张牌被选到时赢了多少」，与「现在这张牌能不能救命」不是一个问题，混在一起会把两个口径都弄脏。
   - 把攻防定位做成第二个 `tactical` 字段推给渲染层 —— 本轮只服务 Prompt；没有 UI 需求就不新增窗口状态（D73 的面板唯一入口不变）。
+
+### D76 高分段 AI 教练读牌：对手手牌留存与核心组件/返场预警（2026-12-12）
+
+- **问题**：D75 解决了「我是谁、该攻还是该守」，但教练仍然看不见**对面手里捏着什么**。记牌窗只知道手牌张数，不知道那几张是刚抽的还是一直没打的——高分段最关键的一条信息恰恰是「他 T3 就留着的烈焰风暴，到现在还没出」。7B 更是完全靠脑补，常把「对面 5 张手牌」直接写成「对面手里有解」。
+- **方案**：留存元数据与读牌拆成两层，都不碰渲染层：
+  - `handRetention.js`（纯函数）：`readEntityRetention` 从 parser 实体读 `enteredTurn` / `fromMulligan` / `isCreated` / `createdBy`；`retentionOf` 补实时 `turnsInHand`；`syncHandRetention` **每帧按「当前还在 HAND 的实体」重建表**；`summarizeHandRetention` 出摘要（张数 / 起手 / 衍生 / 长捏 / 最长留存）。
+  - `cardRowBuilder.buildOpponentHand` 新增 `currentTurn` / `retention` 入参，槽位追加 `enteredTurn` / `turnsInHand` / `fromMulligan` / `createdBy` / `cost`（渲染层不读，零 UI 改动）。
+  - `trackerEngine` 维护 `this._oppHandRetention`，快照 `opponent.handRetention` 暴露摘要；`phase !== "IN_GAME"` 时连表一起清空。
+  - `handReadAdvisor.js`（纯 Node）产 `{ alerts, expectBoardThreat, expectAoeThreat, summaryLine }`，最多 2 条。
+- **触发口径**（宁可漏报，绝不误报）：
+  - ① 长捏核心/返场牌：非衍生、非幸运币、`turnsInHand >= 4`，且命中「群解 / 资源引擎（≥4 费）/ 6 费起高费牌 / 对手画像 Top 核心牌」之一。分数 = 基础 10 + 核心 8 + 起手 6 + 群解 6 + 到费 8 + 留存溢出（上限 4）；**到费 = 费用正好等于 `nextMana(snap,"opp")` 或它 -1**，那才是「下回合真能打出来」。
+  - ② 多张死捏：`>= 2` 张非衍生牌各捏 ≥4 回合，且对手速度是 `combo` / `control`——快攻对手长捏低费牌是卡手，不报。
+  - ③ 原型未识别：认不出牌组就只给一句保守预警（「N 张牌捏了 4 回合以上，按随时返场准备」），**且不开返场豁免**——认不出就别假装知道。
+  - 没有长捏牌时完全静默：`alerts = []`、`summaryLine = ""`，Prompt 里不留空行。
+- **两处消费**：`aiCoach.buildCoachPrompt` 新增 `handReadLine`，插在 `【定位】` 之后、战术定调之前（`【读牌】…`）；`discoverScorer.scoreDiscoverOptions` 新增 `expectBoardThreat`，命中时**豁免红线③「对面空场纯解 -15」**——对面手里揣着群解，那张解牌正是为下回合准备的。`slotAdvisor` / `windowRestore` 把整份 `trackerSnapshot` 透传给发现侧。
+- **为什么不用事件订阅做清理**：出牌 / 弃牌 / 洗回 / 重开都会改 `zone`，订阅要覆盖四类事件还得防漏；每帧按「当前 HAND 集合」重建是同一件事的幂等写法，天然不会残留幽灵条目。
+- **踩到的坑**：
+  - `lookupCardMeta` 的 `numericCost` 用 999 当「未知」哨兵（排序用），直接透出去会让读牌把未知费用当 999 费；`buildOpponentHand` 里必须 `numericCost < 999 ? numericCost : null`。
+  - `summarizeHandRetention` 的 `longHeld` 把衍生牌也算进去，而读牌的 ① 要求「非衍生」——两边口径不同，读牌自己按手牌数组过滤，不复用摘要做判定。
+  - 快照的 `boardSnapshot` 依赖 `trackerSnapshot` 自身，`windowRestore` 又先于 `trackerPush` 装配：读牌只能吃闭包延迟求值的那份快照，不能提前取。
+  - 发现侧 `recommendScore` 只挂在**被推荐的那个槽位**上，其余槽位恒为 0；测豁免效果必须让那张牌真的被推荐，否则测的是 `bestIndex`。
+- **测试**：新增 43 节（留存元数据 / 清理与摘要 / 快照透传与重置 / 已知原型命中 / 未知原型保守 / 组合技死捏 / 静默 / Prompt 顺序与字数 / 豁免扣分 / 贴牌条透传）。
+- **验收**：`replay:test` 43 节全过；`smoke` PASS；`check:size` 176 文件全 ≤20,000B、豁免 0。
+- **被否**：
+  - 把 `turnsInHand` 直接渲染到对手手牌槽位 —— 记牌窗 5 个槽位宽度固定，多一个数字就要重排版式；本轮先只喂 Prompt 与打分（D1 信息克制）。
+  - 用「手牌张数 > 4」当返场信号 —— 张数多只是没打，快攻 5 张手牌常常是卡手；留存回合才区分「捏着」与「刚抽到」。
+  - 让 7B 自己从手牌张数推「他可能有解」 —— 这正是 D76 要掐掉的脑补；本地能给的结构化结论不该交给模型猜。

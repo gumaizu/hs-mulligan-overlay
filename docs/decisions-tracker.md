@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D75 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。本文保留 D76。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。本文保留 D77。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -97,29 +97,30 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 高分段 AI 教练地基（零手写卡组画像 / 攻防定位 / 跨职业发现打分）——全文见 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。结论仍在生效。
 
-### D76 高分段 AI 教练读牌：对手手牌留存与核心组件/返场预警（2026-12-12）
+### D76 已归档
 
-- **问题**：D75 解决了「我是谁、该攻还是该守」，但教练仍然看不见**对面手里捏着什么**。记牌窗只知道手牌张数，不知道那几张是刚抽的还是一直没打的——高分段最关键的一条信息恰恰是「他 T3 就留着的烈焰风暴，到现在还没出」。7B 更是完全靠脑补，常把「对面 5 张手牌」直接写成「对面手里有解」。
-- **方案**：留存元数据与读牌拆成两层，都不碰渲染层：
-  - `handRetention.js`（纯函数）：`readEntityRetention` 从 parser 实体读 `enteredTurn` / `fromMulligan` / `isCreated` / `createdBy`；`retentionOf` 补实时 `turnsInHand`；`syncHandRetention` **每帧按「当前还在 HAND 的实体」重建表**；`summarizeHandRetention` 出摘要（张数 / 起手 / 衍生 / 长捏 / 最长留存）。
-  - `cardRowBuilder.buildOpponentHand` 新增 `currentTurn` / `retention` 入参，槽位追加 `enteredTurn` / `turnsInHand` / `fromMulligan` / `createdBy` / `cost`（渲染层不读，零 UI 改动）。
-  - `trackerEngine` 维护 `this._oppHandRetention`，快照 `opponent.handRetention` 暴露摘要；`phase !== "IN_GAME"` 时连表一起清空。
-  - `handReadAdvisor.js`（纯 Node）产 `{ alerts, expectBoardThreat, expectAoeThreat, summaryLine }`，最多 2 条。
-- **触发口径**（宁可漏报，绝不误报）：
-  - ① 长捏核心/返场牌：非衍生、非幸运币、`turnsInHand >= 4`，且命中「群解 / 资源引擎（≥4 费）/ 6 费起高费牌 / 对手画像 Top 核心牌」之一。分数 = 基础 10 + 核心 8 + 起手 6 + 群解 6 + 到费 8 + 留存溢出（上限 4）；**到费 = 费用正好等于 `nextMana(snap,"opp")` 或它 -1**，那才是「下回合真能打出来」。
-  - ② 多张死捏：`>= 2` 张非衍生牌各捏 ≥4 回合，且对手速度是 `combo` / `control`——快攻对手长捏低费牌是卡手，不报。
-  - ③ 原型未识别：认不出牌组就只给一句保守预警（「N 张牌捏了 4 回合以上，按随时返场准备」），**且不开返场豁免**——认不出就别假装知道。
-  - 没有长捏牌时完全静默：`alerts = []`、`summaryLine = ""`，Prompt 里不留空行。
-- **两处消费**：`aiCoach.buildCoachPrompt` 新增 `handReadLine`，插在 `【定位】` 之后、战术定调之前（`【读牌】…`）；`discoverScorer.scoreDiscoverOptions` 新增 `expectBoardThreat`，命中时**豁免红线③「对面空场纯解 -15」**——对面手里揣着群解，那张解牌正是为下回合准备的。`slotAdvisor` / `windowRestore` 把整份 `trackerSnapshot` 透传给发现侧。
-- **为什么不用事件订阅做清理**：出牌 / 弃牌 / 洗回 / 重开都会改 `zone`，订阅要覆盖四类事件还得防漏；每帧按「当前 HAND 集合」重建是同一件事的幂等写法，天然不会残留幽灵条目。
+高分段 AI 教练读牌（对手手牌留存 / 长捏核心牌 / 组合技死捏预警）——全文见 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。结论仍在生效。
+
+### D77 双路线对比与强制取舍理由（2026-12-12）
+
+- **问题**：D65 的推演只回「最优那条」，玩家看到的是结论、不是判断过程。高分段真正难的不是「打哪张」，而是「为什么不走另一条」——尤其解场还是抢脸、全交还是留牌这两种取舍，走错了整局就歪了。7B 又只会复述主推线，从不解释被放弃的那条。
+- **方案**：新增 `lineComparator.js`（纯 Node），复用 `turnSimulator` 的候选与评分，不重跑结算：
+  - `turnSimulator` 侧只加两个能力：`lines` 数组（全部已结算路线按分降序，带 `metrics` 快照）与 `lineMetrics`（血线 / 场攻 / 随从数 / 剩余手牌与法力）；`applyPlay` 顺手把手牌副本扣一张，否则「留了几张牌」永远算不出来。
+  - **意图四轴**：`board` 解场控场（解掉 ≥3 点敌方场攻）> `face` 抢脸压血（打到 ≥3 点脸且多于清场）> `hold` 留牌防返场（花 ≤1 张且留 ≥2 费）> `tempo` 全交节奏（都不极端）。轴不同即视为「战术意图明显不同」。
+  - **备选筛选**：先按轴挑（保证 `解场 ↔ 抢脸`、`全交 ↔ 留牌` 这类真分歧），挑不到才退到量化差值（脸伤/4、清场/2、留牌/2、站场/2 取最大，≥1 才算实质分歧）。同签名（收尾策略 + 牌名多重集）先去重，所以「同一套牌换个顺序」不会被当成备选。
+  - **静默三态**：`tactical.hasLethal`、主推线自己把对面打死、所有路线无实质分歧——任一成立即 `alternative = null`、`promptBlock = ""`，Prompt 一个字都不多。
+- **注入与强制取舍**：`【备选对比】` 块紧跟 `【定位】`（D75）与 `【读牌】`（D76）之后，格式是 `A=解场控场(横扫+换场)：敌场攻0、敌血22、留牌2；B=抢脸压血(...)：…。差：A 少留 4 点敌方场攻、B 多打 6 点脸。`（≤92 字）。有备选时才追加一条约束：`steps` 之后必须给 `tradeoff` 字段，写「取舍：不选[备选线]，因为[具体理由]」，40 字内、平实人话。
+- **取舍句三源收口**（`tradeoffLine.js`）：模型可能写在 `tradeoff` 字段、也可能混进 `steps` 某一条或 `reason` 里——统一抽取并从原处删掉（steps 只放操作命令）；模板占位（`不选[备选线]，因为[理由]`）与带术语（评分/权重/路径）的一律拒收。模型彻底漏写时，`coachController` 用 `lineComparator.buildFallbackTradeoff` 的纯规则句补齐，保证每个有备选线的回合都有理由可看。
+- **兜底理由的优先级**（都不写评分）：备选是抢脸且主推真解了场 → 「对面还有 N 点场攻没解，先清场更稳」；备选是留牌且主推多花牌 → 「少打 N 张场面就压不住」；备选是解场而主推打了更多脸 → 「多打 N 点脸不如先把场站住」；其次读牌判定对面可能返场、我方是防守方；最后才是通用句。
+- **顺手拆文件**：`aiCoach.js` 已 19,284B，塞不下取舍解析——把 `parseCoachResponse` / `planCostWithinBudget` / `COACH_PICKS` 整体搬进 `coachResponseParser.js`（口径逐条不变），`aiCoach` 只 re-export，旧引用与测试一行不用改；搬完 15,628B，再加 D77 的 schema 字段与两条注入仍有充足余量。
 - **踩到的坑**：
-  - `lookupCardMeta` 的 `numericCost` 用 999 当「未知」哨兵（排序用），直接透出去会让读牌把未知费用当 999 费；`buildOpponentHand` 里必须 `numericCost < 999 ? numericCost : null`。
-  - `summarizeHandRetention` 的 `longHeld` 把衍生牌也算进去，而读牌的 ① 要求「非衍生」——两边口径不同，读牌自己按手牌数组过滤，不复用摘要做判定。
-  - 快照的 `boardSnapshot` 依赖 `trackerSnapshot` 自身，`windowRestore` 又先于 `trackerPush` 装配：读牌只能吃闭包延迟求值的那份快照，不能提前取。
-  - 发现侧 `recommendScore` 只挂在**被推荐的那个槽位**上，其余槽位恒为 0；测豁免效果必须让那张牌真的被推荐，否则测的是 `bestIndex`。
-- **测试**：新增 43 节（留存元数据 / 清理与摘要 / 快照透传与重置 / 已知原型命中 / 未知原型保守 / 组合技死捏 / 静默 / Prompt 顺序与字数 / 豁免扣分 / 贴牌条透传）。
-- **验收**：`replay:test` 43 节全过；`smoke` PASS；`check:size` 176 文件全 ≤20,000B、豁免 0。
+  - 敌方场攻**不能**复用 `tacticalPosture.boardAttack`——那里按 `rem`（还能攻击几次）算，对手随从在我方回合 `rem` 恒为 0，会把威胁算成 0；对比器另写 `boardAtkOf` 只认身材。
+  - `simulateFromTactical` 会给每条候选 × 两种收尾策略各跑一次，同一条线出现 4 次；不去重就会把「自己」当备选。
+  - 推演只跑一次：`coachController` 先算 `turnSim` 再同时喂给 `【最优推演】` 与 `【备选对比】`，两处各算一遍会出现「推演说 A、对比说 B」。
+- **测试**：新增 44 节（解场 vs 抢脸意图与差值 / 交资源 vs 留牌手牌差 / 必杀与唯一出牌静默 / Prompt 顺序与单路线零字数 / 取舍三源抽取与占位术语拒收 / 控制器兜底与模型原话优先 / 卡片独立一行）。
+- **验收**：`replay:test` 44 节全过；`smoke` PASS；`check:size` 180 文件全 ≤20,000B、豁免 0。
 - **被否**：
-  - 把 `turnsInHand` 直接渲染到对手手牌槽位 —— 记牌窗 5 个槽位宽度固定，多一个数字就要重排版式；本轮先只喂 Prompt 与打分（D1 信息克制）。
-  - 用「手牌张数 > 4」当返场信号 —— 张数多只是没打，快攻 5 张手牌常常是卡手；留存回合才区分「捏着」与「刚抽到」。
-  - 让 7B 自己从手牌张数推「他可能有解」 —— 这正是 D76 要掐掉的脑补；本地能给的结构化结论不该交给模型猜。
+  - 让模型自己列出两条线再打分 —— 1200 字预算里塞两条完整路线，7B 会把盘面细节全忘掉；本地算好只给它「A/B 各三个数字 + 一句差」，反而更好用。
+  - 把备选线也写进 `steps` 当「方案 B」——那会把「一条命令一个元素」的协议弄脏，且玩家真正要的是「为什么」，不是第二份步骤。
+  - 备选挑「第二高分」就完事 —— 第二高分常常只是同一条线换个出牌顺序，讲出来的取舍句是假问题；必须先过意图轴。
+  - 取舍句直接由本地生成、完全不问模型 —— 模型看过盘面细节，理由能更贴（例如「他手里捏着群解」）；本地只做漏写时的兜底。

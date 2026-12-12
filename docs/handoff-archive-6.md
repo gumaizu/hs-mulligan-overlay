@@ -1,8 +1,9 @@
-HANDOFF 归档 6：D73–D74 明细 + 选牌 / 实体表坑点（2026-12-12）
+HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-12）
 
 > 承接 [`handoff-archive-5.md`](./handoff-archive-5.md)。D74 收尾时该卷已 16,907B，再迁入 D74 会破 18KB，
 > 按十进制口径把 D73 + D74 一起挪进本卷。2026-12-12 又一次纯文档滚动归档时，`HANDOFF.md` §3 的
-> 选牌 / 实体表坑点整段迁入本卷 §附（`HANDOFF.md` 只留一行指针）。结论仍在生效，操作红线见 `HANDOFF.md` §3。
+> 选牌 / 实体表坑点整段迁入本卷 §附（`HANDOFF.md` 只留一行指针）。D77 写完后 `HANDOFF.md` 15,402B 破 15KB，
+> 再把 D76 摘要整段迁入本卷末尾（`HANDOFF.md` §1 只留一行指针）。结论仍在生效，操作红线见 `HANDOFF.md` §3。
 
 ### D73 架构瘦身：下线主悬浮窗，记牌窗兼任唯一控制面板（2026-12-12）
 
@@ -66,3 +67,12 @@ HANDOFF 归档 6：D73–D74 明细 + 选牌 / 实体表坑点（2026-12-12）
 **桌面 `.lnk` 必须有 `Arguments`**
 
 - Target 是 `...\electron.exe` 时必须显式传项目路径，否则开的是 Electron 欢迎页；改图标只动 `IconLocation`（2026-12-11 弄坏过一次）。格式细节见 [`handoff-archive-2.md`](./handoff-archive-2.md)。
+
+## D76 高分段 AI 教练读牌（摘要，全文见 `docs/decisions-tracker-archive-12.md`）
+
+- `handRetention.js`：对手手牌留存元数据（`enteredTurn` / `turnsInHand` / `fromMulligan` / `createdBy` / `isCreated`），**每帧按「当前还在 HAND 的实体」重建**——出牌 / 弃牌 / 洗回 / 重开自然清理，不订阅事件；旧条目沿用原 `enteredTurn`，回手不重置。`summarizeHandRetention` 出快照摘要。
+- `cardRowBuilder.buildOpponentHand` 加 `currentTurn` / `retention` 入参，槽位追加留存字段与 `cost`（渲染层不读，零 UI 改动）；`trackerEngine` 维护 `_oppHandRetention`，快照 `opponent.handRetention` 暴露摘要，非对局时连表清空。
+- `handReadAdvisor.js`：① 长捏核心/返场牌（非衍生、`turnsInHand>=4`、命中群解 / 资源引擎≥4费 / 6费起 / 对手画像 Top 核心牌，费用落在 `nextMana(opp)` 或 -1 时加权）；② 多张死捏组合技（≥2 张 + 对手 combo/control）；③ 原型未识别只给一句保守预警且不开返场豁免；无长捏完全静默。输出 `{alerts, expectBoardThreat, expectAoeThreat, summaryLine}`。
+- 接线：`coachController` 算好 → `aiCoach` 紧跟 `【定位】` 注入 `【读牌】`；`discoverScorer` 用 `expectBoardThreat` 豁免红线③「对面空场纯解 -15」；`slotAdvisor` / `windowRestore` / `trackerPush` 透传整份 `trackerSnapshot`。
+- 测试：新增 43 节（10 组）。三项基线：replay 43 节 / smoke PASS / check:size 176 文件 0 豁免。
+- 坑：`lookupCardMeta.numericCost` 用 999 当「未知」哨兵，透出去会把未知费用当 999 费；`summarizeHandRetention.longHeld` 含衍生牌，与读牌「非衍生」口径不同；发现侧 `recommendScore` 只挂在被推荐的槽位上。

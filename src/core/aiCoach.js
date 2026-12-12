@@ -19,6 +19,15 @@ const {
   fitStepsText,
   fallbackStepsFromAlternatives,
 } = require("./coachSteps");
+// D77：响应解析（含取舍句抽取）与费用闸整体搬到 coachResponseParser，这里只 re-export。
+const {
+  MAX_REASON_CHARS,
+  MAX_TOTAL_DISPLAY_CHARS,
+  COACH_PICKS,
+  planCostWithinBudget,
+  parseCoachResponse,
+} = require("./coachResponseParser");
+const { buildTradeoffRule } = require("./tradeoffLine");
 const { getCardEffectText } = require("./cardTextIndex");
 const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
 const { detectLethal, suggestBestTrades } = require("./combatSolver");
@@ -40,9 +49,6 @@ const MAX_PROMPT_CHARS_EXTREME = 1800;
  *  D57：950 → 1200。950 时实测常规局面已经 968 字（手牌全带效果 + 姿态 + 大局观），
  *  D55 的习惯锚点每次都被预算守卫丢掉；1200 既容得下场上随从效果，也仍远低于 1600 压缩阶梯。 */
 const NORMAL_PROMPT_BUDGET = 1200;
-const MAX_REASON_CHARS = 22;
-const MAX_TOTAL_DISPLAY_CHARS = 60;
-const COACH_PICKS = ["A", "B", "C"];
 
 const COACH_JSON_SCHEMA = {
   type: "object",
@@ -51,6 +57,8 @@ const COACH_JSON_SCHEMA = {
     // D41：`order` 单字符串 + `→` 拼接退役，改成一条命令一个元素的数组
     steps: { type: "array", items: { type: "string" } },
     reason: { type: "string" },
+    // D77：只在存在备选线时要求；单路线模型不写也不影响（不列入 required）
+    tradeoff: { type: "string" },
   },
   required: ["pick", "steps", "reason"],
 };
@@ -127,6 +135,8 @@ function buildCoachPrompt({
   turnSim = null,
   beatdownLine = "",
   handReadLine = "",
+  lineCompareBlock = "",
+  requireTradeoff = false,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -218,11 +228,15 @@ function buildCoachPrompt({
     ...(beatdownLine ? [beatdownLine] : []),
     // D76 读牌：紧跟定位之后。没有长捏牌时是空串，不留空行也不占字数。
     ...(handReadLine ? [handReadLine] : []),
+    // D77 备选对比：定位 → 读牌 → 备选。单路线静默时同样是空串。
+    ...(lineCompareBlock ? [lineCompareBlock] : []),
     ...(postureLine ? [postureLine] : []),
     ...(combatLine ? [combatLine] : []),
     ...(simLine ? [simLine] : []),
     ...(playbookLine ? [playbookLine] : []),
     "steps 每条一句直白操作命令：动词+牌名/目标（如「打出 滑行者巨怪」「点英雄技能」「寒冰箭 解 3/2 海盗」），一张牌一条。严禁用→把多步连成一条，严禁只写牌名不写动作，严禁输出1-2-3这种纯数字序号，不许编不存在的牌，手牌只有1张的牌不许重复列。",
+    // D77：只有存在可比备选线时才要求取舍句，单路线不占字数也不给假约束。
+    ...(requireTradeoff ? [buildTradeoffRule()] : []),
     "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；普通英雄技能默认仅作余费兜底并排在出牌之后，除非需要抽牌或补刀解场；自主方案C必须当前法力打得起。",
     oppMinionCount === 0
       ? "敌方场上没有任何随从：只谈站场、抢脸、留解牌、过牌，严禁出现「高攻怪、解场、解怪、解掉、白吃、清场、解嘲讽、冻怪」这类针对敌方随从的话。"
@@ -287,122 +301,6 @@ function buildCoachPrompt({
     prompt = header + shrunkBody;
   }
   return clipText(prompt, MAX_PROMPT_CHARS_EXTREME);
-}
-
-/**
- * 方案 C 的费用闸。
- *
- * order 里点名的手牌按「同名的第 N 张」计费（编重复牌不重复计），英雄技能就绪也算它自己的费用；
- * 总花费超过「剩余水晶 + 幸运币 1 费」即判超费。
- * 只校验「明确出现的手牌」，不猜隐含动作 —— 宁可放过，也不误杀模型的好方案。
- */
-function planCostWithinBudget(steps, { boardSnapshot = null } = {}) {
-  const snap = boardSnapshot || {};
-  const me = snap.me || {};
-  const { budget } = handManaBudget(snap.mana, me.hand);
-
-  const pool = new Map();
-  for (const c of me.hand || []) {
-    const name = String((c && c.name) || "").trim();
-    if (!name) continue;
-    const cost = Number(c.cost);
-    if (!pool.has(name)) pool.set(name, { costs: [], used: 0 });
-    pool.get(name).costs.push(Number.isFinite(cost) ? cost : 0);
-  }
-  const names = [...pool.keys()].sort((a, b) => b.length - a.length);
-
-  const list = Array.isArray(steps) ? steps : String(steps || "").split(/\s*(?:→|->)\s*/);
-  const parsed = list.map((s) => String(s || "").trim()).filter(Boolean);
-
-  let spent = 0;
-  let heroPowerCounted = false;
-  for (const step of parsed) {
-    if (!heroPowerCounted && /英雄技能/.test(step)) {
-      heroPowerCounted = true;
-      spent += Number(me.heroPower && me.heroPower.cost) || 0;
-      continue;
-    }
-    const name = names.find((n) => step.includes(n));
-    if (!name) continue;
-    const slot = pool.get(name);
-    if (slot.used >= slot.costs.length) continue;
-    spent += slot.costs[slot.used];
-    slot.used += 1;
-  }
-
-  return { ok: spent <= budget, spent, budget };
-}
-
-/**
- * Tolerant parser for Ollama JSON / fenced JSON response, capped to <= 60 display chars.
- */
-function parseCoachResponse(
-  rawInput,
-  { maxTotalChars = MAX_TOTAL_DISPLAY_CHARS, boardSnapshot = null, alternatives = null } = {}
-) {
-  if (rawInput == null) return null;
-  let obj = null;
-
-  if (typeof rawInput === "object") {
-    obj = rawInput;
-  } else {
-    let text = String(rawInput).trim();
-    if (!text) return null;
-    text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
-    if (start !== -1 && end > start) {
-      text = text.slice(start, end + 1);
-    }
-    try {
-      obj = JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-
-  if (!obj || typeof obj !== "object") return null;
-  const rawPick = String(obj.pick || "").trim();
-  const pick = COACH_PICKS.includes(rawPick) ? rawPick : "custom";
-
-  // 新协议读 steps 数组；模型偶发退回旧的 order 字符串也接住（D41 兼容）
-  const rawSteps = Array.isArray(obj.steps)
-    ? obj.steps
-    : obj.order != null
-      ? String(obj.order)
-      : "";
-  let reason = String(obj.reason || "").replace(/\s+/g, " ").trim();
-  const hasRaw = Array.isArray(rawSteps) ? rawSteps.length > 0 : Boolean(rawSteps.trim());
-  if (!hasRaw) return null;
-  // 模型把模板占位说明当理由返回时，宁可不显示理由，也不展示"22字内一句大白话"
-  if (isPlaceholderReason(reason)) reason = "";
-
-  let steps = sanitizeCoachSteps(rawSteps, { boardSnapshot, alternatives, pick });
-  if (!steps.length) return null;
-  steps = fitStepsText(steps);
-  if (!steps.length) return null;
-
-  // 自主方案 C 超费就静默降级回本地方案 A：理由一并清空，
-  // 否则会出现「A 的步骤配 C 的说法」，比不给理由更误导。
-  if (pick === "C") {
-    const cost = planCostWithinBudget(steps, { boardSnapshot });
-    if (!cost.ok) {
-      const fallback = fitStepsText(fallbackStepsFromAlternatives(alternatives, "A"));
-      if (!fallback.length) return null;
-      return { pick: "A", steps: fallback, reason: "" };
-    }
-  }
-
-  // 空场反幻觉兜底：敌方没有随从时，「解怪/清场/冻怪」这类话一定是模型脑补的，
-  // 整句清空比留着误导强（宁可少一行理由，也不给错理由）。
-  const oppCount = boardSnapshot ? ((boardSnapshot.opp && boardSnapshot.opp.minions) || []).length : -1;
-  if (oppCount === 0 && OPP_MINION_TALK_RE.test(reason)) reason = "";
-
-  const usedChars = steps.join("").length;
-  const remainBudget = Math.max(8, maxTotalChars - usedChars);
-  reason = trimNatural(reason, Math.min(MAX_REASON_CHARS, remainBudget));
-
-  return { pick, steps, reason };
 }
 
 module.exports = {

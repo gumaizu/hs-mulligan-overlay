@@ -73,6 +73,42 @@ function planCostWithinBudget(steps, { boardSnapshot = null } = {}) {
 }
 
 /**
+ * D79 具体性硬校验：本回合有可出手牌或可攻击随从时，steps 里必须出现一张真实牌名，
+ * 或写出带身材的具体交换（「寒冰箭 解 3/2 海盗」）。全是「优先解场 / 稳住血线 /
+ * 合理分配费用」这类抽象空话就判废，交给 coachController 切 Line A 硬算具体线。
+ * 场面未知（没传 boardSnapshot）时不拦，口径同空场反幻觉。
+ */
+function hasConcreteStep(steps, boardSnapshot) {
+  if (!boardSnapshot) return true;
+  const me = boardSnapshot.me || {};
+  const opp = boardSnapshot.opp || {};
+  const avail = Number(boardSnapshot.mana && boardSnapshot.mana.avail) || 0;
+  const hand = Array.isArray(me.hand) ? me.hand : [];
+  const mine = Array.isArray(me.minions) ? me.minions : [];
+  const foes = Array.isArray(opp.minions) ? opp.minions : [];
+  const hasPlayable = hand.some(
+    (c) => c && c.name && Number(c.cost) >= 0 && Number(c.cost) <= avail
+  );
+  const hasAttacker = mine.some(
+    (m) => m && m.name && Number(m.atk) > 0 && (m.rem == null || Number(m.rem) > 0)
+  );
+  if (!hasPlayable && !hasAttacker) return true;
+
+  const names = new Set();
+  for (const c of [...hand, ...mine, ...foes]) {
+    if (c && c.name) names.add(String(c.name).trim());
+  }
+  if (!names.size) return true;
+  const list = Array.isArray(steps) ? steps : [];
+  return list.some((raw) => {
+    const text = String(raw || "");
+    for (const name of names) if (name && text.includes(name)) return true;
+    // 没写牌名但写清了「解 3/2」这种具体目标也算具体（场面里不一定带名字）
+    return /解|撞|交换|吃掉|换掉|过墙/.test(text) && /\d+\s*\/\s*\d+/.test(text);
+  });
+}
+
+/**
  * Tolerant parser for Ollama JSON / fenced JSON response, capped to <= 60 display chars.
  *
  * D77：多一个 `tradeoff`（取舍句）。模型可能写在字段里，也可能混进 steps / reason，
@@ -131,6 +167,8 @@ function parseCoachResponse(
 
   steps = fitStepsText(steps);
   if (!steps.length) return null;
+  // D79：抽象空话直接判废（模型失败由 coachController 换 Line A 具体线）。
+  if (!hasConcreteStep(steps, boardSnapshot)) return null;
 
   // 自主方案 C 超费就静默降级回本地方案 A：理由一并清空，
   // 否则会出现「A 的步骤配 C 的说法」，比不给理由更误导。
@@ -160,5 +198,6 @@ module.exports = {
   MAX_TOTAL_DISPLAY_CHARS,
   COACH_PICKS,
   planCostWithinBudget,
+  hasConcreteStep,
   parseCoachResponse,
 };

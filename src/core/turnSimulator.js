@@ -15,7 +15,7 @@
  */
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { getAoeSpec } = require("./aoeSpec");
-const { buildOrderContext, orderPlays, retentionPenalty } = require("./turnOrderRules");
+const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty } = require("./turnOrderRules");
 
 const MAX_SUMMARY_CHARS = 55;
 const MAX_LINES = 5;
@@ -79,6 +79,8 @@ function cloneState(snap) {
       minions: (Array.isArray(opp.minions) ? opp.minions : []).map((m) => simUnit(m, false)),
     },
     hand: hand.map((c) => ({
+      // D79：实体 ID 是逐张扣牌的唯一锚点；同名牌靠它区分，绝不按牌名合并。
+      entityId: String(c.id || c.entityId || ""),
       name: c.name || c.entityName || "",
       cardId: c.cardId || "",
       cost: num(c.cost),
@@ -94,9 +96,15 @@ function cloneState(snap) {
 function consumeHand(state, play) {
   const name = String(play.name || "").trim();
   const cardId = String(play.cardId || "").trim();
-  const idx = state.hand.findIndex(
-    (c) => (cardId && c.cardId === cardId) || (name && c.name === name)
-  );
+  const entityId = String(play.entityId || "").trim();
+  let idx = -1;
+  // D79：先按实体实例扣（双愤怒 / 双横扫是两张牌），没有实体 ID 才退回牌名 / cardId。
+  if (entityId) idx = state.hand.findIndex((c) => c.entityId && c.entityId === entityId);
+  if (idx < 0) {
+    idx = state.hand.findIndex(
+      (c) => (cardId && c.cardId === cardId) || (name && c.name === name)
+    );
+  }
   if (idx >= 0) state.hand.splice(idx, 1);
 }
 
@@ -318,7 +326,7 @@ function lineFromCandidate(c, idx) {
   const plays = Array.isArray(candidate.plays)
     ? candidate.plays.map((p) => ({ ...p }))
     : candidate.name
-      ? [{ name: candidate.name, cardId: candidate.cardId, cost: candidate.cost, type: candidate.type, damage: candidate.damage, aoe: candidate.aoe }]
+      ? [{ name: candidate.name, cardId: candidate.cardId, entityId: candidate.entityId, cost: candidate.cost, type: candidate.type, damage: candidate.damage, aoe: candidate.aoe }]
       : [];
   return {
     id: candidate.id != null ? candidate.id : `L${idx + 1}`,
@@ -381,7 +389,8 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           oppMinionsBefore - state.opp.minions.filter((m) => m && m.hp > 0).length
         );
         const penalty = retentionPenalty(line.plays, orderCtx, { lethal, boardKill });
-        const score = scoreEndOfTurn(state) - penalty;
+        const heroPenalty = heroOnlyPenalty(line.plays, boardSnapshot);
+        const score = scoreEndOfTurn(state) - penalty - heroPenalty;
         scoredList.push({ line, strategy, score, state, applied, attacks });
       }
     }
@@ -439,6 +448,7 @@ function simulateFromTactical(snap, tactical, opts = {}) {
   const plays = base.map((p) => ({
     name: p.name || p.shortName || "",
     cardId: p.cardId || "",
+    entityId: p.id || p.entityId || "",
     cost: p.cost,
     type: p.type || (p.isHeroPower ? "HP" : ""),
     damage: p.damage != null ? p.damage : null,
@@ -459,6 +469,7 @@ function simulateFromTactical(snap, tactical, opts = {}) {
     const altPlays = (alt.plan && Array.isArray(alt.plan.plays) ? alt.plan.plays : []).map((p) => ({
       name: p.name || p.shortName || "",
       cardId: p.cardId || "",
+      entityId: p.id || p.entityId || "",
       cost: p.cost,
       type: p.type || "",
       damage: p.damage,

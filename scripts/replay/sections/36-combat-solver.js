@@ -253,7 +253,7 @@ function longPrompt(handCount) {
     type: "SPELL",
   }));
   const textIndex = new Map(
-    hand.map((c) => [c.cardId, "如果你在本回合施放过法术，便造成额外伤害并抽一张牌。".repeat(2)])
+    hand.map((c) => [c.cardId, "如果你在本回合施放过法术，便造成额外伤害并抽一张。".repeat(2)])
   );
   const base = snap({
     hand,
@@ -271,7 +271,7 @@ function longPrompt(handCount) {
 }
 
 function testBudgetGuard() {
-  // 临界档：攻略让位后战斗行仍保留，且压回 1200。
+  // 临界档（D79 Prompt 规则增补后长效果缩 1 字）：攻略让位后战斗行仍保留，且压回 1200。
   const tight = longPrompt(5);
   assert(tight.length <= 1200, `临界长效果 + 战斗行应压回 1200，实际 ${tight.length}`);
   assert(tight.includes("【推荐交换】"), "战斗行优先级高于攻略");

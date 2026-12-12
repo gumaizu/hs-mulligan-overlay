@@ -87,3 +87,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 - **`docs/handoff-archive-6.md`**（本卷）：D73–D74 / D76 摘要 + **§附选牌 / 实体表坑点 + 归档索引**。
 - **`docs/decisions-tracker.md`**：当前卷，只留最近批次决策全文（含被否方案）；逐卷覆盖范围：`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D73、`archive-12` D52/D74–D76 明细、`archive-13` D77 明细。
 - 更早查 `git log`。
+
+## D77 双路线对比与强制取舍理由（摘要，全文见 `decisions-tracker-archive-13.md`）
+
+**D77**：双路线对比与强制取舍理由——`turnSimulator` 多回一份 `lines`（全部已结算路线 + 量化 `metrics`），`lineComparator` 按**意图四轴**（解场控场 / 抢脸压血 / 留牌防返场 / 全交节奏）挑出「意图明显不同」的 Line B，输出 `{ primary, alternative, diffSummary, promptBlock, fallbackTradeoff }`；必杀回合 / 唯一出牌一律静默。`aiCoach` 在 `【读牌】` 之后注入 `【备选对比】`，并要求模型多给一句 `tradeoff`（`取舍：不选…，因为…`）；模型漏写时 `coachController` 用纯规则句补齐，记牌窗教练卡独立一行展示。解析逻辑整体搬进 `coachResponseParser`（`aiCoach` 只 re-export）。见 [`decisions-tracker`](./docs/decisions-tracker.md) D77。

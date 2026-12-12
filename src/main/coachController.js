@@ -19,6 +19,8 @@ const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 // D77：双路线对比（Line A vs Line B）+ 取舍句兜底，推演只跑一次，两处共用。
 const { buildLineComparison } = require("../core/lineComparator");
 const { simulateFromTactical } = require("../core/turnSimulator");
+// D79：模型超时 / 判废时直接渲染 Line A 的具体牌名序列，不退回空泛提示。
+const { buildFallbackSteps } = require("../core/fallbackSteps");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -475,6 +477,27 @@ class CoachController {
       }
       this._cache.set(signature, readyState);
       this._emitState(readyState);
+      return this.getState();
+    }
+
+    // D79：只要本地推演有 Line A，超时 / 判废都改用具体牌名兜底。
+    // 「点英雄技能」这类空过是在模型失败后才出现的，不能让它靠 0 扣分赢过正常出牌。
+    const fallbackSteps = buildFallbackSteps(turnSim, ctx.tactical);
+    if (fallbackSteps.length) {
+      const fallbackState = {
+        status: "ready",
+        signature,
+        pick: "A",
+        steps: fallbackSteps,
+        reason: "本地硬算",
+        tradeoff: lineCompare.fallbackTradeoff || "",
+        fallback: true,
+        latencyMs: res.latencyMs,
+        model: res.model,
+      };
+      if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
+      this._cache.set(signature, fallbackState);
+      this._emitState(fallbackState);
       return this.getState();
     }
 

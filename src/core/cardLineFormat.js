@@ -60,7 +60,7 @@ function formatMinionTags(m, includeRem, cardTextIndex = null) {
  *   playable → 只补当前法力打得出的（先砍高费不可打牌的）
  *   none     → 全部不补（兜底）
  */
-function formatHandCard(c, cardTextIndex, { effectMode = "all", budget = -1 } = {}) {
+function formatHandCard(c, cardTextIndex, { effectMode = "all", budget = -1, count = 1 } = {}) {
   const costNum = Number(c.cost);
   const cost = c.cost == null || !Number.isFinite(costNum) ? "?" : costNum;
   const name = trimEllipsis(c.name || c.cardId, 9);
@@ -76,13 +76,38 @@ function formatHandCard(c, cardTextIndex, { effectMode = "all", budget = -1 } = 
       ? `：${UNKNOWN_EFFECT_LABEL}`
       : "";
   const dyn = formatCardDynamicState(c, c.base, (id) => getCardEffectText(id, cardTextIndex));
-  return `${cost}费${name}${tail}${dyn ? ` ${dyn}` : ""}${effectTxt}`;
+  return `${cost}费${name}${count > 1 ? `×${count}` : ""}${tail}${dyn ? ` ${dyn}` : ""}${effectTxt}`;
 }
 
-/** 整排手牌一行；`effectMode` 见 formatHandCard。 */
+/**
+ * 整排手牌一行；`effectMode` 见 formatHandCard。
+ *
+ * D79：同名牌合并成一条并显式写 `×N`（如 `2费愤怒×2`）。此前两张同名牌各占一条，
+ * 7B 常把第二条当重复项忽略；合并后数量一眼可见，也省 Prompt 字数。
+ * 只按**牌名**合并（展示口径），推演侧仍按实体逐张结算，两件事互不干扰。
+ */
 function buildHandText(handList, cardTextIndex, budget, effectMode) {
   if (!handList.length) return "空手牌";
-  return handList.map((c) => formatHandCard(c, cardTextIndex, { effectMode, budget })).join(", ");
+  const groups = [];
+  const byName = new Map();
+  for (const c of handList) {
+    const name = String((c && c.name) || (c && c.cardId) || "手牌");
+    if (byName.has(name)) {
+      groups[byName.get(name)].push(c);
+      continue;
+    }
+    byName.set(name, groups.length);
+    groups.push([c]);
+  }
+  return groups
+    .map((cards) =>
+      formatHandCard(cards[0], cardTextIndex, {
+        effectMode,
+        budget,
+        count: cards.length,
+      })
+    )
+    .join(", ");
 }
 
 module.exports = {

@@ -109,7 +109,8 @@ function scoreComboItem(item, ctx = {}) {
 
 function comboSignature(chosen) {
   return (chosen || [])
-    .map((x) => `${x.isHeroPower ? "HP" : x.cardId || x.name}:${x.cost}`)
+    // D79：同样按实例记签名，别把「双愤怒」与「单愤怒」当成同一条组合。
+    .map((x) => `${x.isHeroPower ? "HP" : x.id != null ? x.id : x.cardId || x.name}:${x.cost}`)
     .join("|");
 }
 
@@ -197,7 +198,8 @@ function searchBestCombo(
       ) {
         continue;
       }
-      const sig = `${it.isHeroPower ? "HP" : it.cardId || it.name}:${it.cost}`;
+      // D79：同名牌是两张独立实体（双愤怒 / 双横扫），按实例 ID 去重而不是按牌名。
+      const sig = it.isHeroPower ? "HP" : `${it.id != null ? it.id : `i${i}`}:${it.cost}`;
       if (seenAtDepth.has(sig)) continue;
       if (it.cost > remMana) continue;
       const slotCost = it.needsBoardSlot ? 1 : 0;

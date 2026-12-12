@@ -34,7 +34,9 @@ const HAND_ROOM = 9;
 const PENALTY_CORE = 18;
 const PENALTY_COMBO = 12;
 const MAX_PENALTY = 24;
+const HERO_ONLY_PENALTY = 12;
 const DANGER_HP = 12;
+const CORE_MIN_COST = 6;
 
 function num(v, d = 0) {
   const n = Number(v);
@@ -101,6 +103,11 @@ function buildRetentionRules(deckProfile) {
     : [];
   for (const card of cores) {
     if (!card) continue;
+    // D79：保留惩罚只留给真·高费终结/引擎（≥6 费）。1–5 费过渡怪一律不扣，
+    // 否则「打牌被扣到低于纯点技能」会把中低费体系（克苏恩德之类）推回空过。
+    // 低费核心若真该留，走 playbooks 的 `comboLocks`（下面的拆配合路径），不在这里。
+    const cost = Number(card.cost);
+    if (!Number.isFinite(cost) || cost < CORE_MIN_COST) continue;
     if (card.cardId) core.add(normId(card.cardId));
     if (card.name) core.add(normName(card.name));
   }
@@ -219,12 +226,31 @@ function retentionPenalty(plays, ctx = {}, info = {}) {
   return Math.min(MAX_PENALTY, penalty);
 }
 
+/**
+ * D79：有适费手牌却只点英雄技能 = 「复杂场面退回空过」，单独扣分。
+ * 只认真正可打的非技能手牌（0<费用<=剩余法力）；没牌可出时不罚，避免误伤被迫空过。
+ */
+function heroOnlyPenalty(plays, boardSnapshot) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (!list.length || !list.every((p) => String(p && p.type).toUpperCase() === "HP")) return 0;
+  const me = (boardSnapshot && boardSnapshot.me) || {};
+  const mana = (boardSnapshot && boardSnapshot.mana) || {};
+  const avail = num(mana.avail);
+  const hasCard = (Array.isArray(me.hand) ? me.hand : []).some(
+    (c) => c && !c.isHeroPower && num(c.cost, -1) > 0 && num(c.cost) <= avail
+  );
+  return hasCard ? HERO_ONLY_PENALTY : 0;
+}
+
 module.exports = {
   HAND_ROOM,
   DANGER_HP,
+  CORE_MIN_COST,
   PENALTY_CORE,
   PENALTY_COMBO,
   MAX_PENALTY,
+  HERO_ONLY_PENALTY,
+  heroOnlyPenalty,
   buildRetentionRules,
   buildOrderContext,
   orderPlays,

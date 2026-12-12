@@ -1,4 +1,4 @@
-# 决策归档 13：D77 双路线对比与强制取舍理由（2026-12-12）
+# 决策归档 13：D77 双路线对比 + D78 跨回合规划（2026-12-12）
 
 > 承接 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。D78 收尾时 `decisions-tracker.md` 已 13,285B，
 > 写入 D78 会破 16KB，按十进制口径把 D77 整段迁进本卷（主卷只留一行指针）。结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -26,3 +26,24 @@
   - 把备选线也写进 `steps` 当「方案 B」——那会把「一条命令一个元素」的协议弄脏，且玩家真正要的是「为什么」，不是第二份步骤。
   - 备选挑「第二高分」就完事 —— 第二高分常常只是同一条线换个出牌顺序，讲出来的取舍句是假问题；必须先过意图轴。
   - 取舍句直接由本地生成、完全不问模型 —— 模型看过盘面细节，理由能更贴（例如「他手里捏着群解」）；本地只做漏写时的兜底。
+
+### D78 跨回合规划（B）：核心组件保留权重 + 0 费跳费前置 + 信息牌前置（2026-12-12）
+
+- **问题**：D77 解决了「为什么不走另一条线」，但推演本身还在犯两类低级错：① 把 8 费终结牌 / 组合技组件当普通白板凑费裸拍，五回合后才发现赢点早就交了；② 出牌顺序倒着打——幸运币 / 激活 / 伺机待发排在它要喂的法术**之后**（D68 复盘扫出来的典型错题），信息牌也常被压到最后一手。
+- **方案**：新建 `turnOrderRules.js`（纯 Node，9,0xxB），只给 `turnSimulator` 补两条规则，自己不算分、不结算：
+  - **保留权重**：核心牌来自 `deckProfile.topCards`（D75 已含 `playbook.coreCards` 人工覆盖层），配合锁来自 `playbooks.json` 的 `comboLocks`（`buildDeckProfile` 原样带出）。裸拍核心牌扣 `PENALTY_CORE=18`，拆配合（锁里只交一半）扣 `PENALTY_COMBO=12`，多张命中取 `max` 不叠乘、上限 `MAX_PENALTY=24`。
+  - **三种豁免**（任一命中即 0 分）：① 这条线打死对手（`lethal`，终结牌当然该交）；② 危急防守（`myHp ≤ DANGER_HP=12` 或被对方场攻直接压死）；③ 该牌是解场牌（`REMOVAL`/`AOE`）且本回合确实解掉了随从（`boardKill > 0`）。
+  - **出牌顺序委托 D64**：不另写排序器，调 `playAdvisor.sortPlayActions`（过牌/发现前置、法强减费源在伤害法术之前、同档费用升序），本模块只补两件它没有的事——0 费跳费**强制拉到最前**（追加最前档），爆牌闸从 10 收紧到 `HAND_ROOM=9`。
+  - 七标签 → D60/D64 标记的映射只做一次：`VALUE_CHAIN → isDrawOrDiscover`、0 费跳费 → `isSpellPowerOrDiscount`、`FACE_DMG → isDamage`、`type==="HP" → isHeroPower`。
+- **接线**：`buildOrderContext` 整回合只算一次（手牌数 / 危急判定 / 核心牌与配合锁），所有路线共享；`coachController` 把 `ctx.deckProfile` 与 `ctx.cardTextIndex` 透传给 `simulateFromTactical`。缺 `deckProfile` 时规则表为空 → 不排序、不扣分，老单测与 `replayAuditor` 完全不受影响。
+- **踩到的坑**：
+  - `constants.normalizeCardId` 会剥掉 `CORE_` 前缀（`CORE_BIG → BIG`），测试夹具别用这个前缀，否则断言与存储值对不上；cardId 与牌名**都要进表**（日志里两种都可能只给一个）。
+  - 手牌数**未知**不等于「未满」：`sortPlayActions` 把 `handCount=0` 当未满照样前置，所以 `orderPlays` 在 `ctx.handSize == null` 时干脆不声明 `isDrawOrDiscover`，宁可不排也不猜。
+  - 费用未知的牌（`simulateFromTactical` 里的随从常常没 `cost`）会被「同档费用升序」顶到最前，把 39 节「路线分歧」的推荐首步从「奥术智慧」变成随从——排序副本里给未知费用填 `99` 兜底，只影响这一层。
+  - 保留惩罚**不能**叠乘：一条线同时裸拍两张核心牌时仍只扣 24，否则一条本来正确的线会被压到空过之下。
+- **测试**：新增 45 节（规则表 cardId/牌名双命中与 ≥2 张才算锁 / 裸拍扣分与上限 / 配合锁拆半 vs 全交 / 必杀与危急双豁免 / 0 费跳费最前且端到端路线硬币先行 / 信息牌 <9 前置与 ≥9、未知不前置 / 缺省降级）。
+- **验收**：`replay:test` 45 节全过；`smoke` PASS；`check:size` 182 文件全 ≤20,000B、豁免 0。
+- **被否**：
+  - 在 `sortPlayActions` 里直接加「0 费跳费」档 —— 那是 D60/D64 三处共用的单点，`planTurnPlay` / `formatAltOption` 都会跟着变，为一个只在推演里需要的前置去改共用排序，收益不抵风险；改成在本模块追加最前档。
+  - 给核心牌做「手牌留存加权」而不是扣分 —— 留存已在 D76 的读牌侧（对手视角），自己这侧扣分更直接：分数一降，`lineComparator` 自然会挑出「留组件线」当备选。
+  - 危急判定复用 `tacticalPosture` 的阈值 —— 那里是四态定调用的，口径比「这回合会不会死」宽；`turnOrderRules` 只认 `血线 ≤12` 与 `敌场攻 ≥ 我血线` 两条硬线。

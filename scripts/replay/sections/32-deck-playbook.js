@@ -240,7 +240,7 @@ function testBudgetGuard() {
   for (let i = 0; i < 10; i++) {
     texts.set(`TEST_PB_${i}`, "造成3点伤害并抽一张牌，如果你的手牌里有龙则改为造成6点伤害并抽两张牌");
   }
-  // D60：aiCoach 的英雄技能位置约束行 +19 字，夹具手牌 7 → 6 才能贴在 1200 临界区内
+  // D60/D79：Prompt 规则行几经压缩，夹具手牌仍取 6，靠这一行 hint 的长度贴住 1200 临界区
   const fatSnap = makeSnap(6, texts);
   const args = {
     boardSnapshot: fatSnap,
@@ -250,7 +250,7 @@ function testBudgetGuard() {
     cardTextIndex: texts,
   };
   const fatBase = buildCoachPrompt(args);
-  const hint = "留给伤害或解场法术，不空打；前期挡住抢血，优先解场与站场";
+  const hint = "留给伤害或解场法术，不空打；前期挡住抢血，优先解场与站场，别浪费费用与节奏";
   assert(fatBase.length <= NORMAL_PROMPT_BUDGET, `夹具应在预算内，实际 ${fatBase.length}`);
   assert(fatBase.length + `【卡组思路】${hint}\n`.length > NORMAL_PROMPT_BUDGET, "夹具必须临界，否则测不到让位");
   const fatWith = buildCoachPrompt({ ...args, playbookHint: hint });

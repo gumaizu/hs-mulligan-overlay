@@ -64,6 +64,8 @@ function createWindowRestore(ctx) {
         deckProfile: state.deckProfile || null,
         oppArchetype: (oppBest && oppBest.archetype) || "",
         entities: state.parser.entities || null,
+        // D76：读牌要看对手手牌留存（`opponent.hand[*].turnsInHand`），整份快照一起给。
+        trackerSnapshot: snap,
       });
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {

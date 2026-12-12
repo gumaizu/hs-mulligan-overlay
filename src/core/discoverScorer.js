@@ -243,8 +243,10 @@ function scoreVariant({ variant, text, cost, ctx }) {
   // 红线 ②：手牌 9 张时，抽牌/多衍生会爆牌。
   if (ctx.handCount >= 9 && DRAW_DERIVE_RE.test(String(text || ""))) score += HAND_FULL_PENALTY;
   // 红线 ③：对面空场时，纯解牌没有目标。
+  // D76 例外：读牌判定「对面随时返场」时，这张解牌正是为下回合准备的，不扣分。
   if (
     ctx.oppMinions === 0 &&
+    !ctx.expectBoardThreat &&
     tags.length > 0 &&
     tags.every((t) => t === TAG_REMOVAL || t === TAG_AOE)
   ) {
@@ -309,6 +311,7 @@ function scoreDiscoverOptions({
   cardTextIndex = null,
   beatdown = null,
   questActive = null,
+  expectBoardThreat = false,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -333,6 +336,8 @@ function scoreDiscoverOptions({
     deathThreat: threat.deadly,
     deficit: threat.deficit,
     hpSafe: situation.code !== SITUATION_DEFEND && !threat.deadly,
+    // D76：对面手里捏着返场牌时，空场纯解不扣分（红线 ③ 的例外）。
+    expectBoardThreat: Boolean(expectBoardThreat),
   };
 
   const options = (Array.isArray(candidates) ? candidates : []).map((candidate, index) => {
@@ -389,6 +394,7 @@ function scoreDiscoverOptions({
     situationLabel: situation.label,
     situationReason: situation.reason,
     weights: ctx.weights,
+    expectBoardThreat: ctx.expectBoardThreat,
     options,
     bestIndex,
     best: bestIndex ? options[bestIndex - 1] : null,

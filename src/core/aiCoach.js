@@ -126,6 +126,7 @@ function buildCoachPrompt({
   playbookHint = "",
   turnSim = null,
   beatdownLine = "",
+  handReadLine = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -215,6 +216,8 @@ function buildCoachPrompt({
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
     // D75 攻防定位：整局的宏观前提，必须排在所有盘面细节之前。
     ...(beatdownLine ? [beatdownLine] : []),
+    // D76 读牌：紧跟定位之后。没有长捏牌时是空串，不留空行也不占字数。
+    ...(handReadLine ? [handReadLine] : []),
     ...(postureLine ? [postureLine] : []),
     ...(combatLine ? [combatLine] : []),
     ...(simLine ? [simLine] : []),

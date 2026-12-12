@@ -20,6 +20,7 @@ const {
 } = require("./cardRowBuilder");
 const { formatProbPct, lookupCardMeta, compareCardsByCost } = require("./cardMeta");
 const { buildBoardSnapshot } = require("./boardSnapshot");
+const { syncHandRetention, summarizeHandRetention } = require("./handRetention");
 
 /** 手牌趋势只保留最近几个回合，再多会把 256px 那一行撑换行。 */
 const HAND_SERIES_LIMIT = 5;
@@ -40,6 +41,8 @@ class TrackerEngine {
     this._lastCurrentPlayer = null;
     this._lastOppHand = 0;
     this._lastSeriesTurn = 0;
+    // 对手手牌留存表（D76）：entityId -> 留存元信息，每帧按当前 HAND 重建。
+    this._oppHandRetention = new Map();
   }
 
   setFocusCards(names) {
@@ -117,6 +120,7 @@ class TrackerEngine {
       this._lastCurrentPlayer = null;
       this._lastOppHand = 0;
       this._lastSeriesTurn = 0;
+      this._oppHandRetention = new Map();
     }
     if (!parserState || parserState.phase === "IDLE" || parserState.ignoredMode) {
       return {
@@ -149,6 +153,7 @@ class TrackerEngine {
           secrets: { active: [], triggered: [], triggeredCount: 0 },
           handSeries: [],
           unseenPool: { total: 0, hand: 0, deck: 0 },
+          handRetention: summarizeHandRetention(null, 0),
         },
         boardSnapshot: boardState
           ? buildBoardSnapshot(boardState, { cardIdIndex, dbfIdIndex })
@@ -201,9 +206,18 @@ class TrackerEngine {
         origin: this.origin,
       });
 
+    // 手牌留存表（D76）：每帧按「当前还在 HAND 的实体」重建，出牌/弃牌/洗回自动清理。
+    this._oppHandRetention = syncHandRetention({
+      previous: this._oppHandRetention,
+      handEntities: scan.oppHandEntities,
+      currentTurn: parserState.displayTurn,
+    });
+
     const oppHand = buildOpponentHand({
       oppHandEntities: scan.oppHandEntities,
       cardIdIndex,
+      currentTurn: parserState.displayTurn,
+      retention: this._oppHandRetention,
     });
 
     // 手牌趋势（D14）：只在「对手回合结束、切回我方」那一刻采一次。
@@ -321,6 +335,10 @@ class TrackerEngine {
           hand: unknownHandCount,
           deck: oppDeckCount,
         },
+        handRetention: summarizeHandRetention(
+          this._oppHandRetention,
+          parserState.displayTurn
+        ),
       },
     };
     snap.boardSnapshot = boardState

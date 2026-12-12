@@ -14,6 +14,8 @@ const {
 // D75：攻防定位在 core 里算，controller 只负责把这一行塞进 Prompt。
 const { deriveBeatdown, buildBeatdownLine } = require("../core/tacticalPosture");
 const { speedFromText } = require("../core/deckProfile");
+// D76：对手手牌留存 → 读牌预警，同样在 core 里算，这里只负责接线。
+const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -385,7 +387,22 @@ class CoachController {
       mySpeed: (ctx.deckProfile && ctx.deckProfile.speed) || speedFromText(ctx.deckName),
       oppSpeed: speedFromText(ctx.oppArchetype),
     });
-    const prompt = buildCoachPrompt({ ...ctx, beatdownLine: buildBeatdownLine(beatdown) });
+    // D76 读牌：留存元数据来自记牌器快照（对手手牌槽位上的 turnsInHand），
+    // 没有快照时静默返回空串，Prompt 里不会多出空行。
+    const handReadLine = buildHandReadLine(
+      buildHandRead({
+        trackerSnapshot: ctx.trackerSnapshot || null,
+        boardSnapshot: ctx.boardSnapshot,
+        oppArchetype: ctx.oppArchetype,
+        oppDeckProfile: ctx.oppDeckProfile || null,
+        cardTextIndex: ctx.cardTextIndex || null,
+      })
+    );
+    const prompt = buildCoachPrompt({
+      ...ctx,
+      beatdownLine: buildBeatdownLine(beatdown),
+      handReadLine,
+    });
     const parseContext = {
       boardSnapshot: ctx.boardSnapshot,
       alternatives:

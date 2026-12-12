@@ -18,6 +18,8 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { scoreDiscoverOptions } = require("./discoverScorer");
 const { deriveBeatdown } = require("./tacticalPosture");
 const { speedFromText } = require("./deckProfile");
+// D76：读牌结果决定「空场纯解」要不要扣分（对面捏着返场牌时不扣）。
+const { buildHandRead } = require("./handReadAdvisor");
 
 const DISCOVER_COUNT = 3;
 
@@ -239,6 +241,7 @@ function buildDiscoverSlots(
     deckProfile = null,
     oppArchetype = "",
     entities = null,
+    trackerSnapshot = null,
   } = {}
 ) {
   const focus = new Set((Array.isArray(focusCards) ? focusCards : []).map(String));
@@ -274,6 +277,13 @@ function buildDiscoverSlots(
         mySpeed: deckProfile && deckProfile.speed,
         oppSpeed: speedFromText(oppArchetype),
       });
+      // D76：对手捏着返场牌时，「对面空场」不再等于「解牌没用」。
+      const handRead = buildHandRead({
+        trackerSnapshot,
+        boardSnapshot,
+        oppArchetype,
+        cardTextIndex,
+      });
       scoring = scoreDiscoverOptions({
         candidates: infos.map((info) => ({
           cardId: info.cardId,
@@ -288,6 +298,7 @@ function buildDiscoverSlots(
         boardSnapshot,
         cardTextIndex,
         beatdown,
+        expectBoardThreat: handRead.expectBoardThreat,
       });
     } catch {
       scoring = null;
@@ -369,6 +380,7 @@ function buildStripData({
   deckProfile = null,
   oppArchetype = "",
   entities = null,
+  trackerSnapshot = null,
 } = {}) {
   if (kind === "discover") {
     const slots = buildDiscoverSlots(discoverCards, {
@@ -380,6 +392,7 @@ function buildStripData({
       deckProfile,
       oppArchetype,
       entities,
+      trackerSnapshot,
     });
     return slots.length === DISCOVER_COUNT ? { kind: "discover", slots } : null;
   }

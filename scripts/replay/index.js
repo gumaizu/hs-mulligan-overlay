@@ -57,6 +57,8 @@ const testReplayAuditor = require("./sections/39-replay-auditor");
 const testDeckProfile = require("./sections/40-deck-profile");
 const testCardRoleTagger = require("./sections/41-card-role-tagger");
 const testDiscoverScorer = require("./sections/42-discover-scorer");
+// D76：高分段 AI 教练读牌（对手手牌留存 / 长捏核心牌 / 组合技死捏预警）
+const testHandRead = require("./sections/43-hand-read");
 
 async function runTests() {
   const ctx = {};
@@ -137,6 +139,8 @@ async function runTests() {
   await testCardRoleTagger();
   // 42: D75 跨职业发现情境打分（四档权重 / 衰减 / 死亡威胁 / 时效 / 三条红线）
   await testDiscoverScorer();
+  // 43: D76 读牌（留存元数据 / 长捏核心牌 / 组合技死捏 / Prompt 顺序 / 返场豁免）
+  await testHandRead();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

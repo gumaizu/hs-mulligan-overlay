@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。本文保留 D74–D75。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D75 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。本文保留 D76。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -93,31 +93,33 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 记牌窗「复盘最近对局」一键入口（`panel:audit-replay` / `replayAuditScan` / `auditView`）——全文见 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。结论仍在生效。
 
-### D75 高分段 AI 教练地基：零手写卡组画像 / 攻防定位 / 跨职业发现打分（2026-12-12）
+### D75 已归档
 
-- **问题**：教练的宏观层一直是手写词表——速度靠 `inferDeckStyle` 猜卡组名，发现三选一只看「本卡组发现牌胜率」，跨职业牌一律 `无统计`。高分段对局里，同一张牌在不同局势下的价值差一个量级（4 费烈焰风暴在 10 血是救命牌、在 30 血对空场是废牌），静态胜率给不出这个结论。
-- **方案**：新增三个纯 Node 模块，全部只吃本地数据：
-  - `cardRoleTagger.js`：用 `cardTextIndex` 的文本 + 费用 + 类型实时打 7 个标签（`FACE_DMG` / `AOE` / `REMOVAL` / `SURVIVE` / `TAUNT` / `VALUE_CHAIN` / `CHEAP_SPELL`），支持多标签；「抉择」牌标 `chooseOne` 并拆分支。
-  - `deckProfile.js`：卡组代码 + dbf 映射画曲线（缺代码退回 `先后手留牌`），按「≤2 费占比 / 平均费用 / 6+ 费占比 / 原型词」判 `aggro` / `tempo` / `combo` / `control`；Top 核心牌按「起手增益 > 高费终结 > 引擎」自动排。`playbooks.json` 的 `speed` / `coreCards` 只是可选覆盖层，没有也照跑。
-  - `discoverScorer.js`：四档局势权重（危急防守 / 叫杀抢血 / 控场资源 / 均势过渡）+ 多标签衰减 `W1 + 0.35*W2 + min(5, 其余)` + 任务协同 +20 + 死亡威胁校验 + 手牌时效修正 + 三条硬红线。
-- **攻防定位（Who's the Beatdown）**：`tacticalPosture.deriveBeatdown` 用速度矩阵（±2）+ 血量差 / 场面差 / 手牌差（各 ±1）定调 `aggressor` / `defender` / `even`，分差不到 ±2 一律均势；`buildBeatdownLine` 产出「【定位】我方进攻方，优先抢节奏施压」，由 `coachController` 算好、`aiCoach` 放在 Prompt 最顶部（人设之后、战术定调之前）。
-- **发现打分口径**：
-  - 危急防守 = 血 ≤12 / 对面场攻 ≥ 半血 / 对面 ≥3 随从 / 明面伤害（场攻 + 英雄技能）≥ 我方血甲；
-  - 叫杀 = 对面 ≤15 血或我方进攻方；控场 = 我方防守方且场面安全；其余均势；
-  - 死亡威胁下 `SURVIVE` 只对「回血/叠甲量 ≥ 距斩杀线缺口」或免疫/全冻保留权重，小回血连时效分也不给；
-  - 时效只在「手牌缺适费牌」时给：当回合可用 +20、下回合适费 +15；危急/叫杀下当回合可用的 AOE/SURVIVE/TAUNT/FACE_DMG 例外 +35；
-  - 卡手 `cost > nextMax+2` 扣 20（控场除外）；红线：直伤 ≥ 敌血且当回合可用 → 999「直伤斩杀」、手牌 ≥9 抽牌/多衍生 -30、对面空场纯解 -15。
-- **为什么不用模型打分**：三选一只有 120ms 窗口，7B 单次延迟 4~6s；纯规则能在本地立刻给出可解释结论，模型只负责措辞与例外微调。规则错了能单测钉住，模型错了只能看运气。
+高分段 AI 教练地基（零手写卡组画像 / 攻防定位 / 跨职业发现打分）——全文见 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。结论仍在生效。
+
+### D76 高分段 AI 教练读牌：对手手牌留存与核心组件/返场预警（2026-12-12）
+
+- **问题**：D75 解决了「我是谁、该攻还是该守」，但教练仍然看不见**对面手里捏着什么**。记牌窗只知道手牌张数，不知道那几张是刚抽的还是一直没打的——高分段最关键的一条信息恰恰是「他 T3 就留着的烈焰风暴，到现在还没出」。7B 更是完全靠脑补，常把「对面 5 张手牌」直接写成「对面手里有解」。
+- **方案**：留存元数据与读牌拆成两层，都不碰渲染层：
+  - `handRetention.js`（纯函数）：`readEntityRetention` 从 parser 实体读 `enteredTurn` / `fromMulligan` / `isCreated` / `createdBy`；`retentionOf` 补实时 `turnsInHand`；`syncHandRetention` **每帧按「当前还在 HAND 的实体」重建表**；`summarizeHandRetention` 出摘要（张数 / 起手 / 衍生 / 长捏 / 最长留存）。
+  - `cardRowBuilder.buildOpponentHand` 新增 `currentTurn` / `retention` 入参，槽位追加 `enteredTurn` / `turnsInHand` / `fromMulligan` / `createdBy` / `cost`（渲染层不读，零 UI 改动）。
+  - `trackerEngine` 维护 `this._oppHandRetention`，快照 `opponent.handRetention` 暴露摘要；`phase !== "IN_GAME"` 时连表一起清空。
+  - `handReadAdvisor.js`（纯 Node）产 `{ alerts, expectBoardThreat, expectAoeThreat, summaryLine }`，最多 2 条。
+- **触发口径**（宁可漏报，绝不误报）：
+  - ① 长捏核心/返场牌：非衍生、非幸运币、`turnsInHand >= 4`，且命中「群解 / 资源引擎（≥4 费）/ 6 费起高费牌 / 对手画像 Top 核心牌」之一。分数 = 基础 10 + 核心 8 + 起手 6 + 群解 6 + 到费 8 + 留存溢出（上限 4）；**到费 = 费用正好等于 `nextMana(snap,"opp")` 或它 -1**，那才是「下回合真能打出来」。
+  - ② 多张死捏：`>= 2` 张非衍生牌各捏 ≥4 回合，且对手速度是 `combo` / `control`——快攻对手长捏低费牌是卡手，不报。
+  - ③ 原型未识别：认不出牌组就只给一句保守预警（「N 张牌捏了 4 回合以上，按随时返场准备」），**且不开返场豁免**——认不出就别假装知道。
+  - 没有长捏牌时完全静默：`alerts = []`、`summaryLine = ""`，Prompt 里不留空行。
+- **两处消费**：`aiCoach.buildCoachPrompt` 新增 `handReadLine`，插在 `【定位】` 之后、战术定调之前（`【读牌】…`）；`discoverScorer.scoreDiscoverOptions` 新增 `expectBoardThreat`，命中时**豁免红线③「对面空场纯解 -15」**——对面手里揣着群解，那张解牌正是为下回合准备的。`slotAdvisor` / `windowRestore` 把整份 `trackerSnapshot` 透传给发现侧。
+- **为什么不用事件订阅做清理**：出牌 / 弃牌 / 洗回 / 重开都会改 `zone`，订阅要覆盖四类事件还得防漏；每帧按「当前 HAND 集合」重建是同一件事的幂等写法，天然不会残留幽灵条目。
 - **踩到的坑**：
-  - `estimateBurn` 的 `cardTextIndex` 取法只认 `{text}` 对象，而生产传的是 `Map<id, string>`，直伤估算一直静默为 0；D75 顺手兼容两种形态（旧测试桩不变）。
-  - 「先后手留牌」是同一套牌的两个视角，直接相加会把 10 张牌算成 20 张；改成先手打底、后手只补缺。
-  - 假保命牌会被「时效例外 +35」救回来：死亡威胁下先把 `SURVIVE` 权重归零还不够，时效加分也必须一起掐掉。
-  - 空场纯 AOE 会被红线③扣 15，写权重测试时必须给对面留随从，否则测的是「空场惩罚」而不是权重排序。
-  - 中文抽牌量词是「一张/两张」不是数字，`\d` 正则全部漏匹配；`抽\s*(?:\d+|[一二两三四五六七八九十])?\s*张牌` 才吃得住真实牌面。
-- **测试**：新增 40（画像 / 速度 / 核心牌 / 攻防定位 / `estimateBurn` 兼容）、41（七标签 / 抉择分支 / 多标签）、42（四档局势 / 衰减 / 抉择单分支 / 任务协同 / 死亡威胁 / 时效 / 卡手 / 三条红线 / 跨职业 / 贴牌条 / Prompt 顶部注入）三节。
-- **验收**：`replay:test` 42 节全过；`smoke` PASS；`check:size` 172 文件全 ≤20,000B、豁免 0。主卷按十进制口径先归档 D52 至 `archive-12`（14,808 → 11,453B），再写入本条。
+  - `lookupCardMeta` 的 `numericCost` 用 999 当「未知」哨兵（排序用），直接透出去会让读牌把未知费用当 999 费；`buildOpponentHand` 里必须 `numericCost < 999 ? numericCost : null`。
+  - `summarizeHandRetention` 的 `longHeld` 把衍生牌也算进去，而读牌的 ① 要求「非衍生」——两边口径不同，读牌自己按手牌数组过滤，不复用摘要做判定。
+  - 快照的 `boardSnapshot` 依赖 `trackerSnapshot` 自身，`windowRestore` 又先于 `trackerPush` 装配：读牌只能吃闭包延迟求值的那份快照，不能提前取。
+  - 发现侧 `recommendScore` 只挂在**被推荐的那个槽位**上，其余槽位恒为 0；测豁免效果必须让那张牌真的被推荐，否则测的是 `bestIndex`。
+- **测试**：新增 43 节（留存元数据 / 清理与摘要 / 快照透传与重置 / 已知原型命中 / 未知原型保守 / 组合技死捏 / 静默 / Prompt 顺序与字数 / 豁免扣分 / 贴牌条透传）。
+- **验收**：`replay:test` 43 节全过；`smoke` PASS；`check:size` 176 文件全 ≤20,000B、豁免 0。
 - **被否**：
-  - 给每个职业写一份发现权重表 —— 又回到手写卡表，新卡/新职业一进就过期；标签 + 局势权重与职业无关。
-  - 用 LLM 给三选一打分 —— 120ms 窗口等不起，且同一手牌两次打分可能不一样，玩家没法信任。
-  - 直接改 `发现牌胜率` 的排序 —— 静态胜率是「这张牌被选到时赢了多少」，与「现在这张牌能不能救命」不是一个问题，混在一起会把两个口径都弄脏。
-  - 把攻防定位做成第二个 `tactical` 字段推给渲染层 —— 本轮只服务 Prompt；没有 UI 需求就不新增窗口状态（D73 的面板唯一入口不变）。
+  - 把 `turnsInHand` 直接渲染到对手手牌槽位 —— 记牌窗 5 个槽位宽度固定，多一个数字就要重排版式；本轮先只喂 Prompt 与打分（D1 信息克制）。
+  - 用「手牌张数 > 4」当返场信号 —— 张数多只是没打，快攻 5 张手牌常常是卡手；留存回合才区分「捏着」与「刚抽到」。
+  - 让 7B 自己从手牌张数推「他可能有解」 —— 这正是 D76 要掐掉的脑补；本地能给的结构化结论不该交给模型猜。

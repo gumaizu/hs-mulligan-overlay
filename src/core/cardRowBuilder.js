@@ -7,6 +7,7 @@
 
 const { isCoinCardId } = require("./constants");
 const { lookupCardMeta, compareCardsByCost, formatProbPct } = require("./cardMeta");
+const { retentionOf } = require("./handRetention");
 
 /**
  * 我方牌库行。
@@ -125,14 +126,21 @@ function buildOpponentPlayedCards({ oppRevealedMap, cardIdIndex, origin }) {
   return { playedCards, revealedCards };
 }
 
-/** 对手当前手牌，从左到右；起手留下的牌标「起手」，之后按抽到的回合标 T{n}。 */
-function buildOpponentHand({ oppHandEntities, cardIdIndex }) {
+/** 对手当前手牌，从左到右；起手留下的牌标「起手」，之后按抽到的回合标 T{n}。
+ *  D76：同时带出留存元数据（进入回合 / 留存回合 / 起手 / 衍生），渲染层忽略即可。 */
+function buildOpponentHand({
+  oppHandEntities,
+  cardIdIndex,
+  currentTurn = 0,
+  retention = null,
+}) {
   const sorted = [...oppHandEntities].sort(
     (a, b) => (a.zonePos || 0) - (b.zonePos || 0) || a.id - b.id
   );
   return sorted.map((e, idx) => {
     const isCoin = Boolean(e.isCoinCard || isCoinCardId(e.cardId));
-    const isCreated = !isCoin && Boolean(e.isCreated);
+    const info = retentionOf(retention, e.id, e, currentTurn);
+    const isCreated = !isCoin && info.isCreated;
     const turnNum = e.drawnTurn || 0;
     const turnLabel = e.drawnInMulligan || turnNum <= 0 ? "起手" : `T${turnNum}`;
     const knownMeta =
@@ -149,6 +157,13 @@ function buildOpponentHand({ oppHandEntities, cardIdIndex }) {
       isCreated,
       cardId: isCoin ? e.cardId || "GAME_005" : e.cardId || "",
       name: isCoin ? "幸运币" : knownMeta ? knownMeta.name : "",
+      // D76 读牌要用费用判「下回合到费」，未知费用给 null（lookupCardMeta 的 999 是排序用的哨兵）。
+      cost: knownMeta && knownMeta.numericCost < 999 ? knownMeta.numericCost : null,
+      // D76 留存元数据：读牌预警与教练 Prompt 用，现有 UI 不读这些字段。
+      enteredTurn: info.enteredTurn,
+      turnsInHand: info.turnsInHand,
+      fromMulligan: info.fromMulligan,
+      createdBy: info.createdBy,
     };
   });
 }

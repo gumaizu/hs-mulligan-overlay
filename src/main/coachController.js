@@ -401,10 +401,14 @@ class CoachController {
     });
     const handReadLine = buildHandReadLine(handRead);
     // D77：推演只跑一次——【最优推演】与【备选对比】读同一份结果，绝不各算一遍。
+    // D78：顺带把卡组画像（核心牌 / 配合锁）与卡表文本传下去，出牌顺序与保留扣重要用。
     let turnSim = ctx.turnSim || null;
     if (!turnSim) {
       try {
-        turnSim = simulateFromTactical(ctx.boardSnapshot, ctx.tactical, {});
+        turnSim = simulateFromTactical(ctx.boardSnapshot, ctx.tactical, {
+          deckProfile: ctx.deckProfile || null,
+          cardTextIndex: ctx.cardTextIndex || null,
+        });
       } catch {
         turnSim = null;
       }

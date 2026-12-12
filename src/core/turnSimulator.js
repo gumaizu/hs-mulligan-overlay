@@ -15,6 +15,7 @@
  */
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { getAoeSpec } = require("./aoeSpec");
+const { buildOrderContext, orderPlays, retentionPenalty } = require("./turnOrderRules");
 
 const MAX_SUMMARY_CHARS = 55;
 const MAX_LINES = 5;
@@ -343,7 +344,7 @@ function buildSummary(line, state, score) {
  *
  * @param {object} boardSnapshot boardSnapshot 形态
  * @param {Array} candidates 候选路线（结构化 {plays,attack} 或简化 {name,cost,...}）
- * @param {object} opts { cardIdIndex, tactical, strategies }
+ * @param {object} opts { cardIdIndex, tactical, strategies, deckProfile, cardTextIndex }
  */
 function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   if (!boardSnapshot || !Array.isArray(candidates) || candidates.length === 0) return null;
@@ -355,12 +356,18 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   const strategies = Array.isArray(opts.strategies) && opts.strategies.length
     ? opts.strategies
     : ["trade", "face"];
+  // D78：排序上下文（手牌数 / 危急判定 / 核心牌与配合锁）整回合只算一次，
+  // 每条路线共享；`deckProfile` 缺省时规则表为空 → 不排序、不扣分。
+  const orderCtx = buildOrderContext(boardSnapshot, opts);
   const scoredList = [];
   try {
     for (const line of lines) {
+      // 出牌顺序在结算前统一整理（0 费跳费 / 信息牌前置），后续 summary 与输出都用这份。
+      line.plays = orderPlays(line.plays, orderCtx);
       for (const strategy of strategies) {
         const state = cloneState(boardSnapshot);
         state._manaStart = state.mana;
+        const oppMinionsBefore = state.opp.minions.filter((m) => m && m.hp > 0).length;
         const applied = [];
         for (const play of line.plays) {
           const r = applyPlay(state, play);
@@ -368,7 +375,13 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           // 法力不够的动作直接跳过，不把整条路线判废（保留其余已生效动作）
         }
         const attacks = applyAttack(state, strategy);
-        const score = scoreEndOfTurn(state);
+        const lethal = heroEffectiveHp(state.opp) <= 0;
+        const boardKill = Math.max(
+          0,
+          oppMinionsBefore - state.opp.minions.filter((m) => m && m.hp > 0).length
+        );
+        const penalty = retentionPenalty(line.plays, orderCtx, { lethal, boardKill });
+        const score = scoreEndOfTurn(state) - penalty;
         scoredList.push({ line, strategy, score, state, applied, attacks });
       }
     }
@@ -414,7 +427,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
  * aiCoach 只调这一句，不在 Prompt 拼装里堆推演细节。
  * @param {object} snap boardSnapshot
  * @param {object} tactical tacticalEngine 结果
- * @param {object} opts { cardIdIndex, strategies }
+ * @param {object} opts { cardIdIndex, strategies, deckProfile, cardTextIndex }
  */
 function simulateFromTactical(snap, tactical, opts = {}) {
   const tac = tactical || (snap && snap.tactical) || null;

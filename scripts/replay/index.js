@@ -61,6 +61,7 @@ const testDiscoverScorer = require("./sections/42-discover-scorer");
 const testHandRead = require("./sections/43-hand-read");
 // D77：双路线对比（Line A vs Line B）与强制取舍理由
 const testDualLine = require("./sections/44-dual-line");
+const testCrossTurnOrder = require("./sections/45-cross-turn-order");
 
 async function runTests() {
   const ctx = {};
@@ -145,6 +146,8 @@ async function runTests() {
   await testHandRead();
   // 44: D77 双路线对比（意图轴 / 量化差值 / 静默兜底 / 取舍句抽取与兜底 / 卡片渲染）
   await testDualLine();
+  // 45: D78 跨回合规划（核心组件保留权重 / 0 费跳费前置 / 信息牌 <9 前置）
+  await testCrossTurnOrder();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。本文保留 D77。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)。本文保留 D78。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -101,26 +101,36 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 高分段 AI 教练读牌（对手手牌留存 / 长捏核心牌 / 组合技死捏预警）——全文见 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。结论仍在生效。
 
-### D77 双路线对比与强制取舍理由（2026-12-12）
+### D77 已归档
 
-- **问题**：D65 的推演只回「最优那条」，玩家看到的是结论、不是判断过程。高分段真正难的不是「打哪张」，而是「为什么不走另一条」——尤其解场还是抢脸、全交还是留牌这两种取舍，走错了整局就歪了。7B 又只会复述主推线，从不解释被放弃的那条。
-- **方案**：新增 `lineComparator.js`（纯 Node），复用 `turnSimulator` 的候选与评分，不重跑结算：
-  - `turnSimulator` 侧只加两个能力：`lines` 数组（全部已结算路线按分降序，带 `metrics` 快照）与 `lineMetrics`（血线 / 场攻 / 随从数 / 剩余手牌与法力）；`applyPlay` 顺手把手牌副本扣一张，否则「留了几张牌」永远算不出来。
-  - **意图四轴**：`board` 解场控场（解掉 ≥3 点敌方场攻）> `face` 抢脸压血（打到 ≥3 点脸且多于清场）> `hold` 留牌防返场（花 ≤1 张且留 ≥2 费）> `tempo` 全交节奏（都不极端）。轴不同即视为「战术意图明显不同」。
-  - **备选筛选**：先按轴挑（保证 `解场 ↔ 抢脸`、`全交 ↔ 留牌` 这类真分歧），挑不到才退到量化差值（脸伤/4、清场/2、留牌/2、站场/2 取最大，≥1 才算实质分歧）。同签名（收尾策略 + 牌名多重集）先去重，所以「同一套牌换个顺序」不会被当成备选。
-  - **静默三态**：`tactical.hasLethal`、主推线自己把对面打死、所有路线无实质分歧——任一成立即 `alternative = null`、`promptBlock = ""`，Prompt 一个字都不多。
-- **注入与强制取舍**：`【备选对比】` 块紧跟 `【定位】`（D75）与 `【读牌】`（D76）之后，格式是 `A=解场控场(横扫+换场)：敌场攻0、敌血22、留牌2；B=抢脸压血(...)：…。差：A 少留 4 点敌方场攻、B 多打 6 点脸。`（≤92 字）。有备选时才追加一条约束：`steps` 之后必须给 `tradeoff` 字段，写「取舍：不选[备选线]，因为[具体理由]」，40 字内、平实人话。
-- **取舍句三源收口**（`tradeoffLine.js`）：模型可能写在 `tradeoff` 字段、也可能混进 `steps` 某一条或 `reason` 里——统一抽取并从原处删掉（steps 只放操作命令）；模板占位（`不选[备选线]，因为[理由]`）与带术语（评分/权重/路径）的一律拒收。模型彻底漏写时，`coachController` 用 `lineComparator.buildFallbackTradeoff` 的纯规则句补齐，保证每个有备选线的回合都有理由可看。
-- **兜底理由的优先级**（都不写评分）：备选是抢脸且主推真解了场 → 「对面还有 N 点场攻没解，先清场更稳」；备选是留牌且主推多花牌 → 「少打 N 张场面就压不住」；备选是解场而主推打了更多脸 → 「多打 N 点脸不如先把场站住」；其次读牌判定对面可能返场、我方是防守方；最后才是通用句。
-- **顺手拆文件**：`aiCoach.js` 已 19,284B，塞不下取舍解析——把 `parseCoachResponse` / `planCostWithinBudget` / `COACH_PICKS` 整体搬进 `coachResponseParser.js`（口径逐条不变），`aiCoach` 只 re-export，旧引用与测试一行不用改；搬完 15,628B，再加 D77 的 schema 字段与两条注入仍有充足余量。
+高分段 AI 教练双路线对比（意图四轴 / 量化差值 / 静默三态 / 强制取舍句三源收口）——全文见 [`decisions-tracker-archive-13.md`](./decisions-tracker-archive-13.md)。结论仍在生效。
+
+### D78 跨回合规划（B）：核心组件保留权重 + 0 费跳费前置 + 信息牌前置（2026-12-12）
+
+- **问题**：D77 解决了「为什么不走另一条线」，但推演本身还在犯两类低级错：① 把 8 费终结牌 / 组合技组件当普通白板凑费裸拍，五回合后才发现赢点早就交了；② 出牌顺序倒着打——幸运币 / 激活 / 伺机待发排在它要喂的法术**之后**（D68 复盘扫出来的典型错题），信息牌也常被压到最后一手。
+- **方案**：新建 `turnOrderRules.js`（纯 Node，9,0xxB），只给 `turnSimulator` 补两条规则，自己不算分、不结算：
+  - **保留权重**：核心牌来自 `deckProfile.topCards`（D75 已含 `playbook.coreCards` 人工覆盖层），配合锁来自 `playbooks.json` 的 `comboLocks`（`buildDeckProfile` 原样带出）。裸拍核心牌扣 `PENALTY_CORE=18`，拆配合（锁里只交一半）扣 `PENALTY_COMBO=12`，多张命中取 `max` 不叠乘、上限 `MAX_PENALTY=24`。
+  - **三种豁免**（任一命中即 0 分）：① 这条线打死对手（`lethal`，终结牌当然该交）；② 危急防守（`myHp ≤ DANGER_HP=12` 或被对方场攻直接压死）；③ 该牌是解场牌（`REMOVAL`/`AOE`）且本回合确实解掉了随从（`boardKill > 0`）。
+  - **出牌顺序委托 D64**：不另写排序器，调 `playAdvisor.sortPlayActions`（过牌/发现前置、法强减费源在伤害法术之前、同档费用升序），本模块只补两件它没有的事——0 费跳费**强制拉到最前**（追加最前档），爆牌闸从 10 收紧到 `HAND_ROOM=9`。
+  - 七标签 → D60/D64 标记的映射只做一次：`VALUE_CHAIN → isDrawOrDiscover`、0 费跳费 → `isSpellPowerOrDiscount`、`FACE_DMG → isDamage`、`type==="HP" → isHeroPower`。
+- **接线**：`buildOrderContext` 整回合只算一次（手牌数 / 危急判定 / 核心牌与配合锁），所有路线共享；`coachController` 把 `ctx.deckProfile` 与 `ctx.cardTextIndex` 透传给 `simulateFromTactical`。缺 `deckProfile` 时规则表为空 → 不排序、不扣分，老单测与 `replayAuditor` 完全不受影响。
 - **踩到的坑**：
-  - 敌方场攻**不能**复用 `tacticalPosture.boardAttack`——那里按 `rem`（还能攻击几次）算，对手随从在我方回合 `rem` 恒为 0，会把威胁算成 0；对比器另写 `boardAtkOf` 只认身材。
-  - `simulateFromTactical` 会给每条候选 × 两种收尾策略各跑一次，同一条线出现 4 次；不去重就会把「自己」当备选。
-  - 推演只跑一次：`coachController` 先算 `turnSim` 再同时喂给 `【最优推演】` 与 `【备选对比】`，两处各算一遍会出现「推演说 A、对比说 B」。
-- **测试**：新增 44 节（解场 vs 抢脸意图与差值 / 交资源 vs 留牌手牌差 / 必杀与唯一出牌静默 / Prompt 顺序与单路线零字数 / 取舍三源抽取与占位术语拒收 / 控制器兜底与模型原话优先 / 卡片独立一行）。
-- **验收**：`replay:test` 44 节全过；`smoke` PASS；`check:size` 180 文件全 ≤20,000B、豁免 0。
+  - `constants.normalizeCardId` 会剥掉 `CORE_` 前缀（`CORE_BIG → BIG`），测试夹具别用这个前缀，否则断言与存储值对不上；cardId 与牌名**都要进表**（日志里两种都可能只给一个）。
+  - 手牌数**未知**不等于「未满」：`sortPlayActions` 把 `handCount=0` 当未满照样前置，所以 `orderPlays` 在 `ctx.handSize == null` 时干脆不声明 `isDrawOrDiscover`，宁可不排也不猜。
+  - 费用未知的牌（`simulateFromTactical` 里的随从常常没 `cost`）会被「同档费用升序」顶到最前，把 39 节「路线分歧」的推荐首步从「奥术智慧」变成随从——排序副本里给未知费用填 `99` 兜底，只影响这一层。
+  - 保留惩罚**不能**叠乘：一条线同时裸拍两张核心牌时仍只扣 24，否则一条本来正确的线会被压到空过之下。
+- **测试**：新增 45 节（规则表 cardId/牌名双命中与 ≥2 张才算锁 / 裸拍扣分与上限 / 配合锁拆半 vs 全交 / 必杀与危急双豁免 / 0 费跳费最前且端到端路线硬币先行 / 信息牌 <9 前置与 ≥9、未知不前置 / 缺省降级）。
+- **验收**：`replay:test` 45 节全过；`smoke` PASS；`check:size` 182 文件全 ≤20,000B、豁免 0。
 - **被否**：
-  - 让模型自己列出两条线再打分 —— 1200 字预算里塞两条完整路线，7B 会把盘面细节全忘掉；本地算好只给它「A/B 各三个数字 + 一句差」，反而更好用。
-  - 把备选线也写进 `steps` 当「方案 B」——那会把「一条命令一个元素」的协议弄脏，且玩家真正要的是「为什么」，不是第二份步骤。
-  - 备选挑「第二高分」就完事 —— 第二高分常常只是同一条线换个出牌顺序，讲出来的取舍句是假问题；必须先过意图轴。
-  - 取舍句直接由本地生成、完全不问模型 —— 模型看过盘面细节，理由能更贴（例如「他手里捏着群解」）；本地只做漏写时的兜底。
+  - 在 `sortPlayActions` 里直接加「0 费跳费」档 —— 那是 D60/D64 三处共用的单点，`planTurnPlay` / `formatAltOption` 都会跟着变，为一个只在推演里需要的前置去改共用排序，收益不抵风险；改成在本模块追加最前档。
+  - 给核心牌做「手牌留存加权」而不是扣分 —— 留存已在 D76 的读牌侧（对手视角），自己这侧扣分更直接：分数一降，`lineComparator` 自然会挑出「留组件线」当备选。
+  - 危急判定复用 `tacticalPosture` 的阈值 —— 那里是四态定调用的，口径比「这回合会不会死」宽；`turnOrderRules` 只认 `血线 ≤12` 与 `敌场攻 ≥ 我血线` 两条硬线。
+
+## 阈值台账（改数值先看这里，别在业务分支里加特例）
+
+- `tacticalPosture`：`MY_HP_DANGER=12` / `OPP_ATK_PRESSURE=6`（保命要 `敌场攻 ≥ 我场攻×2+5`）/ `TWO_TURN_LETHAL_RATIO=0.6` / `BURN_PER_MANA=1.6`；攻防定位 `BEATDOWN_ROLE_THRESHOLD=2`（差 10 血 / 5 场攻 / 3 手牌各 ±1）。`estimateBurn` 只认卡面写死的「造成 N 点伤害」与「冲锋」。
+- `discoverScorer.WEIGHTS`：四档局势权重 + 多标签衰减 + 三条硬红线。
+- `handRetention.LONG_HELD_TURNS=4`；`handReadAdvisor`：`CURVE_WINDOW=1` / `BIG_COST=6` / `ENGINE_MIN_COST=4` / `COMBO_MIN_HELD=2` / `MAX_ALERTS=2`。
+- `lineComparator`：`MIN_FACE_DMG=3` / `MIN_BOARD_KILL=3` / `HOLD_HAND_SPENT=1` / `HOLD_MANA_LEFT=2` / `INTENT_DISTANCE=1` / `MAX_BLOCK_CHARS=92`。
+- `turnOrderRules`：`HAND_ROOM=9` / `DANGER_HP=12` / `PENALTY_CORE=18` / `PENALTY_COMBO=12` / `MAX_PENALTY=24`。
+- `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。

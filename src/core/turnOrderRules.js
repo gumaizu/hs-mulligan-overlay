@@ -1,0 +1,234 @@
+"use strict";
+
+/**
+ * D78：跨回合规划（B）——核心组件保留权重 + 出牌顺序（0 费跳费前置 / 信息牌前置）。
+ *
+ * 本模块只给 `turnSimulator` 提供两条纯规则，自己不算分、不结算场面：
+ *   `buildOrderContext(boardSnapshot, opts)` 一次算好「手牌数 / 是否危急 / 保留规则」；
+ *   `orderPlays(plays, ctx)`                 出牌前排序：0 费跳费 → 信息牌（手牌 <9）→ 其余；
+ *   `retentionPenalty(plays, ctx, info)`     非必杀、非危急防守时，核心组件裸拍 / 拆配合扣分。
+ *
+ * 复用优先（不新建第二套判定）：
+ *   - 标签：`cardRoleTagger.tagCard` 的七标签，信息牌只认 `VALUE_CHAIN`；
+ *   - 核心牌：D75 `deckProfile.topCards`（已含 `playbook.coreCards` 人工覆盖层）；
+ *   - 配合锁：`playbooks.json` 的 `comboLocks`（由 `deckProfile` 原样带出）。
+ *
+ * 零 Electron、零网络、纯函数；任何入参缺失都降级成「不排序、不扣分」，
+ * 保证老单测与 `replayAuditor` 完全不受影响。
+ */
+const { normalizeCardId } = require("./constants");
+const {
+  tagCard,
+  TAG_VALUE_CHAIN,
+  TAG_AOE,
+  TAG_REMOVAL,
+  TAG_FACE_DMG,
+} = require("./cardRoleTagger");
+const { sortPlayActions } = require("./playAdvisor");
+
+/** 0 费「先打再付」的牌：硬币 / 激活 / 伺机待发（名字兜底，文本是主判据）。 */
+const RAMP_NAMES = new Set(["幸运币", "硬币", "thecoin", "激活", "伺机待发", "伪造的硬币"]);
+const RAMP_TEXT_RE = /法力水晶|法力值消耗减少|消耗减少|费用减少/;
+/** 手牌到这个数就别再往前塞信息牌了——再抽要爆牌。 */
+const HAND_ROOM = 9;
+const PENALTY_CORE = 18;
+const PENALTY_COMBO = 12;
+const MAX_PENALTY = 24;
+const DANGER_HP = 12;
+
+function num(v, d = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+
+function normName(v) {
+  return String(v || "").replace(/\s+/g, "").trim().toLowerCase();
+}
+
+function normId(v) {
+  return normalizeCardId(v).toUpperCase();
+}
+
+/** 牌面文本：`cardTextIndex` 的值可能是字符串，也可能是 `{ text }`（三源词库两种都给过）。 */
+function textOf(play, index) {
+  if (!index || typeof index.get !== "function" || !play) return "";
+  const base = normalizeCardId(play.cardId);
+  if (!base) return "";
+  let raw = index.get(base);
+  if (raw == null) raw = index.get(base.toUpperCase());
+  if (typeof raw === "string") return raw;
+  return raw && raw.text ? String(raw.text) : "";
+}
+
+function tagsOf(play, ctx) {
+  if (!play) return [];
+  return tagCard({
+    cardId: play.cardId || "",
+    cost: play.cost,
+    type: play.type || "",
+    text: textOf(play, ctx && ctx.cardTextIndex),
+  }).tags;
+}
+
+/** 0 费跳费 / 减费：必须真的是 0 费，否则野性成长这类正常跳费会被误提前。 */
+function isZeroCostEnabler(play, ctx) {
+  if (!play || num(play.cost, -1) !== 0) return false;
+  if (RAMP_NAMES.has(normName(play.name))) return true;
+  return RAMP_TEXT_RE.test(textOf(play, ctx && ctx.cardTextIndex));
+}
+
+/** 信息牌：发现 / 抽牌 / 随机衍生（VALUE_CHAIN）。先看再决定怎么交资源。 */
+function isInfoPlay(play, ctx) {
+  return tagsOf(play, ctx).includes(TAG_VALUE_CHAIN);
+}
+
+/** 解场牌：核心组件被用来解场属于「刚需」，不按裸拍扣分。 */
+function isAnswerPlay(play, ctx) {
+  const tags = tagsOf(play, ctx);
+  return tags.includes(TAG_REMOVAL) || tags.includes(TAG_AOE);
+}
+
+/** 把 `deckProfile` 收成两张表：核心牌 key 集合 + 配合锁列表。缺省返回空表。 */
+function buildRetentionRules(deckProfile) {
+  const core = new Set();
+  const profile = deckProfile && typeof deckProfile === "object" ? deckProfile : null;
+  const cores = profile
+    ? Array.isArray(profile.topCards)
+      ? profile.topCards
+      : Array.isArray(profile.coreCards)
+        ? profile.coreCards
+        : []
+    : [];
+  for (const card of cores) {
+    if (!card) continue;
+    if (card.cardId) core.add(normId(card.cardId));
+    if (card.name) core.add(normName(card.name));
+  }
+  const locks = [];
+  for (const lock of profile && Array.isArray(profile.comboLocks) ? profile.comboLocks : []) {
+    if (!lock || !Array.isArray(lock.cards)) continue;
+    const keys = lock.cards
+      .map((c) => String(c || "").trim())
+      .filter(Boolean)
+      .map((c) => (/^[A-Za-z0-9_]+$/.test(c) ? normId(c) : normName(c)));
+    if (keys.length >= 2) locks.push({ keys: new Set(keys), tip: String(lock.tip || "") });
+  }
+  return { core, locks };
+}
+
+/**
+ * 一次算好整条回合都要用的上下文（每条路线共享，不重复算）。
+ * `urgent`：血线告急或被对方场攻直接压死 → 本回合只谈保命，不谈留牌。
+ */
+function buildOrderContext(boardSnapshot, opts = {}) {
+  const snap = boardSnapshot || {};
+  const me = snap.me || {};
+  const opp = snap.opp || {};
+  const hand = Array.isArray(me.hand) ? me.hand : [];
+  const myHp = Math.max(0, num(me.hp, 30) - num(me.damage)) + Math.max(0, num(me.armor));
+  const oppAtk = (Array.isArray(opp.minions) ? opp.minions : []).reduce(
+    (sum, m) => sum + (m && num(m.hp, 1) > 0 ? num(m.atk) : 0),
+    0
+  );
+  return {
+    handSize: hand.length,
+    cardTextIndex: opts.cardTextIndex || null,
+    rules: buildRetentionRules(opts.deckProfile || null),
+    urgent: myHp <= DANGER_HP || (oppAtk > 0 && oppAtk >= myHp),
+  };
+}
+
+/**
+ * 出牌前排序：**委托 D60/D64 的单点排序** `playAdvisor.sortPlayActions`（过牌/发现前置、
+ * 法强减费源在伤害法术之前、同档费用升序），本模块只补两件它没有的事：
+ *   ① 0 费跳费 / 减费（硬币 / 激活 / 伺机待发）强制拉到最前——修 D68 复盘扫出的跳费倒序；
+ *   ② 爆牌闸收紧到 `HAND_ROOM`（9）：手牌 ≥9 一律不前置信息牌（D64 原来是 10）。
+ * 手牌数未知时不声明 `isDrawOrDiscover`（排序器把 0 当「未满」照样前置），宁可不排也不猜。
+ */
+function orderPlays(plays, ctx = {}) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (list.length < 2) return list;
+  const handSize = num(ctx.handSize, 0);
+  const knownHand = ctx.handSize != null && Number.isFinite(Number(ctx.handSize));
+  const burnCount = handSize >= HAND_ROOM ? 10 : handSize;
+  // 把七标签翻成排序器认识的 D60/D64 标记，只做映射，不改判据。
+  // 手牌数未知时**不声明** isDrawOrDiscover —— 否则排序器把「未知」当「未满」照样前置。
+  const flagged = list.map((p, i) => {
+    const tags = tagsOf(p, ctx);
+    const rawCost = Number(p && p.cost);
+    return {
+      ...p,
+      _i: i,
+      // 费用未知的牌给一个大数：只影响「同档费用升序」这一层，避免把无费用的随从顶到最前。
+      cost: Number.isFinite(rawCost) ? rawCost : 99,
+      isDrawOrDiscover: knownHand && tags.includes(TAG_VALUE_CHAIN),
+      isSpellPowerOrDiscount: isZeroCostEnabler(p, ctx),
+      isDamage: tags.includes(TAG_FACE_DMG),
+      isHeroPower: String(p && p.type).toUpperCase() === "HP",
+    };
+  });
+  const sorted = sortPlayActions(flagged, burnCount);
+  // ① 追加最前档：0 费跳费先打才有费（稳定，保留原相对顺序）。
+  const front = [];
+  const rest = [];
+  for (const p of sorted) (isZeroCostEnabler(p, ctx) ? front : rest).push(p);
+  return front.concat(rest).map((p) => list[p._i]);
+}
+
+/**
+ * 保留惩罚：把核心组件当普通白板 / 凑费牌裸拍，或拆掉配合锁只交一半 → 适度扣分。
+ *
+ * 自动豁免（三种，任一命中即 0 分）：
+ *   ① `lethal`：这条线打死对手，终结牌当然该交；
+ *   ② `ctx.urgent`：血线告急 / 被场攻压死，先活下来再谈留牌；
+ *   ③ 该牌是解场牌且本回合确实解掉了随从（`info.boardKill > 0`）——解场刚需。
+ *
+ * 配合锁只要「这条线把所有组件都交了」就算配合到位，不扣分；只交一半才扣。
+ * 多张命中取最大值（不叠乘），上限 `MAX_PENALTY`，避免把一条好线压死。
+ */
+function retentionPenalty(plays, ctx = {}, info = {}) {
+  const rules = ctx && ctx.rules;
+  const list = Array.isArray(plays) ? plays : [];
+  if (!rules || (!rules.core.size && !rules.locks.length)) return 0;
+  if (!list.length || info.lethal || ctx.urgent) return 0;
+
+  const played = new Set();
+  for (const p of list) {
+    if (!p) continue;
+    if (p.name) played.add(normName(p.name));
+    if (p.cardId) played.add(normId(p.cardId));
+  }
+  const boardKill = num(info.boardKill);
+
+  let penalty = 0;
+  for (const p of list) {
+    if (!p) continue;
+    const keys = [p.cardId ? normId(p.cardId) : "", p.name ? normName(p.name) : ""].filter(Boolean);
+    if (!keys.length) continue;
+    const lock = rules.locks.find((l) => keys.some((k) => l.keys.has(k)));
+    if (lock) {
+      // 锁里每张都交了 → 配合到位；只交一半 → 拆配合
+      const done = [...lock.keys].every((k) => played.has(k));
+      if (!done) penalty = Math.max(penalty, PENALTY_COMBO);
+      continue;
+    }
+    if (!keys.some((k) => rules.core.has(k))) continue;
+    if (boardKill > 0 && isAnswerPlay(p, ctx)) continue;
+    penalty = Math.max(penalty, PENALTY_CORE);
+  }
+  return Math.min(MAX_PENALTY, penalty);
+}
+
+module.exports = {
+  HAND_ROOM,
+  DANGER_HP,
+  PENALTY_CORE,
+  PENALTY_COMBO,
+  MAX_PENALTY,
+  buildRetentionRules,
+  buildOrderContext,
+  orderPlays,
+  retentionPenalty,
+  isZeroCostEnabler,
+  isInfoPlay,
+};

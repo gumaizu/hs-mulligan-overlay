@@ -343,6 +343,8 @@ function buildDeckProfile({
     cheapRatio,
     highRatio,
     topCards,
+    // D78：配合锁原样带出（出牌顺序 / 保留权重要用），没命中攻略卡就是空表。
+    comboLocks: playbook && Array.isArray(playbook.comboLocks) ? playbook.comboLocks : [],
     summary: clip(`${SPEED_LABEL[speed]}${core ? ` · 核心 ${core}` : ""}`, 40),
   };
 }

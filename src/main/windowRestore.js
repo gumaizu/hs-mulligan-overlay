@@ -18,6 +18,7 @@
  * @param {object} ctx.state                    主进程共享状态（读 parser / configStore / dataClient / selectedDeckFull，写 slotStripKey）
  * @param {object} ctx.screen                   Electron `screen`（或同形桩，只需 `getPrimaryDisplay()`）
  * @param {Function} ctx.buildStripData         核心：算出「该贴什么」（内容）
+ * @param {Function} [ctx.getTrackerSnapshot]   记牌器快照（D75：发现打分要血线/场面/法力）
  * @param {Function} ctx.layoutFor              核心：按张数给槽位比例
  * @param {Function} ctx.computeStripFrame      核心：按 gameRect × layout + 偏移算窗口矩形
  * @param {Function} ctx.clampFrameToBounds     核心：把矩形夹回屏幕内
@@ -28,6 +29,7 @@ function createWindowRestore(ctx) {
     state,
     screen,
     buildStripData,
+    getTrackerSnapshot = null,
     layoutFor,
     computeStripFrame,
     clampFrameToBounds,
@@ -41,6 +43,15 @@ function createWindowRestore(ctx) {
   function resolveSlotStripData() {
     const game = state.parser.getState();
     if (game.discoverCards && game.discoverCards.length) {
+      // D75：发现推荐要看局势（血线/场面/法力），快照取不到就退化成「只贴牌不推荐」。
+      let snap = null;
+      try {
+        snap = typeof getTrackerSnapshot === "function" ? getTrackerSnapshot() : null;
+      } catch {
+        snap = null;
+      }
+      const oppBest =
+        snap && snap.opponent && snap.opponent.prediction ? snap.opponent.prediction.best : null;
       return buildStripData({
         kind: "discover",
         discoverCards: game.discoverCards,
@@ -48,6 +59,11 @@ function createWindowRestore(ctx) {
         focusCards: state.configStore ? state.configStore.get("focusCards") : [],
         // 发现胜率是按卡组统计的（shard 里的 `发现牌胜率` 表），所以要把当前卡组传进去。
         deck: state.selectedDeckFull,
+        cardTextIndex: state.cardTextIndex || null,
+        boardSnapshot: snap ? snap.boardSnapshot : null,
+        deckProfile: state.deckProfile || null,
+        oppArchetype: (oppBest && oppBest.archetype) || "",
+        entities: state.parser.entities || null,
       });
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {

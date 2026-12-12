@@ -107,6 +107,8 @@ function createTrackerPush(ctx) {
           oppArchetype,
           oppKeyCards,
           cardTextIndex: state.cardTextIndex || null,
+          // D75：零手写卡组画像（速度标签 / 核心牌）随盘面一起进教练，攻防定位要用
+          deckProfile: state.deckProfile || null,
           // D59：命中攻略卡才非空；超预算时 Prompt 会先丢它
           playbookHint:
             typeof resolvePlaybookHint === "function"

@@ -172,6 +172,25 @@ body {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
 }
 
+/* D75 情境推荐：绿底徽章 + 琥珀色一行理由（如「4费清场保血」） */
+.rec {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  color: #052e16;
+  background: #4ade80;
+}
+
+.rec-reason {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 17px;
+  color: #fde68a;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
 /* ---- 紧凑档：高 DPI 缩放下可用高度不足时（主进程下发 compact）---- */
 .compact .slot {
   gap: 1px;
@@ -226,6 +245,18 @@ body {
 }
 
 .compact .row-key {
+  font-size: 10px;
+  line-height: 13px;
+}
+
+.compact .rec {
+  font-size: 10px;
+  line-height: 15px;
+  padding: 0 3px;
+  border-radius: 3px;
+}
+
+.compact .rec-reason {
   font-size: 10px;
   line-height: 13px;
 }

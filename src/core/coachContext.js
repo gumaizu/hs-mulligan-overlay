@@ -7,6 +7,8 @@
 // 手牌动态状态差量（减费/身材/词条/拼装/附魔）已拆到独立零依赖模块，这里再导出保持旧引用可用。
 const { MAX_DYNAMIC_STATE_CHARS, formatCardDynamicState } = require("./cardDynamicState");
 const { isCoinCardId } = require("./constants");
+// D75：速度词表只在 deckProfile 维护一处，这里不再内联第二份正则。
+const { speedFromText } = require("./deckProfile");
 
 const CLASS_AOE_BREAKPOINTS = {
   法师: [
@@ -61,12 +63,8 @@ const CLASS_AOE_BREAKPOINTS = {
 };
 
 function inferDeckStyle(name) {
-  const s = String(name || "").toLowerCase();
-  if (!s) return "tempo";
-  if (/(任务|otk|奇迹|法强|星灵|猪|决斗|点燃)/.test(s)) return "combo";
-  if (/(快攻|海盗|鱼人|机械|野兽|暗牧|铺场|极限)/.test(s)) return "aggro";
-  if (/(控制|防|宇宙|叠甲|星舰|血|龟|慢速)/.test(s)) return "control";
-  return "tempo";
+  // D75：认不出就退 tempo（旧行为不变）；词表本体在 `deckProfile.speedFromText`。
+  return speedFromText(name) || "tempo";
 }
 
 function inferTacticalRole({ boardSnapshot = null, deckName = "", oppArchetype = "" } = {}) {

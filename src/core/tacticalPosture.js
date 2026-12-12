@@ -24,6 +24,37 @@ const POSTURE_TWO_TURN_LETHAL = "TWO_TURN_LETHAL";
 const POSTURE_RACE = "RACE";
 const POSTURE_TEMPO = "TEMPO";
 
+// D75 攻防定位（Who's the Beatdown）：与四态互补——四态说「这回合干什么」，
+// 定位说「这局谁该压」。`even` 不是「没结论」，而是双方都还没到该抢的时点。
+const ROLE_AGGRESSOR = "aggressor";
+const ROLE_DEFENDER = "defender";
+const ROLE_EVEN = "even";
+
+const ROLE_LABEL = {
+  [ROLE_AGGRESSOR]: "进攻方",
+  [ROLE_DEFENDER]: "防守方",
+  [ROLE_EVEN]: "均势",
+};
+
+const ROLE_ORDER = {
+  [ROLE_AGGRESSOR]: "优先抢节奏施压",
+  [ROLE_DEFENDER]: "优先保血控场",
+  [ROLE_EVEN]: "按节奏交换，等对面先犯错",
+};
+
+/** 速度矩阵：行 = 我方，列 = 对手；正数偏进攻，负数偏防守。 */
+const SPEED_MATRIX = {
+  aggro: { aggro: 1, tempo: 1, combo: 1, control: 2 },
+  tempo: { aggro: -1, tempo: 0, combo: 0, control: 1 },
+  combo: { aggro: -2, tempo: -1, combo: 0, control: -1 },
+  control: { aggro: -2, tempo: -1, combo: 1, control: 0 },
+};
+
+const BEATDOWN_ROLE_THRESHOLD = 2; // 分差 ≥2 才定调，避免每回合翻烧饼
+const BEATDOWN_HP_GAP = 10;
+const BEATDOWN_BOARD_GAP = 5;
+const BEATDOWN_HAND_GAP = 3;
+
 /** 两字标签：卡片 / 横幅只显示这四个，字长了会把预警文字挤掉。 */
 const POSTURE_LABEL = {
   [POSTURE_DEFEND]: "保命",
@@ -132,6 +163,9 @@ function estimateBurn(boardSnapshot, cardTextIndex) {
   if (cardTextIndex && typeof cardTextIndex.get === "function") {
     getText = (id) => {
       const meta = cardTextIndex.get(id);
+      // 词库有两种形态：生产是 Map<id, string>，旧测试桩是 {text}。两种都认，
+      // 否则生产侧永远取到空串，`estimateBurn` 会静默退化成 0（D75 修）。
+      if (typeof meta === "string") return meta;
       return meta ? String(meta.text || "") : "";
     };
   }
@@ -275,6 +309,86 @@ function mk(code, reason, signals) {
 }
 
 // ---------------------------------------------------------------------------
+// D75 攻防定位（Who's the Beatdown）
+// ---------------------------------------------------------------------------
+
+/** 速度标签只认四档；空/未知按节奏处理，不猜。 */
+function normalizeSpeed(value) {
+  const s = String(value || "");
+  return SPEED_MATRIX[s] ? s : "tempo";
+}
+
+/**
+ * 综合「我方速度 vs 对手速度 + 血量/手牌/场面差」定调。
+ *
+ * 分项：速度矩阵（±2）→ 血量差（±1）→ 场面差（±1）→ 手牌差（±1）；
+ * 再给两条硬覆盖（对面残血且我场面够杀 → 进攻；我残血且对面场攻够杀 → 防守）。
+ * 分差不到 ±2 一律 `even`：小样本的 1 分差天天翻面，模型会跟着来回改主意。
+ *
+ * 快照不 active 返回 null（调用方按「无定位」处理）。
+ */
+function deriveBeatdown({
+  boardSnapshot = null,
+  mySpeed = "",
+  oppSpeed = "",
+  myHandCount = null,
+  oppHandCount = null,
+} = {}) {
+  const snap = boardSnapshot || {};
+  if (!snap.active) return null;
+  const me = snap.me || {};
+  const opp = snap.opp || {};
+  const myHp = effectiveHp(me);
+  const oppHp = effectiveHp(opp);
+  if (myHp <= 0 || oppHp <= 0) return null;
+
+  const myAtk = boardAttack(me);
+  const oppAtk = boardAttack(opp);
+  const myHand = myHandCount == null ? toNum(me.handCount, (me.hand || []).length) : toNum(myHandCount);
+  const oppHand = oppHandCount == null ? toNum(opp.handCount) : toNum(oppHandCount);
+
+  const ms = normalizeSpeed(mySpeed);
+  const os = normalizeSpeed(oppSpeed);
+  let score = SPEED_MATRIX[ms][os];
+  if (myHp - oppHp >= BEATDOWN_HP_GAP) score += 1;
+  else if (oppHp - myHp >= BEATDOWN_HP_GAP) score -= 1;
+  if (myAtk - oppAtk >= BEATDOWN_BOARD_GAP) score += 1;
+  else if (oppAtk - myAtk >= BEATDOWN_BOARD_GAP) score -= 1;
+  if (myHand - oppHand >= BEATDOWN_HAND_GAP) score += 1;
+  else if (oppHand - myHand >= BEATDOWN_HAND_GAP) score -= 1;
+
+  if (oppHp <= 10 && myAtk >= oppHp) score += 2;
+  if (myHp <= 10 && oppAtk >= myHp) score -= 2;
+
+  const role =
+    score >= BEATDOWN_ROLE_THRESHOLD
+      ? ROLE_AGGRESSOR
+      : score <= -BEATDOWN_ROLE_THRESHOLD
+        ? ROLE_DEFENDER
+        : ROLE_EVEN;
+  return {
+    role,
+    label: ROLE_LABEL[role],
+    order: ROLE_ORDER[role],
+    score,
+    mySpeed: ms,
+    oppSpeed: os,
+    myHp,
+    oppHp,
+    myAtk,
+    oppAtk,
+  };
+}
+
+/** 【定位】一行：我方进攻/防守/均势 + 一句宏观动作，供出牌 Prompt 顶部使用。 */
+function buildBeatdownLine(beatdown) {
+  if (!beatdown) return "";
+  const label = beatdown.label || ROLE_LABEL[beatdown.role] || "均势";
+  const order = beatdown.order || ROLE_ORDER[beatdown.role] || "";
+  return `【定位】我方${label}，${order}`;
+}
+
+// ---------------------------------------------------------------------------
 // 防关键回合预警
 // ---------------------------------------------------------------------------
 
@@ -331,6 +445,13 @@ module.exports = {
   POSTURE_TEMPO,
   POSTURE_LABEL,
   POSTURE_ORDER,
+  ROLE_AGGRESSOR,
+  ROLE_DEFENDER,
+  ROLE_EVEN,
+  ROLE_LABEL,
+  ROLE_ORDER,
+  SPEED_MATRIX,
+  BEATDOWN_ROLE_THRESHOLD,
   CLASS_KEY_TURNS,
   MY_HP_DANGER,
   OPP_ATK_PRESSURE,
@@ -346,6 +467,8 @@ module.exports = {
   estimateBurn,
   nextMana,
   derivePosture,
+  deriveBeatdown,
+  buildBeatdownLine,
   buildKeyTurnWarning,
   buildPostureLine,
   attachPosture,

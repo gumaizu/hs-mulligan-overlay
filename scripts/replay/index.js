@@ -53,6 +53,10 @@ const testCombatSolver = require("./sections/36-combat-solver");
 const testPlayOrderRules = require("./sections/37-play-order-rules");
 const testTurnSimulator = require("./sections/38-turn-simulator");
 const testReplayAuditor = require("./sections/39-replay-auditor");
+// D75：高分段 AI 教练地基（零手写卡组画像 / 攻防定位 / 功能打标 / 跨职业发现打分）
+const testDeckProfile = require("./sections/40-deck-profile");
+const testCardRoleTagger = require("./sections/41-card-role-tagger");
+const testDiscoverScorer = require("./sections/42-discover-scorer");
 
 async function runTests() {
   const ctx = {};
@@ -127,6 +131,12 @@ async function runTests() {
   await testTurnSimulator();
   // 39: D66 Power.log 离线复盘（三类错题 / 不误报 / 异常回退 / CLI）
   await testReplayAuditor();
+  // 40: D75 零手写卡组画像 + 攻防定位（曲线 / 速度 / 核心牌 / Who's the Beatdown）
+  await testDeckProfile();
+  // 41: D75 卡牌功能打标（七标签 / 抉择分支 / 多标签并存）
+  await testCardRoleTagger();
+  // 42: D75 跨职业发现情境打分（四档权重 / 衰减 / 死亡威胁 / 时效 / 三条红线）
+  await testDiscoverScorer();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -13,6 +13,11 @@
 const { getAoeSpec, describeAoe } = require("./aoeSpec");
 const { isKeyThreatCard } = require("./opponentPredictor");
 const { normalizeCardId } = require("./constants");
+const { getCardEffectText } = require("./cardTextIndex");
+// D75：发现三选一的情境打分（跨职业牌也能算），与静态胜率互补。
+const { scoreDiscoverOptions } = require("./discoverScorer");
+const { deriveBeatdown } = require("./tacticalPosture");
+const { speedFromText } = require("./deckProfile");
 
 const DISCOVER_COUNT = 3;
 
@@ -219,26 +224,87 @@ function buildMulliganSlots(cards = []) {
  * ① 本套查到且样本 `≥100` → `发现 56%`，`≥300` 附增益；
  * ② 本套查到且样本 `30~99` → 小样本档 `发现 52%·38`，不出增益；
  * ③ 本套查不到或样本 `<30` → 留空，渲染层显示 `无统计`。
+ *
+ * D75：再叠一层「情境效用」（`discoverScorer`），把当前局势最该拿的那张标出来，
+ * 给一句中文理由；静态胜率仍是同一行的参考，两者不互相覆盖。
  */
 function buildDiscoverSlots(
   cards = [],
-  { cardIdIndex = null, focusCards = [], deck = null } = {}
+  {
+    cardIdIndex = null,
+    focusCards = [],
+    deck = null,
+    cardTextIndex = null,
+    boardSnapshot = null,
+    deckProfile = null,
+    oppArchetype = "",
+    entities = null,
+  } = {}
 ) {
   const focus = new Set((Array.isArray(focusCards) ? focusCards : []).map(String));
   const statsById = buildDiscoverStatsIndex(deck);
+  const list = (Array.isArray(cards) ? cards : []).slice(0, DISCOVER_COUNT);
 
-  return (Array.isArray(cards) ? cards : []).slice(0, DISCOVER_COUNT).map((card, index) => {
-    const cardId = String(card.cardId || "");
+  // 先把「打分要用的原料」收齐（牌名/费用/类型/效果/词条），再交给 discoverScorer。
+  const infos = list.map((card) => {
+    const cardId = String((card && card.cardId) || "");
     const meta = (cardIdIndex && cardIdIndex.get(cardId)) || null;
+    const entity =
+      entities && card && card.entityId != null && typeof entities.get === "function"
+        ? entities.get(card.entityId) || null
+        : null;
+    return {
+      card,
+      cardId,
+      meta,
+      entity,
+      name: (meta && meta.name) || (card && card.entityName) || cardId,
+      costNum: meta && isNum(meta.cost) ? Number(meta.cost) : null,
+      type: (meta && meta.type) || "",
+      text: getCardEffectText(cardId, cardTextIndex) || String((card && card.text) || ""),
+    };
+  });
+
+  // 局面未知（非对局中）不硬推荐：没有血线/场面/法力，情境权重全是猜的。
+  let scoring = null;
+  if (boardSnapshot && boardSnapshot.active) {
+    try {
+      const beatdown = deriveBeatdown({
+        boardSnapshot,
+        mySpeed: deckProfile && deckProfile.speed,
+        oppSpeed: speedFromText(oppArchetype),
+      });
+      scoring = scoreDiscoverOptions({
+        candidates: infos.map((info) => ({
+          cardId: info.cardId,
+          name: info.name,
+          cost: info.costNum,
+          type: info.type,
+          text: info.text,
+          flags: info.entity
+            ? { taunt: Boolean(info.entity.taunt), rush: Boolean(info.entity.rush) }
+            : null,
+        })),
+        boardSnapshot,
+        cardTextIndex,
+        beatdown,
+      });
+    } catch {
+      scoring = null;
+    }
+  }
+
+  return infos.map((info, index) => {
+    const { card, cardId, meta } = info;
     const spec = getAoeSpec(cardId);
-    const name = (meta && meta.name) || card.entityName || cardId;
-    const cost = meta && isNum(meta.cost) ? String(Number(meta.cost)) : "-";
+    const name = info.name;
+    const cost = info.costNum === null ? "-" : String(info.costNum);
     const label = spec
       ? describeAoe(spec)
       : TYPE_TAG[(meta && meta.type) || ""] || "";
     const key =
       focus.has(name) ||
-      isKeyThreatCard({ cardId, name, cost: meta && isNum(meta.cost) ? meta.cost : "-" });
+      isKeyThreatCard({ cardId, name, cost: info.costNum === null ? "-" : info.costNum });
 
     const normId = normalizeCardId(cardId);
     const stat = statsById.get(normId) || null;
@@ -258,6 +324,7 @@ function buildDiscoverSlots(
         : "";
     const discoverImpact =
       normalOk && games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
+    const rec = scoring && scoring.bestIndex === index + 1 ? scoring.best : null;
 
     return {
       slot: index + 1,
@@ -275,6 +342,11 @@ function buildDiscoverSlots(
       discoverImpact,
       discoverTone: impactTone(discoverImpact ? stat.impact : null),
       discoverGames: games,
+      recommend: Boolean(rec),
+      recommendReason: rec ? rec.reason : "",
+      recommendScore: rec ? rec.score : 0,
+      recommendTags: rec ? rec.tags : [],
+      situation: scoring ? scoring.situation : "",
     };
   });
 }
@@ -292,12 +364,22 @@ function buildStripData({
   cardIdIndex = null,
   focusCards = [],
   deck = null,
+  cardTextIndex = null,
+  boardSnapshot = null,
+  deckProfile = null,
+  oppArchetype = "",
+  entities = null,
 } = {}) {
   if (kind === "discover") {
     const slots = buildDiscoverSlots(discoverCards, {
       cardIdIndex,
       focusCards,
       deck,
+      cardTextIndex,
+      boardSnapshot,
+      deckProfile,
+      oppArchetype,
+      entities,
     });
     return slots.length === DISCOVER_COUNT ? { kind: "discover", slots } : null;
   }

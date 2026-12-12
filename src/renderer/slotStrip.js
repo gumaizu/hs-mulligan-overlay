@@ -46,7 +46,9 @@ function mulliganRows(slot) {
 function discoverRows(slot) {
   const rows = [];
   const label = slot.label ? `<span class="tag">${esc(slot.label)}</span>` : "";
-  rows.push(`<div class="row"><span class="cost">${esc(slot.cost)}</span>${label}</div>`);
+  // D75：情境推荐（当前局势最该拿的那张）。只标一张，理由一行小字。
+  const rec = slot.recommend ? `<span class="rec">推荐</span>` : "";
+  rows.push(`<div class="row">${rec}<span class="cost">${esc(slot.cost)}</span>${label}</div>`);
 
   const stat = [];
   if (slot.discoverLabel) {
@@ -58,13 +60,15 @@ function discoverRows(slot) {
       `<span class="delta ${esc(slot.discoverTone || "flat")}">${esc(slot.discoverImpact)}</span>`
     );
   }
+  const reason =
+    slot.recommend && slot.recommendReason
+      ? `<span class="rec-reason">${esc(slot.recommendReason)}</span>`
+      : "";
   const star = slot.key ? `<span class="row-key">★</span>` : "";
-  if (stat.length) {
-    rows.push(`<div class="row row-ref">${star}${stat.join("")}</div>`);
-  } else {
-    // 查不到 / 样本不足：明说「无统计」，别留白——留白会被当成条坏了。
-    rows.push(`<div class="row row-ref row-none">${star}<span>无统计</span></div>`);
-  }
+  // 查不到 / 样本不足：明说「无统计」，别留白——留白会被当成条坏了。
+  // 有推荐理由时理由在前，统计位仍保留「无统计」，两条信息不互相顶掉。
+  const tail = stat.length ? stat.join("") : "<span>无统计</span>";
+  rows.push(`<div class="row row-ref${stat.length || reason ? "" : " row-none"}">${reason}${star}${tail}</div>`);
   return rows.join("");
 }
 

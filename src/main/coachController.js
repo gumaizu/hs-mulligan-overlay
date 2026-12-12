@@ -11,6 +11,9 @@ const {
   enrichDiscoverCandidates,
   buildDiscoverPrompt,
 } = require("../core/discoverCoach");
+// D75：攻防定位在 core 里算，controller 只负责把这一行塞进 Prompt。
+const { deriveBeatdown, buildBeatdownLine } = require("../core/tacticalPosture");
+const { speedFromText } = require("../core/deckProfile");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -377,7 +380,12 @@ class CoachController {
 
     // 每次真正发请求才推进令牌：缓存命中 / 跳过都不算，免得把在飞的请求误判成「已被接管」
     const runToken = ++this._runToken;
-    const prompt = buildCoachPrompt(ctx);
+    const beatdown = deriveBeatdown({
+      boardSnapshot: ctx.boardSnapshot,
+      mySpeed: (ctx.deckProfile && ctx.deckProfile.speed) || speedFromText(ctx.deckName),
+      oppSpeed: speedFromText(ctx.oppArchetype),
+    });
+    const prompt = buildCoachPrompt({ ...ctx, beatdownLine: buildBeatdownLine(beatdown) });
     const parseContext = {
       boardSnapshot: ctx.boardSnapshot,
       alternatives:

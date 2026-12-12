@@ -22,7 +22,8 @@ const { PowerLogParser } = require("../core/powerParser");
 const { DataClient } = require("../core/dataClient");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
 const { loadCardTextIndex } = require("../core/cardTextIndex");
-const { loadPlaybooks, resolvePlaybookHints } = require("../core/deckPlaybook");
+const { loadPlaybooks, resolvePlaybookHints, findPlaybook } = require("../core/deckPlaybook");
+const { buildDeckProfile } = require("../core/deckProfile");
 const { createPlaybookHint } = require("./playbookHint");
 const {
   DecksLogParser,
@@ -140,6 +141,8 @@ const windowRestore = createWindowRestore({
   state,
   screen,
   buildStripData,
+  // D75：发现打分要当前盘面；用闭包延迟取，避开「贴牌条先建、记牌推送后建」的装配顺序。
+  getTrackerSnapshot: () => buildTrackerState(),
   layoutFor,
   computeStripFrame,
   clampFrameToBounds,
@@ -214,6 +217,19 @@ function recomputeMulliganAdvice() {
     state.mulliganAdvice = null;
   }
   state.deckOverview = getDeckOverviewTips(state.selectedDeckFull);
+  // D75：卡组画像（速度标签 / 核心牌）随卡组一起重算；playbooks 只是可选覆盖层。
+  const deck = state.selectedDeckFull;
+  state.deckProfile = buildDeckProfile({
+    deck,
+    cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+    dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
+    cardTextIndex: state.cardTextIndex || null,
+    playbook: findPlaybook(state.playbooks, {
+      deckName: deck ? deck["卡组原型"] : "",
+      deckArchetype: deck ? deck["卡组原型"] : "",
+      deckClass: deck ? deck["职业"] : "",
+    }),
+  });
 }
 
 /**

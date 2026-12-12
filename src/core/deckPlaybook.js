@@ -174,6 +174,16 @@ function resolvePlaybookHints(playbooks, context = {}) {
   return out ? trimEllipsis(out, MAX_HINTS_CHARS) : "";
 }
 
+/**
+ * 找到命中的那张攻略卡（D75：`deckProfile` 的 `speed` / `coreCards` 覆盖层要用它）。
+ * 与 `resolvePlaybookHints` 共用 `playbookMatches`，命中口径只有一处。
+ */
+function findPlaybook(playbooks, context = {}) {
+  const list = Array.isArray(playbooks) ? playbooks : [];
+  const ctx = context && typeof context === "object" ? context : {};
+  return list.find((pb) => pb && typeof pb === "object" && playbookMatches(pb, ctx)) || null;
+}
+
 module.exports = {
   MAX_HINTS,
   MAX_HINTS_CHARS,
@@ -181,6 +191,7 @@ module.exports = {
   MAX_HINT_CHARS,
   loadPlaybooks,
   resolvePlaybookHints,
+  findPlaybook,
   normalizeClass,
   resolveOppClass,
   playbookMatches,

@@ -238,10 +238,27 @@ function testPrompt() {
 function testBudgetGuard() {
   const texts = new Map();
   for (let i = 0; i < 10; i++) {
-    texts.set(`TEST_PB_${i}`, "造成3点伤害并抽一张牌，如果你的手牌里有龙则改为造成6点伤害并抽两张牌");
+    texts.set(
+      `TEST_PB_${i}`,
+      `第${i}张测试卡完整效果说明，造成3点伤害并抽一张牌，如果你的手牌里有龙则改为造成6点伤害并抽两张牌且法力值消耗减少1点`
+    );
   }
-  // D60/D79：Prompt 规则行几经压缩，夹具手牌仍取 6，靠这一行 hint 的长度贴住 1200 临界区
-  const fatSnap = makeSnap(6, texts);
+  const fatSnap = makeSnap(7, texts);
+  fatSnap.me.minions = Array.from({ length: 4 }, (_, i) => ({
+    id: 500 + i,
+    cardId: `TEST_PB_${i}`,
+    name: `场上怪${i}`,
+    atk: 3,
+    hp: 4,
+    rem: 1,
+  }));
+  fatSnap.opp.minions = Array.from({ length: 5 }, (_, i) => ({
+    id: 600 + i,
+    cardId: `TEST_PB_${i}`,
+    name: `敌怪${i}`,
+    atk: 3,
+    hp: 4,
+  }));
   const args = {
     boardSnapshot: fatSnap,
     tactical: TACTICAL,
@@ -250,7 +267,7 @@ function testBudgetGuard() {
     cardTextIndex: texts,
   };
   const fatBase = buildCoachPrompt(args);
-  const hint = "留给伤害或解场法术，不空打；前期挡住抢血，优先解场与站场，别浪费费用与节奏";
+  const hint = "留给伤害或解场法术，不空打；前期挡住抢血，优先解场与站场，别浪费费用与节奏；".repeat(6);
   assert(fatBase.length <= NORMAL_PROMPT_BUDGET, `夹具应在预算内，实际 ${fatBase.length}`);
   assert(fatBase.length + `【卡组思路】${hint}\n`.length > NORMAL_PROMPT_BUDGET, "夹具必须临界，否则测不到让位");
   const fatWith = buildCoachPrompt({ ...args, playbookHint: hint });

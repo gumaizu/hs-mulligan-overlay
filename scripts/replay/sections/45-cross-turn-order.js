@@ -147,7 +147,7 @@ module.exports = async function testCrossTurnOrder() {
     assert(orderPlays([draw, { name: "幸运币", cost: 0 }], { handSize: 4 })[0].name === "幸运币", "牌名兜底要生效");
 
     // 端到端：推演输出的路线里硬币也在最前
-    const snap = mkSnap({ mana: 5, hand: [draw, coin, ...filler(2)] });
+    const snap = mkSnap({ mana: 2, hand: [draw, coin, ...filler(2)] });
     const sim = simulateTurnLines(snap, line("ramp", [{ ...draw }, { ...coin }]), {});
     assert(sim.bestLine.plays[0].name === "幸运币", `推演路线应硬币先行，实际 ${sim.bestLine.plays[0].name}`);
   }

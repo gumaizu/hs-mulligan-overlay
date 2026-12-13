@@ -9,7 +9,11 @@ const {
   LETHAL_SCORE,
   MAX_SUMMARY_CHARS,
 } = require("../../../src/core/turnSimulator");
-const { buildCoachPrompt, NORMAL_PROMPT_BUDGET } = require("../../../src/core/aiCoach");
+const {
+  buildCoachPrompt,
+  NORMAL_PROMPT_BUDGET,
+  MAX_PROMPT_CHARS,
+} = require("../../../src/core/aiCoach");
 
 /**
  * 38. D65 单回合局部推演引擎。
@@ -137,10 +141,17 @@ function testPromptInjectionAndBudget() {
   assert(!lethalPrompt.includes("【最优推演】"), "有必杀线时推演行必须让位");
 
   // 超预算让位顺序：先丢攻略，推演行排在攻略之后才轮到。
-  // 用长手牌 + 超长攻略把 Prompt 顶过 1200，验证攻略先被丢、推演仍在、steps 规则不丢。
+  // 用长手牌 + 长效果 + 超长攻略把 Prompt 顶过 NORMAL_PROMPT_BUDGET，验证攻略先被丢、steps 规则不丢。
+  const heavyIdx = new Map(
+    Array.from({ length: 10 }, (_, i) => [
+      "H" + i,
+      `第${i}张超长手牌完整效果文本，触发战吼并发现一张牌且其法力值消耗减少两点同时对敌方随从造成伤害并抽一张牌再获得护甲。`.repeat(2),
+    ])
+  );
   const heavySnap = board({
     mana: 10,
-    me: [],
+    me: Array.from({ length: 7 }, (_, i) => ({ cardId: "H" + i, name: "长名随从" + i, atk: 3, hp: 3, rem: 1 })),
+    opp: Array.from({ length: 7 }, (_, i) => ({ cardId: "H" + i, name: "敌方随从" + i, atk: 3, hp: 3 })),
     hand: Array.from({ length: 10 }, (_, i) => ({
       cardId: "H" + i,
       name: "超长效果牌" + "啊".repeat(40),
@@ -153,9 +164,10 @@ function testPromptInjectionAndBudget() {
     tactical: tac,
     playbookHint: "攻略".repeat(120),
     turnSim: sim55,
+    cardTextIndex: heavyIdx,
   });
   assert(!heavy.includes("【卡组思路】"), "超预算先丢攻略");
-  assert(heavy.length <= 1600, "压缩后 Prompt 不超 1600 硬顶");
+  assert(heavy.length <= MAX_PROMPT_CHARS, `压缩后 Prompt 不超 ${MAX_PROMPT_CHARS} 硬顶，实际 ${heavy.length}`);
   assert(heavy.includes("steps 每条"), "无论怎么压缩，steps 规则必须保留");
   assert(heavy.includes("仅输出JSON"), "压缩后 JSON schema 仍保留");
 

@@ -9,6 +9,7 @@ const {
   formatMinionTags,
 } = require("../../../src/core/aiCoach");
 const {
+  MAX_DISCOVER_PROMPT_CHARS,
   MAX_EFFECT_CHARS,
   enrichDiscoverCandidates,
   buildDiscoverPrompt,
@@ -159,7 +160,7 @@ function testDiscoverPromptNoise() {
   assert(prompt.includes("这张能补伤害") && prompt.includes("这张太卡手"), "示例要中性");
   assert(!prompt.includes("保命"), "示例里不许预置「保命」");
   assert(prompt.includes("严禁自己编效果"), "必须有防编造硬规则");
-  assert(prompt.length <= 1000, `发现 Prompt 仍要 <= 1000 字，实际 ${prompt.length}`);
+  assert(prompt.length <= MAX_DISCOVER_PROMPT_CHARS, `发现 Prompt 仍要 <= ${MAX_DISCOVER_PROMPT_CHARS} 字，实际 ${prompt.length}`);
 }
 
 // ---------- ③ 出牌 Prompt：场上随从带效果 + 预警去重 + 预算 ----------
@@ -225,7 +226,7 @@ function testCoachPromptEffects() {
   assert(!line("【大局观】").includes("预警:"), "有防关键回合时大局观只留定位");
 
   // 预算
-  assert(NORMAL_PROMPT_BUDGET === 1200, "D57：常规预算必须是 1200");
+  assert(NORMAL_PROMPT_BUDGET === 2200, "常规预算必须是 2200");
   assert(NORMAL_PROMPT_BUDGET < MAX_PROMPT_CHARS, "预算必须低于压缩阶梯起点");
   assert(prompt.length <= NORMAL_PROMPT_BUDGET, `常规 Prompt 要 <= ${NORMAL_PROMPT_BUDGET}，实际 ${prompt.length}`);
   assert(prompt.includes("严禁自己编效果"), "出牌侧也要有防编造硬规则");

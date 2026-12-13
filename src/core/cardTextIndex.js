@@ -28,7 +28,7 @@ const VAR_MARKER = "window.CARD_TEXTS";
 const PREVIEW_FILENAME = "cards.latest.json";
 const ALL_FILENAME = "cards.all.json";
 const CARD_TEXT_CACHE_FILE = "card-text-index.v1.json";
-const CARD_TEXT_CACHE_VERSION = 2;
+const CARD_TEXT_CACHE_VERSION = 3;
 
 function resolveCardTextsFile(candidateDirs) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length

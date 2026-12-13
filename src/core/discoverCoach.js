@@ -19,14 +19,12 @@ const { buildOppEffectLine } = require("./oppEffect");
 const { getCardEffectText } = require("./cardTextIndex");
 const { formatImpact, DISCOVER_IMPACT_MIN_N } = require("./slotAdvisor");
 const { resolveDiscoverCandidateEnhancements, formatHandCardBrief } = require("./cardDynamicState");
-const { buildActiveQuestLine, buildQuestRuleLine, buildHandOverflowWarning } = require("./questContext");
+const { buildActiveQuestLine, buildQuestRuleLine, buildHandOverflowWarning, GROUNDING_RULE } = require("./questContext");
+const { formatCardFullEffect } = require("./cardLineFormat");
 
-// 兼容黑暗之赐、当前任务与手牌强化标注后的发现 Prompt 上限（num_ctx 2048 仍有充足余量）
-const MAX_DISCOVER_PROMPT_CHARS = 1300;
-// D57：30 → 60。实测三选一 Prompt 只有 436/1000 字，预算根本不是瓶颈；
-// 30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」
-// 砍成「…消耗过…」，模型只能把后半句编出来。
-const MAX_EFFECT_CHARS = 60;
+// 兼容黑暗之赐、完整原文、当前任务与手牌强化标注后的发现 Prompt 上限
+const MAX_DISCOVER_PROMPT_CHARS = 2400;
+const MAX_EFFECT_CHARS = 100;
 const MAX_DISCOVER_REASON_CHARS = 34;
 /** D57：索引里查不到、但按类型必然有效果的牌，显式标注，别让模型自由发挥。 */
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
@@ -156,10 +154,7 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
     const aoeSpec = getAoeSpec(cardId);
     const stats = lookupDeckDiscoverRate(cardId, deck);
 
-    // 本地文本索引优先（已剥标签、已按 60 字截断）；再退回实体/元数据里的原文
-    const indexed = getCardEffectText(cardId, cardTextIndex);
-    const rawText = indexed || (c && c.text) || (meta && meta.text) || "";
-    let effect = rawText ? stripCardText(rawText, MAX_EFFECT_CHARS) : "";
+    let effect = formatCardFullEffect(cardId, cardTextIndex, (c && c.text) || (meta && meta.text) || "", MAX_EFFECT_CHARS);
     if (!effect) {
       effect = buildSynthesizedEffect({ entity, meta, aoeSpec, stats });
       // 随从可能是白板（淡水鳄之类），无法区分「白板」与「新卡缺数据」；
@@ -230,7 +225,7 @@ function buildSourceLine(source, cardTextIndex) {
   const cardId = String(source.sourceCardId || "").trim();
   const name = String(source.sourceEntityName || "").trim() || cardId;
   if (!name) return "";
-  const effect = cardId ? stripCardText(getCardEffectText(cardId, cardTextIndex), MAX_EFFECT_CHARS) : "";
+  const effect = formatCardFullEffect(cardId, cardTextIndex, "", MAX_EFFECT_CHARS);
   return effect ? `【发现来源】${name}：${effect}` : `【发现来源】${name}`;
 }
 
@@ -326,7 +321,7 @@ function buildDiscoverPrompt({
     // D57：示例改成中性。原来预置的「拿寒冰箭保命」会被小模型当结论抄，
     // 于是不管拿到什么牌，理由里都出现「保命」。
     ...buildCoachToneLines("这张能补伤害 / 这张太卡手"),
-    "效果以候选里写的为准；标了[效果未知]或没写效果的牌，只谈费用、身材和类型，严禁自己编效果。",
+    GROUNDING_RULE,
     `仅输出JSON：{"pick":1到${count}整数,"reason":"30字内一句大白话"}`,
     "",
   ].join("\n");

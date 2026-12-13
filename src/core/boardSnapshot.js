@@ -1,4 +1,10 @@
-const { isCoinCardId, classifyQuestCard } = require("./constants");
+const { isCoinCardId, classifyQuestCard, normalizeCardId } = require("./constants");
+
+function lookupCardMetaById(rawId, cardIdIndex) {
+  const id = String(rawId || "").trim();
+  if (!id || !cardIdIndex || typeof cardIdIndex.get !== "function") return null;
+  return cardIdIndex.get(id) || cardIdIndex.get(normalizeCardId(id)) || null;
+}
 
 function stripCorePrefix(cardId) {
   return String(cardId || "")
@@ -8,11 +14,8 @@ function stripCorePrefix(cardId) {
 
 function getCardMetaName(card, cardIdIndex) {
   if (card && card.entityName) return String(card.entityName).trim();
-  const rawId = String((card && card.cardId) || "").trim();
-  if (rawId && cardIdIndex && typeof cardIdIndex.get === "function") {
-    const meta = cardIdIndex.get(rawId);
-    if (meta && meta.name) return String(meta.name).trim();
-  }
+  const meta = lookupCardMetaById(card && card.cardId, cardIdIndex);
+  if (meta && meta.name) return String(meta.name).trim();
   return "";
 }
 
@@ -21,11 +24,9 @@ function getCardCost(card, defaultCost = null, cardIdIndex = null) {
     return Number(card.cost);
   }
   const rawId = String((card && card.cardId) || "").trim();
-  if (rawId && cardIdIndex && typeof cardIdIndex.get === "function") {
-    const meta = cardIdIndex.get(rawId);
-    if (meta && meta.cost != null && Number.isFinite(Number(meta.cost)) && Number(meta.cost) >= 0) {
-      return Number(meta.cost);
-    }
+  const meta = lookupCardMetaById(rawId, cardIdIndex);
+  if (meta && meta.cost != null && Number.isFinite(Number(meta.cost)) && Number(meta.cost) >= 0) {
+    return Number(meta.cost);
   }
   if (
     card &&
@@ -34,6 +35,9 @@ function getCardCost(card, defaultCost = null, cardIdIndex = null) {
     Number(card.lastKnownCost) >= 0
   ) {
     return Number(card.lastKnownCost);
+  }
+  if (card && (card.isCoin || card.isCoinCard || (rawId && isCoinCardId(rawId)))) {
+    return 0;
   }
   return defaultCost;
 }
@@ -256,10 +260,7 @@ function compactAssembled(raw, dbfIdIndex) {
 
 function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
   const cardId = String(c.cardId || "").trim();
-  const meta =
-    cardId && cardIdIndex && typeof cardIdIndex.get === "function"
-      ? cardIdIndex.get(cardId)
-      : null;
+  const meta = lookupCardMetaById(cardId, cardIdIndex);
   const name = getCardMetaName(c, cardIdIndex) || cardId || "手牌";
   const cost = getCardCost(c, null, cardIdIndex);
   const type =

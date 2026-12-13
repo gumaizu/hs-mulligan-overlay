@@ -1,7 +1,7 @@
 "use strict";
 
 const { getCardEffectText } = require("./cardTextIndex");
-const { trimEllipsis } = require("./coachContext");
+const { trimEllipsis, stripCardText } = require("./coachContext");
 const { formatCardDynamicState } = require("./cardDynamicState");
 
 /**
@@ -12,10 +12,43 @@ const { formatCardDynamicState } = require("./cardDynamicState");
  * 与 `aiCoach` 里那套守门 / 预算 / 压缩阶梯的变更频率完全不同。
  */
 
-/** 场上随从的效果只给一句，30 字够说清「光环/亡语/回合结束」这类关键异能。 */
-const MINION_EFFECT_CHARS = 30;
+/** 全通道单卡完整原文上限（放宽至 100 字，不再短截断新卡关键异能/条件）。 */
+const FULL_CARD_EFFECT_CHARS = 100;
+const MINION_EFFECT_CHARS = FULL_CARD_EFFECT_CHARS;
 /** 索引里查不到、但按类型必然有效果的牌，显式标注，别让模型自由发挥。 */
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
+
+/** 统一单卡中文原文格式化：查索引或回退原文，剥标签并按 maxChars 兜底。 */
+function formatCardFullEffect(cardId, cardTextIndex, fallbackRaw = "", maxChars = FULL_CARD_EFFECT_CHARS) {
+  const raw = (cardId ? getCardEffectText(cardId, cardTextIndex) : "") || fallbackRaw || "";
+  return raw ? stripCardText(raw, maxChars) : "";
+}
+
+/** 武器简述：`源生之石 1/3：在你发现一张牌后...`（无武器返回 `"无"`）。 */
+function formatWeaponBrief(weapon, cardTextIndex = null) {
+  if (!weapon) return "无";
+  const head = `${weapon.name ? `${trimEllipsis(weapon.name, 10)} ` : ""}${weapon.atk}/${weapon.durability}`;
+  const eff = formatCardFullEffect(weapon.cardId, cardTextIndex);
+  return eff ? `${head}：${eff}` : head;
+}
+
+/** 地标简述列表（附完整原文；无可用地标返回空串，由调用方决定是否写 `"无"`）。 */
+function formatLocationsBrief(locations, cardTextIndex = null, { includeIds = false, includeCooldown = false } = {}) {
+  const list = Array.isArray(locations) ? locations : [];
+  const picked = (includeCooldown ? list : list.filter((l) => l && l.ready)).slice(0, 4);
+  if (!picked.length) return "";
+  return picked
+    .map((l) => {
+      const name = trimEllipsis((l && l.name) || "地标", 10);
+      const status = l && (l.ready === false || l.cooldown > 0) ? "冷却" : "就绪";
+      const meta = includeIds
+        ? `(id=${l.id},${status}${l.charges != null ? `,${l.charges}耐` : ""})`
+        : "";
+      const eff = formatCardFullEffect(l && l.cardId, cardTextIndex);
+      return `${name}${meta}${eff ? `：${eff}` : ""}`;
+    })
+    .join("; ");
+}
 
 /**
  * 可支配法力：剩余水晶 + 手牌里有一张幸运币就 +1（币本身 0 费，产出 1 费）。
@@ -45,8 +78,8 @@ function formatMinionTags(m, includeRem, cardTextIndex = null) {
   if (m.sp) tags.push(`法强+${m.sp}`);
   if (includeRem && m.rem > 0) tags.push(m.canHitFace ? "可打脸" : "仅解场");
   const tagTxt = tags.length ? `(${tags.slice(0, 3).join(",")})` : "";
-  const effect = getCardEffectText(m && m.cardId, cardTextIndex);
-  const effTxt = effect ? `：${trimEllipsis(effect, MINION_EFFECT_CHARS)}` : "";
+  const effect = formatCardFullEffect(m && m.cardId, cardTextIndex, "", MINION_EFFECT_CHARS);
+  const effTxt = effect ? `：${effect}` : "";
   return `${m.atk}/${m.hp} ${trimEllipsis(m.name || "随从", 8)}${tagTxt}${effTxt}`;
 }
 
@@ -111,8 +144,12 @@ function buildHandText(handList, cardTextIndex, budget, effectMode) {
 }
 
 module.exports = {
+  FULL_CARD_EFFECT_CHARS,
   MINION_EFFECT_CHARS,
   UNKNOWN_EFFECT_LABEL,
+  formatCardFullEffect,
+  formatWeaponBrief,
+  formatLocationsBrief,
   handManaBudget,
   formatMinionTags,
   formatHandCard,

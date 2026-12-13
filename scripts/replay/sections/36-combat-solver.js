@@ -7,7 +7,11 @@ const {
   MAX_LETHAL_SUMMARY_CHARS,
   MAX_TRADE_SUMMARY_CHARS,
 } = require("../../../src/core/combatSolver");
-const { buildCoachPrompt } = require("../../../src/core/aiCoach");
+const {
+  buildCoachPrompt,
+  NORMAL_PROMPT_BUDGET,
+  MAX_PROMPT_CHARS,
+} = require("../../../src/core/aiCoach");
 
 /**
  * 36. D63 纯本地战斗硬算。
@@ -244,7 +248,7 @@ function testPromptInjection() {
 }
 
 // ---------- ⑥ 1200 预算守卫：先丢攻略，再让战斗行，姿态与 steps 永不让 ----------
-function longPrompt(handCount) {
+function longPrompt(handCount, enemyCount = 1, friendCount = 1) {
   const hand = Array.from({ length: handCount }, (_, i) => ({
     id: 400 + i,
     cardId: `LONG_${i}`,
@@ -253,34 +257,39 @@ function longPrompt(handCount) {
     type: "SPELL",
   }));
   const textIndex = new Map(
-    hand.map((c) => [c.cardId, "如果你在本回合施放过法术，便造成额外伤害并抽一张。".repeat(2)])
+    Array.from({ length: 12 }, (_, i) => [
+      `LONG_${i}`,
+      `第${i}条完整法术效果说明，如果你在本回合施放过法术，便造成额外伤害并抽一张牌且法力值消耗减少一点，触发条件务必看清。`,
+    ])
   );
-  const base = snap({
-    hand,
-    friends: [snapMinion(1, "3/4", 3, 4)],
-    enemies: [snapMinion(9, "3/2", 3, 2)],
-  });
+  const friends = Array.from({ length: friendCount }, (_, i) =>
+    snapMinion(1 + i, i === 0 ? "3/4" : `友怪${i}`, 3, 4, { cardId: `LONG_${i % 10}` })
+  );
+  const enemies = Array.from({ length: enemyCount }, (_, i) =>
+    snapMinion(9 + i, i === 0 ? "3/2" : `敌怪${i}`, 3, 2, { cardId: `LONG_${i % 10}` })
+  );
+  const base = snap({ hand, friends, enemies });
   return buildCoachPrompt({
     boardSnapshot: base,
     tactical: base.tactical,
     deckName: "法师",
     oppArchetype: "猎人-快攻",
-    playbookHint: "前期紧盯任务进度，靠低费法术与发现做完任务后期靠奖励终结",
+    playbookHint: "前期紧盯任务进度，靠低费法术与发现做完任务，后期靠奖励终结并且防好对手关键回合的群解与爆发",
     cardTextIndex: textIndex,
   });
 }
 
 function testBudgetGuard() {
-  // 临界档（D79 Prompt 规则增补后长效果缩 1 字）：攻略让位后战斗行仍保留，且压回 1200。
-  const tight = longPrompt(5);
-  assert(tight.length <= 1200, `临界长效果 + 战斗行应压回 1200，实际 ${tight.length}`);
+  // 临界档：攻略让位后战斗行仍保留，且压回 NORMAL_PROMPT_BUDGET。
+  const tight = longPrompt(7, 5, 5);
+  assert(tight.length <= NORMAL_PROMPT_BUDGET, `临界长效果 + 战斗行应压回 ${NORMAL_PROMPT_BUDGET}，实际 ${tight.length}`);
   assert(tight.includes("【推荐交换】"), "战斗行优先级高于攻略");
-  assert(!tight.includes("【卡组思路】"), "超 1200 先丢攻略");
+  assert(!tight.includes("【卡组思路】"), "超预算先丢攻略");
 
-  // 更长的牌表：连战斗行也让位，但绝不挤掉姿态与 steps（走既有 1600 压缩梯度）。
-  const longer = longPrompt(6);
+  // 更长的牌表：连战斗行也让位，但绝不挤掉姿态与 steps（走压缩梯度）。
+  const longer = longPrompt(10, 7, 4);
   assert(!longer.includes("【推荐交换】"), "连战斗行都超线时应让位");
-  assert(longer.length <= 1600, `既有压缩梯度仍守 1600，实际 ${longer.length}`);
+  assert(longer.length <= MAX_PROMPT_CHARS, `既有压缩梯度仍守 ${MAX_PROMPT_CHARS}，实际 ${longer.length}`);
   assert(longer.includes("【战术 · "), "预算压缩后姿态仍在");
   assert(longer.includes("steps 每条一句"), "预算压缩后 steps 规则仍在");
 }

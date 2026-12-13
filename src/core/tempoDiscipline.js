@@ -11,9 +11,12 @@
  *   ③ `auraWindowPenalty`：Buff 空场裸开、光环开完接不上牌（窗口期断档）重罚。
  */
 
+const { isCoinCardId } = require("./constants");
+
 /** 0 费临时加费牌（硬币 / 激活 / 伺机待发一类）。 */
 const TEMP_MANA_NAMES = new Set(["幸运币", "硬币", "thecoin", "激活", "伺机待发", "伪造的硬币"]);
 const TEMP_MANA_TEXT_RE = /法力水晶|法力值消耗减少|消耗减少|费用减少/;
+const COIN_SYNERGY_RE = /连击|法术迸发|施放[^。；]{0,6}法术|每施放|本回合已施法|压轴|流放/;
 /** 交币机会成本：不是斩杀、也没换来站场/解场时扣。 */
 const COIN_OPPORTUNITY_PENALTY = 11;
 /** 铁律：交币只换来英雄技能 / 纯空打加费牌 —— 保留跳费牌空过必须绝对碾压。 */
@@ -31,6 +34,7 @@ const BUFF_RE =
 const NON_BUFF_RE = /法力水晶|抽[^。；]{0,4}张牌|抽牌|发现|召唤/;
 
 function num(v, d = 0) {
+  if (v == null || v === "") return d;
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
 }
@@ -42,6 +46,54 @@ function textOf(play, cardTextIndex) {
   const raw = cardTextIndex.get(base) ?? cardTextIndex.get(base.toUpperCase());
   if (typeof raw === "string") return raw;
   return raw && raw.text ? String(raw.text) : "";
+}
+
+function isCoinPlay(play) {
+  if (!play) return false;
+  if (play.isCoin || play.isCoinCard || (play.cardId && isCoinCardId(play.cardId))) return true;
+  const name = String(play.name || "").replace(/\s+/g, "").toLowerCase();
+  return /^(?:幸运币|硬币|thecoin|伪造的硬币)$/.test(name);
+}
+
+function hasCoinSynergy(plays, { cardTextIndex = null, boardSnapshot = null } = {}) {
+  const list = Array.isArray(plays) ? plays : [];
+  for (const p of list) {
+    if (!p || isCoinPlay(p)) continue;
+    const t = textOf(p, cardTextIndex);
+    if (t && COIN_SYNERGY_RE.test(t)) return true;
+  }
+  const boardMinions = (boardSnapshot && boardSnapshot.me && boardSnapshot.me.minions) || [];
+  for (const m of boardMinions) {
+    const t = textOf(m, cardTextIndex);
+    if (t && COIN_SYNERGY_RE.test(t)) return true;
+  }
+  const handCount = Number(boardSnapshot && boardSnapshot.me && boardSnapshot.me.handCount) || 0;
+  if (handCount >= 10) {
+    for (const p of list) {
+      if (!p || isCoinPlay(p)) continue;
+      if (/发现|抽/.test(textOf(p, cardTextIndex))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 判定一条出牌序列是否属于「无意义交幸运币」：
+ * 线里打了幸运币，但其余所有出牌的实时总费用 <= 本回合可用法力，且无连击/法术迸发/刷法术需求。
+ */
+function isPointlessCoinLine(plays, startMana, { cardTextIndex = null, boardSnapshot = null } = {}) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (!list.some(isCoinPlay)) return false;
+  let nonCoinCost = 0;
+  for (const p of list) {
+    if (!p || isCoinPlay(p) || isTempManaPlay(p, cardTextIndex)) continue;
+    if (p.cost == null || p.cost === "") return false;
+    const c = Number(p.cost);
+    if (!Number.isFinite(c)) return false;
+    nonCoinCost += Math.max(0, c);
+  }
+  if (nonCoinCost > num(startMana, 0)) return false;
+  return !hasCoinSynergy(list, { cardTextIndex, boardSnapshot });
 }
 
 function isTempManaPlay(play, cardTextIndex) {
@@ -146,11 +198,15 @@ function auraWindowPenalty(plays, ctx = {}, cardTextIndex = null) {
 
 module.exports = {
   TEMP_MANA_NAMES,
+  COIN_SYNERGY_RE,
   COIN_OPPORTUNITY_PENALTY,
   COIN_WASTE_PENALTY,
   BUFF_NO_TARGET_PENALTY,
   AURA_GAP_PENALTY,
   AURA_GAP_SLACK,
+  isCoinPlay,
+  hasCoinSynergy,
+  isPointlessCoinLine,
   isTempManaPlay,
   validateManaSequence,
   hasRealPayoff,

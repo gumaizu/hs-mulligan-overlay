@@ -22,9 +22,9 @@ const {
 } = require("./gamePlan");
 
 /** 留牌 Prompt 硬预算：换牌阶段要快，字数越多云端越慢。 */
-const MAX_MULLIGAN_PROMPT_CHARS = 900;
+const MAX_MULLIGAN_PROMPT_CHARS = 1600;
 const MAX_MULLIGAN_REASON_CHARS = 14;
-const MAX_HAND_EFFECT_CHARS = 26;
+const MAX_HAND_EFFECT_CHARS = 100;
 /** 前瞻 Prompt 预算：只喂结论，不喂整份手牌效果。 */
 const MAX_LOOKAHEAD_PROMPT_CHARS = 700;
 

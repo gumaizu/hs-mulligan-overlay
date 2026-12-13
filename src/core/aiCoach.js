@@ -34,6 +34,8 @@ const {
   buildQuestRuleLine,
   buildHandOverflowWarning,
   buildDiscountHint,
+  GROUNDING_RULE,
+  COIN_DISCIPLINE_RULE,
 } = require("./questContext");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
@@ -43,14 +45,10 @@ const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
 const DEFAULT_TIMEOUT_MS = 15000;
 // D56：未预热（冷启动实测 72s，其中加载 36.7s）的首次请求单独放宽，预热命中后不再走这条
 const COLD_TIMEOUT_MS = 25000;
-// 手牌带上完整效果文本后 Prompt 明显变长（D38 效果上限 22 → 58 字）：
-// 超过 1600 就开始按「先砍高费不可打牌的效果」逐级压缩，压缩到底再硬顶 1800。
-const MAX_PROMPT_CHARS = 1600;
-const MAX_PROMPT_CHARS_EXTREME = 1800;
-/** 常规局面的 Prompt 硬预算：超过这个数 7B 就开始丢后半段的 steps 规则。
- *  D57：950 → 1200。950 时实测常规局面已经 968 字（手牌全带效果 + 姿态 + 大局观），
- *  D55 的习惯锚点每次都被预算守卫丢掉；1200 既容得下场上随从效果，也仍远低于 1600 压缩阶梯。 */
-const NORMAL_PROMPT_BUDGET = 1200;
+// 放宽云端预算以透传全部手牌、场上随从、武器与地标的完整中文原文（100字上限）。
+const MAX_PROMPT_CHARS = 2600;
+const MAX_PROMPT_CHARS_EXTREME = 2800;
+const NORMAL_PROMPT_BUDGET = 2200;
 
 const COACH_JSON_SCHEMA = {
   type: "object",
@@ -81,6 +79,8 @@ const {
   formatMinionTags,
   formatHandCard,
   buildHandText,
+  formatWeaponBrief,
+  formatLocationsBrief,
 } = require("./cardLineFormat");
 
 /**
@@ -149,9 +149,8 @@ function buildCoachPrompt({
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
   const myHp = `${me.hp ?? 30}+${me.armor || 0}`;
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
-  const wpnTxt = me.weapon ? `${me.weapon.atk}/${me.weapon.durability}` : "无";
-  const readyLocs = (me.locations || []).filter((l) => l.ready).map((l) => trimEllipsis(l.name, 8));
-  const locTxt = readyLocs.length ? readyLocs.join(",") : "无";
+  const wpnTxt = formatWeaponBrief(me.weapon, cardTextIndex);
+  const locTxt = formatLocationsBrief(me.locations, cardTextIndex) || "无";
 
   const myBoard = (me.minions || []).slice(0, 7).map((m) => formatMinionTags(m, true, cardTextIndex)).join("; ") || "空场";
   // 空场必须显式写「空(无随从)」：只写「空场」时 7B 仍会脑补对面有怪
@@ -233,6 +232,7 @@ function buildCoachPrompt({
 
   let header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
+    GROUNDING_RULE,
     // D86 本局锚点 / 下回合前瞻：整局层面的前提，排在所有盘面细节之前、定位之后。
     ...(anchorBlock ? [anchorBlock] : []),
     // D75 攻防定位：整局的宏观前提，必须排在所有盘面细节之前。
@@ -254,9 +254,8 @@ function buildCoachPrompt({
     oppMinionCount === 0
       ? "敌方场上没有任何随从：只谈站场、抢脸、留解牌、过牌，严禁出现「高攻怪、解场、解怪、解掉、白吃、清场、解嘲讽、冻怪」这类针对敌方随从的话。"
       : "对面有随从时再谈解怪，解不掉就别硬撞。",
-    "当前水晶够用时，不要空打激活或幸运币浪费手牌；只有确实差这1费才能打出关键牌时才跳。",
+    COIN_DISCIPLINE_RULE,
     "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",
-    "效果以牌面给出的为准；标了[效果未知]或没写效果的牌，只谈费用、身材和类型，严禁自己编效果。",
     ...buildCoachToneLines("能打满就打满，打不满留牌等下回合 / 血线压不住了先站场"),
     ...(watchLine ? [watchLine] : []),
     '仅输出JSON：{"pick":"A"|"B"|"C","steps":["打出 牌名","点英雄技能"],"reason":"22字内一句大白话"}',

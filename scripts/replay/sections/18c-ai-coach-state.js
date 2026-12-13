@@ -102,12 +102,12 @@ module.exports = async function runSection18c({ snap, tac, cardIdIndex }) {
     `无逗号牌名时逗号兜底应正常拆步，实际 ${JSON.stringify(plainComma)}`
   );
 
-  // 5) 效果文本上限放宽到 55~60 字：触发条件不许被腰斩
+  // 5) 效果文本上限放宽到 100 字：长文本触发条件不许被腰斩
   const longRaw =
     "战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值，该法力水晶变为永久获得。";
   assert(
-    MAX_HAND_EFFECT_CHARS >= 55 && MAX_HAND_EFFECT_CHARS <= 60,
-    `效果上限应在 55~60 之间，实际 ${MAX_HAND_EFFECT_CHARS}`
+    MAX_HAND_EFFECT_CHARS >= 90 && MAX_HAND_EFFECT_CHARS <= 120,
+    `效果上限应在 90~120 之间，实际 ${MAX_HAND_EFFECT_CHARS}`
   );
   assert(
     stripCardText(longRaw) === longRaw,
@@ -155,7 +155,7 @@ module.exports = async function runSection18c({ snap, tac, cardIdIndex }) {
     const cost = i === 0 ? 1 : 9;
     const cardId = `TEST_MANY_${i}`;
     manyHand.push({ id: 910 + i, cardId, name: `测试牌${i}号`, cost });
-    manyIdx.set(cardId, `第${i}张测试牌的超长效果文本，`.repeat(12));
+    manyIdx.set(cardId, `第${i}张测试牌的超长效果文本，`.repeat(24));
   }
   const manySnap = { ...snap, mana: { ...snap.mana, avail: 1 }, me: { ...snap.me, hand: manyHand } };
   const manyPrompt = buildCoachPrompt({ boardSnapshot: manySnap, tactical: tac, cardTextIndex: manyIdx });

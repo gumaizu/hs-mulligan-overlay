@@ -23,6 +23,7 @@ const {
 } = require("./coachSteps");
 const { handManaBudget } = require("./cardLineFormat");
 const { extractTradeoff } = require("./tradeoffLine");
+const { isCoinPlay, hasCoinSynergy } = require("./tempoDiscipline");
 
 const MAX_REASON_CHARS = 22;
 const MAX_TOTAL_DISPLAY_CHARS = 60;
@@ -35,18 +36,20 @@ const COACH_PICKS = ["A", "B", "C"];
  * 总花费超过「剩余水晶 + 幸运币 1 费」即判超费。
  * 只校验「明确出现的手牌」，不猜隐含动作 —— 宁可放过，也不误杀模型的好方案。
  */
-function planCostWithinBudget(steps, { boardSnapshot = null } = {}) {
+function planCostWithinBudget(steps, { boardSnapshot = null, cardTextIndex = null } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
-  const { budget } = handManaBudget(snap.mana, me.hand);
+  const { avail, budget } = handManaBudget(snap.mana, me.hand);
 
   const pool = new Map();
+  const handByName = new Map();
   for (const c of me.hand || []) {
     const name = String((c && c.name) || "").trim();
     if (!name) continue;
-    const cost = Number(c.cost);
+    const cost = c.cost != null ? Number(c.cost) : 0;
     if (!pool.has(name)) pool.set(name, { costs: [], used: 0 });
     pool.get(name).costs.push(Number.isFinite(cost) ? cost : 0);
+    if (!handByName.has(name)) handByName.set(name, c);
   }
   const names = [...pool.keys()].sort((a, b) => b.length - a.length);
 
@@ -55,21 +58,34 @@ function planCostWithinBudget(steps, { boardSnapshot = null } = {}) {
 
   let spent = 0;
   let heroPowerCounted = false;
+  let usedCoin = false;
+  const playedCards = [];
   for (const step of parsed) {
     if (!heroPowerCounted && /英雄技能/.test(step)) {
       heroPowerCounted = true;
-      spent += Number(me.heroPower && me.heroPower.cost) || 0;
+      const hpCost = me.heroPower && me.heroPower.cost != null ? Number(me.heroPower.cost) : 0;
+      spent += Number.isFinite(hpCost) ? hpCost : 0;
       continue;
     }
     const name = names.find((n) => step.includes(n));
-    if (!name) continue;
+    if (!name) {
+      if (/幸运币|跳币|硬币/.test(step)) usedCoin = true;
+      continue;
+    }
     const slot = pool.get(name);
     if (slot.used >= slot.costs.length) continue;
+    const cardObj = handByName.get(name);
+    if (isCoinPlay(cardObj) || /幸运币|跳币|硬币/.test(name)) usedCoin = true;
+    else if (cardObj) playedCards.push(cardObj);
     spent += slot.costs[slot.used];
     slot.used += 1;
   }
 
-  return { ok: spent <= budget, spent, budget };
+  const pointlessCoin =
+    usedCoin &&
+    spent <= avail &&
+    !hasCoinSynergy(playedCards, { cardTextIndex, boardSnapshot: snap });
+  return { ok: spent <= budget && !pointlessCoin, spent, budget, pointlessCoin };
 }
 
 /**

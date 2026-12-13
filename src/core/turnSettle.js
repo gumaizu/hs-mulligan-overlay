@@ -11,6 +11,7 @@ const { getAoeSpec } = require("./aoeSpec");
 const { isTempManaPlay } = require("./tempoDiscipline");
 
 function num(v, d = 0) {
+  if (v == null || v === "") return d;
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
 }

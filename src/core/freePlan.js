@@ -18,14 +18,21 @@ const {
   buildQuestRuleLine,
   buildHandOverflowWarning,
   buildDiscountHint,
+  GROUNDING_RULE,
+  COIN_DISCIPLINE_RULE,
 } = require("./questContext");
+const {
+  formatCardFullEffect,
+  formatWeaponBrief,
+  formatLocationsBrief,
+} = require("./cardLineFormat");
 
 const FREE_PLAN_TIMEOUT_MS = 7500;
 const FREE_PLAN_TOTAL_BUDGET_MS = 12000;
 const FREE_PLAN_MIN_RETRY_MS = 1800;
-const MAX_FREE_PROMPT_CHARS = 2100;
+const MAX_FREE_PROMPT_CHARS = 2800;
 const MAX_FREE_REASON_CHARS = 40;
-const MAX_EFFECT_CHARS = 42;
+const MAX_EFFECT_CHARS = 100;
 
 const FREE_PLAN_JSON_SCHEMA = {
   type: "object",
@@ -58,7 +65,7 @@ function clip(text, maxChars) {
 }
 
 function cardEffect(card, cardTextIndex) {
-  return clip(getCardEffectText(String((card && card.cardId) || ""), cardTextIndex), MAX_EFFECT_CHARS);
+  return formatCardFullEffect(String((card && card.cardId) || ""), cardTextIndex, "", MAX_EFFECT_CHARS);
 }
 
 function handText(snap, cardTextIndex) {
@@ -84,7 +91,7 @@ function handText(snap, cardTextIndex) {
   );
 }
 
-function minionText(list, includeRem) {
+function minionText(list, includeRem, cardTextIndex = null) {
   if (!Array.isArray(list) || !list.length) return "空(无随从)";
   return list
     .slice(0, 7)
@@ -103,7 +110,8 @@ function minionText(list, includeRem) {
         .filter(Boolean)
         .join("/");
       const rem = includeRem && m && m.rem != null ? `,可攻${m.rem}` : "";
-      return `${m && m.name ? m.name : "随从"}(id=${m && m.id},${m && m.atk || 0}/${m && m.hp || 0}${rem}${tags ? `,${tags}` : ""})`;
+      const eff = formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS);
+      return `${m && m.name ? m.name : "随从"}(id=${m && m.id},${m && m.atk || 0}/${m && m.hp || 0}${rem}${tags ? `,${tags}` : ""}${eff ? `,${eff}` : ""})`;
     })
     .join("; ");
 }
@@ -133,9 +141,15 @@ function buildFreePlanPrompt({
   const hpPart = (u) => `${u && u.hp != null ? u.hp : 30}+${(u && u.armor) || 0}`;
   const oppNextMana = Math.min(10, Number(mana.oppMax || (opp && opp.max) || 0) + 1);
   const heroPower = me.heroPower || {};
-  const locText = Array.isArray(me.locations) && me.locations.length
-    ? ` | 地标 ${me.locations.slice(0, 4).map((l) => `${l.name || "地标"}(id=${l.id},${l.ready === false || l.cooldown > 0 ? "冷却" : "就绪"})`).join("/")}`
-    : "";
+  const myLocStr = formatLocationsBrief(me.locations, cardTextIndex, {
+    includeIds: true,
+    includeCooldown: true,
+  });
+  const locText = myLocStr ? ` | 地标 ${myLocStr}` : "";
+  const myWpnText = me.weapon ? ` | 武器 ${formatWeaponBrief(me.weapon, cardTextIndex)}` : "";
+  const oppLocStr = formatLocationsBrief(opp.locations, cardTextIndex, { includeCooldown: true });
+  const oppLocText = oppLocStr ? ` | 地标 ${oppLocStr}` : "";
+  const oppWpnText = opp.weapon ? ` | 武器 ${formatWeaponBrief(opp.weapon, cardTextIndex)}` : "";
   const handCount = Number(
     me.handCount != null ? me.handCount : Array.isArray(me.hand) ? me.hand.length : 0
   ) || 0;
@@ -145,6 +159,8 @@ function buildFreePlanPrompt({
   const discountHint = buildDiscountHint(snap, cardTextIndex);
   const lines = [
     `你是${COACH_PERSONA}。这是关键回合：本地候选已不够用，请直接规划本回合完整出牌序列。`,
+    GROUNDING_RULE,
+    COIN_DISCIPLINE_RULE,
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 对手下回合约${oppNextMana}费`,
     ...(questLine ? [questLine] : []),
     ...(questRule ? [questRule] : []),
@@ -154,8 +170,8 @@ function buildFreePlanPrompt({
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),
     `【手牌】${handText(snap, cardTextIndex)}`,
-    `【我方场】${minionText(me.minions, true)}${locText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
-    `【敌方场】${minionText(opp.minions, false)}`,
+    `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
+    `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}`,
     `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
     ...(String(correction || "").trim()
       ? [`【上次错误】${clip(correction, 60)}。请整份重出， corrected steps 必须避开这条错误。`]

@@ -13,6 +13,10 @@ const { stripCardText, trimEllipsis } = require("./coachContext");
 
 const HAND_OVERFLOW_THRESHOLD = 8;
 const DISCOUNT_TEXT_RE = /法力值消耗(?:减少|变为|为[（(]0[）)]|为0)|费用减少/;
+const GROUNDING_RULE =
+  "严格以本次提供的实时费用、身材与中文原文为准，严禁沿用旧版本记忆、严禁自己编效果；标了[效果未知]的牌只谈费用身材类型；当规则模拟方案与牌面特殊异能冲突时，以牌面原文收益为准。";
+const COIN_DISCIPLINE_RULE =
+  "严禁无意义交幸运币，当前水晶够用时不要空打激活或幸运币：若其余出牌总费用≤本回合原本可用法力且无连击/法术迸发/刷法术需求，必须保留幸运币。";
 
 function normalizeQuestList(boardSnapshot) {
   const me = (boardSnapshot && boardSnapshot.me) || {};
@@ -91,6 +95,8 @@ function buildDiscountHint(boardSnapshot, cardTextIndex = null) {
 module.exports = {
   HAND_OVERFLOW_THRESHOLD,
   DISCOUNT_TEXT_RE,
+  GROUNDING_RULE,
+  COIN_DISCIPLINE_RULE,
   buildActiveQuestLine,
   buildQuestRuleLine,
   buildHandOverflowWarning,

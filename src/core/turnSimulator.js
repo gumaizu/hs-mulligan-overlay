@@ -24,6 +24,8 @@ const {
   validateManaSequence,
   coinOpportunityPenalty,
   auraWindowPenalty,
+  isCoinPlay,
+  isPointlessCoinLine,
 } = require("./tempoDiscipline");
 const COUNTER_TOP_K = 5;
 
@@ -35,6 +37,7 @@ const SIM_TIME_BUDGET_MS = 35;
 const { createDeadline } = require("./throttle");
 
 function num(v, d = 0) {
+  if (v == null || v === "") return d;
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
 }
@@ -96,7 +99,7 @@ function cloneState(snap) {
       entityId: String(c.id || c.entityId || ""),
       name: c.name || c.entityName || "",
       cardId: c.cardId || "",
-      cost: num(c.cost),
+      cost: c.cost != null ? num(c.cost, null) : null,
       type: c.type || (c.cardType === "MINION" ? "M" : c.cardType === "SPELL" ? "S" : ""),
       damage: c.damage != null ? num(c.damage) : null,
       aoe: Boolean(c.aoe),
@@ -174,6 +177,15 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
       // D82：逐步行费硬校验——超费或费用未知的线直接判非法，不靠 applyPlay 静默跳过。
       const check = validateManaSequence(line.plays, manaStart, opts.cardTextIndex || null);
       if (!check.ok) continue;
+      // 架构级硬拦截：无意义交幸运币（其余出牌总费用 <= 当前可用法力且无配合需求）直接剪枝。
+      if (
+        isPointlessCoinLine(line.plays, manaStart, {
+          cardTextIndex: opts.cardTextIndex || null,
+          boardSnapshot,
+        })
+      ) {
+        continue;
+      }
       for (const strategy of strategies) {
         if (deadline.expired()) {
           truncated = true;
@@ -312,11 +324,19 @@ function simulateFromTactical(snap, tactical, opts = {}) {
     taunt: p.taunt,
     charge: p.charge,
   }));
-  // 主路线 + 解场/走脸两种收尾，共 2 条；再加备选 A/B 的简化路线凑到 3~5 条。
-  const candidates = [
-    { id: "trade", label: trimLabel(sug.summary, "优先交换"), plays, attack: "trade" },
-    { id: "face", label: trimLabel(sug.summary, "优先走脸"), plays, attack: "face" },
-  ];
+  const candidates = [];
+  const availMana = num(snap && snap.mana && snap.mana.avail);
+  const pushWithCoinFree = (labelPrefix, srcPlays, attack) => {
+    candidates.push({ id: `${labelPrefix}-${attack}`, label: trimLabel(sug.summary, labelPrefix), plays: srcPlays, attack });
+    if (isPointlessCoinLine(srcPlays, availMana, { cardTextIndex: opts.cardTextIndex || null, boardSnapshot: snap })) {
+      const stripped = srcPlays.filter((p) => !isCoinPlay(p));
+      if (stripped.length) {
+        candidates.push({ id: `${labelPrefix}-nocoin-${attack}`, label: "不交币稳健线", plays: stripped, attack });
+      }
+    }
+  };
+  pushWithCoinFree("trade", plays, "trade");
+  pushWithCoinFree("face", plays, "face");
   // D82：计划里用了跳费牌时，额外给一条「保留手牌空过」基线，
   // 让「交激活只点技能」被 -35 重罚后必然输给它。
   if (plays.some((p) => p.isTempMana)) {

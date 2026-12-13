@@ -17,6 +17,7 @@ const TRADE_COST = 1;
 const HERO_UNIT_RE = /^(?:hero|英雄|我方英雄|己方英雄|主角|脸)$/i;
 const OPP_FACE_RE = /^(?:face|hero|脸|英雄|对方英雄|敌方英雄)$/i;
 const AOE_TEXT_RE = /所有|全体|随机|每个|其余/;
+const COIN_SYNERGY_RE = /连击|法术迸发|施放[^。；]{0,6}法术|每施放|本回合已施法|压轴|流放/;
 const ZH_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 };
 
 function num(value, fallback = 0) {
@@ -232,6 +233,35 @@ function resolveTargetMinion(list, target, preferPredicate = null) {
   return hits[0];
 }
 
+function checkPointlessCoin({
+  initialMana,
+  totalNonCoinSpent,
+  usedCoin,
+  keptActions,
+  hand,
+  myBoard,
+  cardTextIndex,
+}) {
+  if (!usedCoin || totalNonCoinSpent > initialMana) return "";
+  for (const act of keptActions || []) {
+    if (!act || act.kind !== "play") continue;
+    const c = (hand || []).find((h) => h && String(h.id) === String(act.resolvedId));
+    if (!c || isCoinLike(c)) continue;
+    if (COIN_SYNERGY_RE.test(cardTextOf(c, cardTextIndex))) return "";
+  }
+  for (const m of myBoard || []) {
+    if (m && COIN_SYNERGY_RE.test(cardTextOf(m, cardTextIndex))) return "";
+  }
+  if ((hand || []).length >= 10) {
+    for (const act of keptActions || []) {
+      if (!act || act.kind !== "play") continue;
+      const c = (hand || []).find((h) => h && String(h.id) === String(act.resolvedId));
+      if (c && !isCoinLike(c) && /发现|抽/.test(cardTextOf(c, cardTextIndex))) return "";
+    }
+  }
+  return `无意义交幸运币：其余操作共耗${totalNonCoinSpent}费 ≤ 当前可用${initialMana}费，无需交币，请保留幸运币`;
+}
+
 module.exports = {
   MAX_ACTIONS,
   MAX_BOARD,
@@ -241,6 +271,7 @@ module.exports = {
   HERO_UNIT_RE,
   OPP_FACE_RE,
   AOE_TEXT_RE,
+  COIN_SYNERGY_RE,
   num,
   matchesRef,
   isCoinLike,
@@ -252,4 +283,5 @@ module.exports = {
   displayStep,
   maxAttacksOf,
   resolveTargetMinion,
+  checkPointlessCoin,
 };

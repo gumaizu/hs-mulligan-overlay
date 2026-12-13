@@ -29,6 +29,7 @@ const {
   displayStep,
   maxAttacksOf,
   resolveTargetMinion,
+  checkPointlessCoin,
 } = require("./planValidatorHelpers");
 
 /**
@@ -61,6 +62,8 @@ function validatePlan({
         ? me.mana.avail
         : 0;
   let mana = Math.max(0, num(rawMana, 0));
+  const initialMana = mana;
+  let totalNonCoinSpent = 0;
   const maxMana = Math.max(
     mana,
     num(
@@ -171,6 +174,7 @@ function validatePlan({
         return fail(`第${stepNo}步费用不足：剩余${mana}费无法锻造${FORGE_COST}费「${cardName}」`);
       }
       mana -= FORGE_COST;
+      totalNonCoinSpent += FORGE_COST;
       forgedHand.add(String(card.id));
       steps.push(displayStep(action, { cardName }));
       keptActions.push({ ...action, resolvedId: card.id, resolvedName: cardName, cost: FORGE_COST });
@@ -193,6 +197,7 @@ function validatePlan({
         return fail(`第${stepNo}步费用不足：剩余${mana}费无法交易${TRADE_COST}费「${cardName}」`);
       }
       mana -= TRADE_COST;
+      totalNonCoinSpent += TRADE_COST;
       usedHand.add(String(card.id));
       steps.push(displayStep(action, { cardName }));
       keptActions.push({ ...action, resolvedId: card.id, resolvedName: cardName, cost: TRADE_COST });
@@ -240,6 +245,7 @@ function validatePlan({
       if (targetErr) return fail(targetErr);
 
       mana = Math.max(0, mana - (cost || 0));
+      if (!isCoin && cost != null) totalNonCoinSpent += cost;
       discounts.nextAny = 0;
       if (isSpell) discounts.nextSpell = 0;
       usedHand.add(String(card.id));
@@ -401,11 +407,23 @@ function validatePlan({
     const hpTargetErr = checkExplicitTarget(action, null, stepNo);
     if (hpTargetErr) return fail(hpTargetErr);
     mana -= heroCost;
+    totalNonCoinSpent += heroCost;
     heroPowerUsed = true;
     boardTouched = true;
     steps.push("点英雄技能");
     keptActions.push({ ...action, cost: heroCost });
   }
+
+  const coinErr = checkPointlessCoin({
+    initialMana,
+    totalNonCoinSpent,
+    usedCoin: usedCoin.value,
+    keptActions,
+    hand,
+    myBoard,
+    cardTextIndex,
+  });
+  if (coinErr) return fail(coinErr);
 
   return { ok: true, reason: "", steps, actions: keptActions };
 }

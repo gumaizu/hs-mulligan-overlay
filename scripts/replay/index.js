@@ -82,6 +82,8 @@ const testP1P2Fixes = require("./sections/57-p1-p2-fixes");
 const testDarkGiftEnchantments = require("./sections/58-dark-gift-enchantments");
 // 59: 任务牌进度/条件注入 + 任务法调优 + 对手发现过滤
 const testQuestAndOppChoice = require("./sections/59-quest-and-opp-choice");
+// 60: 全通道完整牌面原文透传 + 0 费与皮肤幸运币防回退 + 无意义交币硬拦截
+const testFullTextAndCoinGuard = require("./sections/60-full-text-and-coin-guard");
 
 async function runTests() {
   const ctx = {};
@@ -200,6 +202,8 @@ async function runTests() {
   await testDarkGiftEnchantments();
   // 59: 任务牌进度/条件注入 + 任务法调优 + 对手发现过滤
   await testQuestAndOppChoice();
+  // 60: 全通道完整牌面原文透传 + 0 费与皮肤幸运币防回退 + 无意义交币硬拦截
+  await testFullTextAndCoinGuard();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

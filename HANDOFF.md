@@ -52,7 +52,7 @@
 - **三条硬约束**：严禁写兄弟仓库 `hearthstone-firestone-scraper`（只读消费 payload）；`src/core/` 禁引 Electron；单文件 `≤ 20000` 字节（0 豁免）。
 - **面板唯一入口（D73）**：主悬浮窗已删，**不要再建第二个窗口**。战绩 / 设置 / 卡组只在我方记牌窗，视图切换**只切 `hidden`**——牌库列表与 AI 教练卡必须留在 DOM，切回来不许重渲染丢状态。IPC 一律 `panel:*`，推送 `panel:state` / `panel:view` / `coach:state` / `tactical:state` / `tracker:state`；`overlay:*` 与 `windowManager.send()` 已不存在。
 - **战术展示唯一入口（D71）**：主窗不再有横幅（无 `#tacticalBar` / `#tacticalStepsBox` / `#miniTacticalBadge` / `#aiCoachBtn`）。`tactical` 只经 `sendTrackerSide("player", "tactical:state")` 发往玩家记牌窗，`buildPanelState()` 不许带 `tactical`。
-- **复盘唯一入口（D69/D70/D74）**：局内无偏差统计 / 局后 AI 复盘卡 / 习惯提示；错题走离线 `npm run audit:replay` 或记牌窗「复盘最近对局」。渲染层不读盘、不调 Ollama。
+- **复盘唯一入口（D69/D70/D74）**：局内无偏差统计 / 局后 AI 复盘卡 / 习惯提示；错题走离线 `npm run audit:replay` 或记牌窗「复盘最近对局」。渲染层不读盘、不调 Ollama / Gemini。
 - **斩杀搜索宁可漏报，绝不误报**：`lethalSearch` 只在**真构造出一条能赢的线**时才 `found:true`，且必须给出可执行中文步骤；「上界算够、实际打不出」一律判否；预算耗尽（`aborted`）= 没找到 ≠ 不可能。
 - **两层证据权重不能给反**：对位 140~300 场（±8pp）vs 基准 1000~2000 场；小样本只能提示，不能改判。
 - **教练细则红线（D75–D83）已整卷迁出**：发现推荐不改静态胜率、读牌宁漏勿误、备选线不硬凑、保留惩罚只打非必杀非危急、实战止血三条、2 层反推只罚预期损失、跳费显式成步、**密钥绝不入库且云端只出主意不出手**——八条原文见 [`archive-7`](./docs/handoff-archive-7.md)，改教练链路前必读。
@@ -85,7 +85,7 @@
 
 ## 6. 历史归档索引
 
-- **全量索引**：`handoff-archive-1..6` 与 `decisions-tracker-archive(-1..12)` 各卷覆盖范围见 [`archive-6` §附归档索引](./docs/handoff-archive-6.md)。
+- **全量索引**：`handoff-archive-1..7` 与 `decisions-tracker-archive(-1..12)` 各卷覆盖范围见 [`archive-6` §附归档索引](./docs/handoff-archive-6.md)。
 - [`docs/handoff-archive-7.md`](./docs/handoff-archive-7.md)：D75–D83 教练红线原文 + 决策全文入口（本卷新建）。
 - [`docs/handoff-archive-6.md`](./docs/handoff-archive-6.md)：D73–D74 / D76 摘要 + 选牌 / 实体表坑点 + 归档索引。
 - `docs/decisions-tracker.md`：当前卷（**D84 全文 + 阈值台账**）；D83 见 [`archive-15`](./docs/decisions-tracker-archive-15.md)、D80–D82 见 [`archive-14`](./docs/decisions-tracker-archive-14.md)、D77–D79 见 [`archive-13`](./docs/decisions-tracker-archive-13.md)。更早查 `git log`。

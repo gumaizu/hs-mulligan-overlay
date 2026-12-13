@@ -49,6 +49,21 @@ function emitLoading(ctrl, { signature, cfg, silent }) {
   });
 }
 
+/** 局面已变时给界面一个明确提示，别让 loading 一直空转（两处 stale 分支共用）。 */
+const STALE_REASON = "局面已变，重新规划中…";
+
+function emitStaleState(ctrl, { signature, cfg }) {
+  if (!ctrl || typeof ctrl._emitState !== "function") return;
+  ctrl._emitState({
+    status: "loading",
+    signature,
+    reason: STALE_REASON,
+    model: (cfg && cfg.model) || "",
+    engine: "gemini",
+    freePlan: true,
+  });
+}
+
 function emitFreePlanLog(ctrl, payload) {
   try {
     if (ctrl && ctrl.telemetry && typeof ctrl.telemetry.logFreePlan === "function") {
@@ -123,6 +138,7 @@ async function maybeRunFreePlan({
       fallbackReason: "stale",
       latencyMs: Date.now() - startedAt,
     });
+    emitStaleState(ctrl, { signature, cfg });
     return true;
   }
   if (!first || !first.ok || !first.advice) {
@@ -189,6 +205,7 @@ async function maybeRunFreePlan({
         fallbackReason: "stale",
         latencyMs: Date.now() - startedAt,
       });
+      emitStaleState(ctrl, { signature, cfg });
       return true;
     }
     if (!second || !second.ok || !second.advice) {

@@ -135,7 +135,59 @@ module.exports = async function runSection52b() {
       });
       await off.onMulliganStart({ cards: [{ cardId: "T_ONE" }], isCoin: false });
       assert(offlineCalls === 0, "密钥不可用时不得发请求");
-      console.log("  [PASS] 控制器留牌：成功写锚点 / 失败静默 / 换牌结束作废晚到响应 / 缺密钥不发请求");
+
+      // 回归：mulligan:start 同一次事件里 flushTrackerPush 会因空盘面命中守门而
+      // _cancelInFlight()；留牌必须走独立客户端，不能被这次 cancel 掐成 cancelled。
+      process.env.GEMINI_API_KEY = KEY;
+      let cloudCancels = 0;
+      let mulliganCancels = 0;
+      let mulliganConfigures = 0;
+      const mainCloud = {
+        configure() {},
+        cancelInFlight() {
+          cloudCancels += 1;
+        },
+        async generateMulliganAdvice() {
+          throw new Error("主客户端不应收到留牌请求");
+        },
+      };
+      const dedicated = {
+        configure() {
+          mulliganConfigures += 1;
+        },
+        cancelInFlight() {
+          mulliganCancels += 1;
+        },
+        async generateMulliganAdvice() {
+          return {
+            ok: true,
+            status: "ready",
+            advice: { cards: [], anchor: "独立通道锚点", triggers: [] },
+            latencyMs: 100,
+          };
+        },
+      };
+      const guarded = new CoachController({
+        configStore: stubConfig(),
+        ollamaClient: localClient(),
+        cloudClient: mainCloud,
+        mulliganClient: dedicated,
+        onMulliganAdvice: () => {},
+        autoDelayMs: 1,
+      });
+      const guardedTask = guarded.onMulliganStart({
+        cards: [{ cardId: "T_ONE", entityName: "小精灵" }],
+        isCoin: false,
+      });
+      guarded.onBoardUpdate({ boardSnapshot: { active: false }, tactical: { hasLethal: false } });
+      await guardedTask;
+      assert(mulliganConfigures === 1, "syncConfig 必须同步配置留牌独立客户端");
+      assert(cloudCancels >= 1, "空盘面守门应照常 cancel 主客户端");
+      assert(mulliganCancels === 0, "守门 cancel 绝不能碰到留牌独立客户端");
+      assert(guarded.gamePlan.snapshot().anchor === "独立通道锚点", "留牌请求不应被空盘面守门取消");
+      console.log(
+        "  [PASS] 控制器留牌：成功写锚点 / 失败静默 / 换牌结束作废晚到响应 / 缺密钥不发请求 / 空盘面守门不掐留牌"
+      );
     } finally {
       if (prevProvider == null) delete process.env.COACH_PROVIDER;
       else process.env.COACH_PROVIDER = prevProvider;

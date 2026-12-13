@@ -29,6 +29,8 @@ function setupCoach({ state, userDataDir = "", smokeTest = false, cloudFetch = n
     cloudClient: clients.cloudClient,
     // D86：后台前瞻走独立客户端，绝不与出牌请求互相 cancel。
     backgroundClient: clients.backgroundClient,
+    // 留牌也走独立客户端：mulligan:start 随后的空盘面守门不能掐掉留牌请求。
+    mulliganClient: clients.mulliganClient,
     userDataDir,
     autoDelayMs: smokeTest ? 600000 : 600,
     discoverDelayMs: smokeTest ? 600000 : 120,

@@ -175,7 +175,9 @@
         `<div class="coach-head"><span class="coach-tag muted">AI 教练 · 思考中...</span>` +
         engineBadge(coach) +
         `</div>` +
-        fallbackHtml;
+        fallbackHtml +
+        // D87：stale 时把「局面已变，重新规划中…」显示出来，别让玩家对着思考中干等。
+        (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
       return lastFlashKey || "";
     }
 

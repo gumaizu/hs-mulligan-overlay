@@ -33,6 +33,7 @@ class CoachController {
     ollamaClient,
     cloudClient = null,
     backgroundClient = null,
+    mulliganClient = null,
     onStateChange = null,
     onMulliganAdvice = null,
     autoDelayMs = 600,
@@ -49,6 +50,8 @@ class CoachController {
     // D86：后台前瞻专用客户端。必须与主客户端分开——`GeminiClient` 是单飞的，
     // 共用实例会让前瞻请求把正在飞的出牌请求 cancel 掉。
     this.backgroundClient = backgroundClient;
+    // 留牌专用客户端：独立 _seq / _activeController，不受局面守门的 cancel 波及。
+    this.mulliganClient = mulliganClient;
     this.onStateChange = onStateChange;
     // D86：留牌结果回调（主进程负责并进 `state.mulliganAi` 并刷新贴牌条）。
     this.onMulliganAdvice = onMulliganAdvice;
@@ -169,6 +172,13 @@ class CoachController {
     // D86：后台客户端跟主客户端同源配置，但实例独立（互不 cancel）。
     if (this.backgroundClient && typeof this.backgroundClient.configure === "function") {
       this.backgroundClient.configure({
+        apiKey: cfg.provider.apiKey,
+        model: cfg.provider.model,
+        timeoutMs: cfg.provider.timeoutMs,
+      });
+    }
+    if (this.mulliganClient && typeof this.mulliganClient.configure === "function") {
+      this.mulliganClient.configure({
         apiKey: cfg.provider.apiKey,
         model: cfg.provider.model,
         timeoutMs: cfg.provider.timeoutMs,

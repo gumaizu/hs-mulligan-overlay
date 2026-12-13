@@ -41,12 +41,13 @@ function startMulligan(ctrl, args = {}) {
   const token = ctrl._mulliganToken;
 
   const cards = Array.isArray(args.cards) ? args.cards : [];
-  if (!cards.length || !ctrl.cloudClient || !cloudReady(ctrl)) return null;
+  const client = ctrl.mulliganClient || ctrl.cloudClient;
+  if (!cards.length || !client || !cloudReady(ctrl)) return null;
 
   const startedAt = Date.now();
   const prompt = buildMulliganPrompt({ ...args, cards });
   const task = Promise.resolve(
-    ctrl.cloudClient.generateMulliganAdvice(prompt, { cardCount: cards.length })
+    client.generateMulliganAdvice(prompt, { cardCount: cards.length })
   )
     .then((res) => {
       if (token !== ctrl._mulliganToken) return null;

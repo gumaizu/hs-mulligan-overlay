@@ -148,6 +148,16 @@ function buildFreePlanPrompt({
   });
   const locText = myLocStr ? ` | 地标 ${myLocStr}` : "";
   const myWpnText = me.weapon ? ` | 武器 ${formatWeaponBrief(me.weapon, cardTextIndex)}` : "";
+  // 英雄攻击状态必须与 planValidator 同口径：校验器按 me.rem 判「重复攻击」，
+  // 早先把这项漏在 Prompt 外，模型只能凭空猜，两次都规划了非法英雄攻击。
+  const heroAtk = Number(me.atk);
+  const heroRem = Number(me.rem);
+  const heroBlocked = Boolean(
+    me.cantAttack || me.exhausted || me.frozen || me.dormant || me.ready === false
+  );
+  const heroCanAttack =
+    !heroBlocked && Number.isFinite(heroAtk) && heroAtk > 0 && Number.isFinite(heroRem) && heroRem > 0;
+  const myHeroText = ` | 我方英雄 攻${heroAtk > 0 ? heroAtk : 0}${heroCanAttack ? `，可攻${heroRem}` : "，不可攻"}`;
   const oppLocStr = formatLocationsBrief(opp.locations, cardTextIndex, { includeCooldown: true });
   const oppLocText = oppLocStr ? ` | 地标 ${oppLocStr}` : "";
   const oppWpnText = opp.weapon ? ` | 武器 ${formatWeaponBrief(opp.weapon, cardTextIndex)}` : "";
@@ -171,9 +181,9 @@ function buildFreePlanPrompt({
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),
     `【手牌】${handText(snap, cardTextIndex)}`,
-    `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
+    `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText}${myHeroText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
     `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}`,
-    `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
+    `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。【我方场】的英雄标注不可攻时禁止安排英雄攻击，只有标注可攻且 attack 目标合法才可安排。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
     ...(String(correction || "").trim()
       ? [`【上次错误】${clip(correction, 60)}。请整份重出， corrected steps 必须避开这条错误。`]
       : []),

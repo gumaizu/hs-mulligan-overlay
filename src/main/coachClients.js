@@ -51,7 +51,16 @@ function createCoachClients({ configStore = null, smokeTest = false, cloudFetch 
     timeoutMs: provider.timeoutMs,
     fetchImpl: cloudFetchImpl,
   });
-  return { ollamaClient, cloudClient, backgroundClient, provider };
+  // 留牌同样必须独立：`mulligan:start` 同一次事件里会立刻 flushTrackerPush，
+  // 留牌期的空盘面命中 skip 守门后会 _cancelInFlight，共用主客户端就会把
+  // 刚发出的留牌请求掐成 cancelled（实测 27~37ms 全灭）。
+  const mulliganClient = new GeminiClient({
+    apiKey: provider.apiKey,
+    model: provider.model,
+    timeoutMs: provider.timeoutMs,
+    fetchImpl: cloudFetchImpl,
+  });
+  return { ollamaClient, cloudClient, backgroundClient, mulliganClient, provider };
 }
 
 function shouldWarmupOllama({ ollamaClient = null, cloudClient = null } = {}) {

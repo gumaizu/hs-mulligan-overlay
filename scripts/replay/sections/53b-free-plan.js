@@ -118,7 +118,16 @@ module.exports = async function testFreePlan() {
     assert(prompt.includes("嘲讽") && prompt.includes("潜行"), "目标词条必须原样进 Prompt");
     assert(prompt.includes("【锚点】") && prompt.includes("【前瞻】"), "必须带 D86 锚点与前瞻");
     assert(prompt.includes('"kind":"play"'), "Prompt 必须给出结构化 JSON 样例");
+    assert(prompt.includes("我方英雄 攻0，不可攻"), "无攻击力时必须明确标注英雄不可攻");
+    assert(prompt.includes("标注不可攻时禁止安排英雄攻击"), "协议必须禁止不可攻时安排英雄攻击");
     assert(prompt.length <= MAX_FREE_PROMPT_CHARS, `Prompt 超预算：${prompt.length}`);
+
+    const armed = snap();
+    armed.me.atk = 2;
+    armed.me.rem = 1;
+    const armedPrompt = buildFreePlanPrompt({ boardSnapshot: armed });
+    assert(armedPrompt.includes("我方英雄 攻2，可攻1"), "必须透出英雄剩余攻击次数");
+    assert(armedPrompt.length <= MAX_FREE_PROMPT_CHARS, `武装态 Prompt 超预算：${armedPrompt.length}`);
 
     const fix = buildFreePlanPrompt({
       boardSnapshot: board,
@@ -209,6 +218,10 @@ module.exports = async function testFreePlan() {
     assert(staleHandled === true, "迟到响应应被令牌作废，不再交回旧 D83 路径");
     assert(!stale.ctrl._cache.has("sig-1"), "迟到响应不得写缓存");
     assert(!stale.states.some((s) => s.status === "ready"), "迟到响应不得改状态");
+    assert(
+      stale.states.some((s) => s.status === "loading" && s.reason === "局面已变，重新规划中…"),
+      "stale 必须推送局面已变的 loading 提示，不能静默干等"
+    );
     console.log("  [PASS] 守门：非关键零请求 / 换令牌后迟到响应作废");
   }
 

@@ -55,6 +55,8 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     tactical: ctx.tactical,
     lineCompare,
     boardSnapshot: ctx.boardSnapshot,
+    turnSim,
+    cardTextIndex: ctx.cardTextIndex || null,
   });
   if (shortReason) {
     const steps = buildFallbackSteps(turnSim, ctx.tactical);

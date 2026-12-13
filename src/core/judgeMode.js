@@ -15,9 +15,14 @@
  */
 
 const { normalizeTradeoff } = require("./tradeoffLine");
+const { isCoinCardId } = require("./constants");
+const { getCardEffectText } = require("./cardTextIndex");
 
 const MAX_JUDGE_REASON = 25;
 const MAX_JUDGE_PROMPT = 520;
+const STRATEGIC_EFFECT_RE =
+  /(?:法力水晶|跳费|法力值上限|抽[^。；]{0,6}张牌|抽牌|发现|任务|地标|免疫|奥秘|下回合|本局对战|法力值消耗减少|费用减少|额外回合|休眠)/;
+const STRATEGIC_NAME_RE = /(?:野性成长|滋养|攀上新高|跳费)/;
 
 const JUDGE_JSON_SCHEMA = {
   type: "object",
@@ -34,22 +39,73 @@ function clip(text, max) {
   return s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1))}…`;
 }
 
-/** 手牌里有没有「现在打得起」的牌（0 费也算；不含英雄技能与随从攻击）。 */
-function hasPlayableHandCard(boardSnapshot) {
+function isCoinCard(card) {
+  return Boolean(card && (card.isCoin || card.isCoinCard || isCoinCardId(card.cardId)));
+}
+
+/** 当前法力打得起的手牌列表（0 费也算；不含英雄技能与随从攻击）。 */
+function playableHandCards(boardSnapshot) {
   const snap = boardSnapshot || {};
-  if (!snap.active || !snap.isMyTurn) return false;
+  if (!snap.active || !snap.isMyTurn) return [];
   const mana = Number(snap.mana && snap.mana.avail) || 0;
-  return ((snap.me && snap.me.hand) || []).some((c) => {
+  return ((snap.me && snap.me.hand) || []).filter((c) => {
     if (!c) return false;
     const cost = Number(c.cost);
     return Number.isFinite(cost) && cost >= 0 && cost <= mana;
   });
 }
 
+/** 手牌里有没有「现在打得起」的牌（0 费也算；不含英雄技能与随从攻击）。 */
+function hasPlayableHandCard(boardSnapshot) {
+  return playableHandCards(boardSnapshot).length > 0;
+}
+
+/** 是否属于「跨回合战略效应」牌（跳费 / 抽牌 / 发现 / 任务 / 地标 / 免疫 / 奥秘等）。 */
+function isStrategicCard(card, cardTextIndex = null) {
+  if (!card || isCoinCard(card)) return false;
+  const type = String(card.type || "").toUpperCase();
+  if (card.quest || card.isQuest || card.isSideQuest || card.isSecret || type === "L" || type === "H") {
+    return true;
+  }
+  const text = getCardEffectText(String(card.cardId || ""), cardTextIndex) || String(card.text || "");
+  return STRATEGIC_EFFECT_RE.test(text) || STRATEGIC_NAME_RE.test(String(card.name || ""));
+}
+
+/**
+ * 战略牌防短路守卫：
+ * 当可打手牌里有跨回合战略牌，且本回合存在 >= 2 个不同出牌选项时，禁止 0.0s 本地短路，
+ * 交由云端模型权衡长期价值与当回合身材。
+ */
+function shouldGuardStrategicBypass({ boardSnapshot = null, turnSim = null, cardTextIndex = null } = {}) {
+  const playable = playableHandCards(boardSnapshot).filter((c) => !isCoinCard(c));
+  if (!playable.some((c) => isStrategicCard(c, cardTextIndex))) return false;
+  const distinctCards = new Set(playable.map((c) => String(c.cardId || c.name || c.id))).size;
+  const simLines = turnSim && Array.isArray(turnSim.lines) ? turnSim.lines : [];
+  const distinctSimLines = new Set(
+    simLines
+      .map((l) =>
+        Array.isArray(l && l.plays)
+          ? l.plays.map((p) => String((p && p.name) || "")).sort().join(",")
+          : ""
+      )
+      .filter(Boolean)
+  ).size;
+  return distinctCards >= 2 || distinctSimLines >= 2;
+}
+
 /** 短路判定：返回 "" 表示需要模型；否则返回原因码。 */
-function shortCircuitReason({ tactical = null, lineCompare = null, boardSnapshot = null } = {}) {
+function shortCircuitReason({
+  tactical = null,
+  lineCompare = null,
+  boardSnapshot = null,
+  turnSim = null,
+  cardTextIndex = null,
+} = {}) {
   if (tactical && tactical.hasLethal) return "lethal";
-  if (!lineCompare || !lineCompare.alternative) return "no_divergence";
+  if (!lineCompare || !lineCompare.alternative) {
+    if (shouldGuardStrategicBypass({ boardSnapshot, turnSim, cardTextIndex })) return "";
+    return "no_divergence";
+  }
   if (!hasPlayableHandCard(boardSnapshot)) return "no_playable";
   return "";
 }
@@ -112,6 +168,8 @@ module.exports = {
   MAX_JUDGE_PROMPT,
   JUDGE_JSON_SCHEMA,
   hasPlayableHandCard,
+  isStrategicCard,
+  shouldGuardStrategicBypass,
   shortCircuitReason,
   buildJudgePrompt,
   parseJudgeResponse,

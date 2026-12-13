@@ -286,5 +286,115 @@ module.exports = async function testJudgeAndLearner() {
     assert(passed.rates.tempo.newRate > passed.rates.tempo.oldRate, "新一致率应高于旧");
   }
 
+  // -------------------------------------------------------------------------
+  // 5) 战略牌防短路守卫：4 费同时有跳费和随从，禁止本地 0.0s 短路，必须走云端
+  // -------------------------------------------------------------------------
+  {
+    const rampCard = { id: 11, cardId: "RAMP_4", name: "攀上新高", cost: 4, type: "S" };
+    const cthunMinion = { id: 12, cardId: "CTHUN_4", name: "克苏恩的子嗣", cost: 4, type: "M", atk: 4, hp: 4 };
+    const sixDropA = { id: 13, cardId: "SIX_1", name: "6费随从甲", cost: 6, type: "M" };
+    const sixDropB = { id: 14, cardId: "SIX_2", name: "6费法术乙", cost: 6, type: "S" };
+    const cardTextIndex = new Map([
+      ["RAMP_4", "获得一个空的法力水晶，你的法力值上限提高至16点。"],
+      ["CTHUN_4", "战吼：使你的克苏恩获得+2/+2。"],
+    ]);
+    const rampSnap = mkSnap({ mana: 4, hand: [rampCard, cthunMinion, sixDropA, sixDropB] });
+
+    assert(
+      shortCircuitReason({
+        tactical: tacOf([cthunMinion]),
+        lineCompare: { alternative: null },
+        boardSnapshot: rampSnap,
+        cardTextIndex,
+      }) === "",
+      "4费同时有跳费和随从时，即使本地推演无分歧也不得短路"
+    );
+
+    // 只有 1 张可打牌（只有跳费 + 6费牌）或 2 张纯白板/直伤牌 → 仍允许正常短路
+    assert(
+      shortCircuitReason({
+        tactical: tacOf([rampCard]),
+        lineCompare: { alternative: null },
+        boardSnapshot: mkSnap({ mana: 4, hand: [rampCard, sixDropA] }),
+        cardTextIndex,
+      }) === "no_divergence",
+      "只有1个可打选项时仍应允许本地短路"
+    );
+    const burnTextIndex = new Map([
+      ["BURN_4", "造成6点伤害。"],
+      ["VAN_4", "嘲讽"],
+    ]);
+    assert(
+      shortCircuitReason({
+        tactical: tacOf([cthunMinion]),
+        lineCompare: { alternative: null },
+        boardSnapshot: mkSnap({
+          mana: 4,
+          hand: [
+            { id: 21, cardId: "BURN_4", name: "火球术", cost: 4, type: "S" },
+            { id: 22, cardId: "VAN_4", name: "森金持盾卫士", cost: 4, type: "M" },
+          ],
+        }),
+        cardTextIndex: burnTextIndex,
+      }) === "no_divergence",
+      "无战略牌且本地无分歧时仍允许短路"
+    );
+    assert(
+      shortCircuitReason({
+        tactical: { hasLethal: true },
+        lineCompare: { alternative: null },
+        boardSnapshot: rampSnap,
+        cardTextIndex,
+      }) === "lethal",
+      "必杀回合优先级最高，依然短路"
+    );
+
+    // 端到端控制器验证：4 费跳费 vs 随从必须打到云端，不再走 0.0s 本地硬算
+    const prevProvider = process.env.COACH_PROVIDER;
+    const prevKey = process.env.GEMINI_API_KEY;
+    process.env.COACH_PROVIDER = "gemini";
+    process.env.GEMINI_API_KEY = "AIzaTESTKEY0123456789abcdef";
+    try {
+      let cloudCalls = 0;
+      const ctrl = new CoachController({
+        configStore: stubConfig(),
+        ollamaClient: { configure() {}, cancelInFlight() {}, async generateCoachAdvice() { return { ok: false, status: "offline" }; } },
+        cloudClient: {
+          configured: true,
+          configure() {},
+          cancelInFlight() {},
+          async generateCoachAdvice() {
+            cloudCalls += 1;
+            return {
+              ok: true,
+              status: "ready",
+              advice: { pick: "C", steps: ["打出 攀上新高"], reason: "手里一堆6费牌，先跳费抢节奏" },
+              latencyMs: 85,
+              model: "gemini-4-hydrogen",
+              engine: "gemini",
+            };
+          },
+        },
+        autoDelayMs: 1,
+      });
+      ctrl.onBoardUpdate({
+        boardSnapshot: rampSnap,
+        tactical: tacOf([cthunMinion]),
+        cardTextIndex,
+        deckName: "跳费德",
+      });
+      const state = await ctrl.requestManual();
+      assert(cloudCalls === 1, `4费跳费+随从应走云端模型，实际调用 ${cloudCalls} 次`);
+      assert(!state.shortCircuit && state.engine === "gemini", `不应标记为本地短路：${JSON.stringify(state)}`);
+      assert(state.steps[0].includes("攀上新高"), "应采纳云端跳费建议");
+      console.log("  [PASS] 战略牌防短路守卫：4费跳费+随从禁止0.0s短路并直达云端");
+    } finally {
+      if (prevProvider == null) delete process.env.COACH_PROVIDER;
+      else process.env.COACH_PROVIDER = prevProvider;
+      if (prevKey == null) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = prevKey;
+    }
+  }
+
   console.log("  [PASS] 权重读写回滚 + 短路三态与裁判复用 + 偏好采集与加权 + 学习器收敛限幅与闸门");
 };

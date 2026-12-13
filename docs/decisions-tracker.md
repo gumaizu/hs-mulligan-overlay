@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77–D79 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)；**D80–D81 明细** → [`decisions-tracker-archive-14.md`](./docs/decisions-tracker-archive-14.md)。本文保留 D82。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77–D79 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)；**D80–D82 明细** → [`decisions-tracker-archive-14.md`](./docs/decisions-tracker-archive-14.md)。本文保留 D83。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -109,6 +109,39 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 高分段 AI 教练跨回合规划（核心组件保留权重 / 0 费跳费前置 / 信息牌前置）——全文见 [`decisions-tracker-archive-13.md`](./decisions-tracker-archive-13.md)。结论仍在生效。
 
+### D80 已归档
+
+权重自学习飞轮 + 裁判模式 + 简单回合短路——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
+
+### D81 已归档
+
+纯本地 2 层反推（反杀 / 白吃 / AOE 清场预期）——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
+
+### D82 已归档
+
+跳费步骤显式化 / 逐步行费硬校验 / 交币机会成本与空打铁律 / 光环窗口期——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
+
+### D83 零依赖 `.env.local` + Gemini 云端裁判（保留本地硬闸门）（2026-12-13）
+
+- **问题**：本地 7B 到顶（16% 层落 CPU、热态 4.4~6.4s），换强模型只能走云端；密钥要么敲命令行（重启就丢）要么硬编码（必进 git），而云端模型不认我们的盘面口径，照样给「2 费打火球」这种打不出来的线。
+- **零依赖加载**：`core/envLocal.js`（纯 Node，只用原生 `fs`）——`parseEnvText` 按行解析 `KEY=VALUE`，跳空行/注释/无等号行，兼容 `export KEY=`；`loadEnvFile` **只补空缺**（已有非空值保留并记入 `kept`），文件缺失/读失败静默（`loaded:false`，绝不挡启动）。`main.js` 顶部一行 `loadLocalEnv()`。
+- **防泄漏**：`.gitignore` 显式加 `.env` / `.env.local` / `.env.*.local`；`.env.local.example` 入库作模板（`COACH_PROVIDER=gemini` / `GEMINI_API_KEY=请替换为你复制的AIza密钥` / `COACH_MODEL=gemini-4-hydrogen`），`.env.local` 由它复制生成。
+- **通道判定**（`core/coachProvider.js`，纯函数）：`resolveProviderConfig(env)` → `{provider, requested, configured, reason, apiKey, model, url, timeoutMs}`。`isUsableKey`：非空、无中文、不命中占位符正则（`请替换|替换为|你的|填入|密钥|placeholder|your_key|changeme|xxxx`）、长度 ≥16；不满足则 `provider` 回落 `ollama` 且 `apiKey` 清空——无效密钥绝不往下游传。
+- **请求形状**：`generativelanguage.googleapis.com/v1beta/openai/chat/completions` + `Authorization: Bearer <key>`，body `{model, messages, temperature:0.35, reasoning_effort:"low", response_format:{type:"json_object"}}`；`extractGeminiContent` 认字符串与分段数组。
+- **客户端**（`main/geminiClient.js`）：与 `OllamaClient` 同一契约（`{ok,status,advice,latencyMs,model,engine}`），6s AbortController 超时 → `timeout`；缺 key 直接 `not_configured` 且**不发请求**；错误信息过 `redactSecret`。
+- **接线**：`CoachController` 新增可选 `cloudClient`，`_activeClient()` / `_activeEngine()` 每次按 env 判定；`_cancelInFlight()` 取消两条通道；发现三选一仍走本地 7B。
+- **硬闸门**（`main/coachResult.js`）：结果统一进 `applyCoachResult` —— ① 选定路线 `plays` 过 D82 `validateManaSequence`（法力字段两种形态都认，都取不到就跳过）；② **云端**自拟 steps 再按手牌费用过 `planCostWithinBudget`，超费 → `gateBlocked` 并换 `buildFallbackSteps` 的 Top-1 合法线；连合法线都没有返回 `null`（宁可不给建议）。本地 7B 费用口径不动（D79 parser 已管方案 C）。
+- **UI**：状态带 `engine`（`local`/`ollama`/`gemini`）+ `engineLabel`；`trackerCoach.js` 用 `coach-meta` 渲染三档标签，**以本条状态自带 `engine` 为准**（缓存里的本地硬算不被通道覆盖）。
+- **体积**：`coachController` 已 19.9KB 顶线，顺带拆出 `coachDiscover.js`（发现三选一，`ctrl` 首参）、`coachResult.js`（收口 + 闸门）、`coachClients.js`（装配 + env），`main.js` 回到 19.5KB。
+- **踩到的坑**：
+  - 用 `str.index` 找 `if (res.ok && res.advice)` 做尾部替换，命中了**发现**段同名代码，一次删 294 行；改用 `rindex`。
+  - `planCostWithinBudget` 只认 `snap.mana.avail`，日志侧给的是 `me.mana.avail`，合法方案被误判超费（29/34 节连挂）→ 加 `withManaView` 归一。
+  - 费用闸对本地 7B 也开时，34 节「2 费打火球」被拦成错误态；改为只对云端收紧。
+  - `.gitignore` 写 `.env` 挡不住 `.env.local`（不按前缀匹配），必须显式写全。
+- **测试**：新增 50 节（env 解析/不覆盖/缺文件静默 · 占位符与缺 Key 回退 · URL+Bearer+`reasoning_effort`+脱敏 · 缺 Key 不发请求 + 超时降级 · 云端超费线被拦换 Top-1 · 引擎标签）。
+- **验收**：`replay:test` 50 节全过；`smoke` PASS；`check:size` 208 文件 0 豁免；`git status` 无 `.env.local`。
+- **被否**：引 `dotenv`（为一个 `KEY=VALUE` 解析多一个依赖不值）；密钥进 `config.json`（会进备份同步，泄漏面更大）；云端接管发现（短请求延迟不可控，3 张候选 7B 够用）。
+
 ## 阈值台账（改数值先看这里，别在业务分支里加特例）
 
 - `tacticalPosture`：`MY_HP_DANGER=12` / `OPP_ATK_PRESSURE=6`（保命要 `敌场攻 ≥ 我场攻×2+5`）/ `TWO_TURN_LETHAL_RATIO=0.6` / `BURN_PER_MANA=1.6`；攻防定位 `BEATDOWN_ROLE_THRESHOLD=2`（差 10 血 / 5 场攻 / 3 手牌各 ±1）。`estimateBurn` 只认卡面写死的「造成 N 点伤害」与「冲锋」。
@@ -118,6 +151,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `turnOrderRules`：`HAND_ROOM=9` / `DANGER_HP=12` / `CORE_MIN_COST=6` / `PENALTY_CORE=18` / `PENALTY_COMBO=12` / `MAX_PENALTY=24` / `HERO_ONLY_PENALTY=12`。
 - `weightLearner`：`CLAMP_LOW=0.65` / `CLAMP_HIGH=1.35` / `MIN_SAMPLES=12` / `HOLDOUT_RATIO=0.2` / `EPOCHS=240` / `LEARNING_RATE=0.35` / `L2=0.03`；`preferenceCollector`：胜 `1.0` / 败 `0.4`。
 - `judgeMode`：`MAX_JUDGE_REASON=25` / `MAX_JUDGE_PROMPT=520`；`lineComparator.MAX_BLOCK_CHARS=120`。
+- `coachProvider`：`CLOUD_TIMEOUT_MS=6000` / `DEFAULT_GEMINI_MODEL=gemini-4-hydrogen` / 密钥最短 16 字符；`coachResult` 闸门只在 `engine==="gemini"` 时按手牌费用复核。
 - `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `COIN_WASTE_PENALTY=35` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
 - `oppCounterSim`：`MAX_COUNTER_PENALTY=90` / `LETHAL_RISK_BASE=70` / `TRADE_VALUE_RATE=4` / `AOE_PER_MINION=8` / `SINGLE_CORE_BASE=8` / `ALL_IN_MULTIPLIER=1.5` / `AOE_FEAR_HIGH=0.65` / `AOE_FEAR_BASE=0.25`；权重 `simCounterRisk` / `simAoeFear` 默认 1.0。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
@@ -125,34 +159,3 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 ### D79 已归档
 
 高分段 AI 教练实战止血（同名牌实体化 / 封堵纯技能误推 / 空话拦截）——全文见 [`decisions-tracker-archive-13.md`](./decisions-tracker-archive-13.md)。结论仍在生效。
-
-### D80 已归档
-
-权重自学习飞轮 + 裁判模式 + 简单回合短路——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
-
-### D81 已归档
-
-纯本地 2 层反推（反杀 / 白吃 / AOE 清场预期）——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
-
-### D82 跳费步骤不被吞 + 跳费机会成本 + 光环/Buff 窗口期断档（2026-12-13）
-
-- **问题**：真机后手 1 费「幸运币 + 2 费优质随从」，教练只写「打出随从」不写硬币，玩家照着点根本打不出来；根因是 `planInputs` 把硬币当**费用来源**（`hasCoin` / `tempManaNames`）而不是一张牌，`playAdvisor.buildPlan` 只把 `useCoin` 当布尔标记，`plan.plays` 里没有硬币；`turnSimulator` 于是少 1 费，`fallbackSteps` 也只按 `plays` 渲染，整步被吞。
-- **跳费显式化**：`buildPlan(plays, useCoin, tradeSteps, cardStats, tempManaName)` 在 `useCoin` 时把跳费牌 `unshift` 成 `plan.plays[0]`（`{name, cost:0, isTempMana:true}`）；`simulateFromTactical` 透传 `isTempMana`；`turnSettle.applyPlay` 命中跳费牌时 **真的 `state.mana += 1`** 再返回「跳费+1」，不再只扣 0 费。兜底步骤因此天然是 `01 打出 幸运币 → 02 打出 X`。
-- **逐步行费硬校验**：`tempoDiscipline.validateManaSequence(plays, startMana)` 从当前法力起算，跳费牌先 +1、普通牌扣费；任何一步 `cost > mana` 返回 `over_budget`，费用缺失/非数字返回 `unknown_cost`。`turnSimulator` 在结算前对每条线跑一遍，非法线**整条跳过**（不再像以前那样由 `applyPlay` 静默跳过单步、留下半条假路线）。
-- **未知费用**：`planInputs` 原本就 `cost === null` 直接 `continue`，本次把口径写死到校验器——手牌缺 `cost` 不入选、候选线缺 `cost` 判非法，绝不默认 0 费。
-- **交币机会成本**：`coinOpportunityPenalty` 分三档——① 路线里出现跳费牌，但除加费牌与英雄技能外**没打出任何实质牌**（`激活→技能` / 纯空打加费牌）→ 铁律重罚 `COIN_WASTE_PENALTY=35`；② 换来站场随从或解场牌 → 免；③ 其余（交币只多打一张小牌）→ `COIN_OPPORTUNITY_PENALTY=11`。必杀线一律豁免。
-- **「保留手牌空过」基线**：`simulateFromTactical` 发现计划里含跳费牌时，追加一条 `{hold:true, plays:[]}` 基线（`turnSimulator` 给空出牌路线算 0 分，但**不放进 `lines` 输出**）。这样「交激活只点技能」被 -35 扣成负分后必然输给「保留激活空过」，玩家看到的是空过而不是白交跳费。规划层本身也拒绝交币只点技能（`searchBestCombo.validCoinUse` 要求币后必须打出非技能牌）。
-- **光环 / Buff 窗口期**：`auraWindowPenalty` 按「手牌能不能接上」判，不误伤纯跳费：
-  - 牌名或牌面含「光环」：空场且手牌其余牌最低费 `minOtherCost > 当前法力 + 2` → `AURA_GAP_PENALTY=22`（开完接不上牌，窗口期白开）；场上有随从或本回合下了怪则免。
-  - 依赖随从的 Buff（`使一个/所有随从获得…`、`+N/+N`，排除跳费/抽牌/发现/召唤）：空场且本回合不下怪 → `BUFF_NO_TARGET_PENALTY=25`。
-- **接线**：`turnSimulator` 打分改为 `1 层分 − 保留 − 技能空过 − 交币 − 光环窗口`；为守住 20KB，把 `applyPlay` / `applyAttack` / `consumeHand` 整体拆进新模块 `turnSettle.js`（口径逐条不变）。
-- **踩到的坑**：
-  - `toPlanItem` 之前丢掉了 `type`，推演里「随从」根本不出场，`hasRealPayoff` 判不出站场；补 `type` 后硬币豁免才正确生效。
-  - 测试夹具里硬币只有 `entityName` 没有 `name`，跳费识别失败；`isTempManaPlay` 补 `isCoinCard` 兜底，夹具也补 `name`。
-  - 逐步行费一上线，39 节审计夹具（棋盘上的 `3/3` 没有 `cost`）与 45 节（8 费核心牌配 5 费法力）直接被判非法线——修夹具而不是放宽规则，同时给 `3/3` 一个合理费用以免被费用升序顶到首步。
-- **测试**：新增 49 节（硬币显式 01/02 且随从真站场 / 光环断档重罚到负分且交币扣机会成本 / 有 2 费衔接不误伤 + Buff 空场重罚 / 逐步行费拦截超费与未知费用 / 缺省 cost 不进方案 / 交激活只点技能 -35 且保留空过胜出）。
-- **验收**：`replay:test` 49 节全过；`smoke` PASS；`check:size` 199 文件全 ≤20,000B、豁免 0。
-- **被否**：
-  - 在 `turnSimulator` 里给硬币「隐式 +1 费」而不进 `plays` —— 推演分数对了，但玩家看到的步骤仍然没有硬币，问题只是从分数搬到 UI。
-  - 超费时只跳过该步保留其余 —— 那会产出「牌序看起来能打、实际打不出」的假路线，比不给建议更糟。
-  - 光环一律重罚 —— 有随从站场或手牌能接上时开光环是对的，必须按窗口期判而不是按牌型判。

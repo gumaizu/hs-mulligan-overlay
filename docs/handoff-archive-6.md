@@ -103,3 +103,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 ## D80 权重自学习 + 裁判模式（摘要，全文见 `decisions-tracker-archive-14.md`）
 
 **D80**：权重自学习 + 裁判模式——`weightStore` 按四原型分桶外置可学权重（斩杀置顶 / 合法性 / 防爆牌 / 技能空过仍硬编码），`turnScoring` 与 `discoverScorer` 按 `deckProfile.speed` 取桶；`judgeMode` 三态短路（必杀 / 无分歧 / 无牌可出）0 模型调用，有分歧时模型只回 `pick/reason/tradeoff`、steps 全复用 JS 路线；`preferenceCollector` 静默采集分歧样本（胜 1.0 / 败 0.4），`weightLearner` 纯 JS Pairwise + `[0.65×,1.35×]` 限幅 + 8:2 留出闸门，`npm run coach:learn`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D80。
+
+## D82 跳费纪律（摘要，全文见 `decisions-tracker.md` / 后续归档）
+
+**D82**：跳费纪律——① **跳费步骤不再被吞**：`planAdvisor.buildPlan` 把幸运币/激活/伺机待发作为显式一步塞进 `plan.plays`，`turnSettle.applyPlay` 真加 1 费，兜底步骤按 `01 打出 幸运币 → 02 打出 X` 输出；② **逐步行费硬校验**：`tempoDiscipline.validateManaSequence` 从当前法力逐步验算，超费或费用未知整条线判非法；③ **交币机会成本** `-11`，交币只换来技能/纯空打加费牌按铁律 `-35`（必杀豁免）；④ **光环/Buff 窗口期**：空场裸开随从 Buff `-25`，光环开完手牌最低费 `> 法力+2` 断档 `-22`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D82。

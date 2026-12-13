@@ -5,29 +5,31 @@ const {
   DEFAULT_OLLAMA_MODEL,
   buildBoardSignature,
   shouldSkipAiCoach,
-  buildCoachPrompt,
 } = require("../core/aiCoach");
-const {
-  enrichDiscoverCandidates,
-  buildDiscoverPrompt,
-} = require("../core/discoverCoach");
+// D83：发现三选一流程整体搬到 coachDiscover.js。
+const { startDiscover, runDiscover, endDiscover } = require("./coachDiscover");
 // D75：攻防定位在 core 里算，controller 只负责把这一行塞进 Prompt。
 // D76：对手手牌留存 → 读牌预警，同样在 core 里算，这里只负责接线。
 // D77：双路线对比（Line A vs Line B）+ 取舍句兜底，推演只跑一次，两处共用。
 const { buildLineComparison } = require("../core/lineComparator");
 const { simulateFromTactical } = require("../core/turnSimulator");
-// D79：模型超时 / 判废时直接渲染 Line A 的具体牌名序列，不退回空泛提示。
-const { buildFallbackSteps } = require("../core/fallbackSteps");
 // D80：短路 / 裁判 / 全量三态派发（模型只选 A/B，steps 全由 JS 给）。
 const {
   MODE_SHORT,
   planCoachRequest,
   judgeRequestOptions,
-  resolveAdvice,
-  buildFallbackState,
   createCoachLearning,
   buildCoachSignals,
 } = require("./coachDispatch");
+// D83：云端 / 本地双通道——结果收口、行费硬闸门与引擎标签都在这里，控制器只留调度。
+const {
+  ENGINE_LOCAL,
+  ENGINE_OLLAMA,
+  ENGINE_GEMINI,
+  engineLabel,
+  applyCoachResult,
+} = require("./coachResult");
+const { resolveProviderConfig } = require("../core/coachProvider");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -38,6 +40,7 @@ class CoachController {
   constructor({
     configStore,
     ollamaClient,
+    cloudClient = null,
     onStateChange = null,
     autoDelayMs = 600,
     discoverDelayMs = 120,
@@ -47,6 +50,8 @@ class CoachController {
   } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
+    // D83：可选云端通道；为 null 或未配置密钥时全程走本地。
+    this.cloudClient = cloudClient;
     this.onStateChange = onStateChange;
     this.autoDelayMs = autoDelayMs;
     this.discoverDelayMs = discoverDelayMs;
@@ -83,7 +88,26 @@ class CoachController {
       url: String(cfg.aiCoachUrl || "").trim() || DEFAULT_OLLAMA_URL,
       model: String(cfg.aiCoachModel || "").trim() || DEFAULT_OLLAMA_MODEL,
       hotkey: String(cfg.aiCoachHotkey || "").trim() || "Alt+A",
+      // D83：通道由环境变量决定（`.env.local` 已在校验后写进 process.env）
+      provider: resolveProviderConfig(process.env),
     };
+  }
+
+  /** 当前该用哪个模型客户端：云端配好就用云端，否则本地 7B。 */
+  _activeClient() {
+    const provider = this._readConfig().provider;
+    if (provider.provider === ENGINE_GEMINI && this.cloudClient) return this.cloudClient;
+    return this.ollamaClient;
+  }
+
+  _activeEngine() {
+    const provider = this._readConfig().provider;
+    return provider.provider === ENGINE_GEMINI && this.cloudClient ? ENGINE_GEMINI : ENGINE_OLLAMA;
+  }
+
+  _cancelInFlight() {
+    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+    if (this.cloudClient) this.cloudClient.cancelInFlight();
   }
 
   getState() {
@@ -96,6 +120,11 @@ class CoachController {
       url: cfg.url,
       model: cfg.model,
       hotkey: cfg.hotkey,
+      // D83：状态栏区分「本地硬算 / 本地 7B / Gemini 云端」
+      provider: cfg.provider.provider,
+      cloudReady: Boolean(cfg.provider.configured),
+      cloudReason: cfg.provider.reason || "",
+      engineLabel: engineLabel(this._activeEngine()),
     };
   }
 
@@ -122,12 +151,19 @@ class CoachController {
     if (this.ollamaClient) {
       this.ollamaClient.configure({ baseUrl: cfg.url, model: cfg.model });
     }
+    if (this.cloudClient) {
+      this.cloudClient.configure({
+        apiKey: cfg.provider.apiKey,
+        model: cfg.provider.model,
+        timeoutMs: cfg.provider.timeoutMs,
+      });
+    }
     if (prevUrl !== (this.ollamaClient ? this.ollamaClient.baseUrl : cfg.url) || prevModel !== cfg.model) {
       this._cache.clear();
     }
     if (!cfg.enabled) {
       this._clearDebounce();
-      if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+      this._cancelInFlight();
       this._emitState({ status: "disabled" });
     } else if (this._state.status === "disabled") {
       this._emitState({ status: "idle" });
@@ -152,7 +188,7 @@ class CoachController {
   reset() {
     this._clearDebounce();
     this._clearDiscoverDebounce();
-    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+    this._cancelInFlight();
     this._lastTurnKey = null;
     this._lastMidturnSig = null;
     this._pendingReplan = false;
@@ -170,129 +206,20 @@ class CoachController {
     this._pendingReplan = false;
     this._activeDiscover = null;
     this._discoverState = null;
-    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+    this._cancelInFlight();
   }
 
-  onDiscoverStart({
-    choiceId = null,
-    cards = [],
-    boardSnapshot = null,
-    deckName = "",
-    oppArchetype = "",
-    oppKeyCards = [],
-    cardIdIndex = null,
-    entities = null,
-    deck = null,
-    tactical = null,
-    cardTextIndex = null,
-    playbookHint = "",
-  } = {}) {
-    this._clearDebounce();
-    this._clearDiscoverDebounce();
-
-    const cfg = this._readConfig();
-    // D56：先判合法性再打断在飞的出牌请求 —— 顺序反过来时，一次「1 张牌的选择」
-    // 会把出牌请求打掉、自己又直接 return，界面上就永久停在「思考中...」。
-    if (!cfg.enabled || !Array.isArray(cards) || cards.length < 2 || cards.length > 4) {
-      return;
-    }
-    if (this.ollamaClient) this.ollamaClient.cancelInFlight();
-
-    // D57：必须把本地文本索引一起传下去 —— 候选的效果文本只有这一个可靠来源
-    const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck, cardTextIndex });
-    this._activeDiscover = {
-      choiceId,
-      candidates,
-      boardSnapshot,
-      deckName,
-      oppArchetype,
-      oppKeyCards,
-      tactical,
-      cardTextIndex,
-      // D59：发现侧只用核心赢法一句，由外层 resolver 以 mode:"discover" 算好
-      playbookHint,
-    };
-    this._discoverState = {
-      mode: "discover",
-      status: "loading",
-      choiceId,
-      candidates,
-      model: cfg.model,
-    };
-    this._emitCurrent();
-
-    this._discoverDebounceTimer = setTimeout(() => {
-      this._discoverDebounceTimer = null;
-      this._executeDiscover();
-    }, this.discoverDelayMs);
+  // D83：发现三选一整体搬到 coachDiscover.js（`coachController` 逼近 20KB 红线）。
+  onDiscoverStart(args = {}) {
+    return startDiscover(this, args);
   }
 
   async _executeDiscover() {
-    const active = this._activeDiscover;
-    const cfg = this._readConfig();
-    if (!active || !cfg.enabled) return this.getState();
-
-    const prompt = buildDiscoverPrompt(active);
-    const res = await this.ollamaClient.generateDiscoverAdvice(prompt, {
-      candidateCount: active.candidates.length,
-      candidates: active.candidates,
-      // 空场反幻觉要用：敌方没有随从时，理由里出现「解场」一律清空
-      boardSnapshot: active.boardSnapshot,
-    });
-    if (res.status === "cancelled" || this._activeDiscover !== active) {
-      return this.getState();
-    }
-
-    if (res.ok && res.advice) {
-      this._discoverState = {
-        mode: "discover",
-        status: "ready",
-        choiceId: active.choiceId,
-        pick: res.advice.pick,
-        cardName: res.advice.cardName,
-        reason: res.advice.reason,
-        latencyMs: res.latencyMs,
-        model: res.model,
-      };
-    } else {
-      this._discoverState = {
-        mode: "discover",
-        status: res.status === "offline" || res.status === "timeout" ? "offline" : "error",
-        reason: res.status,
-        choiceId: active.choiceId,
-        latencyMs: res.latencyMs,
-        model: cfg.model,
-      };
-    }
-    this._emitCurrent();
-    return this.getState();
+    return runDiscover(this);
   }
 
   onDiscoverEnd() {
-    this._clearDiscoverDebounce();
-    if (!this._activeDiscover && !this._discoverState) return;
-    if (this._activeDiscover && this.ollamaClient) {
-      this.ollamaClient.cancelInFlight();
-    }
-    this._activeDiscover = null;
-    this._discoverState = null;
-    // D56：发现期间被取消的出牌请求不会再回来，状态若还停在 loading 就地收尾，
-    // 否则 getState() 会回落到那条残留的 loading，卡片永久停在「思考中...」。
-    const hadPending = this._pendingReplan;
-    this._pendingReplan = false;
-    if (this._state.status === "loading") {
-      this._emitState({ status: "idle" });
-    } else {
-      this._emitCurrent();
-    }
-    // D61：发现期间若有新的出牌局面进来，结束后按最新手牌补一次重算（不走整回合锁）。
-    if (hadPending && this._latestCtx && this._readConfig().enabled) {
-      this._clearDebounce();
-      this._debounceTimer = setTimeout(() => {
-        this._debounceTimer = null;
-        this._execute({ force: false, silent: true });
-      }, this.midturnDelayMs);
-    }
+    return endDiscover(this);
   }
 
   /** D80：记一张本回合实际打出的牌（parser 的 card:played 直接喂进来）。 */
@@ -345,7 +272,7 @@ class CoachController {
     const guard = shouldSkipAiCoach(boardSnapshot, tactical);
     if (guard.skip) {
       this._clearDebounce();
-      if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+      this._cancelInFlight();
       if (!boardSnapshot || !boardSnapshot.active) {
         this._lastTurnKey = null;
         this._lastMidturnSig = null;
@@ -359,7 +286,7 @@ class CoachController {
     // D61 守门一：剩余法力打不起任何手牌、技能不可用、无可攻击随从 → 直接跳过，不刷模型。
     if (!hasPlayableAction(boardSnapshot)) {
       this._clearDebounce();
-      if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+      this._cancelInFlight();
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._emitState({ status: "skipped", reason: "no_action", signature: "" });
       return;
@@ -391,7 +318,7 @@ class CoachController {
       // D61：防抖到期时若上一条请求仍在飞，先取消；_execute 会推进 _runToken，
       // D56 的令牌检查保证这条被取消的旧请求不会踩掉新请求的状态。
       if (this._state.status === "loading" && this.ollamaClient) {
-        this.ollamaClient.cancelInFlight();
+        this._cancelInFlight();
       }
       this._execute({ force: false, silent });
     }, delay);
@@ -411,7 +338,7 @@ class CoachController {
 
     const guard = shouldSkipAiCoach(ctx.boardSnapshot, ctx.tactical);
     if (guard.skip) {
-      if (this.ollamaClient) this.ollamaClient.cancelInFlight();
+      this._cancelInFlight();
       this._emitState({ status: "skipped", reason: guard.reason, signature: "" });
       return this.getState();
     }
@@ -459,6 +386,7 @@ class CoachController {
         tradeoff: lineCompare.fallbackTradeoff || "",
         shortCircuit: true,
         shortReason: plan.shortReason,
+        engine: ENGINE_LOCAL,
         latencyMs: 0,
         model: cfg.model,
       };
@@ -480,14 +408,17 @@ class CoachController {
     // D61 无感刷新：回合内二次重算不推 loading 空壳，而是保留上一条 ready 建议，
     // 只加 refreshing 标记让状态栏显示「更新中…」；新结果回来直接覆盖。
     if (!silent) {
-      this._emitState({ status: "loading", signature, model: cfg.model });
+      this._emitState({ status: "loading", signature, model: cfg.model, engine: this._activeEngine() });
     } else if (this._state.status === "ready" && Array.isArray(this._state.steps)) {
       this._emitState({ ...this._state, refreshing: true });
     }
 
+    // D83：云端优先（已配密钥时），超时 / 报错一律走下面的本地兜底，绝不卡住悬浮窗。
+    const client = this._activeClient();
+    const engine = this._activeEngine();
     const res = judge
-      ? await this.ollamaClient.generateCoachAdvice(prompt, null, judgeRequestOptions())
-      : await this.ollamaClient.generateCoachAdvice(prompt, parseContext);
+      ? await client.generateCoachAdvice(prompt, null, judgeRequestOptions())
+      : await client.generateCoachAdvice(prompt, parseContext);
     if (res.status === "cancelled") {
       // D56：取消不是「什么也没发生」——只有令牌仍是自己时才回落，否则新请求已接管。
       if (runToken === this._runToken && this._state.status === "loading" && this._state.signature === signature) {
@@ -497,43 +428,21 @@ class CoachController {
       return this.getState();
     }
 
-    if (res.ok && res.advice) {
-      // D80：裁判模式只取 pick/reason/tradeoff，steps 从选定路线（A 或 B）精确复用。
-      const resolved = resolveAdvice({
-        mode: judge ? "judge" : "full",
-        advice: res.advice,
-        lineCompare,
-        turnSim,
-        tactical: ctx.tactical,
-        fallbackTradeoff: lineCompare.fallbackTradeoff || "",
-      });
-      // 裁判路线取不到步骤时 resolved 为 null → 落到下面 D79 的 Line A 兜底。
-      const readyState = {
-        status: "ready",
-        signature,
-        pick: resolved ? resolved.pick : "A",
-        steps: resolved ? resolved.steps : [],
-        reason: resolved ? resolved.reason : "",
-        tradeoff: resolved ? resolved.tradeoff : "",
-        judge: Boolean(resolved && resolved.judge),
-        latencyMs: res.latencyMs,
-        model: res.model,
-      };
-      if (this._cache.size >= 16) {
-        const firstKey = this._cache.keys().next().value;
-        this._cache.delete(firstKey);
-      }
-      this._cache.set(signature, readyState);
-      this._emitState(readyState);
-      return this.getState();
-    }
-
-    // D79：只要本地推演有 Line A，超时 / 判废都改用具体牌名兜底（0 扣分空过不许赢正常出牌）。
-    const fallbackState = buildFallbackState({ turnSim, tactical: ctx.tactical, lineCompare, res, signature });
-    if (fallbackState) {
+    // D83：结果统一进 coachResult —— 含 D82 逐步行费硬闸门（模型超费即拦截回 Top-1 合法线）。
+    const resultState = applyCoachResult({
+      res,
+      judge: Boolean(judge),
+      lineCompare,
+      turnSim,
+      tactical: ctx.tactical,
+      boardSnapshot: ctx.boardSnapshot,
+      signature,
+      engine,
+    });
+    if (resultState) {
       if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
-      this._cache.set(signature, fallbackState);
-      this._emitState(fallbackState);
+      this._cache.set(signature, resultState);
+      this._emitState(resultState);
       return this.getState();
     }
 

@@ -66,6 +66,7 @@ const testCombatFixes = require("./sections/46-combat-fixes");
 const testJudgeAndLearner = require("./sections/47-judge-and-learner");
 const testOppCounterSim = require("./sections/48-opp-counter-sim");
 const testCoinAuraWindow = require("./sections/49-coin-and-aura-window");
+const testGeminiProvider = require("./sections/50-gemini-provider");
 
 async function runTests() {
   const ctx = {};
@@ -160,6 +161,8 @@ async function runTests() {
   await testOppCounterSim();
   // 49: D82 跳费步骤 / 机会成本 / 光环窗口期
   await testCoinAuraWindow();
+  // 50: D83 .env.local + Gemini 云端裁判（保留本地硬闸门）
+  await testGeminiProvider();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

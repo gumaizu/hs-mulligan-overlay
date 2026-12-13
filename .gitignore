@@ -10,3 +10,8 @@ data-cache/
 
 # 本机 agent 工作日志，不进版本库
 .workbuddy-ai/
+
+# D83：本地密钥文件绝不入库（模板 `.env.local.example` 才是可提交的那份）
+.env
+.env.local
+.env.*.local

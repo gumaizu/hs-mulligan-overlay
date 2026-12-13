@@ -12,18 +12,14 @@
 - **离线复盘**：`replayAuditor`（三类错题）+ `replayAuditScan`（目录扫描 / 多文件汇总）→ CLI `npm run audit:replay` 与记牌窗「复盘最近对局」共用同一份。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`tracker.html` 按 `tracker.css`（外壳 / 记牌行）→ `tracker-panels.css`（战绩 / 设置 / 卡组 / 复盘）→ `coach-theme.css`（D44 主题，**必须最后**）；`slotStrip.html` 吃 `slotStrip.css`。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..49` + `25b`（28 已删）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..50` + `25b`（28 已删）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager` / `logWatchers` / `hotkeys` / `windowRestore` / `parserEvents` / `ipcHandlers` / `rendererState` / `trackerPush` / `deckSelection` / `replayAudit` / `tray` / `coachController` / `coachDispatch` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D82；更早见 §6）
+## 1. 近期核心改动（D83；更早见 §6）
 
-**D82**：跳费纪律——① **跳费步骤不再被吞**：`planAdvisor.buildPlan` 把幸运币/激活/伺机待发作为显式一步塞进 `plan.plays`，`turnSettle.applyPlay` 真加 1 费，兜底步骤按 `01 打出 幸运币 → 02 打出 X` 输出；② **逐步行费硬校验**：`tempoDiscipline.validateManaSequence` 从当前法力逐步验算，超费或费用未知整条线判非法；③ **交币机会成本** `-11`，交币只换来技能/纯空打加费牌按铁律 `-35`（必杀豁免）；④ **光环/Buff 窗口期**：空场裸开随从 Buff `-25`，光环开完手牌最低费 `> 法力+2` 断档 `-22`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D82。
+**D83**：本地密钥 + 云端裁判——`core/envLocal.js` 零依赖解析 `.env.local`（只补空缺、不覆盖已有变量，`.gitignore` 已挡 `.env*`）；`COACH_PROVIDER=gemini` + 有效 Key 走 Gemini OpenAI 兼容端点（`reasoning_effort:'low'`、6s 超时），空 Key / 中文占位符静默回退本地 7B；短路照旧 0 调用，云端方案必过 D82 行费闸门；状态栏区分 `本地硬算 / 本地 7B / Gemini 云端`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D83。
 
-**D81**：纯本地 2 层反推（反杀 / 白吃 / AOE 清场预期）——见 [`tracker-archive-14`](./docs/decisions-tracker-archive-14.md) 全文。
-
-
-**D80**：权重自学习飞轮 + 裁判模式 + 简单回合短路——见 [`archive-6`](./docs/handoff-archive-6.md) 摘要、[`tracker-archive-14`](./docs/decisions-tracker-archive-14.md) 全文。
-
+**D82**：跳费纪律（步骤显式化 / 逐步行费硬校验 / 交币机会成本与空打 `-35` 铁律 / 光环窗口期）——[`archive-6`](./docs/handoff-archive-6.md) 摘要；**D81** 2 层反推、**D80** 权重飞轮 + 裁判——[`archive-14`](./docs/decisions-tracker-archive-14.md) 全文。
 
 **D79 / D78 / D77 / D76**：实战止血、跨回合规划（B）、双路线对比、教练读牌——摘要见 [`archive-6`](./docs/handoff-archive-6.md)，全文见 [`tracker-archive-13`](./docs/decisions-tracker-archive-13.md)；更早的 D75 / D72–D74 / D38–D71 见 [`archive-12`](./docs/decisions-tracker-archive-12.md)、[`archive-5`](./docs/handoff-archive-5.md)，批次索引见 §6。
 
@@ -48,6 +44,7 @@
 - **读牌宁可漏报，绝不误报**（D76）：没有 `turnsInHand >= 4` 的非衍生牌就完全静默（`alerts=[]`、`summaryLine=""`、Prompt 不留空行）；原型未识别时只给一句保守预警，**且不凭空开 `expectBoardThreat`**——认不出牌组就别假装知道对面在攒什么。留存表每帧按「当前 HAND 集合」重建，不订阅事件，杜绝幽灵条目。
 - **备选线不硬凑、取舍句不许空**（D77）：必杀回合 / 主推线打死对手 / 所有路线只是「同一套牌换个顺序」时，`alternative` 必须是 `null`、`promptBlock` 必须是空串（Prompt 零字数）；反过来，一旦给出 `alternative`，教练卡就必须有一行 `取舍：不选…，因为…`——模型漏写由 `lineComparator.buildFallbackTradeoff` 补齐，绝不允许「有两条线却不说为什么不选」。取舍句拒收模板占位与术语（评分 / 权重 / 路径），理由必须落到血线 / 场攻 / 手牌 / 对手可能返场。
 - **保留惩罚只做「非必杀 + 非危急」那一档**（D78）：血线 `≤12` 或被对方场攻压死时 `urgent` 直接归零，必杀线与「真解掉了随从的解场牌」同样豁免——教练宁可少扣，也不能在要命的时候劝人留牌。顺序侧只允许加两件事（0 费跳费最前、信息牌 <9 前置），别再往 `turnOrderRules` 里塞第二套排序。
+- **密钥绝不入库、绝不打印；云端只出主意不出手**（D83）：`.env*` 已进 `.gitignore`，日志统一过 `redactSecret`，空 Key / 中文占位符一律当没配；必杀与唯一解仍本地秒出，云端方案必过 D82 行费闸门，超费拦回 Top-1——宁可少一条建议，也不给打不出来的线。
 - **跳费不许隐式加费、不许默认 0 费**（D82）：跳费牌必须在 `plays` 里显式成一步；未知 `cost` 按不可打出处理，整条线直接判非法，不靠 `applyPlay` 静默跳过；交币只为刷满法力利用率要扣机会成本。
 - **2 层反推只罚「预期损失」，不猜具体牌**（D81）：`lethalRisk` 是铁律（被反杀必重罚），不吃 `simCounterRisk` / `simAoeFear`；群解按费用档虚拟估算，不做「他手里一定有横扫」的断言；没有 `oppContext` 时全部 0 惩罚，旧行为不变。
 - **实战止血红线（D79）**：核心保留惩罚只打 `cost>=6` 或配合锁，中低费体系牌一律不扣；有适费手牌时「只点英雄技能」必须判负；模型失败兜底必须是**具体牌名 + 交换目标**的具体线，禁止退回「优先解场 / 稳住血线 / 合理分配费用」这类空话；同名牌按实体逐张结算，Prompt 写 `牌名×N`。
@@ -63,9 +60,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~49 + 25b 共 **49 节**全通过（无 28 节）。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
+- `npm run replay:test`：退出码 **0**，1~50 + 25b 共 **50 节**全通过（无 28 节）。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标 / 留牌条 / 记牌器 / 奥秘 / 发现 / 建议 / 记牌窗战绩视图 / 复盘按钮 / 热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，199 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，208 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -81,4 +78,4 @@
 
 - **全量索引已迁出**：`handoff-archive-1..6` 与 `decisions-tracker-archive(-1..12)` 各卷覆盖范围见 [`archive-6` §附归档索引](./docs/handoff-archive-6.md)。
 - `docs/handoff-archive-6.md`：D73–D74 / D76 摘要 + 选牌 / 实体表坑点 + 归档索引。
-- `docs/decisions-tracker.md`：当前卷（**D82 全文 + 阈值台账**）；D77–D79 见 [`archive-13`](./docs/decisions-tracker-archive-13.md)、D80–D81 见 [`archive-14`](./docs/decisions-tracker-archive-14.md)。更早查 `git log`。
+- `docs/decisions-tracker.md`：当前卷（**D83 全文 + 阈值台账**）；D77–D79 见 [`archive-13`](./docs/decisions-tracker-archive-13.md)、D80–D82 见 [`archive-14`](./docs/decisions-tracker-archive-14.md)。更早查 `git log`。

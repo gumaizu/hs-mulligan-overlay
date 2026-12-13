@@ -11,6 +11,14 @@
     })[c]);
   }
 
+  // D83：状态栏区分「本地硬算 / 本地 7B / Gemini 云端」——玩家一眼知道这条建议谁给的。
+  const ENGINE_TEXT = { local: "本地硬算", ollama: "本地 7B", gemini: "Gemini 云端" };
+  function engineBadge(coach) {
+    // 以本条状态自带的 engine 为准（缓存里的本地硬算不能被当前通道标签覆盖）
+    const label = ENGINE_TEXT[String((coach && coach.engine) || "")] || (coach && coach.engineLabel) || "";
+    return label ? `<span class="coach-meta">${esc(label)}</span>` : "";
+  }
+
   // D44：两位补零序号是印刷排版的视觉锚点（01 / 02 / 03），不改文案本身。
   function pad2(n) {
     return String(n).padStart(2, "0");
@@ -140,6 +148,7 @@
       cardEl.innerHTML =
         `<div class="coach-head">` +
         `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}</span>` +
+        engineBadge(coach) +
         (refreshing ? `<span class="coach-refreshing">更新中…</span>` : sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
         refreshBtn +
         `</div>` +
@@ -158,7 +167,9 @@
       cardEl.hidden = false;
       cardEl.className = "tracker-coach-card loading no-drag";
       cardEl.innerHTML =
-        `<div class="coach-head"><span class="coach-tag muted">AI 教练 · 思考中...</span></div>` +
+        `<div class="coach-head"><span class="coach-tag muted">AI 教练 · 思考中...</span>` +
+        engineBadge(coach) +
+        `</div>` +
         fallbackHtml;
       return lastFlashKey || "";
     }

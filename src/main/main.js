@@ -44,8 +44,12 @@ const {
 const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
-const { OllamaClient } = require("./ollamaClient");
 const { CoachController } = require("./coachController");
+// D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
+const { loadLocalEnv, createCoachClients } = require("./coachClients");
+
+// D83：仓库根 `.env.local`（已进 `.gitignore`）只补 `process.env` 空缺，缺失静默。
+loadLocalEnv();
 const setupTray = require("./tray");
 // D49：日志监听 / 全局热键 / 贴牌条落位各成一块，依赖全部显式注入（三份都不 require electron）。
 const { setupLogWatchers, stopLogWatchers } = require("./logWatchers");
@@ -123,6 +127,7 @@ const state = {
   pendingDecksLogPayload: null,
   matchHistory: null,
   ollamaClient: null,
+  cloudClient: null,
   coachController: null,
   lastOppArchetype: null,
   gameSeq: 0,
@@ -427,18 +432,13 @@ app.whenReady().then(async () => {
   state.playbooks = CLI.smokeTest
     ? []
     : loadPlaybooks(path.join(__dirname, "..", "..", "data", "playbooks.json"));
-  state.ollamaClient = new OllamaClient({
-    baseUrl: state.configStore.get("aiCoachUrl"),
-    model: state.configStore.get("aiCoachModel"),
-    fetchImpl: CLI.smokeTest
-      ? async () => {
-          throw new Error("smoke offline stub");
-        }
-      : null,
-  });
+  const clients = createCoachClients({ configStore: state.configStore, smokeTest: CLI.smokeTest });
+  state.ollamaClient = clients.ollamaClient;
+  state.cloudClient = clients.cloudClient;
   state.coachController = new CoachController({
     configStore: state.configStore,
     ollamaClient: state.ollamaClient,
+    cloudClient: state.cloudClient,
     userDataDir,
     autoDelayMs: CLI.smokeTest ? 600000 : 600,
     discoverDelayMs: CLI.smokeTest ? 600000 : 120,
@@ -521,6 +521,10 @@ app.whenReady().then(async () => {
   // 纯后台、不 await：失败静默，绝不阻塞启动。
   if (state.ollamaClient) {
     state.ollamaClient.warmup().catch(() => {});
+  }
+  // 云端没有权重加载，只在配好密钥时记一笔，方便真机确认走的是哪条通道。
+  if (state.cloudClient && state.cloudClient.configured) {
+    state.cloudClient.warmup().catch(() => {});
   }
 });
 

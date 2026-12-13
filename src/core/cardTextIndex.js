@@ -27,6 +27,8 @@ const FILENAME = "card_texts.js";
 const VAR_MARKER = "window.CARD_TEXTS";
 const PREVIEW_FILENAME = "cards.latest.json";
 const ALL_FILENAME = "cards.all.json";
+const CARD_TEXT_CACHE_FILE = "card-text-index.v1.json";
+const CARD_TEXT_CACHE_VERSION = 1;
 
 function resolveCardTextsFile(candidateDirs) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length
@@ -229,6 +231,145 @@ function loadCardTextIndex({ dirs = null, maxChars = MAX_HAND_EFFECT_CHARS } = {
   };
 }
 
+async function computeCardTextSignature({ allPath = null, previewPath = null, filePath = null } = {}) {
+  const parts = [];
+  for (const [label, p] of [
+    ["all", allPath],
+    ["preview", previewPath],
+    ["legacy", filePath],
+  ]) {
+    if (!p) {
+      parts.push(`${label}:none`);
+      continue;
+    }
+    try {
+      const st = await fs.promises.stat(p);
+      parts.push(`${label}:${st.mtimeMs}:${st.size}`);
+    } catch {
+      parts.push(`${label}:missing`);
+    }
+  }
+  return parts.join("|");
+}
+
+async function readRowsAsync(filePath) {
+  const rows = JSON.parse(await fs.promises.readFile(filePath, "utf8"));
+  return Array.isArray(rows) ? rows : null;
+}
+
+/**
+ * 异步读取本地卡牌文本索引，并按源文件 mtime:size 签名读写精简磁盘缓存。
+ * 命中缓存直接跳过 36,803 条全量正则清洗；缓存缺失/损坏/签名过期自动重建。
+ */
+async function loadCardTextIndexAsync({
+  dirs = null,
+  maxChars = MAX_HAND_EFFECT_CHARS,
+  cacheDir = "",
+} = {}) {
+  let allPath = null;
+  let previewPath = null;
+  let filePath = null;
+  try { allPath = resolveAllCardsFile(dirs); } catch { /* noop */ }
+  try { previewPath = resolvePreviewCardsFile(dirs); } catch { /* noop */ }
+  try { filePath = resolveCardTextsFile(dirs); } catch { /* noop */ }
+
+  const signature = await computeCardTextSignature({ allPath, previewPath, filePath });
+  const cachePath = cacheDir ? path.join(cacheDir, CARD_TEXT_CACHE_FILE) : "";
+  if (cachePath && signature) {
+    try {
+      const cached = JSON.parse(await fs.promises.readFile(cachePath, "utf8"));
+      if (
+        cached &&
+        cached.version === CARD_TEXT_CACHE_VERSION &&
+        cached.signature === signature &&
+        cached.maxChars === maxChars &&
+        cached.texts &&
+        cached.baseStats
+      ) {
+        const map = new Map(Object.entries(cached.texts));
+        const baseStats = new Map(Object.entries(cached.baseStats));
+        return {
+          map,
+          baseStats,
+          allPath: allPath || null,
+          previewPath: previewPath || null,
+          filePath: filePath || null,
+          size: map.size,
+          fromCache: true,
+          signature,
+        };
+      }
+    } catch {
+      // 缓存未命中或损坏，回退全量异步构建
+    }
+  }
+
+  const map = new Map();
+  const baseStats = new Map();
+  let allRows = null;
+  try {
+    if (allPath) {
+      allRows = await readRowsAsync(allPath);
+      if (allRows) mergePreviewCards(map, allRows, maxChars);
+    }
+  } catch {
+    // 全量坏了不影响另外两源
+  }
+  const colRows = allRows ? allRows.filter(isCollectible) : null;
+  if (colRows && colRows.length > 0) {
+    for (const [k, v] of buildBaseStats(colRows)) baseStats.set(k, v);
+  } else if (previewPath) {
+    try {
+      const rows = await readRowsAsync(previewPath);
+      if (rows) {
+        mergePreviewCards(map, rows, maxChars);
+        for (const [k, v] of buildBaseStats(rows)) baseStats.set(k, v);
+      }
+    } catch {
+      // collectible 坏了就用全量结果
+    }
+  }
+  allRows = null;
+  try {
+    if (filePath) {
+      const raw = parseWindowAssignment(await fs.promises.readFile(filePath, "utf8"), VAR_MARKER);
+      for (const [k, v] of buildCardTextMap(raw, maxChars)) if (!map.has(k)) map.set(k, v);
+    }
+  } catch {
+    // 旧 payload 坏了不影响官方两源
+  }
+
+  if (cachePath && signature && map.size > 0) {
+    try {
+      await fs.promises.mkdir(cacheDir, { recursive: true });
+      await fs.promises.writeFile(
+        cachePath,
+        JSON.stringify({
+          version: CARD_TEXT_CACHE_VERSION,
+          signature,
+          maxChars,
+          texts: Object.fromEntries(map),
+          baseStats: Object.fromEntries(baseStats),
+        }),
+        "utf8"
+      );
+    } catch {
+      // 缓存写失败静默吞掉
+    }
+  }
+
+  return {
+    map,
+    baseStats,
+    allPath: allPath || null,
+    previewPath: previewPath || null,
+    filePath: filePath || null,
+    size: map.size,
+    fromCache: false,
+    signature,
+  };
+}
+
 /** 取一张牌的精简效果；无索引或无该牌时返回 ""。 */
 function getCardEffectText(cardId, cardTextIndex) {
   if (!cardId || !cardTextIndex || typeof cardTextIndex.get !== "function") return "";
@@ -304,6 +445,7 @@ module.exports = {
   VAR_MARKER,
   PREVIEW_FILENAME,
   ALL_FILENAME,
+  CARD_TEXT_CACHE_FILE,
   buildCardIdIndexFromLocal,
   buildCardTextMap,
   buildBaseStats,
@@ -313,5 +455,6 @@ module.exports = {
   resolvePreviewCardsFile,
   resolveAllCardsFile,
   loadCardTextIndex,
+  loadCardTextIndexAsync,
   getCardEffectText,
 };

@@ -81,6 +81,9 @@ module.exports = async function stepsA(ctx) {
   if (!mulliganStripWin || !mulliganStripWin.isVisible()) {
     throw new Error("起手贴牌条未显示");
   }
+  if (mulliganStripWin.webContents.isLoading()) {
+    await new Promise((resolve) => mulliganStripWin.webContents.once("did-finish-load", resolve));
+  }
   await new Promise((r) => setTimeout(r, 200));
   const mulliganStripDom = await mulliganStripWin.webContents.executeJavaScript(`(() => {
     const slots = Array.from(document.querySelectorAll('#strip .slot'));

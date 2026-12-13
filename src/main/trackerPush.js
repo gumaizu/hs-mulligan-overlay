@@ -30,7 +30,7 @@ function createTrackerPush(ctx) {
     resolvePlaybookHint,
   } = ctx;
 
-  function buildTrackerState() {
+  function buildTrackerState(precomputedTactical = null) {
     const cfg = state.configStore ? state.configStore.getAll() : {};
     const parserState = state.parser.getTrackerInput();
     const deck = state.selectedDeckFull;
@@ -72,7 +72,7 @@ function createTrackerPush(ctx) {
       trackerHotkey: cfg.trackerHotkey || "Alt+D",
       showPlayerTracker: Boolean(cfg.showPlayerTracker),
       showOpponentTracker: Boolean(cfg.showOpponentTracker),
-      tactical: buildTacticalState(),
+      tactical: precomputedTactical || buildTacticalState(),
       aiCoach: state.coachController ? state.coachController.getState() : null,
     };
   }
@@ -83,7 +83,7 @@ function createTrackerPush(ctx) {
       state._trackerPushTimer = null;
     }
     const tactical = buildTacticalState();
-    const trackerSnapshot = buildTrackerState();
+    const trackerSnapshot = buildTrackerState(tactical);
     // 姿态 / 防关键回合要在教练 Prompt 与玩家记牌卡看到同一份结果，
     // 所以先挂到 tactical 上，再统一用这一份。
     const deckName =

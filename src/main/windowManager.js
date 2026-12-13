@@ -67,9 +67,10 @@ function clampTrackerBounds(side, x, y, width, height) {
 }
 
 class WindowManager {
-  constructor({ configStore, preloadPath, smokeTest = false }) {
+  constructor({ configStore, preloadPath, slotStripHtmlPath = null, smokeTest = false }) {
     this.configStore = configStore;
     this.preloadPath = preloadPath;
+    this.slotStripHtmlPath = slotStripHtmlPath || null;
     this.smokeTest = Boolean(smokeTest);
 
     this.trackerWins = { player: null, opponent: null };
@@ -286,7 +287,10 @@ class WindowManager {
    * 2. `setIgnoreMouseEvents(true, {forward:true})` 常开 —— 鼠标全程穿透，任何时候都不挡点选；
    * 3. 高度用几何算出的上限，内容靠 CSS 底对齐 —— 不来回 IPC 量高度，避免窗口抖动。
    */
-  createSlotStrip(slotStripHtmlPath) {
+  createSlotStrip(slotStripHtmlPath = this.slotStripHtmlPath) {
+    if (slotStripHtmlPath) this.slotStripHtmlPath = slotStripHtmlPath;
+    const htmlPath = slotStripHtmlPath || this.slotStripHtmlPath;
+    if (!htmlPath) return null;
     if (this.slotStripWin && !this.slotStripWin.isDestroyed()) return this.slotStripWin;
 
     const win = new BrowserWindow({
@@ -330,16 +334,19 @@ class WindowManager {
       }
     });
 
-    win.loadFile(slotStripHtmlPath);
+    win.loadFile(htmlPath);
     this.slotStripWin = win;
     return win;
   }
 
   /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
   showSlotStrip(frame, payload) {
-    const win = this.slotStripWin;
     if (!frame) return;
     this._slotStripPending = payload || null;
+    if ((!this.slotStripWin || this.slotStripWin.isDestroyed()) && this.slotStripHtmlPath) {
+      this.createSlotStrip(this.slotStripHtmlPath);
+    }
+    const win = this.slotStripWin;
     if (!win || win.isDestroyed()) return;
 
     const height = Math.max(1, Math.round(frame.maxHeight));

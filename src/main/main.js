@@ -21,7 +21,7 @@ const { PowerLogWatcher } = require("../core/logWatcher");
 const { PowerLogParser } = require("../core/powerParser");
 const { DataClient } = require("../core/dataClient");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
-const { loadCardTextIndex } = require("../core/cardTextIndex");
+const { loadCardTextIndexAsync } = require("../core/cardTextIndex");
 const { loadPlaybooks, resolvePlaybookHints, findPlaybook } = require("../core/deckPlaybook");
 const { buildDeckProfile } = require("../core/deckProfile");
 const { createPlaybookHint } = require("./playbookHint");
@@ -45,7 +45,7 @@ const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
 // D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
-const { loadLocalEnv } = require("./coachClients");
+const { loadLocalEnv, shouldWarmupOllama } = require("./coachClients");
 const { setupCoach } = require("./coachWiring");
 
 // D83：仓库根 `.env.local`（已进 `.gitignore`）只补 `process.env` 空缺，缺失静默。
@@ -187,12 +187,19 @@ const { auditReplay } = createReplayAudit({
   watchFile: CLI.watchFile,
 });
 
-const { recomputeMulliganAdvice, loadOnlineData, setupLocalDataWatcher } = createDataSync({
+const {
+  recomputeMulliganAdvice,
+  loadCardTextAsync,
+  hydrateInitialData,
+  loadOnlineData,
+  setupLocalDataWatcher,
+} = createDataSync({
   state,
   evaluateMulligan,
   getDeckOverviewTips,
   buildDeckProfile,
   findPlaybook,
+  loadCardTextIndexAsync,
   pushPanelState,
   flushTrackerPush,
   applyDecksLogMatch: (payload) => applyDecksLogMatch(payload),
@@ -316,25 +323,19 @@ app.whenReady().then(async () => {
     // Smoke stays hermetic: no probing of the real repo during tests.
     localSourceDirs: localDirs,
   });
-  // 卡牌效果文本只用于 AI 教练 Prompt，缺文件就是空 Map（教练退化成只看身材），绝不阻塞启动。
-  const cardText = localDirs.length
-    ? loadCardTextIndex({ dirs: localDirs })
-    : { map: new Map(), baseStats: new Map() };
-  state.cardTextIndex = cardText.map;
-  // 站点 dbf-map 没有攻击力/生命值，AI 教练的「5/6(原3/4)」差量提示要靠印刷值。
-  // dbf-map 是异步加载的，这里先存着，等 loadOnlineData 拉完再补（见 applyCardBaseStats）。
-  state.cardBaseStats = cardText.baseStats || new Map();
+  state.cardTextIndex = new Map();
+  state.cardBaseStats = new Map();
 
   state.windowManager = new WindowManager({
     configStore: state.configStore,
     preloadPath: path.join(__dirname, "preload.js"),
+    slotStripHtmlPath: path.join(__dirname, "../renderer/slotStrip.html"),
     smokeTest: CLI.smokeTest,
   });
 
   registerIpcHandlers();
   setupParserEvents();
   state.windowManager.createTrackers(path.join(__dirname, "../renderer/tracker.html"));
-  state.windowManager.createSlotStrip(path.join(__dirname, "../renderer/slotStrip.html"));
   registerHotkey();
 
   if (CLI.smokeTest) {
@@ -369,11 +370,19 @@ app.whenReady().then(async () => {
     loadOnlineData,
   });
   setupLogWatcher();
-  await loadOnlineData({ force: false });
   setupLocalDataWatcher();
-  // D56：启动即预热，把冷启动加载（实测 36.7s 加载 / 72s 首个请求）挪到玩家还没进对局的时候。
-  // 纯后台、不 await：失败静默，绝不阻塞启动。
-  if (state.ollamaClient) {
+  // 全量卡表延后到建窗与托盘就绪之后再异步读取（带磁盘签名缓存），绝不阻塞首屏。
+  if (localDirs.length) {
+    setImmediate(() => {
+      loadCardTextAsync({ dirs: localDirs, cacheDir: path.join(userDataDir, "data-cache") }).catch(() => {});
+    });
+  }
+  // 本地/磁盘缓存先行渲染 UI，远端静默后台同步，不卡主启动链路。
+  hydrateInitialData()
+    .then((hydrated) => loadOnlineData({ force: false, silent: hydrated }))
+    .catch(() => {});
+  // 云端已配好时跳过启动期本地 Ollama 7B 预热，避免无谓拉起 5GB 权重导致显存/内存卡顿。
+  if (shouldWarmupOllama({ ollamaClient: state.ollamaClient, cloudClient: state.cloudClient })) {
     state.ollamaClient.warmup().catch(() => {});
   }
   // 云端没有权重加载，只在配好密钥时记一笔，方便真机确认走的是哪条通道。

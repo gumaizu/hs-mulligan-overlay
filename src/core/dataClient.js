@@ -262,6 +262,101 @@ class DataClient {
     return readLocalPayload(this.localSourceDirs);
   }
 
+  async _readDiskCacheAsync(cacheKey) {
+    const paths = this._cachePaths(cacheKey);
+    if (!paths) return null;
+    try {
+      const body = await fs.promises.readFile(paths.bodyPath, "utf8");
+      let meta = {};
+      try {
+        meta = JSON.parse(await fs.promises.readFile(paths.metaPath, "utf8"));
+      } catch {
+        meta = {};
+      }
+      return { body, etag: meta.etag || null, savedAt: meta.savedAt || null };
+    } catch {
+      return null;
+    }
+  }
+
+  async _readLocalCandidateAsync() {
+    if (!this.localSourceDirs) return null;
+    const found = resolveLocalPayload(this.localSourceDirs);
+    if (!found) return null;
+    try {
+      const [st, text] = await Promise.all([
+        fs.promises.stat(found.filePath),
+        fs.promises.readFile(found.filePath, "utf8"),
+      ]);
+      const payload = parseMulliganDataJs(text);
+      if (!payload || typeof payload !== "object") return null;
+      const decks = Array.isArray(payload["卡组列表"]) ? payload["卡组列表"] : null;
+      if (!decks) return null;
+      return {
+        payload,
+        filePath: found.filePath,
+        dir: found.dir,
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        signature: `${st.mtimeMs}:${st.size}`,
+        dataUpdatedAt: payload["数据更新时间"] || null,
+        syncedAt: payload["自动同步时间"] || null,
+        deckCount: decks.length,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** 启动期先读本地/磁盘缓存（零网络），让界面先出数据，远端随后静默刷新。 */
+  async hydrateFromLocalOrCache() {
+    let hasIndex = false;
+    let hasDbf = false;
+    let localFile = null;
+    try {
+      const local = await this._readLocalCandidateAsync();
+      let chosen = local ? { payload: local.payload, source: "local" } : null;
+      if (local) localFile = local.filePath;
+      if (!chosen) {
+        const cachedIdx = await this._readDiskCacheAsync("mulligan_index");
+        if (cachedIdx && cachedIdx.body) {
+          chosen = { payload: parseMulliganIndexJs(cachedIdx.body), source: "cache" };
+        }
+      }
+      if (chosen && chosen.payload) {
+        this._applyPayload(chosen.payload, {
+          source: chosen.source,
+          fromCache: chosen.source === "cache",
+        });
+        if (local) this.localSignature = local.signature;
+        hasIndex = true;
+      }
+    } catch {
+      // 缓存缺失/损坏静默回退远端
+    }
+    try {
+      const cachedDbf = await this._readDiskCacheAsync("dbf_map");
+      if (cachedDbf && cachedDbf.body) {
+        const rawMap = JSON.parse(cachedDbf.body);
+        this.cardIdIndex = buildCardIdIndex(rawMap);
+        this.dbfIdIndex = buildDbfIdIndex(rawMap);
+        hasDbf = true;
+      }
+    } catch {
+      // 静默忽略
+    }
+    return {
+      hasIndex,
+      hasDbf,
+      deckCount: this.decks.length,
+      cardIndexSize: this.cardIdIndex.size,
+      source: this.source,
+      syncedAt: this.syncedAt,
+      dataUpdatedAt: this.dataUpdatedAt,
+      localFile,
+    };
+  }
+
   /**
    * Explain *why* the local source produced nothing.
    *

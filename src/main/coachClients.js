@@ -53,8 +53,15 @@ function createCoachClients({ configStore = null, smokeTest = false } = {}) {
   return { ollamaClient, cloudClient, backgroundClient, provider };
 }
 
+function shouldWarmupOllama({ ollamaClient = null, cloudClient = null } = {}) {
+  if (!ollamaClient) return false;
+  if (cloudClient && cloudClient.configured) return false;
+  return true;
+}
+
 module.exports = {
   ENV_LOCAL_PATH,
   loadLocalEnv,
   createCoachClients,
+  shouldWarmupOllama,
 };

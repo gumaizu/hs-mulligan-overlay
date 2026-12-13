@@ -74,6 +74,7 @@ const testPlanController = require("./sections/52b-plan-controller");
 const testCriticalValidator = require("./sections/53-critical-validator");
 const testFreePlan = require("./sections/53b-free-plan");
 const testCoachTelemetry = require("./sections/54-coach-telemetry");
+const testStartupPerf = require("./sections/55-startup-perf");
 
 async function runTests() {
   const ctx = {};
@@ -183,6 +184,8 @@ async function runTests() {
   await testFreePlan();
   // 54: 实战诊断日志（JSONL 写入 / 脱敏 / 轮转 / 容错 / 三节点埋点）
   await testCoachTelemetry();
+  // 55: 启动卡顿优化（locateLogsDir 短路 / 卡表签名缓存 / 跳过冗余 7B 预热 / 消除双算）
+  await testStartupPerf();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

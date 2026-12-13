@@ -36,8 +36,8 @@ function safeIsDir(dirPath) {
   }
 }
 
-function queryRegistryInstallLocation() {
-  if (process.platform !== "win32") return [];
+function queryRegistryInstallLocation(execSync = execFileSync) {
+  if (process.platform !== "win32" || typeof execSync !== "function") return [];
   const keys = [
     "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Hearthstone",
     "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Hearthstone",
@@ -46,7 +46,7 @@ function queryRegistryInstallLocation() {
   const results = [];
   for (const key of keys) {
     try {
-      const out = execFileSync("reg", ["query", key, "/v", "InstallLocation"], {
+      const out = execSync("reg", ["query", key, "/v", "InstallLocation"], {
         encoding: "utf8",
         timeout: 2000,
         windowsHide: true,
@@ -63,10 +63,10 @@ function queryRegistryInstallLocation() {
   return results;
 }
 
-function queryRunningHearthstoneDir() {
-  if (process.platform !== "win32") return [];
+function queryRunningHearthstoneDir(execSync = execFileSync) {
+  if (process.platform !== "win32" || typeof execSync !== "function") return [];
   try {
-    const out = execFileSync(
+    const out = execSync(
       "powershell",
       [
         "-NoProfile",
@@ -90,32 +90,38 @@ function queryRunningHearthstoneDir() {
   }
 }
 
-function locateLogsDir(customDir = "") {
-  const candidates = [];
+function locateLogsDir(customDir = "", opts = {}) {
+  const isDirImpl = typeof opts.isDirImpl === "function" ? opts.isDirImpl : safeIsDir;
+  const execSyncImpl = typeof opts.execFileSyncImpl === "function" ? opts.execFileSyncImpl : execFileSync;
+  const uniqueCandidates = [];
+  const seen = new Set();
   const addCandidate = (dir, source) => {
-    if (!dir) return;
+    if (!dir) return null;
     const normalized = path.resolve(dir);
-    candidates.push({ dir: normalized, source });
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const entry = { dir: normalized, source };
+    uniqueCandidates.push(entry);
+    return entry;
   };
+  const hitResult = (entry) => ({
+    found: true,
+    logsDir: entry.dir,
+    source: entry.source,
+    candidates: uniqueCandidates.map((x) => x.dir),
+  });
 
   if (customDir) {
     const trimmed = String(customDir).trim();
-    if (safeIsDir(trimmed)) {
+    if (isDirImpl(trimmed)) {
       const subLogs = path.join(trimmed, "Logs");
-      if (safeIsDir(subLogs) && path.basename(trimmed).toLowerCase() !== "logs") {
+      if (isDirImpl(subLogs) && path.basename(trimmed).toLowerCase() !== "logs") {
         addCandidate(subLogs, "custom");
       } else {
         addCandidate(trimmed, "custom");
       }
     }
-  }
-
-  for (const regDir of queryRegistryInstallLocation()) {
-    addCandidate(path.join(regDir, "Logs"), "registry");
-  }
-
-  for (const procDir of queryRunningHearthstoneDir()) {
-    addCandidate(path.join(procDir, "Logs"), "process");
   }
 
   for (const dir of COMMON_INSTALL_DIRS) {
@@ -127,24 +133,19 @@ function locateLogsDir(customDir = "") {
     addCandidate(path.join(dir, "Logs"), "battle-net");
   }
 
-  const uniqueCandidates = [];
-  const seen = new Set();
-  for (const c of candidates) {
-    const key = c.dir.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    uniqueCandidates.push(c);
+  // 第 1–2 层纯 stat 命中即短路返回，避免启动期无条件拉起 reg.exe / powershell.exe。
+  for (const c of uniqueCandidates) {
+    if (isDirImpl(c.dir)) return hitResult(c);
   }
 
-  for (const c of uniqueCandidates) {
-    if (safeIsDir(c.dir)) {
-      return {
-        found: true,
-        logsDir: c.dir,
-        source: c.source,
-        candidates: uniqueCandidates.map((x) => x.dir),
-      };
-    }
+  for (const regDir of queryRegistryInstallLocation(execSyncImpl)) {
+    const entry = addCandidate(path.join(regDir, "Logs"), "registry");
+    if (entry && isDirImpl(entry.dir)) return hitResult(entry);
+  }
+
+  for (const procDir of queryRunningHearthstoneDir(execSyncImpl)) {
+    const entry = addCandidate(path.join(procDir, "Logs"), "process");
+    if (entry && isDirImpl(entry.dir)) return hitResult(entry);
   }
 
   return {

@@ -12,6 +12,7 @@ function createDataSync({
   getDeckOverviewTips,
   buildDeckProfile,
   findPlaybook,
+  loadCardTextIndexAsync = null,
   pushPanelState,
   flushTrackerPush,
   applyDecksLogMatch,
@@ -64,13 +65,82 @@ function createDataSync({
     }
   }
 
-  async function loadOnlineData({ force = false } = {}) {
-    state.dataStatus = {
-      ...state.dataStatus,
-      loading: true,
-      error: null,
-    };
-    pushPanelState();
+  async function loadCardTextAsync({ dirs = null, cacheDir = "" } = {}) {
+    if (typeof loadCardTextIndexAsync !== "function" || !dirs || !dirs.length) return null;
+    try {
+      const cardText = await loadCardTextIndexAsync({ dirs, cacheDir });
+      if (!cardText) return null;
+      state.cardTextIndex = cardText.map || new Map();
+      state.cardBaseStats = cardText.baseStats || new Map();
+      applyCardBaseStats();
+      if (state.selectedDeckFull) {
+        recomputeMulliganAdvice();
+        pushPanelState();
+      }
+      return cardText;
+    } catch {
+      return null;
+    }
+  }
+
+  async function hydrateInitialData() {
+    if (!state.dataClient || typeof state.dataClient.hydrateFromLocalOrCache !== "function") {
+      return false;
+    }
+    try {
+      const res = await state.dataClient.hydrateFromLocalOrCache();
+      if (!res || !res.hasIndex) return false;
+      applyCardBaseStats();
+      const savedCode = state.configStore.get("selectedDeckCode");
+      const targetCode =
+        savedCode && state.dataClient.decksByCode.has(savedCode)
+          ? savedCode
+          : state.dataClient.decks[0]
+            ? state.dataClient.decks[0]["卡组代码"]
+            : "";
+      if (targetCode) {
+        state.selectedDeckFull = state.dataClient.decksByCode.get(targetCode) || null;
+        state.configStore.set({ selectedDeckCode: targetCode });
+      }
+      state.dataStatus = {
+        loading: false,
+        error: null,
+        syncedAt: res.syncedAt,
+        dataUpdatedAt: res.dataUpdatedAt,
+        deckCount: res.deckCount,
+        cardIndexSize: res.cardIndexSize,
+        fromCache: res.source === "cache",
+        source: res.source || null,
+        localFile: res.localFile || null,
+      };
+      if (state.pendingDecksLogPayload && state.dataClient.dbfIdIndex.size > 0) {
+        state.trackerEngine.setInitialDeckFromCode(state.pendingDecksLogPayload.code, {
+          dbfIdIndex: state.dataClient.dbfIdIndex,
+          deckName: state.pendingDecksLogPayload.name,
+        });
+      }
+      if (state.pendingDecksLogPayload && !state.manualDeckOverrideInGame) {
+        await applyDecksLogMatch(state.pendingDecksLogPayload);
+      } else {
+        recomputeMulliganAdvice();
+        pushPanelState();
+      }
+      flushTrackerPush();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function loadOnlineData({ force = false, silent = false } = {}) {
+    if (!silent) {
+      state.dataStatus = {
+        ...state.dataStatus,
+        loading: true,
+        error: null,
+      };
+      pushPanelState();
+    }
 
     try {
       const [idxRes, dbfRes] = await Promise.all([
@@ -120,6 +190,9 @@ function createDataSync({
       }
       flushTrackerPush();
     } catch (err) {
+      if (silent && state.dataClient && state.dataClient.decks && state.dataClient.decks.length > 0) {
+        return;
+      }
       state.dataStatus = {
         ...state.dataStatus,
         loading: false,
@@ -166,6 +239,8 @@ function createDataSync({
   return {
     recomputeMulliganAdvice,
     applyCardBaseStats,
+    loadCardTextAsync,
+    hydrateInitialData,
     loadOnlineData,
     setupLocalDataWatcher,
   };

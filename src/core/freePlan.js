@@ -8,7 +8,8 @@
  * 的事实」原样喂出去，否则本地 PlanValidator 没法学。
  */
 
-const { COACH_PERSONA, trimEllipsis } = require("./coachContext");
+const { COACH_PERSONA, trimEllipsis, lethalSearchContext } = require("./coachContext");
+const { suggestBoardTrades } = require("./boardTrades");
 const { getCardEffectText } = require("./cardTextIndex");
 const { extractJson } = require("./planCoach");
 const { MAX_TRIGGER_CHARS } = require("./gamePlan");
@@ -34,10 +35,19 @@ const FREE_PLAN_REASONING_EFFORT = "low";
 const MAX_FREE_PROMPT_CHARS = 2800;
 const MAX_FREE_REASON_CHARS = 40;
 const MAX_EFFECT_CHARS = 100;
+const MAX_THINK_CHARS = 40;
+const MAX_ARITH_CHARS = 90;
+
+// D91 牌序铁律：与本地 sortPlayActions（D60/D64）同口径，云端只出主意也要守序。
+// 满手（>=10）时过牌取消前置，先打别的腾位——这一条是 D64 爆牌闸。
+const ORDER_RULE =
+  "【牌序】手牌未满10张时先过牌/发现再定后续；先随机效果后定向补刀；先Buff/法强/光环再攻击或用直伤；先算7格上限（随从+地标≤7）再决定拍不拍；同档费用从低到高用，跳费/硬币先补费。满手时先腾位，不要为过牌而爆牌。";
 
 const FREE_PLAN_JSON_SCHEMA = {
   type: "object",
   properties: {
+    // 可选：先比两条线再定序的一句话草稿；不进 required，缺字段照样合法。
+    think: { type: "string" },
     steps: {
       type: "array",
       items: {
@@ -63,6 +73,44 @@ const FREE_PLAN_JSON_SCHEMA = {
 function clip(text, maxChars) {
   const s = String(text == null ? "" : text).replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
   return s.length <= maxChars ? s : `${s.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
+function num(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** 本地算术喂饭：复用 lethalSearchContext 的现成口径，缺 tactical 就整行不出现。 */
+function arithmeticLine(boardSnapshot, tactical) {
+  if (!tactical || typeof tactical !== "object") return "";
+  const ctx = lethalSearchContext(boardSnapshot, tactical);
+  const hp = Math.max(0, num(ctx.oppHp));
+  if (!hp) return "";
+  const face = Math.max(0, num(tactical.boardFaceDamage));
+  const hand = Math.max(0, num(tactical.handAndPowerDamage));
+  const total = Math.max(num(tactical.maxTotalDamage), face + hand);
+  const gap = Math.max(0, hp - total);
+  const text =
+    `我方场攻${Math.max(0, num(ctx.boardAtk))}(可打脸${face})` +
+    ` · 明面总伤${total}/敌${hp}血${gap > 0 ? `，差${gap}` : "，已够看能否过墙"}` +
+    ` · 嘲讽${Math.max(0, num(ctx.taunts))}`;
+  return clip(text, MAX_ARITH_CHARS);
+}
+
+/** 本地白吃参考：复用 boardTrades 现成结论，最多 2 条，无解则整行不出现。 */
+function tradeHintLine(boardSnapshot) {
+  const me = (boardSnapshot && boardSnapshot.me) || {};
+  const opp = (boardSnapshot && boardSnapshot.opp) || {};
+  const attackers = (Array.isArray(me.minions) ? me.minions : [])
+    .filter((m) => m && num(m.rem) > 0 && num(m.atk) > 0)
+    .map((m) => ({
+      ...m,
+      shield: Boolean(m.divineShield || m.shield),
+      canHitFace: m.canHitFace !== false,
+    }));
+  const { tradeSteps } = suggestBoardTrades(attackers, opp.minions, null);
+  if (!Array.isArray(tradeSteps) || !tradeSteps.length) return "";
+  return clip(`本地白吃参考：${tradeSteps.slice(0, 2).join("；")}`, MAX_ARITH_CHARS);
 }
 
 function cardEffect(card, cardTextIndex) {
@@ -130,6 +178,7 @@ function buildFreePlanPrompt({
   oppArchetype = "",
   cardTextIndex = null,
   correction = "",
+  tactical = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -168,6 +217,8 @@ function buildFreePlanPrompt({
   const questRule = buildQuestRuleLine(snap);
   const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
   const discountHint = buildDiscountHint(snap, cardTextIndex);
+  const arith = arithmeticLine(snap, tactical);
+  const tradeHint = tradeHintLine(snap);
   const lines = [
     `你是${COACH_PERSONA}。这是关键回合：本地候选已不够用，请直接规划本回合完整出牌序列。`,
     GROUNDING_RULE,
@@ -183,11 +234,14 @@ function buildFreePlanPrompt({
     `【手牌】${handText(snap, cardTextIndex)}`,
     `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText}${myHeroText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
     `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}`,
+    ...(arith ? [`【算术】${arith}`] : []),
+    ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
     `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。【我方场】的英雄标注不可攻时禁止安排英雄攻击，只有标注可攻且 attack 目标合法才可安排。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
+    ORDER_RULE,
     ...(String(correction || "").trim()
       ? [`【上次错误】${clip(correction, 60)}。请整份重出， corrected steps 必须避开这条错误。`]
       : []),
-    '仅输出JSON：{"steps":[{"kind":"play","name":"牌名","entityId":"手牌id","target":"","reason":"为什么"}],"reason":"25字内总理由"}',
+    `仅输出JSON：{"think":"40字内先比两条线再定序","steps":[{"kind":"play","name":"牌名","entityId":"手牌id","target":"","reason":"为什么"}],"reason":"25字内总理由"}`,
     "",
   ].join("\n");
 
@@ -205,7 +259,8 @@ function parseFreePlanResponse(rawInput) {
     .filter((item) => item && (typeof item === "string" || typeof item === "object"))
     .slice(0, MAX_ACTIONS);
   if (!steps.length) return null;
-  return { steps, reason: clip(obj.reason || obj.summary, MAX_FREE_REASON_CHARS) };
+  const think = obj.think != null ? clip(obj.think, MAX_THINK_CHARS) : "";
+  return { steps, reason: clip(obj.reason || obj.summary, MAX_FREE_REASON_CHARS), think };
 }
 
 module.exports = {
@@ -215,6 +270,8 @@ module.exports = {
   FREE_PLAN_REASONING_EFFORT,
   MAX_FREE_PROMPT_CHARS,
   MAX_FREE_REASON_CHARS,
+  MAX_THINK_CHARS,
+  ORDER_RULE,
   FREE_PLAN_JSON_SCHEMA,
   buildFreePlanPrompt,
   parseFreePlanResponse,

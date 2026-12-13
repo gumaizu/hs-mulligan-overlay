@@ -3,6 +3,8 @@
 const { assert } = require("../helpers");
 const {
   MAX_FREE_PROMPT_CHARS,
+  MAX_THINK_CHARS,
+  ORDER_RULE,
   buildFreePlanPrompt,
   parseFreePlanResponse,
 } = require("../../../src/core/freePlan");
@@ -343,5 +345,68 @@ module.exports = async function testFreePlan() {
     });
     assert(!hurtOnly.ok && hurtOnly.reason.includes("嘲讽"), "打残未击杀时打脸仍应拦截");
     console.log("  [PASS] PlanValidator：解光嘲讽放行 / 半解·破盾·打残仍拦截");
+  }
+
+  // 9) D91：牌序铁律 + 本地算术/交换喂饭 + think 草稿字段
+  {
+    const board = snap({
+      mana: 8,
+      hand: [card(1, "奥术智慧", 2), card(2, "暴风雪", 6)],
+      opp: [
+        { id: 41, name: "末世特使", atk: 9, health: 4, damage: 0, taunt: true },
+        { id: 42, name: "女巫的学徒", atk: 4, health: 1, damage: 0 },
+      ],
+    });
+    board.opp.hp = 20;
+    // 4/4 不能打脸的兵解 9/4 嘲讽：本地 boardTrades 会判为「解威胁」并产出交换参考。
+    board.me.minions = [
+      { id: 11, name: "奥拉基尔的士兵", atk: 4, hp: 4, rem: 1, canHitFace: false },
+    ];
+    const tactical = {
+      maxTotalDamage: 18,
+      boardFaceDamage: 12,
+      handAndPowerDamage: 6,
+      oppEffectiveHp: 20,
+    };
+    const withFeed = buildFreePlanPrompt({
+      boardSnapshot: board,
+      tactical,
+      deckName: "控制法",
+      oppArchetype: "快攻猎",
+    });
+    assert(withFeed.includes("【牌序】"), "协议段必须带牌序铁律");
+    for (const keyword of ["先过牌", "先随机", "先Buff", "7格", "费用从低到高"]) {
+      assert(withFeed.includes(keyword), `牌序铁律缺少「${keyword}」`);
+    }
+    assert(withFeed.includes("【算术】") && withFeed.includes("明面总伤18/敌20血，差2"),
+      "算术行必须用本地算好的明面总伤与差血");
+    assert(withFeed.includes("嘲讽1"), "算术行必须透出嘲讽数");
+    assert(withFeed.includes("【交换参考】") && withFeed.includes("末世特使"),
+      "交换参考行必须带本地白吃结论");
+    assert(withFeed.includes('"think":"40字内先比两条线再定序"'), "JSON 示例必须引导 think 前置比对");
+    assert(withFeed.length <= MAX_FREE_PROMPT_CHARS, `喂饭后 Prompt 超预算：${withFeed.length}`);
+
+    // 无 tactical / 无可解交换时这两行整行不出现（零字数）
+    const bareBoard = snap({ hand: [card(1, "奥术智慧", 2)] });
+    const bare = buildFreePlanPrompt({ boardSnapshot: bareBoard });
+    assert(!bare.includes("【算术】") && !bare.includes("【交换参考】"),
+      "缺本地算术与可解交换时不得输出空壳行");
+    assert(bare.includes("【牌序】"), "牌序铁律是静态规矩，任何回合都要带");
+
+    // think 解析：正常透传 + 超长截断 + 缺字段兼容
+    const thought = parseFreePlanResponse(
+      JSON.stringify({ think: "先比解场与抢脸两条线", steps: [playStep()], reason: "先过牌" })
+    );
+    assert(thought && thought.think === "先比解场与抢脸两条线", "think 字段必须原样透传");
+    assert(thought.steps.length === 1 && thought.reason === "先过牌", "think 不得破坏 steps/reason");
+    const longThink = parseFreePlanResponse(
+      JSON.stringify({ think: "很长".repeat(80), steps: [playStep()], reason: "" })
+    );
+    assert(longThink && longThink.think.length <= MAX_THINK_CHARS, "think 必须截断到 40 字内");
+    const noThink = parseFreePlanResponse(
+      JSON.stringify({ steps: [playStep()], reason: "" })
+    );
+    assert(noThink && noThink.think === "", "缺 think 时不得判废整份方案");
+    console.log("  [PASS] D91：牌序铁律 / 算术·交换喂饭 / think 前置草稿解析");
   }
 };

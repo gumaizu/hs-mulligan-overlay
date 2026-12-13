@@ -122,6 +122,7 @@ async function maybeRunFreePlan({
     deckName: ctx.deckName || "",
     oppArchetype: ctx.oppArchetype || "",
     cardTextIndex: ctx.cardTextIndex || null,
+    tactical: ctx.tactical || null,
   };
   emitLoading(ctrl, { signature, cfg, silent });
 

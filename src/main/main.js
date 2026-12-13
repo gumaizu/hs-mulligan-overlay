@@ -46,6 +46,7 @@ const {
 const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
+const { GuideOverlayController } = require("./guideOverlay");
 // D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
 const { loadLocalEnv, shouldWarmupOllama } = require("./coachClients");
 const { setupCoach } = require("./coachWiring");
@@ -107,6 +108,7 @@ if (CLI.smokeTest) {
 const state = {
   configStore: null,
   windowManager: null,
+  guideOverlay: null,
   dataClient: null,
   parser: new PowerLogParser(),
   decksParser: new DecksLogParser(),
@@ -242,6 +244,9 @@ const schedulePanelState = trailingThrottle(() => pushPanelState(), 100);
  */
 function syncSlotStrip() {
   windowRestore.syncSlotStrip();
+  if (state.guideOverlay) {
+    state.guideOverlay.setChoiceActive(Boolean(state.slotStripKey));
+  }
 }
 
 /**
@@ -355,6 +360,12 @@ app.whenReady().then(async () => {
     slotStripHtmlPath: path.join(__dirname, "../renderer/slotStrip.html"),
     smokeTest: CLI.smokeTest,
   });
+  state.guideOverlay = new GuideOverlayController({
+    configStore: state.configStore,
+    preloadPath: path.join(__dirname, "preload.js"),
+    guideHtmlPath: path.join(__dirname, "../renderer/guideOverlay.html"),
+    smokeTest: CLI.smokeTest,
+  });
 
   registerIpcHandlers();
   setupParserEvents();
@@ -416,6 +427,7 @@ app.whenReady().then(async () => {
 
 app.on("will-quit", () => {
   unregisterHotkeys(globalShortcut);
+  if (state.guideOverlay) state.guideOverlay.dispose();
   if (state.coachController) state.coachController.dispose();
   stopLogWatchers(state);
   if (state.localDataTimer) clearInterval(state.localDataTimer);

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; style-src 'self'; script-src 'self';"
+  />
+  <title>视觉指引</title>
+  <link rel="stylesheet" href="./guideOverlay.css" />
+</head>
+<body>
+  <canvas id="guideCanvas"></canvas>
+  <div id="guideHud" class="guide-hud" hidden>
+    <span id="guideStepBadge" class="guide-step-badge">1</span>
+    <span id="guideText" class="guide-text"></span>
+    <span id="guideHint" class="guide-hint"></span>
+  </div>
+  <script src="./guideOverlay.js"></script>
+</body>
+</html>

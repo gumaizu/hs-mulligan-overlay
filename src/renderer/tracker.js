@@ -14,6 +14,7 @@
     title: $("trackerTitle"),
     deckSub: $("trackerDeckSub"),
     lockBtn: $("lockBtn"),
+    guideBtn: $("guideBtn"),
     hideBtn: $("hideBtn"),
     summary: $("trackerSummary"),
     coachCard: $("trackerCoachCard"),
@@ -177,6 +178,9 @@
 
   /** 牌库视图的内容高度：逐项累加（只有这一块需要按元素量，其余视图整体量 scrollHeight）。 */
   function measureDeckBody() {
+    if (els.root.classList.contains("guide-compact")) {
+      return els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
+    }
     const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
     const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
     const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
@@ -195,7 +199,8 @@
       const chromeH = panel ? panel.measureChrome() : 0;
       const bodyH = panel && panel.getView() !== "deck" ? panel.measureBody() : measureDeckBody();
       const desired = headerH + chromeH + bodyH + footerH + 4;
-      api.setTrackerHeight(side, Math.max(200, desired));
+      const minH = els.root.classList.contains("guide-compact") ? 180 : 200;
+      api.setTrackerHeight(side, Math.max(minH, desired));
     });
   }
 
@@ -206,6 +211,15 @@
     els.root.classList.toggle("locked", locked);
     els.lockBtn.classList.toggle("active", locked);
     els.lockBtn.textContent = locked ? "已锁" : "锁定";
+    const guideOn = Boolean(st.visualGuideEnabled);
+    if (els.guideBtn) {
+      els.guideBtn.hidden = side !== "player";
+      if (side === "player") {
+        els.guideBtn.classList.toggle("active", guideOn);
+        els.guideBtn.textContent = guideOn ? "指引中" : "指引";
+      }
+    }
+    els.root.classList.toggle("guide-compact", side === "player" && guideOn);
     els.hotkeyText.textContent = `${st.trackerHotkey || "Alt+D"} 切换显隐`;
 
     const colors = st.classColors || {};
@@ -362,6 +376,9 @@
     });
   }
 
+  if (els.guideBtn && side === "player" && typeof api.toggleVisualGuide === "function") {
+    els.guideBtn.addEventListener("click", () => api.toggleVisualGuide());
+  }
   els.lockBtn.addEventListener("click", () => api.toggleTrackerLock());
   els.hideBtn.addEventListener("click", () => api.hideTrackerSide(side));
 

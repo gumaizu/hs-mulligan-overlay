@@ -34,6 +34,9 @@ const DEFAULT_CONFIG = {
   aiCoachUrl: "http://127.0.0.1:11434",
   aiCoachModel: "qwen2.5:7b",
   aiCoachHotkey: "Alt+A",
+  // 16:9 透明视觉指引模式（默认关闭，含可选微调校准偏移）
+  visualGuideEnabled: false,
+  layoutCalibration: { dx: 0, dy: 0, scaleX: 1, scaleY: 1 },
 };
 
 // 2026-12-11：默认模型 3b → 7b。已落盘的旧默认值只迁移一次，

@@ -72,4 +72,14 @@ contextBridge.exposeInMainWorld("hsOverlay", {
     ipcRenderer.on("slotstrip:data", wrapped);
     return () => ipcRenderer.removeListener("slotstrip:data", wrapped);
   },
+
+  // 16:9 透明视觉指引层（默认关闭）
+  toggleVisualGuide: (enabled) => ipcRenderer.invoke("guide:toggle", enabled),
+  getVisualGuideState: () => ipcRenderer.invoke("guide:get-state"),
+  onGuideFrame: (listener) => {
+    if (typeof listener !== "function") return () => {};
+    const wrapped = (_event, payload) => listener(payload);
+    ipcRenderer.on("guide:frame", wrapped);
+    return () => ipcRenderer.removeListener("guide:frame", wrapped);
+  },
 });

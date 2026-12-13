@@ -281,14 +281,27 @@ function toPlanItem(it, cardStats = null) {
     cardId: String(item.cardId || "").trim(),
     name: String(item.name || item.shortName || "").trim(),
     cost: Number.isFinite(cost) ? cost : null,
+    type: String(item.type || ""),
     isHeroPower: Boolean(item.isHeroPower),
     statNote: formatDrawnImpactTag(getCardStat(cardStats, item)),
   };
 }
 
-function buildPlan(plays, useCoin, tradeSteps, cardStats = null) {
+function buildPlan(plays, useCoin, tradeSteps, cardStats = null, tempManaName = "幸运币") {
+  const items = (plays || []).map((it) => toPlanItem(it, cardStats));
+  // D82：跳费牌必须作为**显式一步**进 plays，否则推演与兜底步骤会把它吞掉。
+  if (useCoin) {
+    items.unshift({
+      cardId: "",
+      name: String(tempManaName || "幸运币"),
+      cost: 0,
+      isHeroPower: false,
+      isTempMana: true,
+      statNote: "",
+    });
+  }
   return {
-    plays: (plays || []).map((it) => toPlanItem(it, cardStats)),
+    plays: items,
     useCoin: Boolean(useCoin),
     tradeSteps: (tradeSteps || []).map((s) => String(s)),
   };
@@ -393,7 +406,7 @@ function planTurnPlay(
       summary,
       steps,
       reason: "优先挂任务启动进度",
-      plan: buildPlan([playableQuest, ...orderedFollow], useCoinAfterQuest, tradeSteps, cardStats),
+      plan: buildPlan([playableQuest, ...orderedFollow], useCoinAfterQuest, tradeSteps, cardStats, tempManaName),
       alternatives,
     };
   }
@@ -513,7 +526,7 @@ function planTurnPlay(
     summary,
     steps,
     reason,
-    plan: buildPlan(orderedChosen, usedCoin, tradeSteps, cardStats),
+    plan: buildPlan(orderedChosen, usedCoin, tradeSteps, cardStats, tempManaName),
     alternatives,
   };
 }

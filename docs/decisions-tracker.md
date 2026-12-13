@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77–D79 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)；**D80 明细** → [`decisions-tracker-archive-14.md`](./docs/decisions-tracker-archive-14.md)。本文保留 D81。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77–D79 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)；**D80–D81 明细** → [`decisions-tracker-archive-14.md`](./docs/decisions-tracker-archive-14.md)。本文保留 D82。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -118,6 +118,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `turnOrderRules`：`HAND_ROOM=9` / `DANGER_HP=12` / `CORE_MIN_COST=6` / `PENALTY_CORE=18` / `PENALTY_COMBO=12` / `MAX_PENALTY=24` / `HERO_ONLY_PENALTY=12`。
 - `weightLearner`：`CLAMP_LOW=0.65` / `CLAMP_HIGH=1.35` / `MIN_SAMPLES=12` / `HOLDOUT_RATIO=0.2` / `EPOCHS=240` / `LEARNING_RATE=0.35` / `L2=0.03`；`preferenceCollector`：胜 `1.0` / 败 `0.4`。
 - `judgeMode`：`MAX_JUDGE_REASON=25` / `MAX_JUDGE_PROMPT=520`；`lineComparator.MAX_BLOCK_CHARS=120`。
+- `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
 - `oppCounterSim`：`MAX_COUNTER_PENALTY=90` / `LETHAL_RISK_BASE=70` / `TRADE_VALUE_RATE=4` / `AOE_PER_MINION=8` / `SINGLE_CORE_BASE=8` / `ALL_IN_MULTIPLIER=1.5` / `AOE_FEAR_HIGH=0.65` / `AOE_FEAR_BASE=0.25`；权重 `simCounterRisk` / `simAoeFear` 默认 1.0。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
 
@@ -129,27 +130,28 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 权重自学习飞轮 + 裁判模式 + 简单回合短路——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
 
-### D81 纯本地 2 层反推（Expected Minimax）：反杀 / 白吃 / AOE 清场预期（2026-12-13）
+### D81 已归档
 
-- **问题**：1 层推演只看「我打完这回合场面多好」，于是「贪脸不留墙」「铺满打空手牌」这类线永远虚高——对手下回合一个反杀或一张群解，前面攒的优势一次性清零。真机复盘里最典型的两类错就是「明明会被反杀还在抢脸」和「铺满被 7 费群解」。
-- **方案**：新增 `oppCounterSim.js`（纯 Node）。对 1 层去重后的 **Top-5** 路线，用「我方走完这条线之后的盘面 + 对手下回合法力 / 手牌数 / 原型速度 / D76 群解预警」再算一层预期损失：
-  - **反手 A 被反杀**：对手存活随从视为下回合全动（`rem=1`），叠加直伤缓冲（快攻每张 2 点、combo 1.5、其余 1，快攻再 +2，上限 9）；嘲讽血量按「吸收多少伤害」抵扣，穿透后 ≥ 我方剩余血量即判 `lethalRisk = 70 + 溢出`。这是**铁律**，不乘任何可学习系数。
-  - **反手 A2 白吃交换**：对手怪能吃我方怪且自身存活（`foe.atk >= my.hp && foe.hp > my.atk`）时，按被吃随从的场面价值（攻 + 半血）折算 `tradeLoss`。
-  - **反手 B 群解**：`oppNextMana >= 4 && oppHandCount >= 2` 时按费用档虚拟群解（4–5 费打 2 / 6–7 费打 3 / 8 费+打 4），被清随从数 ×8 + 场面价值，再乘风险系数：`expectAoeThreat` 或对手 control/combo → 0.65，其余 0.25；我方 ≥3 只且手牌 ≤1（打空）再 ×1.5，让「留牌防清场」反超「无脑铺满」。
-  - **反手 C 单核**：只剩一只 ≥5 攻随从且对面有费有牌时，按原型给 8 分左右的单解折损。
-  - 总惩罚封顶 90，避免一条线被扣穿。
-- **输出与接线**：`{ counterPenalty, lethalRisk, aoeLoss, tradeLoss, counterRiskTag }`（标签 15 字内，如「下回合有被反杀风险」「7费易吃群解」）。`turnSimulator` 对 Top-5 计算后 **最终分 = 1 层分 − 惩罚** 并重排，路线对象多带 `baseScore` / `counterPenalty` / `counterRiskTag` / `lethalRisk` / `aoeLoss` / `tradeLoss`。
-- **权重与限幅**：`simCounterRisk` / `simAoeFear` 进 `weightStore`（各桶默认 1.0），并在 `weightLearner.clampWeights` 的 `GUARDED_KEYS` 里一起夹到 `[0.65×, 1.35×]`；它们不参与梯度（没有对应特征维），只受保护。`lethalRisk` 完全不进表。
-- **透传**：`lineComparator` 的 `decorate` 带出 `counterRiskTag`，`describeLine` 在路线后追加 `（标签）`，`MAX_BLOCK_CHARS` 92 → 120 给标签留位（裁判 Prompt 仍有 520 字总闸）。7B 裁判因此能直接写「取舍：不选抢脸，因为下回合会被反杀」。
-- **安全降级**：`opts.oppContext` 缺省时整条链路 0 惩罚、标签空串——老单测与 `replayAuditor` 行为不变。
+纯本地 2 层反推（反杀 / 白吃 / AOE 清场预期）——全文见 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。结论仍在生效。
+
+### D82 跳费步骤不被吞 + 跳费机会成本 + 光环/Buff 窗口期断档（2026-12-13）
+
+- **问题**：真机后手 1 费「幸运币 + 2 费优质随从」，教练只写「打出随从」不写硬币，玩家照着点根本打不出来；根因是 `planInputs` 把硬币当**费用来源**（`hasCoin` / `tempManaNames`）而不是一张牌，`playAdvisor.buildPlan` 只把 `useCoin` 当布尔标记，`plan.plays` 里没有硬币；`turnSimulator` 于是少 1 费，`fallbackSteps` 也只按 `plays` 渲染，整步被吞。
+- **跳费显式化**：`buildPlan(plays, useCoin, tradeSteps, cardStats, tempManaName)` 在 `useCoin` 时把跳费牌 `unshift` 成 `plan.plays[0]`（`{name, cost:0, isTempMana:true}`）；`simulateFromTactical` 透传 `isTempMana`；`turnSettle.applyPlay` 命中跳费牌时 **真的 `state.mana += 1`** 再返回「跳费+1」，不再只扣 0 费。兜底步骤因此天然是 `01 打出 幸运币 → 02 打出 X`。
+- **逐步行费硬校验**：`tempoDiscipline.validateManaSequence(plays, startMana)` 从当前法力起算，跳费牌先 +1、普通牌扣费；任何一步 `cost > mana` 返回 `over_budget`，费用缺失/非数字返回 `unknown_cost`。`turnSimulator` 在结算前对每条线跑一遍，非法线**整条跳过**（不再像以前那样由 `applyPlay` 静默跳过单步、留下半条假路线）。
+- **未知费用**：`planInputs` 原本就 `cost === null` 直接 `continue`，本次把口径写死到校验器——手牌缺 `cost` 不入选、候选线缺 `cost` 判非法，绝不默认 0 费。
+- **交币机会成本**：`coinOpportunityPenalty` —— 路线里出现跳费牌且**既没打死对手、也没换来站场随从或解场牌**时扣 `COIN_OPPORTUNITY_PENALTY=11`；必杀线豁免。避免「只为把 `simManaEff` 刷满就交币」。
+- **光环 / Buff 窗口期**：`auraWindowPenalty` 按「手牌能不能接上」判，不误伤纯跳费：
+  - 牌名或牌面含「光环」：空场且手牌其余牌最低费 `minOtherCost > 当前法力 + 2` → `AURA_GAP_PENALTY=22`（开完接不上牌，窗口期白开）；场上有随从或本回合下了怪则免。
+  - 依赖随从的 Buff（`使一个/所有随从获得…`、`+N/+N`，排除跳费/抽牌/发现/召唤）：空场且本回合不下怪 → `BUFF_NO_TARGET_PENALTY=25`。
+- **接线**：`turnSimulator` 打分改为 `1 层分 − 保留 − 技能空过 − 交币 − 光环窗口`；为守住 20KB，把 `applyPlay` / `applyAttack` / `consumeHand` 整体拆进新模块 `turnSettle.js`（口径逐条不变）。
 - **踩到的坑**：
-  - `turnSimulator` 已 18KB，2 层反推必须独立成模块；路线要带 `postBoard` 才能算，所以 `lineMetrics` 之外又补了存活随从明细（`aliveOf`）。
-  - 反推必须排在**去重之后**的 Top-K 上，否则同一套牌换个顺序会重复扣分、把正确线压死。
-  - AOE 折算系数初版 6 分/只时，铺满线仍能靠 1 层分优势赢；调到 8 分/只 + 打空 ×1.5 才真正翻盘（手感值，台账可查）。
-  - 必杀线要在 `simulateOppCounter` 入口直接返回零，不能靠「对手血量为 0 所以算不出」这种隐式路径。
-- **测试**：新增 48 节（反杀重罚翻盘架墙线 + 嘲讽抵扣 / 7 费群解预警压低铺满线且高警戒权重大于基础 / 必杀线 0 惩罚 / 标签透传对比块与裁判 Prompt 且守字数 / 缺省上下文 0 惩罚 / 两个折算系数限幅）。
-- **验收**：`replay:test` 48 节全过；`smoke` PASS；`check:size` 196 文件全 ≤20,000B、豁免 0。
+  - `toPlanItem` 之前丢掉了 `type`，推演里「随从」根本不出场，`hasRealPayoff` 判不出站场；补 `type` 后硬币豁免才正确生效。
+  - 测试夹具里硬币只有 `entityName` 没有 `name`，跳费识别失败；`isTempManaPlay` 补 `isCoinCard` 兜底，夹具也补 `name`。
+  - 逐步行费一上线，39 节审计夹具（棋盘上的 `3/3` 没有 `cost`）与 45 节（8 费核心牌配 5 费法力）直接被判非法线——修夹具而不是放宽规则，同时给 `3/3` 一个合理费用以免被费用升序顶到首步。
+- **测试**：新增 49 节（硬币显式 01/02 且随从真站场 / 光环断档重罚到负分且交币扣机会成本 / 有 2 费衔接不误伤 + Buff 空场重罚 / 逐步行费拦截超费与未知费用 / 缺省 cost 不进方案）。
+- **验收**：`replay:test` 49 节全过；`smoke` PASS；`check:size` 199 文件全 ≤20,000B、豁免 0。
 - **被否**：
-  - 让 2 层反推跑满所有路线 —— 候选 × 收尾策略本来就有 10 条，全跑一遍收益极低；Top-5 足够覆盖「贪脸 / 铺满 / 留牌」三类分歧。
-  - 把 `lethalRisk` 也乘学习系数 —— 被反杀是硬输，不该因为「这版本偏进攻」就被学轻。
-  - 直接读对手手牌真实内容 —— 日志里对手手牌是未知的，只能按「有牌 + 原型」估爆发，越界就是编数据。
+  - 在 `turnSimulator` 里给硬币「隐式 +1 费」而不进 `plays` —— 推演分数对了，但玩家看到的步骤仍然没有硬币，问题只是从分数搬到 UI。
+  - 超费时只跳过该步保留其余 —— 那会产出「牌序看起来能打、实际打不出」的假路线，比不给建议更糟。
+  - 光环一律重罚 —— 有随从站场或手牌能接上时开光环是对的，必须按窗口期判而不是按牌型判。

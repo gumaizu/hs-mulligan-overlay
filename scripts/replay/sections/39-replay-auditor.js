@@ -130,7 +130,7 @@ function testLineDivergence() {
       plan: {
         plays: [
           { name: "奥术智慧", cardId: "CS2_023", cost: 3, type: "S" },
-          { name: "3/3", atk: 3, hp: 3, type: "M" },
+          { name: "3/3", atk: 3, hp: 3, cost: 3, type: "M" },
         ],
       },
       alternatives: [],

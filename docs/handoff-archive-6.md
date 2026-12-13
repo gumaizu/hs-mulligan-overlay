@@ -85,7 +85,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 - **`docs/handoff-archive-4.md`**：D55–D61 + **§附 D38–D55 批次索引**。
 - **`docs/handoff-archive-5.md`**：D62–D72（胜率增益 / 必杀线 / 顺序铁律 / 推演 / 离线复盘 / 卡表 / 快照时机 / 四连瘦身）。
 - **`docs/handoff-archive-6.md`**（本卷）：D73–D74 / D76 摘要 + **§附选牌 / 实体表坑点 + 归档索引**。
-- **`docs/decisions-tracker.md`**：当前卷，只留最近批次决策全文（含被否方案）；逐卷覆盖范围：`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D73、`archive-12` D52/D74–D76 明细、`archive-13` D77–D79 明细、`archive-14` D80 明细。
+- **`docs/decisions-tracker.md`**：当前卷，只留最近批次决策全文（含被否方案）；逐卷覆盖范围：`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D73、`archive-12` D52/D74–D76 明细、`archive-13` D77–D79 明细、`archive-14` D80–D81 明细。
 - 更早查 `git log`。
 
 ## D77 双路线对比与强制取舍理由（摘要，全文见 `decisions-tracker-archive-13.md`）
@@ -99,3 +99,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 ## D79 实战止血（摘要，全文见 `decisions-tracker-archive-13.md`）
 
 **D79**：实战止血——① **同名牌实体化**：`turnSimulator` 按 `entityId` 逐张扣牌，`playAdvisor` 组合签名不再按牌名去重（双愤怒 / 双横扫可连打），`【手牌】` 同名牌并成 `2费愤怒×2` 防小模型看漏；② **封堵纯技能误推**：`turnOrderRules` 保留名单收紧到 `cost>=6` 或 `comboLocks`，1–5 费体系牌不再被 D78 扣到输给空过，有适费手牌时纯技能路线吃空过扣分；③ **抽象空话拦截**：`coachResponseParser.hasConcreteStep` 要求 steps 出现真实牌名或具体交换，模型超时 / 判废由 `fallbackSteps` 直接渲染 Line A 具体牌名序列 + 交换目标。见 [`decisions-tracker`](./docs/decisions-tracker.md) D79。
+
+## D80 权重自学习 + 裁判模式（摘要，全文见 `decisions-tracker-archive-14.md`）
+
+**D80**：权重自学习 + 裁判模式——`weightStore` 按四原型分桶外置可学权重（斩杀置顶 / 合法性 / 防爆牌 / 技能空过仍硬编码），`turnScoring` 与 `discoverScorer` 按 `deckProfile.speed` 取桶；`judgeMode` 三态短路（必杀 / 无分歧 / 无牌可出）0 模型调用，有分歧时模型只回 `pick/reason/tradeoff`、steps 全复用 JS 路线；`preferenceCollector` 静默采集分歧样本（胜 1.0 / 败 0.4），`weightLearner` 纯 JS Pairwise + `[0.65×,1.35×]` 限幅 + 8:2 留出闸门，`npm run coach:learn`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D80。

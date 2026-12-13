@@ -181,7 +181,7 @@ module.exports = async function testCrossTurnOrder() {
   // 8) 缺省安全降级：不给 deckProfile / cardTextIndex 时行为与旧版一致
   // -------------------------------------------------------------------------
   {
-    const snap = mkSnap({ mana: 5, hand: [CORE, ...filler(2)] });
+    const snap = mkSnap({ mana: 10, hand: [CORE, ...filler(2)] });
     const cands = line("plain", [{ ...CORE }]);
     const sim = simulateTurnLines(snap, cands, {});
     assert(sim && sim.bestLine.plays.length === 1, "没有画像也要照常推演");

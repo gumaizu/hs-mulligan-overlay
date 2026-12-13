@@ -65,6 +65,7 @@ const testCrossTurnOrder = require("./sections/45-cross-turn-order");
 const testCombatFixes = require("./sections/46-combat-fixes");
 const testJudgeAndLearner = require("./sections/47-judge-and-learner");
 const testOppCounterSim = require("./sections/48-opp-counter-sim");
+const testCoinAuraWindow = require("./sections/49-coin-and-aura-window");
 
 async function runTests() {
   const ctx = {};
@@ -157,6 +158,8 @@ async function runTests() {
   await testJudgeAndLearner();
   // 48: D81 2 层反推（反杀 / 白吃 / AOE 清场预期）
   await testOppCounterSim();
+  // 49: D82 跳费步骤 / 机会成本 / 光环窗口期
+  await testCoinAuraWindow();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

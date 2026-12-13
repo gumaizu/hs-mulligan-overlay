@@ -177,6 +177,53 @@ function isStepCompleted(step, snap) {
   return false;
 }
 
+function getActiveOppTaunts(snap) {
+  const opp = (snap && snap.opp && snap.opp.minions) || [];
+  return opp.filter(
+    (m) => m && m.taunt && !m.stealth && !m.immune && !m.dormant && (m.hp == null || m.hp > 0)
+  );
+}
+
+function isAttackUnexecutable(step, snap) {
+  if (!step || step.kind !== "attack" || !snap) return false;
+  const me = snap.me || {};
+  if (step.isHero) {
+    return (
+      me.canAttack === false ||
+      (me.rem != null && Number(me.rem) <= 0) ||
+      me.exhausted === true ||
+      me.frozen === true ||
+      me.cantAttack === true ||
+      me.dormant === true
+    );
+  }
+  if (!step.entityId) return true;
+  const unit = (Array.isArray(me.minions) ? me.minions : []).find(
+    (m) => m && String(m.id) === step.entityId
+  );
+  if (!unit) return true;
+  return (
+    Number(unit.rem) <= 0 ||
+    unit.canAttack === false ||
+    unit.frozen === true ||
+    unit.cantAttack === true ||
+    unit.dormant === true ||
+    (unit.exhausted === true && !(Number(unit.rem) > 0 && (unit.rush || unit.charge)))
+  );
+}
+
+function isAttackBlockedByTaunt(step, snap) {
+  if (!step || step.kind !== "attack" || !snap) return false;
+  const taunts = getActiveOppTaunts(snap);
+  if (!taunts.length) return false;
+  if (!step.target || step.target.face) return true;
+  return !taunts.some(
+    (t) =>
+      (step.target.entityId && String(t.id) === step.target.entityId) ||
+      (!step.target.entityId && matchesRef(t, step.target.name))
+  );
+}
+
 function buildStepInstruction(step) {
   if (!step) return { instruction: "", hint: "" };
   if (step.kind === "end_turn") return { instruction: "点击 结束回合", hint: "本回合操作已完成" };
@@ -212,6 +259,7 @@ class VisualGuideEngine {
     this.lastSnap = null;
     this.lastCoach = null;
     this.lastTurn = 0;
+    this._blockedByTaunt = false;
   }
 
   setEnabled(flag) {
@@ -230,12 +278,23 @@ class VisualGuideEngine {
   }
 
   _advanceCursor() {
-    while (this.cursor < this.queue.length && isStepCompleted(this.queue[this.cursor], this.lastSnap)) {
-      this.cursor += 1;
+    while (this.cursor < this.queue.length) {
+      const cur = this.queue[this.cursor];
+      if (isStepCompleted(cur, this.lastSnap) || isAttackUnexecutable(cur, this.lastSnap)) {
+        this.cursor += 1;
+        continue;
+      }
+      if (isAttackBlockedByTaunt(cur, this.lastSnap)) {
+        this._blockedByTaunt = true;
+        this.cursor += 1;
+        continue;
+      }
+      break;
     }
   }
 
   _bindQueue() {
+    this._blockedByTaunt = false;
     if (!this.lastCoach || !this.lastSnap || !this.lastSnap.active || !this.lastSnap.isMyTurn) {
       this.queue = [];
       this.cursor = 0;
@@ -280,6 +339,7 @@ class VisualGuideEngine {
       this.planKey = "";
       this.queue = [];
       this.cursor = 0;
+      this._blockedByTaunt = false;
     }
     this.lastTurn = turn;
     this.lastSnap = snap;
@@ -327,8 +387,16 @@ class VisualGuideEngine {
     }
     const layout = resolveBoardLayout(this.lastSnap, this.calibration);
     let step = this.cursor < this.queue.length ? this.queue[this.cursor] : null;
-    if (!step && (this.queue.length > 0 || !hasPlayableAction(this.lastSnap))) {
-      step = { kind: "end_turn" };
+    if (step && (isAttackUnexecutable(step, this.lastSnap) || isAttackBlockedByTaunt(step, this.lastSnap))) {
+      step = null;
+    }
+    if (!step) {
+      if (this._blockedByTaunt && hasPlayableAction(this.lastSnap)) {
+        return { active: false, enabled: true };
+      }
+      if (this.queue.length > 0 || !hasPlayableAction(this.lastSnap)) {
+        step = { kind: "end_turn" };
+      }
     }
     if (!step) {
       return { active: false, enabled: true };

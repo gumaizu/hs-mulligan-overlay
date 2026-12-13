@@ -22,7 +22,7 @@ const ANCHORS = {
   opp_hero: { x: 0.5, y: 0.195, w: 0.088, h: 0.135 },
   hero_power: { x: 0.592, y: 0.785, w: 0.062, h: 0.098 },
   my_weapon: { x: 0.408, y: 0.785, w: 0.064, h: 0.098 },
-  end_turn: { x: 0.842, y: 0.456, w: 0.074, h: 0.056 },
+  end_turn: { x: 0.802, y: 0.451, w: 0.074, h: 0.056 },
 };
 
 const clamp01 = (v, min = 0.02, max = 0.98) => Math.max(min, Math.min(max, Number(v) || 0));
@@ -78,7 +78,7 @@ function boardSlotBox(side, index, total, calibration = null) {
   const centerIdx = (n - 1) / 2;
   const step = n <= 5 ? 0.076 : 0.073;
   const x = 0.5 + (i - centerIdx) * step;
-  const y = isOpp ? 0.405 : 0.585;
+  const y = isOpp ? 0.385 : 0.565;
   const w = 0.068;
   const h = 0.142;
   return applyCalibration({ x, y, w, h }, calibration, isOpp ? "opp_board" : "my_board");

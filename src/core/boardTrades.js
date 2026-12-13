@@ -31,18 +31,19 @@ function suggestBoardTrades(attackers, opponentMinions, cardIdIndex) {
 
   enemies.sort(
     (a, b) =>
+      (b.taunt ? 1 : 0) - (a.taunt ? 1 : 0) ||
       b.atk +
-      (b.taunt ? 2 : 0) +
-      b.spellPower * 2 +
-      (b.lifesteal ? 1.5 : 0) +
-      (b.poisonous ? 1.5 : 0) -
-      (b.reborn ? 0.5 : 0) -
-      (a.atk +
-        (a.taunt ? 2 : 0) +
-        a.spellPower * 2 +
-        (a.lifesteal ? 1.5 : 0) +
-        (a.poisonous ? 1.5 : 0) -
-        (a.reborn ? 0.5 : 0))
+        (b.taunt ? 2 : 0) +
+        b.spellPower * 2 +
+        (b.lifesteal ? 1.5 : 0) +
+        (b.poisonous ? 1.5 : 0) -
+        (b.reborn ? 0.5 : 0) -
+        (a.atk +
+          (a.taunt ? 2 : 0) +
+          a.spellPower * 2 +
+          (a.lifesteal ? 1.5 : 0) +
+          (a.poisonous ? 1.5 : 0) -
+          (a.reborn ? 0.5 : 0))
   );
 
   const unitLeft = (attackers || []).map((a) => ({ ...a }));
@@ -51,6 +52,8 @@ function suggestBoardTrades(attackers, opponentMinions, cardIdIndex) {
 
   for (const enemy of enemies) {
     if (tradeSteps.length >= 2 || enemy.killed || enemy.shield) continue;
+    const hasAliveTaunt = enemies.some((e) => e.taunt && !e.killed);
+    if (hasAliveTaunt && !enemy.taunt) continue;
 
     let bestValueIdx = -1;
     let bestValueScore = -1;

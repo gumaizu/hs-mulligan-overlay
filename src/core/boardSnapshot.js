@@ -96,13 +96,27 @@ function unitDisplayName(u, fallback = "随从") {
   return (u && u.name) || fallback;
 }
 
-function compactHero(h) {
-  if (!h) return { hp: 30, armor: 0, atk: 0 };
-  return {
+function compactHero(h, includeRem = false) {
+  if (!h) {
+    return includeRem
+      ? { hp: 30, armor: 0, atk: 0, rem: 0, canAttack: false }
+      : { hp: 30, armor: 0, atk: 0 };
+  }
+  const out = {
     hp: Math.max(0, (Number(h.health) || 30) - (Number(h.damage) || 0)),
     armor: Number(h.armor) || 0,
     atk: Number(h.atk) || 0,
   };
+  if (includeRem) {
+    const rem = getRemainingAttacks(h, { isHero: true });
+    out.rem = rem.attacks;
+    out.canAttack = rem.attacks > 0;
+    if (h.exhausted) out.exhausted = true;
+    if (h.frozen) out.frozen = true;
+    if (h.cantAttack) out.cantAttack = true;
+    if (h.dormant) out.dormant = true;
+  }
+  return out;
 }
 
 /**
@@ -179,6 +193,8 @@ const MINION_BOOL_FLAGS = [
   ["stealth", "stealth"],
   ["silenced", "silenced"],
   ["immune", "immune"],
+  ["exhausted", "exhausted"],
+  ["cantAttack", "cantAttack"],
 ];
 
 function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
@@ -203,6 +219,7 @@ function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
   if (includeRem) {
     const rem = getRemainingAttacks(m, { isHero: false });
     out.rem = rem.attacks;
+    out.canAttack = rem.attacks > 0;
     if (rem.attacks > 0) out.canHitFace = rem.canHitFace;
   }
   return out;
@@ -351,8 +368,8 @@ function buildBoardSnapshot(
   const handCount = Number(
     bs.handCount != null ? bs.handCount : friendlyHand.length
   );
-  const meHero = compactHero(bs.friendlyHero);
-  const oppHero = compactHero(bs.opponentHero);
+  const meHero = compactHero(bs.friendlyHero, true);
+  const oppHero = compactHero(bs.opponentHero, false);
 
   const snap = {
     active: true,

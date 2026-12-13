@@ -13,6 +13,8 @@ const {
   normalizeStepList,
 } = require("../../../src/core/guideEngine");
 const { GuideOverlayController } = require("../../../src/main/guideOverlay");
+const { buildBoardSnapshot } = require("../../../src/core/boardSnapshot");
+const { suggestBoardTrades } = require("../../../src/core/boardTrades");
 
 /** 61. 16:9 透明视觉指引：坐标映射 + 校准 + 步骤自动推进 + 偏离刷新 + 选牌避让。 */
 module.exports = async function testVisualGuide() {
@@ -40,6 +42,8 @@ module.exports = async function testVisualGuide() {
   }
   const cal = { dx: 0.02, dy: -0.01, scaleX: 1, scaleY: 1, zones: { end_turn: { dx: -0.01, dy: 0 } } };
   const rawEnd = anchorBox("end_turn");
+  assert(Math.abs(rawEnd.x - 0.802) < 1e-6 && Math.abs(rawEnd.y - 0.451) < 1e-6, "end_turn 锚点应已微调");
+  assert(Math.abs(boardSlotBox("me", 0, 1).y - 0.565) < 1e-6 && Math.abs(boardSlotBox("opp", 0, 1).y - 0.385) < 1e-6, "双方随从框位应已上移 0.02");
   const calEnd = anchorBox("end_turn", cal);
   assert(Math.abs(calEnd.x - (rawEnd.x + 0.01)) < 1e-6, "全局与分区校准应线性叠加");
   assert(Math.abs(calEnd.y - (rawEnd.y - 0.01)) < 1e-6, "y 校准应生效");
@@ -111,7 +115,7 @@ module.exports = async function testVisualGuide() {
   };
   frame = engine.onBoardUpdate(snap3);
   assert(frame.active && frame.stepIndex === 3 && frame.arrowStyle === "play", "第3步应推进到寒冰箭指向目标");
-  assert(Math.abs(frame.toBox.y - 0.405) < 0.02, "有目标法术箭头终点应对准敌方随从");
+  assert(Math.abs(frame.toBox.y - 0.385) < 0.02, "有目标法术箭头终点应对准敌方随从");
 
   // 寒冰箭打完 -> 费用耗尽自动引导「结束回合」
   const snap4 = {
@@ -177,5 +181,66 @@ module.exports = async function testVisualGuide() {
 
   const acts = normalizeStepList({ status: "ready", steps: ["寒冰箭 解 森金持盾卫士"] }, snap1);
   assert(acts[0].kind === "play", "手牌解场文本应识别为指向性出牌");
-  console.log("  [PASS] 自动推进 / 偏离刷新 / 选牌避让 / 全屏鼠标穿透约束全部通过");
+
+  // 6) 回归一：NUM_ATTACKS_THIS_TURN / EXHAUSTED=1 实时归零且失效攻击步立即跳过
+  const bsExhausted = buildBoardSnapshot({
+    active: true, turn: 6, displayTurn: 3, isMyTurn: true,
+    friendlyHero: { id: 1, health: 30, damage: 0, atk: 2, exhausted: true },
+    friendlyMinions: [
+      { id: 401, zonePos: 1, entityName: "已打随从", atk: 3, health: 2, damage: 0, numAttacksThisTurn: 1 },
+      { id: 402, zonePos: 2, entityName: "刚上随从", atk: 3, health: 2, damage: 0, exhausted: true, justPlayed: true },
+    ],
+  });
+  assert(bsExhausted.me.rem === 0 && bsExhausted.me.canAttack === false, "英雄 exhausted 时 rem 应归零且 canAttack=false");
+  assert(bsExhausted.me.minions[0].rem === 0 && bsExhausted.me.minions[0].canAttack === false, "已攻击随从 rem=0 且 canAttack=false");
+  assert(bsExhausted.me.minions[1].exhausted === true && bsExhausted.me.minions[1].canAttack === false, "等待随从 exhausted=true 且 canAttack=false");
+
+  const stuckEngine = new VisualGuideEngine();
+  stuckEngine.setEnabled(true);
+  const stuckSnap = {
+    active: true, turn: 7, isMyTurn: true, mana: { avail: 0, max: 4 },
+    me: {
+      hp: 25, rem: 0, canAttack: false, heroPower: { cost: 2, ready: false }, hand: [],
+      minions: [{ id: 401, pos: 1, name: "已打随从", atk: 3, hp: 2, rem: 0, canAttack: false, exhausted: true }],
+    },
+    opp: { hp: 20, minions: [{ id: 501, pos: 1, name: "敌方怪", atk: 2, hp: 2 }] },
+  };
+  stuckEngine.onBoardUpdate(stuckSnap);
+  const skipFrame = stuckEngine.onCoachUpdate({ status: "ready", signature: "stuck-1", steps: ["已打随从 攻击 敌方怪"] });
+  assert(skipFrame.active && skipFrame.kind === "end_turn", "rem=0/exhausted=true 的攻击步必须立即跳过并切向结束回合");
+
+  // 7) 回归二：敌方存在有效嘲讽时，boardTrades 与 guideEngine 严禁指向非嘲讽目标
+  const tradeRes = suggestBoardTrades(
+    [{ id: 601, name: "光明之翼", atk: 3, hp: 2, rem: 1, canHitFace: true }],
+    [
+      { id: 701, zonePos: 1, entityName: "嘲讽甲虫", atk: 3, health: 4, damage: 0, taunt: true },
+      { id: 702, zonePos: 2, entityName: "非嘲讽脆皮", atk: 4, health: 3, damage: 0, taunt: false },
+    ],
+    null
+  );
+  assert(tradeRes.tradeSteps.length === 0, "有3/4嘲讽挡路且3/2解不掉嘲讽时，不得输出解4/3的非法交换");
+
+  const tauntEngine = new VisualGuideEngine();
+  tauntEngine.setEnabled(true);
+  tauntEngine.onBoardUpdate({
+    active: true, turn: 9, isMyTurn: true, mana: { avail: 0, max: 5 },
+    me: {
+      hp: 24, rem: 0, heroPower: { cost: 2, ready: false }, hand: [],
+      minions: [{ id: 601, pos: 1, name: "光明之翼", atk: 3, hp: 2, rem: 1, canAttack: true }],
+    },
+    opp: {
+      hp: 20,
+      minions: [
+        { id: 701, pos: 1, name: "嘲讽甲虫", atk: 3, hp: 4, taunt: true },
+        { id: 702, pos: 2, name: "非嘲讽脆皮", atk: 4, hp: 3, taunt: false },
+      ],
+    },
+  });
+  const tauntBypassFrame = tauntEngine.onCoachUpdate({
+    status: "ready",
+    signature: "taunt-bypass",
+    steps: ["光明之翼 攻击 非嘲讽脆皮"],
+  });
+  assert(!tauntBypassFrame.active, "存在有效嘲讽时，严禁画出指向非嘲讽目标的攻击箭头");
+  console.log("  [PASS] 自动推进 / 偏离刷新 / 选牌避让 / 失效步跳过 / 嘲讽硬门禁全部通过");
 };

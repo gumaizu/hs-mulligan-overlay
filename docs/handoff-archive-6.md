@@ -107,3 +107,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 ## D82 跳费纪律（摘要，全文见 `decisions-tracker.md` / 后续归档）
 
 **D82**：跳费纪律——① **跳费步骤不再被吞**：`planAdvisor.buildPlan` 把幸运币/激活/伺机待发作为显式一步塞进 `plan.plays`，`turnSettle.applyPlay` 真加 1 费，兜底步骤按 `01 打出 幸运币 → 02 打出 X` 输出；② **逐步行费硬校验**：`tempoDiscipline.validateManaSequence` 从当前法力逐步验算，超费或费用未知整条线判非法；③ **交币机会成本** `-11`，交币只换来技能/纯空打加费牌按铁律 `-35`（必杀豁免）；④ **光环/Buff 窗口期**：空场裸开随从 Buff `-25`，光环开完手牌最低费 `> 法力+2` 断档 `-22`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D82。
+
+## D83 本地密钥 + 云端裁判（摘要，全文见 `decisions-tracker-archive-15.md`）
+
+**D83**：本地密钥 + 云端裁判——`core/envLocal.js` 零依赖解析 `.env.local`（只补空缺、不覆盖已有变量，`.gitignore` 已挡 `.env*`）；`COACH_PROVIDER=gemini` + 有效 Key 走 Gemini OpenAI 兼容端点（`reasoning_effort:'low'`、6s 超时），空 Key / 中文占位符静默回退本地 7B；短路照旧 0 调用，云端方案必过 D82 行费闸门；状态栏区分 `本地硬算 / 本地 7B / Gemini 云端`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D83。

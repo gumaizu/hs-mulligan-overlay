@@ -1,13 +1,18 @@
 "use strict";
 
 /**
- * D83：发现三选一流程（从 `coachController` 拆出，防 20KB 红线）。
+ * D83/D84：发现三选一流程（从 `coachController` 拆出，防 20KB 红线）。
  *
- * 纯调度搬运，逻辑逐条不变：候选富化 → 防抖 → 调本地 7B → 收状态。
- * 发现始终走本地模型（云端只做裁判），因此这里固定用 `ctrl.ollamaClient`。
+ * D84：按当前通道取客户端——`COACH_PROVIDER=gemini` 且密钥有效时走 `geminiClient`，
+ * 云端失败 / 超时 / 非法 JSON 则优雅降级回本地 7B，绝不把悬浮窗卡在「发现中」。
+ * 候选富化 → 防抖 → 请求 → 收状态的调度口径不变。
  */
 
 const { enrichDiscoverCandidates, buildDiscoverPrompt } = require("../core/discoverCoach");
+
+function clientOf(ctrl) {
+  return typeof ctrl._activeClient === "function" ? ctrl._activeClient() : ctrl.ollamaClient;
+}
 
 function startDiscover(
   ctrl,
@@ -35,7 +40,13 @@ function startDiscover(
   if (!cfg.enabled || !Array.isArray(cards) || cards.length < 2 || cards.length > 4) {
     return;
   }
-  if (ctrl.ollamaClient) ctrl.ollamaClient.cancelInFlight();
+  // D84：按当前通道取客户端；换通道时把上一条在飞请求取消掉。
+  const client = clientOf(ctrl);
+  if (ctrl._discoverClient && ctrl._discoverClient !== client) {
+    ctrl._discoverClient.cancelInFlight();
+  }
+  ctrl._discoverClient = client;
+  if (client) client.cancelInFlight();
 
   // D57：必须把本地文本索引一起传下去 —— 候选的效果文本只有这一个可靠来源
   const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck, cardTextIndex });
@@ -56,7 +67,7 @@ function startDiscover(
     status: "loading",
     choiceId,
     candidates,
-    model: cfg.model,
+    model: (client && client.model) || cfg.model,
   };
   ctrl._emitCurrent();
 
@@ -72,16 +83,43 @@ async function runDiscover(ctrl) {
   if (!active || !cfg.enabled) return ctrl.getState();
 
   const prompt = buildDiscoverPrompt(active);
-  const res = await ctrl.ollamaClient.generateDiscoverAdvice(prompt, {
+  const opts = {
     candidateCount: active.candidates.length,
     candidates: active.candidates,
     // 空场反幻觉要用：敌方没有随从时，理由里出现「解场」一律清空
     boardSnapshot: active.boardSnapshot,
-  });
+  };
+  let client = ctrl._discoverClient || clientOf(ctrl);
+  let res =
+    client && typeof client.generateDiscoverAdvice === "function"
+      ? await client.generateDiscoverAdvice(prompt, opts)
+      : { ok: false, status: "not_configured", latencyMs: 0, model: "" };
   if (res.status === "cancelled" || ctrl._activeDiscover !== active) {
     return ctrl.getState();
   }
 
+  // D84：云端失败 / 超时 / 判废 → 本地 7B 兜底，悬浮窗照常出推荐，不卡在 loading。
+  let fellBack = false;
+  if (
+    !res.ok &&
+    res.status !== "cancelled" &&
+    client !== ctrl.ollamaClient &&
+    ctrl.ollamaClient &&
+    typeof ctrl.ollamaClient.generateDiscoverAdvice === "function"
+  ) {
+    fellBack = true;
+    ctrl._discoverClient = ctrl.ollamaClient;
+    const localRes = await ctrl.ollamaClient.generateDiscoverAdvice(prompt, opts);
+    if (localRes.status === "cancelled" || ctrl._activeDiscover !== active) {
+      return ctrl.getState();
+    }
+    const totalMs = Number(res.latencyMs || 0) + Number(localRes.latencyMs || 0);
+    res = localRes.ok && localRes.advice
+      ? { ...localRes, latencyMs: totalMs }
+      : { ...localRes, latencyMs: totalMs, reason: localRes.status || res.status };
+  }
+
+  const engine = fellBack || client === ctrl.ollamaClient ? "ollama" : "gemini";
   if (res.ok && res.advice) {
     ctrl._discoverState = {
       mode: "discover",
@@ -92,6 +130,7 @@ async function runDiscover(ctrl) {
       reason: res.advice.reason,
       latencyMs: res.latencyMs,
       model: res.model,
+      engine,
     };
   } else {
     ctrl._discoverState = {
@@ -101,6 +140,7 @@ async function runDiscover(ctrl) {
       choiceId: active.choiceId,
       latencyMs: res.latencyMs,
       model: cfg.model,
+      engine,
     };
   }
   ctrl._emitCurrent();
@@ -110,9 +150,11 @@ async function runDiscover(ctrl) {
 function endDiscover(ctrl) {
   ctrl._clearDiscoverDebounce();
   if (!ctrl._activeDiscover && !ctrl._discoverState) return;
-  if (ctrl._activeDiscover && ctrl.ollamaClient) {
-    ctrl.ollamaClient.cancelInFlight();
+  const client = ctrl._discoverClient || clientOf(ctrl);
+  if (ctrl._activeDiscover && client) {
+    client.cancelInFlight();
   }
+  ctrl._discoverClient = null;
   ctrl._activeDiscover = null;
   ctrl._discoverState = null;
   // D56：发现期间被取消的出牌请求不会再回来，状态若还停在 loading 就地收尾，

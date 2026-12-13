@@ -18,6 +18,8 @@ const {
   redactSecret,
 } = require("../core/coachProvider");
 const { COACH_JSON_SCHEMA, parseCoachResponse } = require("../core/aiCoach");
+// D84：发现三选一也走云端，复用同一套 OpenAI 兼容请求 + 现有发现解析器。
+const { buildDiscoverSchema, parseDiscoverResponse } = require("../core/discoverCoach");
 
 class GeminiClient {
   constructor({ apiKey = "", model = DEFAULT_GEMINI_MODEL, timeoutMs = CLOUD_TIMEOUT_MS, fetchImpl = null } = {}) {
@@ -75,9 +77,19 @@ class GeminiClient {
     });
   }
 
-  /** 发现三选一仍走本地 7B（云端只做裁判），保留空实现避免调用方误用。 */
-  async generateDiscoverAdvice() {
-    return { ok: false, status: "not_configured", latencyMs: 0, model: this.model, engine: "gemini" };
+  /**
+   * D84：发现三选一走云端。复用 `_requestJson`（Bearer / reasoning_effort:low / 6s 超时），
+   * 解析仍用 core 的 `parseDiscoverResponse`，保证云端与本地 7B 的候选校验口径一致。
+   */
+  async generateDiscoverAdvice(prompt, { candidateCount = 3, candidates = [], boardSnapshot = null } = {}) {
+    if (!this.configured) {
+      return { ok: false, status: "not_configured", latencyMs: 0, model: this.model, engine: "gemini" };
+    }
+    return this._requestJson({
+      prompt,
+      format: buildDiscoverSchema(candidateCount),
+      parseFn: (raw) => parseDiscoverResponse(raw, { candidateCount, candidates, boardSnapshot }),
+    });
   }
 
   async checkHealth({ timeoutMs = 1500 } = {}) {

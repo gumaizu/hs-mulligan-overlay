@@ -291,6 +291,134 @@ function testControllerEngineLabel() {
   }
 }
 
+async function testCloudDiscover() {
+  // ① 客户端层：OpenAI 兼容请求 + 现有 parseDiscoverResponse 解析
+  const calls = [];
+  const client = new GeminiClient({
+    apiKey: KEY,
+    model: DEFAULT_GEMINI_MODEL,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: JSON.stringify({ pick: 2, reason: "先拿解牌" }) } }],
+        }),
+      };
+    },
+  });
+  const candidates = [{ name: "火球术" }, { name: "寒冰箭" }, { name: "水元素" }];
+  const result = await client.generateDiscoverAdvice("选一张", {
+    candidateCount: candidates.length,
+    candidates,
+    boardSnapshot: { opp: { minions: [{ name: "3/2" }] } },
+  });
+  const advice = result && result.advice;
+  assert(result && result.ok === true, "云端发现: 请求成功");
+  assert(advice && advice.pick === 2 && advice.cardName === "寒冰箭", "云端发现: 候选解析回真实牌名");
+  assert(advice.reason === "先拿解牌", "云端发现: 理由透传");
+  assert(calls.length === 1, "云端发现: 只发一次请求");
+  const body = JSON.parse(calls[0].init.body);
+  assert(body.reasoning_effort === "low", "云端发现: 带 reasoning_effort=low");
+  assert(calls[0].init.headers.Authorization === `Bearer ${KEY}`, "云端发现: Bearer 头");
+
+  // ② 控制器层：gemini 通道下发现请求必须走云端，不走本地 7B
+  const prevProvider = process.env.COACH_PROVIDER;
+  const prevKey = process.env.GEMINI_API_KEY;
+  const tick = () => new Promise((r) => setTimeout(r, 10));
+  const cards = [
+    { cardId: "CS2_029", name: "火球术" },
+    { cardId: "CS2_024", name: "寒冰箭" },
+    { cardId: "CS2_023", name: "水元素" },
+  ];
+  const snap = {
+    active: true,
+    isMyTurn: true,
+    mana: { avail: 5, max: 5 },
+    me: { hp: 30, armor: 0, hand: [], minions: [] },
+    opp: { hp: 30, armor: 0, minions: [{ name: "3/2 海盗" }] },
+  };
+  const baseStub = () => ({
+    configure() {},
+    cancelInFlight() {},
+    generateCoachAdvice: async () => ({ ok: false, status: "timeout" }),
+    generateDiscoverAdvice: async () => ({ ok: false, status: "not_configured" }),
+  });
+  try {
+    process.env.COACH_PROVIDER = "gemini";
+    process.env.GEMINI_API_KEY = KEY;
+
+    let cloudHits = 0;
+    let localHits = 0;
+    const cloud = {
+      ...baseStub(),
+      configured: true,
+      generateDiscoverAdvice: async () => {
+        cloudHits++;
+        return {
+          ok: true,
+          status: "ready",
+          advice: { pick: 2, cardName: "寒冰箭", reason: "云端选二" },
+          latencyMs: 900,
+          model: DEFAULT_GEMINI_MODEL,
+          engine: "gemini",
+        };
+      },
+    };
+    const local = {
+      ...baseStub(),
+      generateDiscoverAdvice: async () => {
+        localHits++;
+        return { ok: true, status: "ready", advice: { pick: 1, cardName: "火球术", reason: "本地" }, latencyMs: 300, model: "qwen2.5:7b" };
+      },
+    };
+    const ctrl = new CoachController({
+      configStore: { getAll: () => ({}) },
+      ollamaClient: local,
+      cloudClient: cloud,
+      discoverDelayMs: 0,
+    });
+    ctrl.onDiscoverStart({ choiceId: "d1", cards, boardSnapshot: snap });
+    await tick();
+    const st = ctrl.getState();
+    assert(cloudHits === 1 && localHits === 0, `云端发现: 必须走 geminiClient（cloud=${cloudHits} local=${localHits}）`);
+    assert(st.mode === "discover" && st.status === "ready" && st.pick === 2, "云端发现: 状态收敛到 ready/第2张");
+    assert(st.engine === "gemini", `云端发现: 引擎标记为 gemini（实际 ${st.engine}）`);
+    ctrl.onDiscoverEnd();
+
+    // ③ 云端超时 → 优雅降级本地 7B，不卡在 loading
+    cloudHits = 0;
+    localHits = 0;
+    const badCloud = {
+      ...baseStub(),
+      configured: true,
+      generateDiscoverAdvice: async () => {
+        cloudHits++;
+        return { ok: false, status: "timeout", latencyMs: 6000, model: DEFAULT_GEMINI_MODEL, engine: "gemini" };
+      },
+    };
+    const ctrl2 = new CoachController({
+      configStore: { getAll: () => ({}) },
+      ollamaClient: local,
+      cloudClient: badCloud,
+      discoverDelayMs: 0,
+    });
+    ctrl2.onDiscoverStart({ choiceId: "d2", cards, boardSnapshot: snap });
+    await tick();
+    const st2 = ctrl2.getState();
+    assert(cloudHits === 1 && localHits === 1, `云端超时: 必须降级本地一次（cloud=${cloudHits} local=${localHits}）`);
+    assert(st2.status === "ready" && st2.pick === 1, "云端超时: 本地结果照常出推荐，不卡 loading");
+    assert(st2.engine === "ollama", `云端超时: 降级后引擎标记为本地 7B（实际 ${st2.engine}）`);
+    assert(st2.latencyMs >= 6000, "云端超时: 延迟累计含云端等待时间");
+    ctrl2.onDiscoverEnd();
+  } finally {
+    if (prevProvider == null) delete process.env.COACH_PROVIDER;
+    else process.env.COACH_PROVIDER = prevProvider;
+    if (prevKey == null) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevKey;
+  }
+}
+
 module.exports = async function testGeminiProvider() {
   testEnvLocalLoader();
   console.log("  [PASS] .env.local 原生解析 + 不覆盖已有变量 + 缺文件静默");
@@ -309,4 +437,7 @@ module.exports = async function testGeminiProvider() {
 
   testControllerEngineLabel();
   console.log("  [PASS] 控制器引擎标签（本地硬算 / 本地 7B / Gemini 云端）");
+
+  await testCloudDiscover();
+  console.log("  [PASS] 云端发现三选一：真实解析 / 通道切换 / 超时降级本地 7B");
 };

@@ -39,12 +39,6 @@ function cloneRaw(raw) {
   return JSON.parse(JSON.stringify(raw));
 }
 
-/** 我方 controller：优先显式 localPlayerId，否则取第一条 card:played 的 controller。 */
-function resolveLocalController(parser, plays) {
-  const p = parser && typeof parser.getBoardState === "function" ? parser.getBoardState() : null;
-  if (p && p.localPlayerId != null) return p.localPlayerId;
-  return plays.length ? plays[0].controller : null;
-}
 
 /**
  * 从玩家实体直接算「出牌前可用法力」。

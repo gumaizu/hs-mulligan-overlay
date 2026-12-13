@@ -15,7 +15,6 @@ const {
   FREE_PLAN_TOTAL_BUDGET_MS,
   FREE_PLAN_MIN_RETRY_MS,
   buildFreePlanPrompt,
-  parseFreePlanResponse,
 } = require("../core/freePlan");
 
 function cloudReady(cfg, client) {

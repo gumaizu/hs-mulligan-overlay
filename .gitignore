@@ -15,3 +15,12 @@ data-cache/
 .env
 .env.local
 .env.*.local
+
+# 本地诊断与运行日志（保留 scripts/fixtures/ 脱敏测试样本）
+coach-telemetry.jsonl
+coach-telemetry.jsonl.*
+coach-preferences.jsonl
+deviation-log.jsonl
+logs/
+*.log
+!scripts/fixtures/*.log

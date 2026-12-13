@@ -7,9 +7,7 @@ const {
   COACH_PERSONA,
   buildCoachToneLines,
   clipText,
-  isPlaceholderReason,
   trimEllipsis,
-  formatCardDynamicState,
   isNearLethal,
   buildLethalWatchLine,
   OPP_MINION_TALK_RE,
@@ -17,11 +15,9 @@ const {
 const {
   sanitizeCoachSteps,
   fitStepsText,
-  fallbackStepsFromAlternatives,
 } = require("./coachSteps");
 // D77：响应解析（含取舍句抽取）与费用闸整体搬到 coachResponseParser，这里只 re-export。
 const {
-  MAX_REASON_CHARS,
   MAX_TOTAL_DISPLAY_CHARS,
   COACH_PICKS,
   planCostWithinBudget,
@@ -75,8 +71,6 @@ const {
 
 // D57：一张牌一行的格式化拆到 `cardLineFormat.js`，这里 re-export 保持旧引用可用。
 const {
-  MINION_EFFECT_CHARS,
-  UNKNOWN_EFFECT_LABEL,
   handManaBudget,
   formatMinionTags,
   formatHandCard,

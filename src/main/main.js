@@ -62,6 +62,7 @@ const { registerIpcHandlers: registerIpcHandlersModule } = require("./ipcHandler
 const { createRendererState } = require("./rendererState");
 const { createTrackerPush } = require("./trackerPush");
 const { createDeckSelection } = require("./deckSelection");
+const { createDataSync } = require("./dataSync");
 // D74：离线复盘装配（目录收集 + 卡表索引 + core 扫描）。
 const { createReplayAudit } = require("./replayAudit");
 
@@ -186,6 +187,17 @@ const { auditReplay } = createReplayAudit({
   watchFile: CLI.watchFile,
 });
 
+const { recomputeMulliganAdvice, loadOnlineData, setupLocalDataWatcher } = createDataSync({
+  state,
+  evaluateMulligan,
+  getDeckOverviewTips,
+  buildDeckProfile,
+  findPlaybook,
+  pushPanelState,
+  flushTrackerPush,
+  applyDecksLogMatch: (payload) => applyDecksLogMatch(payload),
+});
+
 const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
   state,
   matchDeckByCode,
@@ -208,157 +220,6 @@ function pushPanelState() {
  */
 function syncSlotStrip() {
   windowRestore.syncSlotStrip();
-}
-
-function recomputeMulliganAdvice() {
-  const game = state.parser.getState();
-  if (game.phase === "MULLIGAN" && game.mulliganCards.length > 0) {
-    state.mulliganAdvice = evaluateMulligan({
-      deck: state.selectedDeckFull,
-      opponentClassZh: game.opponentClassZh,
-      isCoin: Boolean(game.isCoin),
-      handCards: game.mulliganCards,
-      cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-    });
-  } else {
-    state.mulliganAdvice = null;
-  }
-  state.deckOverview = getDeckOverviewTips(state.selectedDeckFull);
-  // D75：卡组画像（速度标签 / 核心牌）随卡组一起重算；playbooks 只是可选覆盖层。
-  const deck = state.selectedDeckFull;
-  state.deckProfile = buildDeckProfile({
-    deck,
-    cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-    dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
-    cardTextIndex: state.cardTextIndex || null,
-    playbook: findPlaybook(state.playbooks, {
-      deckName: deck ? deck["卡组原型"] : "",
-      deckArchetype: deck ? deck["卡组原型"] : "",
-      deckClass: deck ? deck["职业"] : "",
-    }),
-  });
-}
-
-/**
- * Auto-refresh after a local scrape.
- *
- * Polls the local payload's mtime+size every few seconds — a stat call, never a
- * network request, so the "zero extra network" rule in AGENTS.md still holds.
- * When the signature changes, re-run the normal sync: it re-reads the local file,
- * compares timestamps with the remote/cache copy, and picks the newer one.
- */
-const LOCAL_DATA_POLL_MS = 5000;
-
-function setupLocalDataWatcher() {
-  if (!state.dataClient || !state.dataClient.localSourceDirs) return;
-  if (state.localDataTimer) return;
-
-  let lastSignature = state.dataClient.peekLocalSignature();
-  state.localDataTimer = setInterval(async () => {
-    if (state.localDataRefreshing) return;
-    let signature = null;
-    try {
-      signature = state.dataClient.peekLocalSignature();
-    } catch {
-      return;
-    }
-    if (!signature || signature === lastSignature) return;
-    lastSignature = signature;
-    state.localDataRefreshing = true;
-    try {
-      // force:false keeps the conditional GET, so an unchanged remote costs a 304.
-      await loadOnlineData({ force: false });
-    } catch {
-      // A failed refresh must never disturb the overlay
-    } finally {
-      state.localDataRefreshing = false;
-    }
-  }, LOCAL_DATA_POLL_MS);
-  if (state.localDataTimer.unref) state.localDataTimer.unref();
-}
-
-/**
- * 把印刷攻击力/生命值补进 dbf-map 索引（D38）。
- *
- * 站点 dbf-map 每行只有 `[cardId, name, cost, type, ...]`，没有身材；
- * 而手牌差量提示「5/6(原3/4)」必须知道印刷值。只补缺字段，
- * 绝不覆盖 dbf-map 已有的 name/cost/type，对其他模块行为零变化。
- */
-function applyCardBaseStats() {
-  const dbfIndex = state.dataClient && state.dataClient.cardIdIndex;
-  const baseStats = state.cardBaseStats;
-  if (!dbfIndex || !baseStats || baseStats.size === 0) return;
-  for (const [cardId, stat] of baseStats) {
-    const meta = dbfIndex.get(cardId);
-    if (!meta) continue;
-    if (meta.atk == null && stat.atk != null) meta.atk = stat.atk;
-    if (meta.hp == null && stat.hp != null) meta.hp = stat.hp;
-  }
-}
-
-async function loadOnlineData({ force = false } = {}) {
-  state.dataStatus = {
-    ...state.dataStatus,
-    loading: true,
-    error: null,
-  };
-  pushPanelState();
-
-  try {
-    const [idxRes, dbfRes] = await Promise.all([
-      state.dataClient.loadIndex({ force }),
-      state.dataClient.loadDbfMap({ force }).catch((err) => ({
-        size: state.dataClient.cardIdIndex.size,
-        error: err.message,
-      })),
-    ]);
-    applyCardBaseStats();
-
-    const savedCode = state.configStore.get("selectedDeckCode");
-    const targetCode =
-      savedCode && state.dataClient.decksByCode.has(savedCode)
-        ? savedCode
-        : idxRes.decks[0]
-          ? idxRes.decks[0]["卡组代码"]
-          : "";
-
-    if (targetCode) {
-      state.selectedDeckFull = await state.dataClient.getDeckFull(targetCode, { force });
-      state.configStore.set({ selectedDeckCode: targetCode });
-    }
-
-    state.dataStatus = {
-      loading: false,
-      error: null,
-      syncedAt: idxRes.syncedAt,
-      dataUpdatedAt: idxRes.dataUpdatedAt,
-      deckCount: idxRes.decks.length,
-      cardIndexSize: dbfRes.size || state.dataClient.cardIdIndex.size,
-      fromCache: Boolean(idxRes.fromCache),
-      source: idxRes.source || null,
-      localFile: idxRes.localFile || null,
-    };
-    if (state.pendingDecksLogPayload) {
-      state.trackerEngine.setInitialDeckFromCode(state.pendingDecksLogPayload.code, {
-        dbfIdIndex: state.dataClient.dbfIdIndex,
-        deckName: state.pendingDecksLogPayload.name,
-      });
-    }
-    if (state.pendingDecksLogPayload && !state.manualDeckOverrideInGame) {
-      await applyDecksLogMatch(state.pendingDecksLogPayload);
-    } else {
-      recomputeMulliganAdvice();
-      pushPanelState();
-    }
-    flushTrackerPush();
-  } catch (err) {
-    state.dataStatus = {
-      ...state.dataStatus,
-      loading: false,
-      error: err ? err.message : String(err),
-    };
-    pushPanelState();
-  }
 }
 
 /**

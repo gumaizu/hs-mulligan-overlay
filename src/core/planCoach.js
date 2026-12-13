@@ -17,7 +17,6 @@ const { getCardEffectText } = require("./cardTextIndex");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
-  MAX_TRIGGERS,
   clipPlanText,
   normalizeTriggers,
 } = require("./gamePlan");

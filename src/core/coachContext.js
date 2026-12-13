@@ -372,54 +372,6 @@ function trimNatural(str, maxLen) {
   return `${s.slice(0, maxLen - 1)}…`;
 }
 
-function compactOrderStep(step) {
-  return String(step || "")
-    .replace(/^打出\s*/, "")
-    .replace(/^\d+\/\d+\s+/, "")
-    .replace(/\s*\(\d+费[^)]*\)/g, "")
-    .replace(/^使用?英雄技能.*$/, "英雄技能")
-    .trim();
-}
-
-/**
- * 顺序文本超长时先做无损压缩（剥「打出」/身材/费用括号，英雄技能归一），
- * 避免 3B 常写的「4/3 迅猛龙先锋 → 打出 寒冰箭 (2费)」被切成半截。
- */
-function compactOrderText(order) {
-  return String(order || "")
-    .split(" → ")
-    .map(compactOrderStep)
-    .filter(Boolean)
-    .join(" → ");
-}
-
-/**
- * 顺序展示的最终形态：始终先压缩（剥「打出」/身材/费用括号、英雄技能归一），
- * 竖排列表只留牌名与动作，超长再按「→」边界丢尾步，仍超才切字。
- */
-function fitOrderText(order, maxChars = MAX_ORDER_CHARS) {
-  const s = String(order || "").trim();
-  const compact = compactOrderText(s) || s;
-  if (compact.length <= maxChars) return compact;
-  const parts = compact.split(" → ");
-  while (parts.length > 1 && parts.join(" → ").length + 1 > maxChars) parts.pop();
-  const out = parts.join(" → ");
-  return `${out.slice(0, maxChars - 1)}…`;
-}
-
-function fallbackOrderFromAlternatives(alternatives, pick) {
-  const alts = Array.isArray(alternatives) ? alternatives : [];
-  if (!alts.length) return "";
-  const chosen = pick === "B" && alts[1] ? alts[1] : alts[0];
-  if (!chosen) return "";
-  if (Array.isArray(chosen.steps) && chosen.steps.length > 0) {
-    const raw = chosen.steps.slice(0, 3).join(" → ");
-    if (raw.length <= MAX_ORDER_CHARS) return raw;
-    const compact = chosen.steps.slice(0, 3).map(compactOrderStep).filter(Boolean).join(" → ");
-    if (compact.length <= MAX_ORDER_CHARS) return compact;
-  }
-  return String(chosen.summary || "").trim();
-}
 
 function isSuspiciousOrder(rawOrder, cleaned, knownNames) {
   if (DIGIT_CHAIN_RE.test(String(rawOrder || ""))) return true;
@@ -494,10 +446,6 @@ module.exports = {
   restoreProtectedCommas,
   DIGIT_CHAIN_RE,
   isSuspiciousOrder,
-  compactOrderStep,
-  compactOrderText,
-  fitOrderText,
-  fallbackOrderFromAlternatives,
   isPlaceholderReason,
   inferDeckStyle,
   inferTacticalRole,

@@ -52,12 +52,16 @@ function startMulligan(ctrl, args = {}) {
       if (token !== ctrl._mulliganToken) return null;
       const latencyMs = (res && res.latencyMs) || Date.now() - startedAt;
       if (!res || !res.ok || !res.advice) {
+        const failReason =
+          res && res.status === "offline" && res.error
+            ? `offline: ${res.error}`
+            : (res && res.status) || "empty";
         emitLog(ctrl, "logMulligan", {
           ok: false,
           latencyMs,
           anchor: "",
           triggers: [],
-          reason: (res && res.status) || "empty",
+          reason: failReason,
         });
         return null;
       }

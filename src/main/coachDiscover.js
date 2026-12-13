@@ -96,6 +96,7 @@ async function runDiscover(ctrl) {
     boardSnapshot: active.boardSnapshot,
   };
   let client = ctrl._discoverClient || clientOf(ctrl);
+  const usedCloud = client === ctrl.cloudClient && Boolean(client && client.configured);
   let res =
     client && typeof client.generateDiscoverAdvice === "function"
       ? await client.generateDiscoverAdvice(prompt, opts)
@@ -103,9 +104,11 @@ async function runDiscover(ctrl) {
   if (res.status === "cancelled" || ctrl._activeDiscover !== active) {
     return ctrl.getState();
   }
+  const primaryRes = res;
 
   // D84：云端失败 / 超时 / 判废 → 本地 7B 兜底，悬浮窗照常出推荐，不卡在 loading。
   let fellBack = false;
+  let localUsed = false;
   if (
     !res.ok &&
     res.status !== "cancelled" &&
@@ -120,12 +123,38 @@ async function runDiscover(ctrl) {
       return ctrl.getState();
     }
     const totalMs = Number(res.latencyMs || 0) + Number(localRes.latencyMs || 0);
-    res = localRes.ok && localRes.advice
-      ? { ...localRes, latencyMs: totalMs }
-      : { ...localRes, latencyMs: totalMs, reason: localRes.status || res.status };
+    if (localRes.ok && localRes.advice) {
+      localUsed = true;
+      res = { ...localRes, latencyMs: totalMs };
+    } else if (usedCloud && localRes.status === "offline") {
+      // 云端为主通道且本地 7B 未启动时，保留云端真实失败原因（如 timeout/error/代理报错），
+      // 避免被本地 7B 的 offline 掩盖成误导性的「AI 发现 · 未连接」。
+      res = {
+        ...primaryRes,
+        latencyMs: totalMs,
+        error: primaryRes.error || localRes.error || "",
+      };
+    } else {
+      localUsed = true;
+      res = { ...localRes, latencyMs: totalMs, reason: localRes.status || res.status };
+    }
   }
 
-  const engine = fellBack || client === ctrl.ollamaClient ? "ollama" : "gemini";
+  const engine = localUsed || client === ctrl.ollamaClient ? "ollama" : "gemini";
+  try {
+    if (ctrl.telemetry && typeof ctrl.telemetry.logDiscover === "function") {
+      ctrl.telemetry.logDiscover({
+        ok: Boolean(res.ok && res.advice),
+        engine,
+        status: res.status || "",
+        error: res.error || "",
+        fellBack,
+        latencyMs: res.latencyMs,
+      });
+    }
+  } catch {
+    // 诊断日志绝不阻塞主流程
+  }
   if (res.ok && res.advice) {
     ctrl._discoverState = {
       mode: "discover",
@@ -143,6 +172,7 @@ async function runDiscover(ctrl) {
       mode: "discover",
       status: res.status === "offline" || res.status === "timeout" ? "offline" : "error",
       reason: res.status,
+      error: res.error || "",
       choiceId: active.choiceId,
       latencyMs: res.latencyMs,
       model: cfg.model,

@@ -125,6 +125,10 @@ async function maybeRunFreePlan({
     return true;
   }
   if (!first || !first.ok || !first.advice) {
+    const failReason =
+      first && first.status === "offline" && first.error
+        ? `offline: ${first.error}`
+        : (first && first.status) || "request_failed";
     emitFreePlanLog(ctrl, {
       turn,
       triggers: reasons,
@@ -133,7 +137,7 @@ async function maybeRunFreePlan({
       retried: false,
       retryError: "",
       fallbackToD83: true,
-      fallbackReason: (first && first.status) || "request_failed",
+      fallbackReason: failReason,
       latencyMs: (first && first.latencyMs) || Date.now() - startedAt,
     });
     return false;

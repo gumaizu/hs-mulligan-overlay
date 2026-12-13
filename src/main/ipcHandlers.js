@@ -149,9 +149,12 @@ function registerIpcHandlers(ctx) {
     return coachState;
   });
 
-  ipcMain.handle("ai-coach:check", async () =>
-    state.ollamaClient ? state.ollamaClient.checkHealth() : { ok: false, status: "offline" }
-  );
+  ipcMain.handle("ai-coach:check", async () => {
+    if (state.cloudClient && state.cloudClient.configured) {
+      return state.cloudClient.checkHealth();
+    }
+    return state.ollamaClient ? state.ollamaClient.checkHealth() : { ok: false, status: "offline" };
+  });
 
   ipcMain.handle("stats:delete", (_ev, id) => {
     if (!state.matchHistory) return null;

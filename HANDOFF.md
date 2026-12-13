@@ -28,7 +28,7 @@
 
 ### 2.1 下一步立即执行
 
-- **D87 已闭环 + 实战前收口完成，不要重做**：`coachController` 拆出 `coachExecute`（13.1KB）；`main.js` 拆出 `dataSync`（14.4KB）；`planValidator` + `planValidatorHelpers` 补齐特殊机制兼容；`coachTelemetry` 记录诊断日志；启动优化（跳过冗余 7B 预热 / `locateLogsDir` 短路 / 卡表异步缓存 / `slotStrip` 懒建 / 非阻塞数据同步）；58 节全过 / `smoke` PASS / `check:size` 231 文件 0 豁免。
+- **D87 已闭环 + 实战前收口完成，不要重做**：`coachController` 拆 `coachExecute`（13.3KB）、`main` 拆 `dataSync`（14.4KB）；`planValidator` 补齐特殊机制；`coachTelemetry` 记全链路诊断；启动优化 + 发现热修（云端走 `net.fetch` 兼容系统代理 / 修复健康检查与发现报错掩盖）；58 节全过 / `smoke` PASS / `check:size` 0 豁免。
 - **真机验收（唯一残留）**：换牌条出 `AI留 / AI换` 且理由 ≤14 字；进游戏后 Prompt 带 `【锚点】`，简单回合下一回合出现 `【前瞻】`；关键回合触发决胜档时应在 12s 内给出 `Gemini 云端` 建议，失败静默回落且不卡 loading；断网时全部静默，不许改掉已给出的本地建议。
 
 ### 2.2 高分段路线图（D85 → D86 → D87）

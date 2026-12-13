@@ -125,6 +125,23 @@ function createCoachTelemetry({
         reason: sanitizeText(reason, 60),
       });
     },
+    logDiscover({
+      ok = false,
+      engine = "",
+      status = "",
+      error = "",
+      fellBack = false,
+      latencyMs = 0,
+    } = {}) {
+      return write("discover", {
+        ok: Boolean(ok),
+        engine: sanitizeText(engine, 20),
+        status: sanitizeText(status, 40),
+        error: sanitizeText(error, 120),
+        fellBack: Boolean(fellBack),
+        latencyMs: msValue(latencyMs),
+      });
+    },
     logFreePlan({
       turn = 0,
       triggers = [],

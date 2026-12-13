@@ -11,6 +11,9 @@ const {
 const { CoachController } = require("../../../src/main/coachController");
 const { maybeLookahead } = require("../../../src/main/mulliganCoach");
 const { maybeRunFreePlan } = require("../../../src/main/freePlanCoach");
+const { createCoachClients } = require("../../../src/main/coachClients");
+const { GeminiClient } = require("../../../src/main/geminiClient");
+const { registerIpcHandlers } = require("../../../src/main/ipcHandlers");
 
 /** 54. 实战诊断日志：JSONL 写入 / 脱敏 / 超上限轮转 / 静默容错 / 三节点接线。 */
 
@@ -194,6 +197,115 @@ module.exports = async function testCoachTelemetry() {
       assert(events[3].type === "free_plan" && events[3].fallbackToD83 === true && events[3].fallbackReason === "retry_invalid", "决胜档二次失败降级 D83 应落盘");
       assert(events[4].type === "lookahead" && events[4].triggered === false && events[4].reason === "no_client", "未触发前瞻应记录原因");
       console.log("  [PASS] 控制器三节点端到端埋点（留牌 / 前瞻 / 决胜档重试与降级）");
+    }
+
+    // 5) cloudFetch 透传与 GeminiClient 网络错误码详情（含脱敏）
+    {
+      process.env.COACH_PROVIDER = "gemini";
+      process.env.GEMINI_API_KEY = "AIzaTESTKEY0123456789abcdef";
+      const customFetch = async () => ({ ok: true, json: async () => ({}) });
+      const clients = createCoachClients({ cloudFetch: customFetch });
+      assert(clients.cloudClient._fetch === customFetch, "cloudClient 应注入 Electron net.fetch");
+      assert(clients.backgroundClient._fetch === customFetch, "backgroundClient 应注入 Electron net.fetch");
+      assert(clients.ollamaClient._fetch !== customFetch, "ollamaClient 不应注入 cloudFetch");
+
+      const errClient = new GeminiClient({
+        apiKey: "AIzaSecretKeyShouldNotLeak",
+        fetchImpl: async () => {
+          const e = new Error("fetch failed for AIzaSecretKeyShouldNotLeak");
+          e.cause = { code: "ETIMEDOUT", message: "connect ETIMEDOUT" };
+          throw e;
+        },
+      });
+      const res = await errClient.generateDiscoverAdvice("选一张", { candidateCount: 3 });
+      assert(!res.ok && res.status === "offline", "网络异常应落 offline");
+      assert(res.error.includes("ETIMEDOUT"), `错误详情应带错误码：${res.error}`);
+      assert(!res.error.includes("AIzaSecretKeyShouldNotLeak"), "错误详情必须脱敏");
+      console.log("  [PASS] cloudFetch 注入与网络错误码详情（含脱敏）");
+    }
+
+    // 6) 云端发现超时/失败不被未启动的本地 7B 掩盖成 offline，且记录 discover 遥测；7B 在线仍正常兜底
+    {
+      process.env.COACH_PROVIDER = "gemini";
+      process.env.GEMINI_API_KEY = "AIzaTESTKEY0123456789abcdef";
+      const discDir = path.join(tmpDir, "disc");
+      const cards = [
+        { cardId: "CS2_029", name: "火球术" },
+        { cardId: "CS2_024", name: "寒冰箭" },
+        { cardId: "CS2_023", name: "水元素" },
+      ];
+      const ctrl = new CoachController({
+        configStore: makeConfigStore(),
+        userDataDir: discDir,
+        discoverDelayMs: 0,
+        ollamaClient: {
+          configure() {},
+          cancelInFlight() {},
+          async generateDiscoverAdvice() {
+            return { ok: false, status: "offline", error: "ECONNREFUSED", latencyMs: 5, model: "qwen2.5:7b" };
+          },
+        },
+        cloudClient: {
+          configured: true,
+          configure() {},
+          cancelInFlight() {},
+          async generateDiscoverAdvice() {
+            return { ok: false, status: "timeout", error: "timeout after 6000ms", latencyMs: 6000, model: "gemini-4-hydrogen" };
+          },
+        },
+      });
+      ctrl.onDiscoverStart({ choiceId: "c1", cards });
+      await ctrl._executeDiscover();
+      const st = ctrl.getState();
+      assert(st.reason === "timeout" && st.engine === "gemini", `云端超时不应被本地 offline 掩盖：${JSON.stringify(st)}`);
+      assert(st.error.includes("6000ms"), "应保留云端真实错误说明");
+      ctrl.onDiscoverEnd();
+
+      // 本地 7B 在线时，D84 兜底仍应成功返回 ready
+      ctrl.ollamaClient.generateDiscoverAdvice = async () => ({
+        ok: true,
+        status: "ready",
+        advice: { pick: 2, cardName: "寒冰箭", reason: "本地接管" },
+        latencyMs: 200,
+        model: "qwen2.5:7b",
+      });
+      ctrl.onDiscoverStart({ choiceId: "c2", cards });
+      await ctrl._executeDiscover();
+      const stOk = ctrl.getState();
+      assert(stOk.status === "ready" && stOk.engine === "ollama" && stOk.pick === 2, "本地 7B 在线时应正常兜底");
+      ctrl.onDiscoverEnd();
+
+      const discRows = readLines(path.join(discDir, TELEMETRY_FILENAME)).filter((r) => r.type === "discover");
+      assert(discRows.length === 2, `应写入 2 条 discover 诊断，实际 ${discRows.length}`);
+      assert(discRows[0].status === "timeout" && discRows[0].fellBack === true && discRows[0].error.includes("6000ms"), "首次失败遥测应含真实原因");
+      assert(discRows[1].ok === true && discRows[1].engine === "ollama", "兜底成功遥测应记录 ollama");
+      console.log("  [PASS] 云端发现报错透传（不被本地 offline 掩盖）+ discover 遥测");
+    }
+
+    // 7) ai-coach:check：云端已配置时不因本地 Ollama 离线返回 offline
+    {
+      const handlers = new Map();
+      registerIpcHandlers({
+        ipcMain: { handle: (ch, fn) => handlers.set(ch, fn) },
+        dialog: {},
+        state: {
+          cloudClient: { configured: true, async checkHealth() { return { ok: true, status: "online", model: "gemini-4-hydrogen" }; } },
+          ollamaClient: { async checkHealth() { return { ok: false, status: "offline" }; } },
+        },
+        buildPanelState: () => ({}),
+        buildTrackerState: () => ({}),
+        selectDeckByCode: async () => null,
+        loadOnlineData: async () => {},
+        inspectLogConfig: () => ({}),
+        ensurePowerLogConfig: () => ({}),
+        locateLogsDir: () => ({}),
+        pushPanelState: () => {},
+        flushTrackerPush: () => {},
+        auditReplay: () => ({}),
+      });
+      const checkRes = await handlers.get("ai-coach:check")();
+      assert(checkRes && checkRes.ok === true && checkRes.status === "online", "云端就绪时健康检查应返回 online");
+      console.log("  [PASS] ai-coach:check 云端优先健康检查");
     }
   } finally {
     if (prevProvider == null) delete process.env.COACH_PROVIDER;

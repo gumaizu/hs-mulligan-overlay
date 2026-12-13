@@ -39,6 +39,16 @@ const MULLIGAN_TIMEOUT_MS = 8000;
 /** 后台前瞻可以更短：它只写状态，超时就当没想。 */
 const LOOKAHEAD_TIMEOUT_MS = 6000;
 
+function formatFetchError(err, apiKey) {
+  const msg = String((err && err.message) || "connection failed").trim() || "connection failed";
+  const cause = err && err.cause && typeof err.cause === "object" ? err.cause : null;
+  const code = (err && err.code) || (cause && cause.code) || "";
+  const causeMsg = cause && cause.message && cause.message !== msg ? cause.message : "";
+  const detail = [code, causeMsg].filter(Boolean).join(": ");
+  const full = detail && !msg.includes(detail) ? `${msg} (${detail})` : msg;
+  return redactSecret(full, apiKey);
+}
+
 class GeminiClient {
   constructor({ apiKey = "", model = DEFAULT_GEMINI_MODEL, timeoutMs = CLOUD_TIMEOUT_MS, fetchImpl = null } = {}) {
     this.apiKey = String(apiKey || "").trim();
@@ -250,7 +260,7 @@ class GeminiClient {
       return {
         ok: false,
         status: "offline",
-        error: redactSecret((err && err.message) || "connection failed", this.apiKey),
+        error: formatFetchError(err, this.apiKey),
         latencyMs,
         model: this.model,
         engine: "gemini",

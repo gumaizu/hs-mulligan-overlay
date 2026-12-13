@@ -113,7 +113,12 @@
         }
         return flashKey;
       }
-      const hint = coach.reason === "timeout" ? "AI 发现 · 超时" : "AI 发现 · 未连接";
+      const hint =
+        coach.reason === "timeout"
+          ? "AI 发现 · 超时"
+          : coach.reason === "error" || coach.reason === "invalid_format"
+            ? "AI 发现 · 请求异常"
+            : "AI 发现 · 未连接";
       cardEl.hidden = false;
       cardEl.className = "tracker-coach-card offline no-drag";
       cardEl.innerHTML = `<div class="coach-head"><span class="coach-tag muted">${esc(hint)}</span></div>`;

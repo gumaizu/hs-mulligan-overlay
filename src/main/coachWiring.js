@@ -18,8 +18,8 @@ const { createCoachClients } = require("./coachClients");
  * @param {boolean} [args.smokeTest]     冒烟模式：延迟拉长、不联网
  * @param {Function} [args.onPanelChange] 留牌结论到达后刷新面板（主进程传 `pushPanelState`）
  */
-function setupCoach({ state, userDataDir = "", smokeTest = false, onPanelChange = null } = {}) {
-  const clients = createCoachClients({ configStore: state.configStore, smokeTest });
+function setupCoach({ state, userDataDir = "", smokeTest = false, cloudFetch = null, onPanelChange = null } = {}) {
+  const clients = createCoachClients({ configStore: state.configStore, smokeTest, cloudFetch });
   state.ollamaClient = clients.ollamaClient;
   state.cloudClient = clients.cloudClient;
 

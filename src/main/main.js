@@ -10,6 +10,7 @@ const {
   ipcMain,
   Menu,
   nativeImage,
+  net,
   screen,
   Tray,
 } = require("electron");
@@ -302,11 +303,16 @@ app.whenReady().then(async () => {
   state.playbooks = CLI.smokeTest
     ? []
     : loadPlaybooks(path.join(__dirname, "..", "..", "data", "playbooks.json"));
+  const cloudFetch =
+    !CLI.smokeTest && net && typeof net.fetch === "function"
+      ? (url, init) => net.fetch(url, init)
+      : null;
   // D86：三客户端 + 控制器装配整体搬到 `coachWiring`（main.js 已顶到 20KB）。
   setupCoach({
     state,
     userDataDir,
     smokeTest: CLI.smokeTest,
+    cloudFetch,
     onPanelChange: pushPanelState,
   });
   // 兄弟仓库本地 payload 目录：显式配置优先，否则按默认布局探测；smoke 不碰真实仓库。

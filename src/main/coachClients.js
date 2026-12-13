@@ -23,13 +23,14 @@ function loadLocalEnv(filePath = ENV_LOCAL_PATH) {
   return loadEnvFile(filePath);
 }
 
-function createCoachClients({ configStore = null, smokeTest = false } = {}) {
+function createCoachClients({ configStore = null, smokeTest = false, cloudFetch = null } = {}) {
   // smoke 不许真的联网：两条通道共用一个必定失败的 fetch 桩。
   const offlineStub = smokeTest
     ? async () => {
         throw new Error("smoke offline stub");
       }
     : null;
+  const cloudFetchImpl = offlineStub || (typeof cloudFetch === "function" ? cloudFetch : null);
   const ollamaClient = new OllamaClient({
     baseUrl: configStore ? configStore.get("aiCoachUrl") : undefined,
     model: configStore ? configStore.get("aiCoachModel") : undefined,
@@ -40,7 +41,7 @@ function createCoachClients({ configStore = null, smokeTest = false } = {}) {
     apiKey: provider.apiKey,
     model: provider.model,
     timeoutMs: provider.timeoutMs,
-    fetchImpl: offlineStub,
+    fetchImpl: cloudFetchImpl,
   });
   // D86：后台前瞻必须用独立实例——GeminiClient 是单飞的（每次请求先 cancelInFlight），
   // 共用实例会让「想下一步」把正在飞的出牌请求掐掉。
@@ -48,7 +49,7 @@ function createCoachClients({ configStore = null, smokeTest = false } = {}) {
     apiKey: provider.apiKey,
     model: provider.model,
     timeoutMs: provider.timeoutMs,
-    fetchImpl: offlineStub,
+    fetchImpl: cloudFetchImpl,
   });
   return { ollamaClient, cloudClient, backgroundClient, provider };
 }

@@ -137,6 +137,7 @@ function buildCoachPrompt({
   handReadLine = "",
   lineCompareBlock = "",
   requireTradeoff = false,
+  ledgerLines = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -251,15 +252,27 @@ function buildCoachPrompt({
     "",
   ].join("\n");
 
+  // D85 对局台账：剩余牌库 + 双方已交牌。空串时一个字都不加（无数据不占预算）。
+  let ledgerBlock = String(ledgerLines || "").trim();
+
+  // 先命名再拼数组：压缩阶梯原先按 bodyLines[0..3]/[5] 取下标，
+  // 插一行就会整体错位（D46 已经踩过一次），这里改成按变量拼，后续再加行不会再错。
+  const lineSituation = `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(myClass, 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 刀 ${wpnTxt} | 地标 ${locTxt}`;
+  const lineMyBoard = `【我方场】${myBoard}`;
+  // D46 敌方持续效果（法强 / 奥秘候选 / 光环随从）并进同一元素而不是新增一行，
+  // 免得再挤一次压缩阶梯的位置。
+  const lineOppBoard = `【敌方场】${oppBoard}${oppEffectLine ? `\n${oppEffectLine}` : ""}`;
+  const lineHand = `【手牌】${handTxt}`;
+  const lineOptions = `【备选】\n${optionsTxt}`;
+
   const bodyLines = [
-    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(myClass, 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 刀 ${wpnTxt} | 地标 ${locTxt}`,
+    lineSituation,
     macroLine,
-    `【我方场】${myBoard}`,
-    // D46 敌方持续效果（法强 / 奥秘候选 / 光环随从）并进同一元素而不是新增一行：
-    // 下面压缩阶梯按索引取 bodyLines[0..3] 与 [5]，多插一行会让索引全错位。
-    `【敌方场】${oppBoard}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
-    `【手牌】${handTxt}`,
-    `【备选】\n${optionsTxt}`,
+    lineMyBoard,
+    lineOppBoard,
+    lineHand,
+    ...(ledgerBlock ? [ledgerBlock] : []),
+    lineOptions,
   ];
 
   let prompt = header + bodyLines.join("\n");
@@ -280,24 +293,34 @@ function buildCoachPrompt({
     header = header.replace(`${combatLine}\n`, "");
     prompt = prompt.replace(`${combatLine}\n`, "");
   }
+  // D85：台账排在让位链最后——牌库/已交牌有用，但 steps 规则与姿态永远优先。
+  if (ledgerBlock && prompt.length > NORMAL_PROMPT_BUDGET) {
+    prompt = prompt.replace(`${ledgerBlock}\n`, "");
+    ledgerBlock = "";
+  }
   if (prompt.length > MAX_PROMPT_CHARS) {
     // 阶梯 1：只砍「当前法力打不起」那几张的效果，场面/备选原样保留
     const playableOnly = [
-      ...bodyLines.slice(0, 4),
+      lineSituation,
+      macroLine,
+      lineMyBoard,
+      lineOppBoard,
       `【手牌】${buildHandText(handList, cardTextIndex, budget, "playable")}`,
-      bodyLines[5],
+      ...(ledgerBlock ? [ledgerBlock] : []),
+      lineOptions,
     ].join("\n");
     prompt = header + playableOnly;
   }
   if (prompt.length > MAX_PROMPT_CHARS) {
     // 阶梯 2：效果全砍，同时压场面与大局观，只保结构与备选
     const shrunkBody = [
-      bodyLines[0],
+      lineSituation,
       trimEllipsis(macroLine, 100),
       `【我方场】${trimEllipsis(myBoard, 140)}`,
       `【敌方场】${trimEllipsis(oppBoard, 140)}`,
       `【手牌】${trimEllipsis(buildHandText(handList, null, budget, "none"), 240)}`,
-      bodyLines[5],
+      ...(ledgerBlock ? [trimEllipsis(ledgerBlock, 120)] : []),
+      lineOptions,
     ].join("\n");
     prompt = header + shrunkBody;
   }

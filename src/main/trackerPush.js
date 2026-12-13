@@ -49,6 +49,8 @@ function createTrackerPush(ctx) {
       dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
       decks: state.dataClient ? state.dataClient.decks : null,
       deckMeta,
+      // D85：台账要按「关键牌标签」挑牌，词库是唯一可靠来源（缺了就整行省略）
+      cardTextIndex: state.cardTextIndex || null,
     });
 
     // 结算时要复用「这一局对手是什么」，所以顺手记在 state 上（不额外算一次）。
@@ -111,6 +113,13 @@ function createTrackerPush(ctx) {
           deckProfile: state.deckProfile || null,
           // D76：读牌要读对手手牌留存（`opponent.hand[*].turnsInHand`），整份快照一起给
           trackerSnapshot,
+          // D85：剩余牌库 + 双方已交牌（空串时 Prompt 一个字都不加）
+          ledgerLines:
+            (trackerSnapshot &&
+              trackerSnapshot.ledger &&
+              trackerSnapshot.ledger.lines &&
+              trackerSnapshot.ledger.lines.text) ||
+            "",
           // D59：命中攻略卡才非空；超预算时 Prompt 会先丢它
           playbookHint:
             typeof resolvePlaybookHint === "function"

@@ -1,6 +1,7 @@
-# 决策归档 15：D83 零依赖 `.env.local` + Gemini 云端裁判（2026-12-13）
+# 决策归档 15：D83 零依赖 `.env.local` + Gemini 云端裁判 / D84 发现三选一上云（2026-12-13）
 
 > 承接 [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)。D84 收尾时主卷已 15,994B，写入 D84 会破 16KB；archive-14 已 14,896B，再迁 D83 会破 18KB，按十进制口径新开本卷。
+> D85 收尾时主卷 14,524B，再写 D85 会破 16KB，按同一条规矩把 D84 整段迁入本卷（D83 全文在前）。
 
 ### D83 零依赖 `.env.local` + Gemini 云端裁判（保留本地硬闸门）（2026-12-13）
 
@@ -22,3 +23,15 @@
 - **测试**：新增 50 节（env 解析/不覆盖/缺文件静默 · 占位符与缺 Key 回退 · URL+Bearer+`reasoning_effort`+脱敏 · 缺 Key 不发请求 + 超时降级 · 云端超费线被拦换 Top-1 · 引擎标签）。
 - **验收**：`replay:test` 50 节全过；`smoke` PASS；`check:size` 208 文件 0 豁免；`git status` 无 `.env.local`。
 - **被否**：引 `dotenv`（为一个 `KEY=VALUE` 解析多一个依赖不值）；密钥进 `config.json`（会进备份同步，泄漏面更大）；云端接管发现（短请求延迟不可控，3 张候选 7B 够用）。
+
+### D84 发现三选一接入 Gemini 云端通道（2026-12-13）
+
+- **问题**：D83 把云端限定为「裁判」，`coachDiscover.js` 写死 `ctrl.ollamaClient.generateDiscoverAdvice`。真机换了有效 53 位密钥、出牌裁判已走 Gemini 后，触发发现仍显示「AI 发现 · 未连接」——根因是发现请求发给本机 11434，与密钥无关。
+- **`geminiClient.generateDiscoverAdvice`**：补全实现，与 `generateCoachAdvice` 共用 `_requestJson`（Bearer + `reasoning_effort:"low"` + 6s AbortController 超时），解析沿用 `core/discoverCoach.parseDiscoverResponse`（候选数 / 空场反幻觉 / 理由截断口径与本地 7B 完全一致），不再保留 `not_configured` 空壳。
+- **`coachDiscover` 按通道取客户端**：`clientOf(ctrl)` 统一走 `ctrl._activeClient()`（`COACH_PROVIDER=gemini` 且密钥有效 → `geminiClient`，否则本地 7B）；`startDiscover` / `endDiscover` 的 `cancelInFlight()` 也只取消**本次实际使用的客户端**（记在 `ctrl._discoverClient`），换通道时额外取消旧客户端，避免误伤另一条通道的在飞请求。
+- **降级不卡死**：云端返回 `ok:false`（超时 / 网络错 / 非法 JSON / `not_configured`）且不是 `cancelled` 时，自动改调本地 7B；延迟累计两段，状态 `engine` 标成实际出结果的通道。即便本地也没连上，也只是显示「未连接」，绝不会把悬浮窗留在 `loading`。`cancelled` 或发现已被别处接管时直接退出，不覆盖新状态。
+- **拆分与体积**：`geminiClient` 6.5KB、`coachDiscover` 约 5.4KB，仍远低于 20KB；本批没有新增文件，`check:size` 仍为 208 文件 0 豁免。
+- **坑**：`generateDiscoverAdvice` 返回的是 `{ok, status, advice, latencyMs, model}`，不是 `advice` 本身——单测第一版直接读 `result.pick` 误判失败。
+- **测试**：50 节补 `testCloudDiscover`：Mock fetch 验 OpenAI 体 + `reasoning_effort` + Bearer + `parseDiscoverResponse` 回真实牌名；控制器层验 gemini 通道只打云端不打本地 7B、状态 ready/pick/engine；云端超时后再验本地兜底被调用一次、延迟累计、engine 降为本地。
+- **验收**：`replay:test` 50 节全过；`smoke` PASS；`check:size` 208 文件 0 豁免。
+- **被否**：发现侧整体砍掉本地 7B 只留云端 —— 弱网 / 云端限流时玩家连三选一建议都没有；保留本地兜底更符合「零外挂、能本地就本地」的定位。

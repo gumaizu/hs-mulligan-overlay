@@ -67,6 +67,8 @@ const testJudgeAndLearner = require("./sections/47-judge-and-learner");
 const testOppCounterSim = require("./sections/48-opp-counter-sim");
 const testCoinAuraWindow = require("./sections/49-coin-and-aura-window");
 const testGeminiProvider = require("./sections/50-gemini-provider");
+const testCardLedger = require("./sections/51-card-ledger");
+const testLedgerPrompt = require("./sections/51b-ledger-prompt");
 
 async function runTests() {
   const ctx = {};
@@ -163,6 +165,10 @@ async function runTests() {
   await testCoinAuraWindow();
   // 50: D83 .env.local + Gemini 云端裁判（保留本地硬闸门）
   await testGeminiProvider();
+  // 51: D85 对局台账（我方已出牌状态机 / 剩余牌库摘要 / 双方已交牌）
+  await testCardLedger();
+  // 51b: D85 台账接线与 Prompt 注入（出牌 / 发现两条通道 + 预算让位）
+  await testLedgerPrompt();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

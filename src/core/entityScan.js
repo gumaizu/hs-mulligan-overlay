@@ -135,4 +135,4 @@ function scanEntities({
   };
 }
 
-module.exports = { scanEntities };
+module.exports = { scanEntities, NON_CARD_TYPES };

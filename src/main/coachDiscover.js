@@ -29,6 +29,7 @@ function startDiscover(
     tactical = null,
     cardTextIndex = null,
     playbookHint = "",
+    ledgerLines = "",
   } = {}
 ) {
   ctrl._clearDebounce();
@@ -61,6 +62,8 @@ function startDiscover(
     cardTextIndex,
     // D59：发现侧只用核心赢法一句，由外层 resolver 以 mode:"discover" 算好
     playbookHint,
+    // D85：剩余牌库 + 双方已交牌；外层没算出来时是空串，Prompt 自动省略
+    ledgerLines,
   };
   ctrl._discoverState = {
     mode: "discover",

@@ -1,8 +1,9 @@
-HANDOFF 归档 7：教练红线明细（D75–D83）+ D84 收尾基线（2026-12-13）
+HANDOFF 归档 7：教练红线明细（D75–D83）+ 三个唯一入口 + D84 收尾基线（2026-12-13）
 
 > 承接 [`handoff-archive-6.md`](./handoff-archive-6.md)。本卷 2026-12-13 新建：`HANDOFF.md` 要写入
 > D84 收尾基线与四个待定架构决策，按十进制口径（15KB 强制归档）先把 §3 的八条教练红线原文整段迁到这里，
 > `HANDOFF.md` §3 只留一行指针。规则全部仍在生效，改教练链路前按编号回查。
+> 同日 D85 收尾时 `HANDOFF.md` 15,129B 再破 15KB，又把「面板 / 战术 / 复盘」三个唯一入口整段迁入本卷 §附二。
 
 ## §附 教练红线明细（D75–D83，自 HANDOFF.md §3 迁入，原文）
 
@@ -51,3 +52,13 @@ HANDOFF 归档 7：教练红线明细（D75–D83）+ D84 收尾基线（2026-12
 - D80 / D81 / D82 → [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)
 - D83 → [`decisions-tracker-archive-15.md`](./decisions-tracker-archive-15.md)
 - D84（当前卷）→ [`decisions-tracker.md`](./decisions-tracker.md)
+
+## §附 三个「唯一入口」红线（自 HANDOFF.md §3 迁入，2026-12-13）
+
+> D85 收尾时 `HANDOFF.md` 15,129B 破 15KB，按十进制口径把这三条整段迁入；§3 只留一行指针。
+
+**面板唯一入口（D73）**：主悬浮窗已删，**不要再建第二个窗口**。战绩 / 设置 / 卡组只在我方记牌窗，视图切换**只切 `hidden`**——牌库列表与 AI 教练卡必须留在 DOM，切回来不许重渲染丢状态。IPC 一律 `panel:*`，推送 `panel:state` / `panel:view` / `coach:state` / `tactical:state` / `tracker:state`；`overlay:*` 与 `windowManager.send()` 已不存在。
+
+**战术展示唯一入口（D71）**：主窗不再有横幅（无 `#tacticalBar` / `#tacticalStepsBox` / `#miniTacticalBadge` / `#aiCoachBtn`）。`tactical` 只经 `sendTrackerSide("player", "tactical:state")` 发往玩家记牌窗，`buildPanelState()` 不许带 `tactical`。
+
+**复盘唯一入口（D69/D70/D74）**：局内无偏差统计 / 局后 AI 复盘卡 / 习惯提示；错题走离线 `npm run audit:replay` 或记牌窗「复盘最近对局」。渲染层不读盘、不调 Ollama / Gemini。

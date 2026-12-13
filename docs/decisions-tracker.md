@@ -125,17 +125,21 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 零依赖 `.env.local` + Gemini 云端裁判（保留本地硬闸门）——全文见 [`decisions-tracker-archive-15.md`](./decisions-tracker-archive-15.md)。结论仍在生效。
 
-### D84 发现三选一接入 Gemini 云端通道（2026-12-13）
+### D85 对局台账：已出牌状态机 + 剩余牌库 / 双方已交牌 Prompt 注入（2026-12-13）
 
-- **问题**：D83 把云端限定为「裁判」，`coachDiscover.js` 写死 `ctrl.ollamaClient.generateDiscoverAdvice`。真机换了有效 53 位密钥、出牌裁判已走 Gemini 后，触发发现仍显示「AI 发现 · 未连接」——根因是发现请求发给本机 11434，与密钥无关。
-- **`geminiClient.generateDiscoverAdvice`**：补全实现，与 `generateCoachAdvice` 共用 `_requestJson`（Bearer + `reasoning_effort:"low"` + 6s AbortController 超时），解析沿用 `core/discoverCoach.parseDiscoverResponse`（候选数 / 空场反幻觉 / 理由截断口径与本地 7B 完全一致），不再保留 `not_configured` 空壳。
-- **`coachDiscover` 按通道取客户端**：`clientOf(ctrl)` 统一走 `ctrl._activeClient()`（`COACH_PROVIDER=gemini` 且密钥有效 → `geminiClient`，否则本地 7B）；`startDiscover` / `endDiscover` 的 `cancelInFlight()` 也只取消**本次实际使用的客户端**（记在 `ctrl._discoverClient`），换通道时额外取消旧客户端，避免误伤另一条通道的在飞请求。
-- **降级不卡死**：云端返回 `ok:false`（超时 / 网络错 / 非法 JSON / `not_configured`）且不是 `cancelled` 时，自动改调本地 7B；延迟累计两段，状态 `engine` 标成实际出结果的通道。即便本地也没连上，也只是显示「未连接」，绝不会把悬浮窗留在 `loading`。`cancelled` 或发现已被别处接管时直接退出，不覆盖新状态。
-- **拆分与体积**：`geminiClient` 6.5KB、`coachDiscover` 约 5.4KB，仍远低于 20KB；本批没有新增文件，`check:size` 仍为 208 文件 0 豁免。
-- **坑**：`generateDiscoverAdvice` 返回的是 `{ok, status, advice, latencyMs, model}`，不是 `advice` 本身——单测第一版直接读 `result.pick` 误判失败。
-- **测试**：50 节补 `testCloudDiscover`：Mock fetch 验 OpenAI 体 + `reasoning_effort` + Bearer + `parseDiscoverResponse` 回真实牌名；控制器层验 gemini 通道只打云端不打本地 7B、状态 ready/pick/engine；云端超时后再验本地兜底被调用一次、延迟累计、engine 降为本地。
-- **验收**：`replay:test` 50 节全过；`smoke` PASS；`check:size` 208 文件 0 豁免。
-- **被否**：发现侧整体砍掉本地 7B 只留云端 —— 弱网 / 云端限流时玩家连三选一建议都没有；保留本地兜底更符合「零外挂、能本地就本地」的定位。
+- **问题**：云端裁判只看得见「现在」——手牌、场面、血线，不知道我方牌库还剩几张解、对手交了几张群解，「还要不要留解」「能不能拖」全靠猜。
+- **只补缺的那一块**：对手已出牌早有权威口径 `buildOpponentPlayedCards`（全表扫描、幂等），再写一套增量版只会多一个「两个数对不上」的 bug 源；我方已出牌此前完全没记（`outOfDeckOriginal` 把在手上 / 在场上 / 进墓地混在一起）。所以 `core/cardLedger.js` 的状态机**只做我方已出牌**。
+- **状态机口径**：按 `entityId` 存上一帧 `{zone, cardId}`，只认 `HAND → PLAY / SECRET`（与 `card:played` 同口径）；`HAND → GRAVEYARD` 是弃牌 / 爆牌，不算打出；`DECK → PLAY` 是拉出来的，也不算「从手里打」。硬币与对手实体不计，同名牌按 `cardId` 合并成 `count`。
+- **回溯安全**：`displayTurn` 倒退一律 `reset()`——重放会把同一张牌再走一遍迁移，宁可丢掉重放前的历史，也不把一张牌算两次；`FULL_ENTITY - Updating` 换牌面时按新实体处理，不结算那次迁移。
+- **牌库行不重算**：剩余列表直接吃 `buildPlayerCards` 的结果（初始构筑 − 离库 + 洗入），`cardLedger` 只负责挑牌与压缩。同一条口径只留一处，数字才和记牌窗一致。
+- **两行摘要**：`【牌库】剩9：横扫x1 火球术x2 …另3种`（关键牌优先、同费按费用升序、剩余 0 剔除、超 7 种折叠）；`【已交】我 寒冰箭x2｜敌 横扫x2 奉献x1`（只认群解 / 单解 / 直伤 / 保命 / 资源五类，**衍生牌不算**——发现出来的解牌不消耗牌库那一张，算进去会虚报「他解牌用完了」）。
+- **降级**：无初始卡组 / 中途接入 → `【已知牌】…（无完整牌库，只记已见）`，绝不出现「剩 N 张」这种确定性措辞；没有卡牌文本索引 → 已交行整行省略（认不出关键牌就别说话）；一条信息都没有 → 空串，Prompt 一个字都不加。
+- **注入点**：出牌 Prompt 在【手牌】之后、【备选】之前；发现 Prompt 在【场面】之后、【候选】之前。两行合计 ≤190 字，远低于 200 token 目标。出牌侧超 1200 预算时台账排在让位链**最后**（攻略 → 推演 → 战斗硬算 → 台账），steps 规则与姿态永不让位。
+- **顺手修掉的坑**：`buildCoachPrompt` 的压缩阶梯原先按 `bodyLines[0..3]` / `[5]` 取下标，插一行就整体错位（D46 已经踩过一次）；这次改成先命名再拼数组，后续再加行不会再错。
+- **裁判模式不注入**：`buildJudgePrompt` 只有 520 字预算、只让模型在 A/B 之间选，两条线的步骤都由本地给——加台账纯属烧 token。
+- **测试**：拆两节防 20KB 红线——51 节测状态机与两行摘要（首帧不结算 / 同落点不重复 / 回手再打 / 硬币与对手不计 / 换牌面跳过 / 回溯重置 / 降级 / 上限 / 截断），51b 测接线与 Prompt（快照透传、抽牌扣库、打出计次、IDLE 清空、注入位置、空串零字数、预算让位、候选完整保留）。
+- **验收**：`replay:test` 52 节全过；`smoke` PASS；`check:size` 213 文件 0 豁免。
+- **被否**：① 给对手也写一套增量状态机——与现有权威口径重复，必出两个数；② 把台账挂在 `opponent` 快照下——层级错位（真踩了一次），渲染层也不该读教练字段；③ 无词库时列出所有已出牌——认不出关键牌，白烧 token 还误导。
 
 ## 阈值台账（改数值先看这里，别在业务分支里加特例）
 
@@ -149,6 +153,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `coachProvider`：`CLOUD_TIMEOUT_MS=6000` / `DEFAULT_GEMINI_MODEL=gemini-4-hydrogen` / 密钥最短 16 字符；`coachResult` 闸门只在 `engine==="gemini"` 时按手牌费用复核。
 - `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `COIN_WASTE_PENALTY=35` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
 - `oppCounterSim`：`MAX_COUNTER_PENALTY=90` / `LETHAL_RISK_BASE=70` / `TRADE_VALUE_RATE=4` / `AOE_PER_MINION=8` / `SINGLE_CORE_BASE=8` / `ALL_IN_MULTIPLIER=1.5` / `AOE_FEAR_HIGH=0.65` / `AOE_FEAR_BASE=0.25`；权重 `simCounterRisk` / `simAoeFear` 默认 1.0。
+- `cardLedger`（D85）：`MAX_DECK_NAMES=7` / `MAX_PLAYED_NAMES=5` / `MAX_NAME_CHARS=7` / `MAX_LINE_CHARS=95`；「已交牌」只认 `AOE` / `REMOVAL` / `FACE_DMG` / `SURVIVE` / `VALUE_CHAIN` 五标签，`isCreated` 一律排除。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
 
 ### D79 已归档

@@ -146,6 +146,13 @@ function setupParserEvents(ctx) {
                 mode: "discover",
               })
             : "",
+        // D85：剩余牌库 + 双方已交牌（台账没算出来就是空串，Prompt 自动省略）
+        ledgerLines:
+          (trackerSnapshot &&
+            trackerSnapshot.ledger &&
+            trackerSnapshot.ledger.lines &&
+            trackerSnapshot.ledger.lines.text) ||
+          "",
       });
     } catch {
       // Discover coach failure must never break overlay

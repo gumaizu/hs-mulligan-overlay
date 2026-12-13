@@ -21,6 +21,7 @@ const {
 const { formatProbPct, lookupCardMeta, compareCardsByCost } = require("./cardMeta");
 const { buildBoardSnapshot } = require("./boardSnapshot");
 const { syncHandRetention, summarizeHandRetention } = require("./handRetention");
+const { createCardLedger, buildLedgerLines, emptyLedgerLines } = require("./cardLedger");
 
 /** 手牌趋势只保留最近几个回合，再多会把 256px 那一行撑换行。 */
 const HAND_SERIES_LIMIT = 5;
@@ -43,6 +44,8 @@ class TrackerEngine {
     this._lastSeriesTurn = 0;
     // 对手手牌留存表（D76）：entityId -> 留存元信息，每帧按当前 HAND 重建。
     this._oppHandRetention = new Map();
+    // 对局台账（D85）：我方已打出的牌走增量状态机；牌库剩余量仍由 buildPlayerCards 定。
+    this._cardLedger = createCardLedger();
   }
 
   setFocusCards(names) {
@@ -112,6 +115,7 @@ class TrackerEngine {
     dbfIdIndex = null,
     decks = null,
     deckMeta = null,
+    cardTextIndex = null,
   } = {}) {
     // 不在对局中（选牌前 / 已结束）就丢掉原型锁定与手牌趋势，下一局重新开始判断。
     if (!parserState || parserState.phase !== "IN_GAME") {
@@ -121,6 +125,7 @@ class TrackerEngine {
       this._lastOppHand = 0;
       this._lastSeriesTurn = 0;
       this._oppHandRetention = new Map();
+      this._cardLedger.reset();
     }
     if (!parserState || parserState.phase === "IDLE" || parserState.ignoredMode) {
       return {
@@ -155,6 +160,8 @@ class TrackerEngine {
           unseenPool: { total: 0, hand: 0, deck: 0 },
           handRetention: summarizeHandRetention(null, 0),
         },
+        // D85：非对局的固定空形状，教练侧不用判空。
+        ledger: { mode: "seen", deckTotal: 0, myPlayed: [], myPlayedTotal: 0, lines: emptyLedgerLines() },
         boardSnapshot: boardState
           ? buildBoardSnapshot(boardState, { cardIdIndex, dbfIdIndex })
           : {
@@ -301,6 +308,25 @@ class TrackerEngine {
       ? Array.from(scan.oppKnownHandMap.values()).reduce((a, b) => a + b, 0)
       : 0;
 
+    // 对局台账（D85）：我方已出牌走状态机；牌库剩余量直接吃上面算好的 playerCards，
+    // 对手已出牌直接吃 oppPlayedCards —— 两条都不另算一套口径。
+    const ledgerMode = this.hasInitialDeck ? "deck" : "seen";
+    const ledgerState = this._cardLedger.sync({
+      entities: parserState.entities,
+      localId,
+      turn: parserState.displayTurn,
+      active: true,
+    });
+    const ledgerLines = buildLedgerLines({
+      mode: ledgerMode,
+      playerCards,
+      deckTotal: playerDeckCount,
+      myPlayed: ledgerState.myPlayed,
+      oppPlayed: oppPlayedCards,
+      cardIdIndex,
+      cardTextIndex,
+    });
+
     const snap = {
       active: true,
       phase: parserState.phase,
@@ -339,6 +365,14 @@ class TrackerEngine {
           this._oppHandRetention,
           parserState.displayTurn
         ),
+      },
+      // D85 对局台账：与 player / opponent 平级，渲染层不读，只给教练 Prompt。
+      ledger: {
+        mode: ledgerMode,
+        deckTotal: playerDeckCount,
+        myPlayed: ledgerState.myPlayed,
+        myPlayedTotal: ledgerState.myPlayedTotal,
+        lines: ledgerLines,
       },
     };
     snap.boardSnapshot = boardState

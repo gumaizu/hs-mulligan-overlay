@@ -197,6 +197,7 @@ function buildDiscoverPrompt({
   tactical = null,
   cardTextIndex = null,
   playbookHint = "",
+  ledgerLines = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -266,6 +267,9 @@ function buildDiscoverPrompt({
     macroLine,
     // D46 敌方持续效果：三选一时对面挂着的奥秘同样影响「该拿什么」
     `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
+    // D85 对局台账：剩余牌库 + 双方已交牌，三选一同样要知道「还有没有解」。
+    // 空串时一个字都不加，无数据不占这 1000 字预算。
+    ...(String(ledgerLines || "").trim() ? [String(ledgerLines).trim()] : []),
     ...(killBlock ? [killBlock] : []),
     `【候选】\n${candLines}`,
   ].join("\n");

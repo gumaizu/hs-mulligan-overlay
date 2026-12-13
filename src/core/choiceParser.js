@@ -58,6 +58,17 @@ const choiceMethods = {
     if (this._pendingDiscover) this._finalizePendingDiscover();
   },
 
+  /** 严格判定是否属于对手/他人的选牌，防对手发现弹出我方贴牌条或触发 AI 发现。 */
+  _isForeignChoice(playerName, choicePlayerId) {
+    if (this.localPlayerId == null) return false;
+    if (choicePlayerId != null && choicePlayerId !== this.localPlayerId) return true;
+    const localPlayer = this.players.get(this.localPlayerId);
+    if (localPlayer && localPlayer.name && playerName && playerName !== localPlayer.name) {
+      return true;
+    }
+    return false;
+  },
+
   _handleEntityChoices(body) {
     let m = body.match(RE_CHOICES_HEADER);
     if (m) {
@@ -86,11 +97,21 @@ const choiceMethods = {
         return;
       }
 
-      // 发现选牌（D25）：只认 GENERAL + 必选 1 张。真实日志里 ChoiceType 只有 GENERAL 和
-      // MULLIGAN 两种取值（「GENERIC」这个名字不存在，实测 36 次 GENERAL、0 次 GENERIC）。
-      // 收尾时还要正好 3 个选项且都带 cardId，所以「二选一」抉择和对手选牌都不会误触发。
+      // 发现选牌（D25）：只认 GENERAL + 必选 1 张，且必须是我方本地玩家自己的选牌。
       if (choiceType === "GENERAL" && countMin === 1 && countMax === 1) {
-        this._pendingDiscover = { choiceId, cards: [], seenEntities: 0 };
+        const choicePlayerId = this._resolvePlayerIdFromEntityToken(playerName);
+        if (this._isForeignChoice(playerName, choicePlayerId)) {
+          this._pendingDiscover = null;
+          return;
+        }
+        this._pendingDiscover = {
+          choiceId,
+          playerName,
+          choicePlayerId,
+          cards: [],
+          seenEntities: 0,
+          visibleInlineCount: 0,
+        };
         return;
       }
 
@@ -109,9 +130,22 @@ const choiceMethods = {
       const playerMatch = srcVal.match(/player=(\d+)/);
       if (playerMatch) {
         const pid = Number(playerMatch[1]);
-        pending.localPlayerId = pid;
+        if (pending === this._pendingDiscover) {
+          pending.choicePlayerId = pid;
+          if (this._isForeignChoice(pending.playerName, pid)) {
+            this._pendingDiscover = null;
+            return;
+          }
+        } else {
+          pending.localPlayerId = pid;
+        }
         const p = this._ensurePlayer(pid);
-        if (p && pending.playerName && !p.name) {
+        if (
+          p &&
+          pending.playerName &&
+          !p.name &&
+          (pending === this._pendingChoice || this.localPlayerId == null || pid === this.localPlayerId)
+        ) {
           p.name = pending.playerName;
           this.playerNameToId.set(pending.playerName, pid);
         }
@@ -148,6 +182,19 @@ const choiceMethods = {
       const playerId = Number(m[7]);
 
       pending.seenEntities += 1;
+      const isInlineVisible = Boolean(
+        inlineCardId || (entityName && !entityName.startsWith("UNKNOWN ENTITY"))
+      );
+      if (pending === this._pendingDiscover) {
+        if (playerId > 0) {
+          if (pending.choicePlayerId == null) pending.choicePlayerId = playerId;
+          if (this._isForeignChoice(pending.playerName, playerId)) {
+            this._pendingDiscover = null;
+            return;
+          }
+        }
+        if (isInlineVisible) pending.visibleInlineCount = (pending.visibleInlineCount || 0) + 1;
+      }
 
       const tracked = this.entities.get(entityId);
       const resolvedCardId = (tracked && tracked.cardId) || inlineCardId || "";
@@ -171,9 +218,14 @@ const choiceMethods = {
         pending.hadCoinEntity = true;
       } else if (resolvedCardId) {
         if (playerId > 0) {
-          pending.localPlayerId = playerId;
+          if (pending === this._pendingChoice) pending.localPlayerId = playerId;
           const p = this._ensurePlayer(playerId);
-          if (p && pending.playerName && !p.name) {
+          if (
+            p &&
+            pending.playerName &&
+            !p.name &&
+            (pending === this._pendingChoice || this.localPlayerId == null || playerId === this.localPlayerId)
+          ) {
             p.name = pending.playerName;
             this.playerNameToId.set(pending.playerName, playerId);
           }
@@ -216,6 +268,9 @@ const choiceMethods = {
     const pending = this._pendingDiscover;
     this._pendingDiscover = null;
     if (!pending) return;
+    if (this._isForeignChoice(pending.playerName, pending.choicePlayerId)) return;
+    // 候选行全部为 UNKNOWN ENTITY 且行内无 cardId 时必为隐藏态对手发现，哪怕实体表曾被 REVEALED 也不出条。
+    if ((pending.visibleInlineCount || 0) === 0) return;
 
     const cards = pending.cards.filter((c) => c.cardId);
     if (cards.length < 2 || cards.length > 4) return;

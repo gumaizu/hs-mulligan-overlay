@@ -80,6 +80,8 @@ const testStutterPerf = require("./sections/56-stutter-perf");
 const testP1P2Fixes = require("./sections/57-p1-p2-fixes");
 // 58: 黑暗之赐 / 发现候选附加效果解析、回溯清附魔与手牌强化标注
 const testDarkGiftEnchantments = require("./sections/58-dark-gift-enchantments");
+// 59: 任务牌进度/条件注入 + 任务法调优 + 对手发现过滤
+const testQuestAndOppChoice = require("./sections/59-quest-and-opp-choice");
 
 async function runTests() {
   const ctx = {};
@@ -196,6 +198,8 @@ async function runTests() {
   await testP1P2Fixes();
   // 58: 黑暗之赐 / 发现候选附加效果解析、回溯清附魔与手牌强化标注
   await testDarkGiftEnchantments();
+  // 59: 任务牌进度/条件注入 + 任务法调优 + 对手发现过滤
+  await testQuestAndOppChoice();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

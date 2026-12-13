@@ -29,6 +29,12 @@ const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tact
 const { detectLethal, suggestBestTrades } = require("./combatSolver");
 const { buildOppEffectLine } = require("./oppEffect");
 const { simulateFromTactical } = require("./turnSimulator");
+const {
+  buildActiveQuestLine,
+  buildQuestRuleLine,
+  buildHandOverflowWarning,
+  buildDiscountHint,
+} = require("./questContext");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -220,6 +226,10 @@ function buildCoachPrompt({
 
   // D86 锚点 / 前瞻：要进 header，必须在拼 header 之前算好；空串零字数。
   const anchorBlock = String(anchorLines || "").trim();
+  const questLine = buildActiveQuestLine(snap, cardTextIndex);
+  const questRule = buildQuestRuleLine(snap);
+  const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
+  const discountHint = buildDiscountHint(snap, cardTextIndex);
 
   let header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
@@ -235,6 +245,7 @@ function buildCoachPrompt({
     ...(combatLine ? [combatLine] : []),
     ...(simLine ? [simLine] : []),
     ...(playbookLine ? [playbookLine] : []),
+    ...(questRule ? [questRule] : []),
     // D79：steps 规则压短并把「具体牌名」提到最硬的一条；空话会被 parser 判废。
     "steps 每条一句直白操作命令：动词+具体牌名/随从名（如「打出 滑行者巨怪」「寒冰箭 解 3/2 海盗」），一张牌一条；禁止→串联、纯序号、编牌。steps 每一步必须写出具体牌名或随从名，禁止「优先解场/稳住血线/合理分配费用」这类空话。",
     // D77：只有存在可比备选线时才要求取舍句，单路线不占字数也不给假约束。
@@ -267,6 +278,9 @@ function buildCoachPrompt({
 
   const bodyLines = [
     lineSituation,
+    ...(questLine ? [questLine] : []),
+    ...(millWarning ? [millWarning] : []),
+    ...(discountHint ? [discountHint] : []),
     macroLine,
     lineMyBoard,
     lineOppBoard,
@@ -302,6 +316,9 @@ function buildCoachPrompt({
     // 阶梯 1：只砍「当前法力打不起」那几张的效果，场面/备选原样保留
     const playableOnly = [
       lineSituation,
+      ...(questLine ? [questLine] : []),
+      ...(millWarning ? [millWarning] : []),
+      ...(discountHint ? [discountHint] : []),
       macroLine,
       lineMyBoard,
       lineOppBoard,
@@ -315,6 +332,7 @@ function buildCoachPrompt({
     // 阶梯 2：效果全砍，同时压场面与大局观，只保结构与备选
     const shrunkBody = [
       lineSituation,
+      ...(questLine ? [trimEllipsis(questLine, 90)] : []),
       trimEllipsis(macroLine, 100),
       `【我方场】${trimEllipsis(myBoard, 140)}`,
       `【敌方场】${trimEllipsis(oppBoard, 140)}`,

@@ -383,6 +383,19 @@ function buildBoardSnapshot(
       minions: friendlyMinions,
       hand: friendlyHand,
       activeQuests: Array.isArray(bs.activeQuestCardIds) ? [...bs.activeQuestCardIds] : [],
+      activeQuestDetails: Array.isArray(bs.activeQuestDetails)
+        ? bs.activeQuestDetails.slice(0, 3).map((q) => {
+            const cid = String((q && q.cardId) || "").trim();
+            const item = {
+              cardId: cid,
+              name: getCardMetaName(q, cardIdIndex) || cid,
+              progress: Number(q && q.progress) || 0,
+              total: Number(q && q.total) || 0,
+            };
+            if (q && q.isSideQuest) item.isSideQuest = true;
+            return item;
+          })
+        : [],
     },
     opp: {
       classZh:

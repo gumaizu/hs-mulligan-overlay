@@ -136,6 +136,7 @@ const parserViewMethods = {
     let opponentSpellPower = 0;
     let hasActiveQuest = false;
     const activeQuestCardIdSet = new Set();
+    const activeQuestDetails = [];
 
     // 手牌附魔索引（D38）：过滤不可见与已离场附魔；黑暗之赐置顶，最多留 3 条。
     const enchantsByTarget = new Map();
@@ -193,12 +194,21 @@ const parserViewMethods = {
           spellPower += e.spellPower;
         }
       } else if (e.controller === localId && e.zone === "SECRET") {
-        const { isMainQuest, isQuestLike } = classifyQuestCard(e);
+        const { isMainQuest, isSideQuest, isQuestLike } = classifyQuestCard(e);
         if (isMainQuest) {
           hasActiveQuest = true;
         }
         if (isQuestLike && e.cardId) {
-          activeQuestCardIdSet.add(String(e.cardId).trim());
+          const cid = String(e.cardId).trim();
+          activeQuestCardIdSet.add(cid);
+          activeQuestDetails.push({
+            id: e.id,
+            cardId: cid,
+            name: String(e.entityName || "").trim(),
+            progress: Number(e.questProgress) || 0,
+            total: Number(e.questProgressTotal) || 0,
+            isSideQuest: Boolean(isSideQuest),
+          });
         }
       } else if (e.controller === oppId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
@@ -246,6 +256,7 @@ const parserViewMethods = {
     friendlyLocations.sort(byPos);
     opponentLocations.sort(byPos);
     friendlyHand.sort(byPos);
+    activeQuestDetails.sort((a, b) => Number(a.isSideQuest) - Number(b.isSideQuest) || a.id - b.id);
 
     return {
       active,
@@ -281,6 +292,7 @@ const parserViewMethods = {
       handCount: friendlyHand.length,
       hasActiveQuest,
       activeQuestCardIds: [...activeQuestCardIdSet],
+      activeQuestDetails,
     };
   },
 

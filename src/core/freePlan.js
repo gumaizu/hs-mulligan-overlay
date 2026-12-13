@@ -13,13 +13,19 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { extractJson } = require("./planCoach");
 const { MAX_TRIGGER_CHARS } = require("./gamePlan");
 const { MAX_ACTIONS } = require("./planValidator");
+const {
+  buildActiveQuestLine,
+  buildQuestRuleLine,
+  buildHandOverflowWarning,
+  buildDiscountHint,
+} = require("./questContext");
 
 const FREE_PLAN_TIMEOUT_MS = 7500;
 const FREE_PLAN_TOTAL_BUDGET_MS = 12000;
 const FREE_PLAN_MIN_RETRY_MS = 1800;
-const MAX_FREE_PROMPT_CHARS = 1900;
+const MAX_FREE_PROMPT_CHARS = 2100;
 const MAX_FREE_REASON_CHARS = 40;
-const MAX_EFFECT_CHARS = 24;
+const MAX_EFFECT_CHARS = 42;
 
 const FREE_PLAN_JSON_SCHEMA = {
   type: "object",
@@ -62,12 +68,17 @@ function handText(snap, cardTextIndex) {
       .slice(0, 10)
       .map((c) => {
         const cost = c && c.cost != null ? c.cost : "?";
+        const baseCost = c && c.base && c.base.cost != null ? Number(c.base.cost) : NaN;
+        const costTxt =
+          Number.isFinite(baseCost) && cost !== "?" && Number(cost) !== baseCost
+            ? `${cost}费(原${baseCost}费)`
+            : `${cost}费`;
         const type = String((c && c.type) || "S").toUpperCase();
         const effect = cardEffect(c, cardTextIndex);
         const flags = [c && c.charge ? "冲锋" : "", c && c.rush ? "突袭" : "", c && c.isCoin ? "硬币" : ""]
           .filter(Boolean)
           .join("/");
-        return `${c && c.name ? c.name : "手牌"}(id=${c && c.id},${cost}费,${type}${flags ? `,${flags}` : ""}${effect ? `,${effect}` : ""})`;
+        return `${c && c.name ? c.name : "手牌"}(id=${c && c.id},${costTxt},${type}${flags ? `,${flags}` : ""}${effect ? `,${effect}` : ""})`;
       })
       .join("; ") || "空"
   );
@@ -125,9 +136,20 @@ function buildFreePlanPrompt({
   const locText = Array.isArray(me.locations) && me.locations.length
     ? ` | 地标 ${me.locations.slice(0, 4).map((l) => `${l.name || "地标"}(id=${l.id},${l.ready === false || l.cooldown > 0 ? "冷却" : "就绪"})`).join("/")}`
     : "";
+  const handCount = Number(
+    me.handCount != null ? me.handCount : Array.isArray(me.hand) ? me.hand.length : 0
+  ) || 0;
+  const questLine = buildActiveQuestLine(snap, cardTextIndex);
+  const questRule = buildQuestRuleLine(snap);
+  const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
+  const discountHint = buildDiscountHint(snap, cardTextIndex);
   const lines = [
     `你是${COACH_PERSONA}。这是关键回合：本地候选已不够用，请直接规划本回合完整出牌序列。`,
-    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 对手下回合约${oppNextMana}费`,
+    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 对手下回合约${oppNextMana}费`,
+    ...(questLine ? [questLine] : []),
+    ...(questRule ? [questRule] : []),
+    ...(millWarning ? [millWarning] : []),
+    ...(discountHint ? [discountHint] : []),
     ...(String(climb || "").trim() ? [String(climb).trim()] : []),
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),

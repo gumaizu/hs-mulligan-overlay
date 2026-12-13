@@ -19,9 +19,10 @@ const { buildOppEffectLine } = require("./oppEffect");
 const { getCardEffectText } = require("./cardTextIndex");
 const { formatImpact, DISCOVER_IMPACT_MIN_N } = require("./slotAdvisor");
 const { resolveDiscoverCandidateEnhancements, formatHandCardBrief } = require("./cardDynamicState");
+const { buildActiveQuestLine, buildQuestRuleLine, buildHandOverflowWarning } = require("./questContext");
 
-// 兼容黑暗之赐与手牌强化标注后的发现 Prompt 上限（num_ctx 2048 仍有充足余量）
-const MAX_DISCOVER_PROMPT_CHARS = 1200;
+// 兼容黑暗之赐、当前任务与手牌强化标注后的发现 Prompt 上限（num_ctx 2048 仍有充足余量）
+const MAX_DISCOVER_PROMPT_CHARS = 1300;
 // D57：30 → 60。实测三选一 Prompt 只有 436/1000 字，预算根本不是瓶颈；
 // 30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」
 // 砍成「…消耗过…」，模型只能把后半句编出来。
@@ -310,11 +311,15 @@ function buildDiscoverPrompt({
   const playbookLine = String(playbookHint || "").trim()
     ? `【卡组思路】${trimEllipsis(String(playbookHint).trim(), MAX_PLAYBOOK_CHARS)}`
     : "";
+  const questLine = buildActiveQuestLine(snap, cardTextIndex);
+  const questRule = buildQuestRuleLine(snap);
+  const millWarning = buildHandOverflowWarning(snap, { mode: "discover" });
 
   const header = [
     `你是${COACH_PERSONA}。结合局势和候选，选最该拿的1张。`,
     ...(postureLine ? [postureLine] : []),
     ...(playbookLine ? [playbookLine] : []),
+    ...(questRule ? [questRule] : []),
     ...(oppMinionCount === 0
       ? ["敌方场上没有任何随从：只按质量、费用、后续配合选，严禁说「解场/解怪/清场/冻怪」这类针对敌方随从的话。"]
       : []),
@@ -331,6 +336,8 @@ function buildDiscoverPrompt({
     // P2：剩余可用法力（X/Y，已扣除刚打出的发现牌费用）与当前手牌清单，必须进 Prompt。
     manaLine,
     handLine,
+    ...(questLine ? [questLine] : []),
+    ...(millWarning ? [millWarning] : []),
     // P2：来源牌（触发本次发现的牌）效果，决定候选该怎么选（如自带减费/补牌）。
     ...(sourceLine ? [sourceLine] : []),
     macroLine,

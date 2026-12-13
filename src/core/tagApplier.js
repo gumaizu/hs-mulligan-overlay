@@ -165,6 +165,12 @@ const tagApplierMethods = {
       case "ENCHANTMENT_INVISIBLE":
         e.enchantmentInvisible = isOne;
         break;
+      case "QUEST_PROGRESS":
+        e.questProgress = Number(value) || 0;
+        break;
+      case "QUEST_PROGRESS_TOTAL":
+        e.questProgressTotal = Number(value) || 0;
+        break;
       // 黑暗帝国「拼装」三兄弟（D39）。真实日志里三条一起出现，指向同一个组件：
       //   ASSEMBLED_MINION=1                  → 这个随从是拼装产物
       //   CRAFTABLE_SECOND_HALF_DBID=126892   → 组件的 dbfId（最可靠，实体离场也还在）
@@ -343,6 +349,8 @@ const tagApplierMethods = {
       assembledMinion: false,
       craftableSecondHalfDbId: 0,
       assembledComponentId: 0,
+      questProgress: 0,
+      questProgressTotal: 0,
     });
     for (const other of this.entities.values()) {
       if (other && other.cardType === "ENCHANTMENT" && other.attachedTo === e.id) {

@@ -10,6 +10,8 @@ const {
 const { startDiscover, runDiscover, endDiscover } = require("./coachDiscover");
 // D86：起手留牌与简单回合后台前瞻（只写状态，绝不覆盖当前建议）。
 const { startMulligan, endMulligan, maybeLookahead } = require("./mulliganCoach");
+// D87：决胜档全权交给 freePlanCoach；非关键回合它直接返回 false，路由不变。
+const { maybeRunFreePlan } = require("./freePlanCoach");
 const { createGamePlan } = require("../core/gamePlan");
 // D75：攻防定位在 core 里算，controller 只负责把这一行塞进 Prompt。
 // D76：对手手牌留存 → 读牌预警，同样在 core 里算，这里只负责接线。
@@ -430,6 +432,13 @@ class CoachController {
       anchorLines,
       prefs: this._prefs,
     });
+    // D87：只有「非本地短路 + 命中关键条件」才升级决胜档；失败原路交回 D83。
+    if (plan.mode !== MODE_SHORT) {
+      const handled = await maybeRunFreePlan({
+        ctrl: this, ctx, cfg, signature, runToken, plan, handRead, lineCompare, anchorLines, silent,
+      });
+      if (handled) return this.getState();
+    }
     if (plan.mode === MODE_SHORT) {
       const shortState = {
         status: "ready",

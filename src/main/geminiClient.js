@@ -27,6 +27,12 @@ const {
   parseMulliganResponse,
   parseLookaheadResponse,
 } = require("../core/planCoach");
+// D87：决胜档自由规划——独立 high-effort 请求，失败由调用方降级，不重试网络。
+const {
+  FREE_PLAN_JSON_SCHEMA,
+  FREE_PLAN_TIMEOUT_MS,
+  parseFreePlanResponse,
+} = require("../core/freePlan");
 
 /** 换牌阶段独立超时：比出牌宽（要多想），但绝不能拖过换牌倒计时。 */
 const MULLIGAN_TIMEOUT_MS = 8000;
@@ -133,6 +139,23 @@ class GeminiClient {
       format: LOOKAHEAD_JSON_SCHEMA,
       timeoutMs: LOOKAHEAD_TIMEOUT_MS,
       parseFn: (raw) => parseLookaheadResponse(raw),
+    });
+  }
+
+  /**
+   * D87：关键回合自由规划。单次 7.5s / medium 推理；纠错重试由上层按总预算控制，
+   * 这里不自动重发，免得两次请求叠起来烧过 12s 总闸。
+   */
+  async generateFreePlan(prompt, { timeoutMs = FREE_PLAN_TIMEOUT_MS, reasoningEffort = "medium" } = {}) {
+    if (!this.configured) {
+      return { ok: false, status: "not_configured", latencyMs: 0, model: this.model, engine: "gemini" };
+    }
+    return this._requestJson({
+      prompt,
+      format: FREE_PLAN_JSON_SCHEMA,
+      reasoningEffort,
+      timeoutMs,
+      parseFn: (raw) => parseFreePlanResponse(raw),
     });
   }
 

@@ -71,3 +71,9 @@ HANDOFF 归档 7：教练红线明细（D75–D83）+ 三个唯一入口 + D84 �
 **云端发现失败必须降级**（D84）：超时 / 判废回落本地 7B；`cancelInFlight()` 只取消**本次实际使用的客户端**（`ctrl._discoverClient`），换通道时额外取消旧客户端，不许卡 `loading`。
 
 **台账不另算一套口径**（D85）：牌库剩余量只认 `buildPlayerCards`，对手已出只认 `buildOpponentPlayedCards`，`cardLedger` 只做我方已出牌状态机；`displayTurn` 倒退（回溯）必须 `reset()`；衍生牌不进「已交」；没有卡牌文本索引就整行省略，绝不把二十张牌糊上去。
+
+## §附 D85 基线摘要与 D87 决胜档红线（自 HANDOFF.md 迁入）
+
+**D85 基线摘要**：对局台账已进 Prompt（`core/cardLedger.js` 记我方已出牌，按 `entityId` 的 zone 迁移做增量状态机），牌库剩余量仍吃 `buildPlayerCards`、对手已出仍吃 `buildOpponentPlayedCards`；出牌与发现两条 Prompt 各多两行 `【牌库】` / `【已交】`，合计 ≤190 字，无数据 / 无词库 / 无初始卡组一律降级或整行省略。
+
+**D87 决胜档红线**：必杀 / 本地短路回合永不升决胜档；简单回合与 D83 普通分歧路由不变。云端自由规划步骤必须过 `PlanValidator` 全部仿真校验（手牌实体、重复、费用含硬币、7 格、嘲讽 / 潜行 / 新随从冲锋突袭、英雄技能），失败带精确中文原因重试最多 1 次，总预算 ≤12s；仍失败 / 超时 / 令牌已变一律静默交回 D83 本地兜底，绝不把非法步骤推给玩家。核心逻辑全在新文件，`coachController.js` 与 `main.js` 只留极简接线。

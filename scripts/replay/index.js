@@ -71,6 +71,8 @@ const testCardLedger = require("./sections/51-card-ledger");
 const testLedgerPrompt = require("./sections/51b-ledger-prompt");
 const testGamePlan = require("./sections/52-game-plan");
 const testPlanController = require("./sections/52b-plan-controller");
+const testCriticalValidator = require("./sections/53-critical-validator");
+const testFreePlan = require("./sections/53b-free-plan");
 
 async function runTests() {
   const ctx = {};
@@ -175,6 +177,9 @@ async function runTests() {
   await testGamePlan();
   // 52b: D86 留牌接线 / 后台前瞻防重入 / 两条 Prompt 注入位置
   await testPlanController();
+  // 53: D87 决胜档判定 / PlanValidator 硬拦截 / 自由规划纠错重试与降级
+  await testCriticalValidator();
+  await testFreePlan();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

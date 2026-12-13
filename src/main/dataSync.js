@@ -75,13 +75,23 @@ function createDataSync({
    */
   function applyCardBaseStats() {
     const dbfIndex = state.dataClient && state.dataClient.cardIdIndex;
+    if (!dbfIndex) return;
     const baseStats = state.cardBaseStats;
-    if (!dbfIndex || !baseStats || baseStats.size === 0) return;
-    for (const [cardId, stat] of baseStats) {
-      const meta = dbfIndex.get(cardId);
-      if (!meta) continue;
-      if (meta.atk == null && stat.atk != null) meta.atk = stat.atk;
-      if (meta.hp == null && stat.hp != null) meta.hp = stat.hp;
+    if (baseStats && baseStats.size > 0) {
+      for (const [cardId, stat] of baseStats) {
+        const meta = dbfIndex.get(cardId);
+        if (!meta) continue;
+        if (meta.atk == null && stat.atk != null) meta.atk = stat.atk;
+        if (meta.hp == null && stat.hp != null) meta.hp = stat.hp;
+      }
+    }
+    const extraNames = state.cardExtraNames;
+    if (extraNames && extraNames.size > 0) {
+      for (const [cardId, name] of extraNames) {
+        if (!dbfIndex.has(cardId)) {
+          dbfIndex.set(cardId, { cardId, name, cost: "-", type: "" });
+        }
+      }
     }
   }
 
@@ -92,6 +102,7 @@ function createDataSync({
       if (!cardText) return null;
       state.cardTextIndex = cardText.map || new Map();
       state.cardBaseStats = cardText.baseStats || new Map();
+      state.cardExtraNames = cardText.extraNames || new Map();
       applyCardBaseStats();
       if (state.selectedDeckFull) {
         recomputeMulliganAdvice();

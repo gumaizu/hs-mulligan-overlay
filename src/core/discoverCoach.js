@@ -18,9 +18,10 @@ const { derivePosture, buildPostureLine } = require("./tacticalPosture");
 const { buildOppEffectLine } = require("./oppEffect");
 const { getCardEffectText } = require("./cardTextIndex");
 const { formatImpact, DISCOVER_IMPACT_MIN_N } = require("./slotAdvisor");
+const { resolveDiscoverCandidateEnhancements, formatHandCardBrief } = require("./cardDynamicState");
 
-// D42：斩杀找牌要额外塞费用硬约束，900 → 1000（num_ctx 2048 仍有余量）
-const MAX_DISCOVER_PROMPT_CHARS = 1000;
+// 兼容黑暗之赐与手牌强化标注后的发现 Prompt 上限（num_ctx 2048 仍有充足余量）
+const MAX_DISCOVER_PROMPT_CHARS = 1200;
 // D57：30 → 60。实测三选一 Prompt 只有 436/1000 字，预算根本不是瓶颈；
 // 30 字会把「战吼：获得一个临时的法力水晶。如果你在本牌在你手中时消耗过4点法力值…」
 // 砍成「…消耗过…」，模型只能把后半句编出来。
@@ -169,6 +170,13 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
       effect = trimEllipsis(`${effect}(${formatDiscoverRate(stats)})`, MAX_EFFECT_CHARS);
     }
 
+    const { statsLabel, bonusLabel, bonuses } = resolveDiscoverCandidateEnhancements(entity, {
+      meta,
+      entities,
+      cardIdIndex,
+      effectOf: (id) => stripCardText(getCardEffectText(id, cardTextIndex), 36),
+    });
+
     return {
       index: idx + 1,
       cardId,
@@ -177,6 +185,9 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
       costLabel,
       staticCost,
       typeLabel,
+      statsLabel,
+      bonusLabel,
+      bonuses,
       effect,
     };
   });
@@ -201,14 +212,11 @@ function formatBriefBoard(minions) {
  * 费用用 `cost != null` 判定，0 费减费牌显示「(0费)」而不是被当成缺失丢掉。
  * 最多列 8 张，超出补「+N」，避免把 1000 字预算挤爆。
  */
-function formatHandList(hand, limit = 8) {
+function formatHandList(hand, limit = 8, cardTextIndex = null) {
   const list = Array.isArray(hand) ? hand : [];
   if (!list.length) return "无";
-  const shown = list.slice(0, limit).map((c) => {
-    const name = (c && (c.name || c.cardId)) || "手牌";
-    const cost = c && c.cost;
-    return cost != null && Number.isFinite(Number(cost)) ? `${name}(${Number(cost)}费)` : String(name);
-  });
+  const effectOf = cardTextIndex ? (id) => stripCardText(getCardEffectText(id, cardTextIndex), 16) : null;
+  const shown = list.slice(0, limit).map((c) => formatHandCardBrief(c, effectOf));
   return shown.join("、") + (list.length > limit ? ` 等${list.length}张` : "");
 }
 
@@ -262,10 +270,14 @@ function buildDiscoverPrompt({
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
 
-  // P2：候选费用优先用实时 `costLabel`（含 `0费(原1费)` 标注），退回旧口径。
+  // P2：候选费用优先用实时 `costLabel`（含 `0费(原1费)` 标注），叠加实时身材与黑暗之赐/附魔。
   const candLines = candidates
     .slice(0, 4)
-    .map((c, idx) => `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${c.typeLabel})：${c.effect}`)
+    .map((c, idx) => {
+      const typePart = c.statsLabel ? `${c.typeLabel} ${c.statsLabel}` : c.typeLabel;
+      const bonusPart = c.bonusLabel ? ` ${c.bonusLabel}` : "";
+      return `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${typePart})${bonusPart}：${c.effect}`;
+    })
     .join("\n");
   // P2：来源牌一行（触发本次发现的牌），放在候选之前，让模型先懂这张牌为什么给这些选项。
   const sourceLine = buildSourceLine(source, cardTextIndex);
@@ -274,8 +286,8 @@ function buildDiscoverPrompt({
   const manaUsed = Number(mana.used) || 0;
   const manaAvail = Math.max(0, manaMax - manaUsed);
   const manaLine = `【本回合剩余可用法力 ${manaAvail}/${manaMax}】`;
-  // P2：当前手牌清单（含实时费用），发现时据此判断拿到的牌能不能当回合打出/后续配合。
-  const handLine = `【当前手牌】${formatHandList(me.hand)}`;
+  // P2：当前手牌清单（含实时费用与黑暗之赐/强化），发现时据此判断拿到的牌能不能当回合打出/后续配合。
+  const handLine = `【当前手牌】${formatHandList(me.hand, 8, cardTextIndex)}`;
 
   // D42 斩杀找牌：三选一时如果已经在斩杀射程内，选牌标准要从「质量」切成「当回合破局」。
   // 费用是硬闸（含手牌跳费），超费的一律不许推荐——7B 最容易在这里编「本回合斩杀」。

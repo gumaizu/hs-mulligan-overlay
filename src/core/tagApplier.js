@@ -152,6 +152,19 @@ const tagApplierMethods = {
       case "ATTACHED":
         e.attachedTo = Number(value) || 0;
         break;
+      // 黑暗之赐（EDR_102t）：发现阶段挂在候选上的法术实体 ID；选入手牌后才落为 ENCHANTMENT。
+      case "DARK_GIFT_ENTITY":
+        e.darkGiftEntityId = Number(value) || 0;
+        break;
+      case "HAS_DARK_GIFT":
+        e.hasDarkGift = isOne;
+        break;
+      case "IS_NIGHTMARE_BONUS":
+        e.isNightmareBonus = isOne;
+        break;
+      case "ENCHANTMENT_INVISIBLE":
+        e.enchantmentInvisible = isOne;
+        break;
       // 黑暗帝国「拼装」三兄弟（D39）。真实日志里三条一起出现，指向同一个组件：
       //   ASSEMBLED_MINION=1                  → 这个随从是拼装产物
       //   CRAFTABLE_SECOND_HALF_DBID=126892   → 组件的 dbfId（最可靠，实体离场也还在）
@@ -287,6 +300,55 @@ const tagApplierMethods = {
       this._applyEntityCombatTag(e, tag, value);
     }
     this.emit("tracker:update");
+  },
+
+  /** 回溯（Rewind）复用实体 ID 前清空旧战斗/词条/黑暗之赐状态，并解绑旧附魔防残留。 */
+  _resetEntityOnFullUpdate(e) {
+    if (!e) return;
+    Object.assign(e, {
+      atk: 0,
+      health: 0,
+      damage: 0,
+      armor: 0,
+      cost: null,
+      lastKnownCost: null,
+      spellPower: 0,
+      taunt: false,
+      divineShield: false,
+      windfury: 0,
+      megaWindfury: false,
+      frozen: false,
+      exhausted: false,
+      justPlayed: false,
+      charge: false,
+      rush: false,
+      cantAttack: false,
+      cantAttackHeroes: false,
+      numAttacksThisTurn: 0,
+      stealth: false,
+      immune: false,
+      dormant: false,
+      durability: 0,
+      lifesteal: false,
+      poisonous: false,
+      reborn: false,
+      elusive: false,
+      silenced: false,
+      locationCooldown: 0,
+      attachedTo: 0,
+      darkGiftEntityId: 0,
+      hasDarkGift: false,
+      isNightmareBonus: false,
+      enchantmentInvisible: false,
+      assembledMinion: false,
+      craftableSecondHalfDbId: 0,
+      assembledComponentId: 0,
+    });
+    for (const other of this.entities.values()) {
+      if (other && other.cardType === "ENCHANTMENT" && other.attachedTo === e.id) {
+        other.attachedTo = 0;
+      }
+    }
   },
 };
 

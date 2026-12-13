@@ -78,6 +78,8 @@ const testStartupPerf = require("./sections/55-startup-perf");
 const testStutterPerf = require("./sections/56-stutter-perf");
 // 57: P1/P2 实战合集修复（贴牌条无数据 + 发现上下文补齐）
 const testP1P2Fixes = require("./sections/57-p1-p2-fixes");
+// 58: 黑暗之赐 / 发现候选附加效果解析、回溯清附魔与手牌强化标注
+const testDarkGiftEnchantments = require("./sections/58-dark-gift-enchantments");
 
 async function runTests() {
   const ctx = {};
@@ -192,6 +194,8 @@ async function runTests() {
   await testStutterPerf();
   // 57: P1 贴牌条「无数据」修复（注入 fetch / 异步同步后重算）+ P2 发现来源牌 / 实时费用 / 剩余法力 / 手牌
   await testP1P2Fixes();
+  // 58: 黑暗之赐 / 发现候选附加效果解析、回溯清附魔与手牌强化标注
+  await testDarkGiftEnchantments();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

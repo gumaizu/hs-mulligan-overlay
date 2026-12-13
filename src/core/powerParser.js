@@ -181,6 +181,11 @@ class PowerLogParser extends EventEmitter {
         elusive: false,
         silenced: false,
         locationCooldown: 0,
+        attachedTo: 0,
+        darkGiftEntityId: 0,
+        hasDarkGift: false,
+        isNightmareBonus: false,
+        enchantmentInvisible: false,
       };
       this.entities.set(id, e);
     }
@@ -418,12 +423,15 @@ class PowerLogParser extends EventEmitter {
       const entityId = Number(m[1] || m[2]);
       const cardId = (m[3] || "").trim();
       const e = this._ensureEntity(entityId);
-      if (e && cardId) {
-        if (e.cardId && e.cardId !== cardId) {
-          e.entityName = "";
+      if (e) {
+        this._resetEntityOnFullUpdate(e);
+        if (cardId) {
+          if (e.cardId && e.cardId !== cardId) {
+            e.entityName = "";
+          }
+          e.cardId = cardId;
+          e.isCoinCard = isCoinCardId(cardId);
         }
-        e.cardId = cardId;
-        e.isCoinCard = isCoinCardId(cardId);
       }
       this._currentBlock = { type: "ENTITY", entityId, isFullEntity: false };
       return;

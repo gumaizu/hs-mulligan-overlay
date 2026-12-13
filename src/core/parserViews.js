@@ -137,15 +137,29 @@ const parserViewMethods = {
     let hasActiveQuest = false;
     const activeQuestCardIdSet = new Set();
 
-    // 手牌附魔索引（D38）：CARDTYPE=ENCHANTMENT 且 ATTACHED=<目标实体ID> 的实体按目标归堆。
-    // 快照每次重建，牌打出/附魔被移除后这堆自然消失，不需要额外的离场清理。
-    // 最多留 3 条，再多也只是噪声（Prompt 里只显示第一条）。
+    // 手牌附魔索引（D38）：过滤不可见与已离场附魔；黑暗之赐置顶，最多留 3 条。
     const enchantsByTarget = new Map();
     for (const e of this.entities.values()) {
-      if (e.cardType !== "ENCHANTMENT" || !e.attachedTo) continue;
+      if (
+        e.cardType !== "ENCHANTMENT" ||
+        !e.attachedTo ||
+        e.enchantmentInvisible ||
+        e.zone === "GRAVEYARD" ||
+        e.zone === "REMOVEDFROMGAME"
+      ) {
+        continue;
+      }
       const list = enchantsByTarget.get(e.attachedTo) || [];
-      if (list.length < 3) list.push({ cardId: String(e.cardId || "").trim() });
+      list.push({
+        cardId: String(e.cardId || "").trim(),
+        name: String(e.entityName || "").trim(),
+        isDarkGift: Boolean(e.isNightmareBonus),
+      });
       enchantsByTarget.set(e.attachedTo, list);
+    }
+    for (const [tid, list] of enchantsByTarget.entries()) {
+      list.sort((a, b) => Number(b.isDarkGift) - Number(a.isDarkGift));
+      if (list.length > 3) enchantsByTarget.set(tid, list.slice(0, 3));
     }
 
     // 拼装产物（D39）：ASSEMBLED_MINION=1 的随从，组件靠 CRAFTABLE_SECOND_HALF_DBID（dbfId）
@@ -203,8 +217,24 @@ const parserViewMethods = {
         // 附魔不是手牌：跟着被附魔的牌一起躺在 HAND 区，混进来会凭空多出手牌数
         if (e.cardType === "ENCHANTMENT") continue;
         const card = { ...e };
+        if (e.hasDarkGift) card.hasDarkGift = true;
         const ench = enchantsByTarget.get(e.id);
         if (ench) card.enchantments = ench.map((x) => ({ ...x }));
+        if (
+          e.hasDarkGift &&
+          !(card.enchantments && card.enchantments.some((x) => x.isDarkGift)) &&
+          e.darkGiftEntityId
+        ) {
+          const dg = this.entities.get(e.darkGiftEntityId);
+          if (dg && dg.cardId) {
+            const fb = {
+              cardId: String(dg.cardId).trim(),
+              name: String(dg.entityName || "").trim(),
+              isDarkGift: true,
+            };
+            card.enchantments = [fb, ...(card.enchantments || [])].slice(0, 3);
+          }
+        }
         const asm = resolveAssembled(e);
         if (asm) card.assembled = asm;
         friendlyHand.push(card);

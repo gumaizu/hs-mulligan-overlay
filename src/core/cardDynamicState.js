@@ -28,9 +28,13 @@ const HAND_TAG_LABELS = [
 ];
 
 // 一张手牌的动态状态整体上限。超过这个长度会挤掉后面的效果文本，得不偿失。
-// D39 从 25 抬到 30：拼装标注（`[拼装:暮光神锤/亡语：召唤一个4…]`）单独就要 20 字上下，
-// 25 字会把词条和拼装挤成互相截断。
-const MAX_DYNAMIC_STATE_CHARS = 30;
+// 48 字可完整容纳「身材差量 + 黑暗之赐名称与核心效果」。
+const MAX_DYNAMIC_STATE_CHARS = 48;
+
+function hasZhName(rawName, rawId) {
+  const s = String(rawName || "").trim();
+  return Boolean(s && s !== String(rawId || "").trim() && /[\u4e00-\u9fff]/.test(s));
+}
 
 /** 单行截断（会把换行压成空格），与 `coachContext.trimEllipsis` 同语义。 */
 function clipLine(str, maxLen) {
@@ -91,13 +95,19 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
     const rawId = String(first.cardId || "").trim();
     // 附魔 cardId（END_007e1 这类）解析不出中文名时不要塞进 Prompt，只留「强化」二字：
     // 模型看不懂牌号，但「这牌被强化过」本身就是决策信息。
-    const named = rawName && rawName !== rawId && /[\u4e00-\u9fff]/.test(rawName);
+    const named = hasZhName(rawName, rawId);
+    const isDarkGift = Boolean(first.isDarkGift);
     let enText = "";
-    if (typeof effectOf === "function" && first.cardId) {
-      enText = clipLine(effectOf(first.cardId) || "", 10);
+    if (typeof effectOf === "function" && rawId) {
+      enText = clipLine(effectOf(rawId) || "", 22);
     }
-    const label = named ? `强化:${clipLine(rawName, 8)}` : "强化";
+    const prefix = isDarkGift ? "黑暗之赐" : "强化";
+    const label = named && (!isDarkGift || rawName !== "黑暗之赐")
+      ? `${prefix}:${clipLine(rawName, 8)}`
+      : prefix;
     parts.push(`[${label}${enText ? `/${enText}` : ""}]`);
+  } else if (card.hasDarkGift) {
+    parts.push("[黑暗之赐]");
   }
 
   if (parts.length === 0) return "";
@@ -105,9 +115,125 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
   return clipLine(parts.join(" "), MAX_DYNAMIC_STATE_CHARS);
 }
 
+function formatBonusTag({ name = "", text = "", isDarkGift = false } = {}) {
+  const prefix = isDarkGift ? "黑暗之赐" : "附魔";
+  const cleanName = clipLine(name, 8);
+  const cleanText = clipLine(text, 28);
+  const head = cleanName && (!isDarkGift || cleanName !== "黑暗之赐") ? `${prefix}·${cleanName}` : prefix;
+  return cleanText ? `[${head}：${cleanText}]` : `[${head}]`;
+}
+
+/**
+ * 解析发现候选随从的身材与附加效果（黑暗之赐 `DARK_GIFT_ENTITY` + 可见 `ATTACHED` 附魔）。
+ */
+function resolveDiscoverCandidateEnhancements(
+  entity,
+  { meta = null, entities = null, cardIdIndex = null, effectOf = null } = {}
+) {
+  let statsLabel = "";
+  const isMinion =
+    (entity && entity.cardType === "MINION") ||
+    (meta && /^(M|MINION)$/i.test(String(meta.type || "")));
+  const atk = entity ? Number(entity.atk) : NaN;
+  const hp = entity ? Number(entity.health) : NaN;
+  if (isMinion && Number.isFinite(atk) && Number.isFinite(hp) && (atk > 0 || hp > 0)) {
+    const baseAtk = meta && meta.atk != null ? Number(meta.atk) : NaN;
+    const baseHp = meta && meta.hp != null ? Number(meta.hp) : NaN;
+    if (Number.isFinite(baseAtk) && Number.isFinite(baseHp) && (atk !== baseAtk || hp !== baseHp)) {
+      statsLabel = `${atk}/${hp}(原${baseAtk}/${baseHp})`;
+    } else {
+      statsLabel = `${atk}/${hp}`;
+    }
+  }
+
+  const bonuses = [];
+  const lookupName = (cid, fallbackName) => {
+    const m = cid && cardIdIndex && typeof cardIdIndex.get === "function" ? cardIdIndex.get(cid) : null;
+    const candidate = (m && m.name) || fallbackName || "";
+    return hasZhName(candidate, cid) ? String(candidate).trim() : "";
+  };
+  const pushBonus = (cid, rawName, isDarkGift) => {
+    if (bonuses.length >= 2) return;
+    const cardId = String(cid || "").trim();
+    const name = lookupName(cardId, rawName);
+    const text = cardId && typeof effectOf === "function" ? clipLine(effectOf(cardId) || "", 28) : "";
+    if (!name && !text && !isDarkGift) return;
+    const baseId = cardId.replace(/e\d*$/i, "");
+    const dup = bonuses.some(
+      (b) =>
+        (cardId && (b.cardId === cardId || b.cardId.replace(/e\d*$/i, "") === baseId)) ||
+        (name && b.name === name) ||
+        (text && b.text === text)
+    );
+    if (!dup) bonuses.push({ cardId, name, text, isDarkGift: Boolean(isDarkGift) });
+  };
+
+  if (entity && entity.darkGiftEntityId && entities && typeof entities.get === "function") {
+    const dg = entities.get(entity.darkGiftEntityId);
+    if (dg && dg.cardId) {
+      pushBonus(dg.cardId, dg.entityName, true);
+    }
+  }
+  if (entity && entity.id != null && entities && typeof entities.values === "function") {
+    for (const x of entities.values()) {
+      if (
+        !x ||
+        x.cardType !== "ENCHANTMENT" ||
+        x.attachedTo !== entity.id ||
+        x.enchantmentInvisible ||
+        x.zone === "GRAVEYARD" ||
+        x.zone === "REMOVEDFROMGAME"
+      ) {
+        continue;
+      }
+      pushBonus(x.cardId, x.entityName, Boolean(x.isNightmareBonus));
+    }
+  }
+
+  return {
+    statsLabel,
+    bonuses,
+    bonusLabel: bonuses.map(formatBonusTag).join(""),
+  };
+}
+
+/** 发现 Prompt 的紧凑手牌格式：普通牌保持 `牌名(X费)`，带黑暗之赐/附魔时附带身材与强化。 */
+function formatHandCardBrief(card, effectOf = null) {
+  const name = (card && (card.name || card.cardId)) || "手牌";
+  const cost = card && card.cost;
+  const hasCost = cost != null && Number.isFinite(Number(cost));
+  const enchants = card && Array.isArray(card.enchantments) ? card.enchantments : [];
+  const hasDarkGift = Boolean(card && card.hasDarkGift);
+
+  if (!hasDarkGift && enchants.length === 0) {
+    return hasCost ? `${name}(${Number(cost)}费)` : String(name);
+  }
+
+  const first = enchants[0] || {};
+  const rawId = String(first.cardId || "").trim();
+  const rawName = String(first.name || "").trim();
+  const isDg = Boolean(first.isDarkGift || hasDarkGift);
+  const enText = rawId && typeof effectOf === "function" ? clipLine(effectOf(rawId) || "", 16) : "";
+  const prefix = isDg ? "黑暗之赐" : "强化";
+  const enHead =
+    hasZhName(rawName, rawId) && (!isDg || rawName !== "黑暗之赐")
+      ? `${prefix}·${clipLine(rawName, 8)}`
+      : prefix;
+  const bonus = `[${enHead}${enText ? `:${enText}` : ""}]`;
+  const hasStats =
+    card && card.atk != null && card.hp != null && (Number(card.atk) > 0 || Number(card.hp) > 0);
+  const metaParts = [];
+  if (hasCost) metaParts.push(`${Number(cost)}费`);
+  if (hasStats) metaParts.push(`${Number(card.atk)}/${Number(card.hp)}`);
+  const meta = metaParts.join(" ");
+  return meta ? `${name}(${meta} ${bonus})` : `${name}(${bonus})`;
+}
+
 module.exports = {
   HAND_TAG_LABELS,
   MAX_DYNAMIC_STATE_CHARS,
   clipLine,
   formatCardDynamicState,
+  resolveDiscoverCandidateEnhancements,
+  formatHandCardBrief,
 };

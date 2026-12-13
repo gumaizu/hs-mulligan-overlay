@@ -278,6 +278,7 @@ function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
   const out = { id: c.id, pos: Number(c.zonePos) || 0, cardId, name, cost, type };
   if (isCoin) out.isCoin = true;
   if (isQuestLike) out.quest = true;
+  if (c.hasDarkGift) out.hasDarkGift = true;
 
   // 动态状态（D38）：手牌在手里也会被减费、加身材、贴词条、挂附魔，
   // 静态牌面完全看不出来。这里只搬原始事实，怎么显示由 formatCardDynamicState 决定。
@@ -304,10 +305,12 @@ function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
       const eid = String((en && en.cardId) || "").trim();
       // 解析不出中文名就留空：附魔 cardId（如 END_007e1）塞进 Prompt 只是噪声，
       // 展示层会退化成「[强化]」，仍然能提示「这牌被强化过」。
-      return {
+      const item = {
         cardId: eid,
         name: (en && en.name) || getCardMetaName({ cardId: eid }, cardIdIndex) || "",
       };
+      if (en && en.isDarkGift) item.isDarkGift = true;
+      return item;
     });
   }
 

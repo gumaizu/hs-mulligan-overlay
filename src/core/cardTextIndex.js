@@ -28,7 +28,7 @@ const VAR_MARKER = "window.CARD_TEXTS";
 const PREVIEW_FILENAME = "cards.latest.json";
 const ALL_FILENAME = "cards.all.json";
 const CARD_TEXT_CACHE_FILE = "card-text-index.v1.json";
-const CARD_TEXT_CACHE_VERSION = 1;
+const CARD_TEXT_CACHE_VERSION = 2;
 
 function resolveCardTextsFile(candidateDirs) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length
@@ -150,6 +150,21 @@ function buildBaseStats(rows) {
   return map;
 }
 
+/** 提取附魔及非 collectible 衍生法术的中文名（线上 dbf-map 只有 collectible 卡）。 */
+function buildExtraNames(rows) {
+  const map = new Map();
+  if (!Array.isArray(rows)) return map;
+  for (const card of rows) {
+    if (!card || typeof card !== "object" || !card.name) continue;
+    const isEnch = card.type === "ENCHANTMENT";
+    const isDerivedSpell = !card.collectible && card.type === "SPELL" && (card.text || card.collectionText);
+    if (!isEnch && !isDerivedSpell) continue;
+    const key = normalizeCardId(card.id);
+    if (key && !map.has(key)) map.set(key, String(card.name).trim());
+  }
+  return map;
+}
+
 /** 读一个 JSON 牌表文件；不是数组就当缺失。 */
 function readRows(filePath) {
   const rows = JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -173,6 +188,7 @@ function isCollectible(card) {
 function loadCardTextIndex({ dirs = null, maxChars = MAX_HAND_EFFECT_CHARS } = {}) {
   const map = new Map();
   const baseStats = new Map();
+  let extraNames = new Map();
   const paths = { allPath: null, previewPath: null, filePath: null };
   try {
     paths.allPath = resolveAllCardsFile(dirs);
@@ -189,7 +205,10 @@ function loadCardTextIndex({ dirs = null, maxChars = MAX_HAND_EFFECT_CHARS } = {
   try {
     if (paths.allPath) {
       allRows = readRows(paths.allPath);
-      if (allRows) mergePreviewCards(map, allRows, maxChars);
+      if (allRows) {
+        mergePreviewCards(map, allRows, maxChars);
+        extraNames = buildExtraNames(allRows);
+      }
     }
   } catch {
     // 全量坏了不影响另外两源
@@ -224,6 +243,7 @@ function loadCardTextIndex({ dirs = null, maxChars = MAX_HAND_EFFECT_CHARS } = {
   return {
     map,
     baseStats,
+    extraNames,
     allPath: paths.allPath || null,
     previewPath: paths.previewPath || null,
     filePath: paths.filePath || null,
@@ -284,13 +304,16 @@ async function loadCardTextIndexAsync({
         cached.signature === signature &&
         cached.maxChars === maxChars &&
         cached.texts &&
-        cached.baseStats
+        cached.baseStats &&
+        cached.extraNames
       ) {
         const map = new Map(Object.entries(cached.texts));
         const baseStats = new Map(Object.entries(cached.baseStats));
+        const extraNames = new Map(Object.entries(cached.extraNames));
         return {
           map,
           baseStats,
+          extraNames,
           allPath: allPath || null,
           previewPath: previewPath || null,
           filePath: filePath || null,
@@ -306,11 +329,15 @@ async function loadCardTextIndexAsync({
 
   const map = new Map();
   const baseStats = new Map();
+  let extraNames = new Map();
   let allRows = null;
   try {
     if (allPath) {
       allRows = await readRowsAsync(allPath);
-      if (allRows) mergePreviewCards(map, allRows, maxChars);
+      if (allRows) {
+        mergePreviewCards(map, allRows, maxChars);
+        extraNames = buildExtraNames(allRows);
+      }
     }
   } catch {
     // 全量坏了不影响另外两源
@@ -350,6 +377,7 @@ async function loadCardTextIndexAsync({
           maxChars,
           texts: Object.fromEntries(map),
           baseStats: Object.fromEntries(baseStats),
+          extraNames: Object.fromEntries(extraNames),
         }),
         "utf8"
       );
@@ -361,6 +389,7 @@ async function loadCardTextIndexAsync({
   return {
     map,
     baseStats,
+    extraNames,
     allPath: allPath || null,
     previewPath: previewPath || null,
     filePath: filePath || null,
@@ -449,6 +478,7 @@ module.exports = {
   buildCardIdIndexFromLocal,
   buildCardTextMap,
   buildBaseStats,
+  buildExtraNames,
   mergePreviewCards,
   resolveCardTextsFile,
   resolvePreviewFile,

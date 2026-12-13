@@ -8,18 +8,21 @@
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
 - 贴牌条：`powerParser`（起手 / 发现）→ `matcher` / `slotAdvisor`（含发现牌胜率）→ `choiceSlots`（几何）→ 独立窗口 `renderer/slotStrip.js`。
 - **模块归属**：`powerParser` = 行管线 + 实体表 + 块解析（`choiceParser` / `tagApplier` / `gameLifecycle` / `parserViews`）；`trackerEngine` 的归类与卡牌行在 `entityScan` / `cardRowBuilder` / `cardMeta`；`tacticalEngine` 拆出 `boardSnapshot` / `lethalSolver` / `lethalSearch`（有界 DFS）/ `lethalActions` / `planInputs` / `playAdvisor`。
-- **AI 教练**：`aiCoach`（守门 / 指纹 / Prompt 拼装）+ `coachResponseParser`（响应解析 / 费用闸）+ `tradeoffLine`（取舍句协议）+ `fallbackSteps`（**D79 判废兜底具体线**）+ `lineComparator`（**D77 双路线对比**）+ `turnOrderRules`（**D78 出牌顺序 / 保留权重**）+ `coachContext`（人设、攻守定位、AOE 预警、防复读）+ `tacticalPosture`（四态定调 + 防关键回合 + **D75 攻防定位**）+ `deckProfile`（零手写卡组画像）+ `cardRoleTagger`（七标签）+ `discoverScorer`（发现情境打分）+ `handRetention`（**D76 手牌留存**）+ `handReadAdvisor`（**D76 读牌预警**）+ `coachSteps` + `cardDynamicState`（手牌差量）+ `discoverCoach` + `cardTextIndex`（三源词库）+ `deckPlaybook` + `ollamaClient` / `coachController`。
+- **AI 教练**：`aiCoach`（守门 / 指纹 / Prompt 拼装）+ `coachResponseParser`（响应解析 / 费用闸）+ `tradeoffLine`（取舍句协议）+ `fallbackSteps`（**D79 兜底具体线**）+ `lineComparator`（**D77 双路线对比**）+ `turnOrderRules`（**D78 顺序 / 保留**）+ `turnScoring` + `weightStore` / `weightLearner` + `judgeMode`（**D80 权重飞轮 / 短路 / 裁判**）+ `preferenceCollector` + `coachContext`（人设、攻守定位、AOE 预警、防复读）+ `tacticalPosture`（四态定调 + 防关键回合 + **D75 攻防定位**）+ `deckProfile`（零手写卡组画像）+ `cardRoleTagger`（七标签）+ `discoverScorer`（发现情境打分）+ `handRetention`（**D76 手牌留存**）+ `handReadAdvisor`（**D76 读牌预警**）+ `coachSteps` + `cardDynamicState`（手牌差量）+ `discoverCoach` + `cardTextIndex`（三源词库）+ `deckPlaybook` + `ollamaClient` / `coachController`。
 - **离线复盘**：`replayAuditor`（三类错题）+ `replayAuditScan`（目录扫描 / 多文件汇总）→ CLI `npm run audit:replay` 与记牌窗「复盘最近对局」共用同一份。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`tracker.html` 按 `tracker.css`（外壳 / 记牌行）→ `tracker-panels.css`（战绩 / 设置 / 卡组 / 复盘）→ `coach-theme.css`（D44 主题，**必须最后**）；`slotStrip.html` 吃 `slotStrip.css`。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..46` + `25b`（28 已删）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
-- **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager` / `logWatchers` / `hotkeys` / `windowRestore` / `parserEvents` / `ipcHandlers` / `rendererState` / `trackerPush` / `deckSelection` / `replayAudit` / `tray` / `coachController` / `ollamaClient` 各自独立，依赖全显式注入。
+- 测试：`scripts/replay/index.js` 编排 `sections/01..47` + `25b`（28 已删）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
+- **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager` / `logWatchers` / `hotkeys` / `windowRestore` / `parserEvents` / `ipcHandlers` / `rendererState` / `trackerPush` / `deckSelection` / `replayAudit` / `tray` / `coachController` / `coachDispatch` / `ollamaClient` 各自独立，依赖全显式注入。
 
-## 1. 近期核心改动（D79；更早见 §6）
+## 1. 近期核心改动（D80；更早见 §6）
+
+**D80**：权重自学习 + 裁判模式——`weightStore` 按四原型分桶外置可学权重（斩杀置顶 / 合法性 / 防爆牌 / 技能空过仍硬编码），`turnScoring` 与 `discoverScorer` 按 `deckProfile.speed` 取桶；`judgeMode` 三态短路（必杀 / 无分歧 / 无牌可出）0 模型调用，有分歧时模型只回 `pick/reason/tradeoff`、steps 全复用 JS 路线；`preferenceCollector` 静默采集分歧样本（胜 1.0 / 败 0.4），`weightLearner` 纯 JS Pairwise + `[0.65×,1.35×]` 限幅 + 8:2 留出闸门，`npm run coach:learn`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D80。
 
 **D79**：实战止血——① **同名牌实体化**：`turnSimulator` 按 `entityId` 逐张扣牌，`playAdvisor` 组合签名不再按牌名去重（双愤怒 / 双横扫可连打），`【手牌】` 同名牌并成 `2费愤怒×2` 防小模型看漏；② **封堵纯技能误推**：`turnOrderRules` 保留名单收紧到 `cost>=6` 或 `comboLocks`，1–5 费体系牌不再被 D78 扣到输给空过，有适费手牌时纯技能路线吃空过扣分；③ **抽象空话拦截**：`coachResponseParser.hasConcreteStep` 要求 steps 出现真实牌名或具体交换，模型超时 / 判废由 `fallbackSteps` 直接渲染 Line A 具体牌名序列 + 交换目标。见 [`decisions-tracker`](./docs/decisions-tracker.md) D79。
 
-**D78**：跨回合规划（B）——`turnOrderRules` 只给 `turnSimulator` 补两条纯规则：① **核心组件保留权重**（`deckProfile.topCards` + `comboLocks`；裸拍扣 `PENALTY_CORE=18`、拆配合扣 `PENALTY_COMBO=12`、上限 24；**必杀线 / 危急防守 / 真解场**三种自动豁免）；② **出牌顺序**（0 费跳费强制最前，修 D68 复盘扫出的跳费倒序；`VALUE_CHAIN` 信息牌仅手牌 <9 前置）。排序**委托 D64 `playAdvisor.sortPlayActions`**，只追加最前档并把爆牌闸收到 9，不另写一套。`deckProfile` 带出 `comboLocks`，`coachController` 透传画像与卡表文本，缺省一律降级。见 [`tracker-archive-13`](./docs/decisions-tracker-archive-13.md) D78。
+**D78**：跨回合规划（B）——核心组件保留权重 + 0 费跳费 / 信息牌前置——见 [`archive-6`](./docs/handoff-archive-6.md) 摘要、[`tracker-archive-13`](./docs/decisions-tracker-archive-13.md) 全文。
+
 
 **D77**：双路线对比与强制取舍理由——见 [`archive-6`](./docs/handoff-archive-6.md) 摘要、[`tracker-archive-13`](./docs/decisions-tracker-archive-13.md) 全文。
 
@@ -30,7 +33,7 @@
 
 ## 2. 真实未闭环待办
 
-- **体积债已清零（D54）**：全仓 173 文件一律 `≤ 20,000B`、0 豁免。剩下的只有**真机目视**（冒烟证不了像素）。
+- **体积债已清零（D54）**：全仓 0 豁免，剩下的只有**真机目视**（冒烟证不了像素）。
 - **UI 真机目视**：贴牌条放大后压不压面板、`slotStripOffset` 补多少、1080p 17px 够不够、125%/150% 缩放 `compact` 是否真切过去；奥秘候选 `+7` 会不会截断、三行同现右窗高度；记牌窗教练卡里必斩步骤与「防关键回合」同现会不会挤掉建议；复盘错题长句在窄窗里的换行。
 - **7B 延迟（D56 实测）**：热态 4.4~6.4s；6GB 卡装不下 5.0GB → 16% 层在 CPU。开游戏后更慢，必要时切 3b（2.1GB / 100% GPU / 2.5s）。
 - **阈值全是手感值**（`tacticalPosture` / `discoverScorer` / `handReadAdvisor` / `lineComparator` / **D78 `turnOrderRules`**）——逐项常量清单见 [`decisions-tracker`](./docs/decisions-tracker.md) 末尾「阈值台账」。偏了调常量，别加特例分支。
@@ -49,7 +52,7 @@
 - **读牌宁可漏报，绝不误报**（D76）：没有 `turnsInHand >= 4` 的非衍生牌就完全静默（`alerts=[]`、`summaryLine=""`、Prompt 不留空行）；原型未识别时只给一句保守预警，**且不凭空开 `expectBoardThreat`**——认不出牌组就别假装知道对面在攒什么。留存表每帧按「当前 HAND 集合」重建，不订阅事件，杜绝幽灵条目。
 - **备选线不硬凑、取舍句不许空**（D77）：必杀回合 / 主推线打死对手 / 所有路线只是「同一套牌换个顺序」时，`alternative` 必须是 `null`、`promptBlock` 必须是空串（Prompt 零字数）；反过来，一旦给出 `alternative`，教练卡就必须有一行 `取舍：不选…，因为…`——模型漏写由 `lineComparator.buildFallbackTradeoff` 补齐，绝不允许「有两条线却不说为什么不选」。取舍句拒收模板占位与术语（评分 / 权重 / 路径），理由必须落到血线 / 场攻 / 手牌 / 对手可能返场。
 - **保留惩罚只做「非必杀 + 非危急」那一档**（D78）：血线 `≤12` 或被对方场攻压死时 `urgent` 直接归零，必杀线与「真解掉了随从的解场牌」同样豁免——教练宁可少扣，也不能在要命的时候劝人留牌。顺序侧只允许加两件事（0 费跳费最前、信息牌 <9 前置），别再往 `turnOrderRules` 里塞第二套排序。
-- **实战止血红线（D79）**：核心保留惩罚只打 `cost>=6` 或配合锁，中低费体系牌一律不扣；有适费手牌时「只点英雄技能」必须判负；模型失败兜底必须是**具体牌名 + 交换目标**的具体线，禁止退回「优先解场 / 稳住血线 / 合理分配费用」这类空话；同名牌按实体逐张结算，Prompt 一律写 `牌名×N`，不许合并成一张也不许重复列两条。
+- **实战止血红线（D79）**：核心保留惩罚只打 `cost>=6` 或配合锁，中低费体系牌一律不扣；有适费手牌时「只点英雄技能」必须判负；模型失败兜底必须是**具体牌名 + 交换目标**的具体线，禁止退回「优先解场 / 稳住血线 / 合理分配费用」这类空话；同名牌按实体逐张结算，Prompt 写 `牌名×N`。
 - **推演只跑一次**（D77）：`coachController` 先算 `turnSim`，同时喂给 `【最优推演】` 与 `【备选对比】`；两处各算一遍会出现「推演说 A、对比说 B」。
 - **空场反幻觉必须两侧都做**：出牌与发现是两条独立解析路径（`parseCoachResponse` / `parseDiscoverResponse`），只做一侧另一侧照样编「2费解场」；规则本体在 `coachContext.OPP_MINION_TALK_RE`，**Prompt 禁用语清单必须同步列全**；不传 `boardSnapshot` 就不拦（场面未知 ≠ 空场）。
 - **对手挂奥秘时日志不泄露 `cardId`**：只能给候选，不能当结论写。**`zone === "SECRET"` 不等于奥秘**（任务 / 支线同样占这个区），唯一可靠判据是 `tag=SECRET value=1`。
@@ -62,9 +65,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~46 + 25b 共 **46 节**全通过（无 28 节）。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
+- `npm run replay:test`：退出码 **0**，1~47 + 25b 共 **47 节**全通过（无 28 节）。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标 / 留牌条 / 记牌器 / 奥秘 / 发现 / 建议 / 记牌窗战绩视图 / 复盘按钮 / 热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，185 个文件全部 `≤ 20000` 字节，**豁免 0 个**（历史债 D51–D54 已清零；含 `docs/*.md` 归档卷）。`--all` 会跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，193 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令
@@ -80,4 +83,4 @@
 
 - **全量索引已迁出**：`handoff-archive-1..6` 与 `decisions-tracker-archive(-1..12)` 各卷覆盖范围见 [`archive-6` §附归档索引](./docs/handoff-archive-6.md)。
 - `docs/handoff-archive-6.md`：D73–D74 / D76 摘要 + 选牌 / 实体表坑点 + 归档索引。
-- `docs/decisions-tracker.md`：当前卷（**D79 决策全文 + 阈值台账**，含被否）；D77 明细见 [`archive-13`](./docs/decisions-tracker-archive-13.md)。更早查 `git log`。
+- `docs/decisions-tracker.md`：当前卷（**D80 全文 + 阈值台账**）；D77–D79 见 [`archive-13`](./docs/decisions-tracker-archive-13.md)。更早查 `git log`。

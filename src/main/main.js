@@ -439,6 +439,7 @@ app.whenReady().then(async () => {
   state.coachController = new CoachController({
     configStore: state.configStore,
     ollamaClient: state.ollamaClient,
+    userDataDir,
     autoDelayMs: CLI.smokeTest ? 600000 : 600,
     discoverDelayMs: CLI.smokeTest ? 600000 : 120,
     onStateChange: (coachState) => {

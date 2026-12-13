@@ -1,0 +1,173 @@
+"use strict";
+
+/**
+ * D80：出牌请求的「短路 / 裁判 / 全量」三态派发（从 `coachController` 拆出）。
+ *
+ * 控制器只留调度（防抖 / 令牌 / 缓存 / 状态推送），这里决定：
+ *   · `short` —— 必杀 / 无分歧 / 手牌无牌可出：0 模型调用，直接给 `fallbackSteps` 硬算线；
+ *   · `judge` —— 有 Line A/B 实质分歧：只喂对比块，模型只回 pick/reason/tradeoff；
+ *   · `full`  —— 其余：走原 `buildCoachPrompt`。
+ *
+ * 拆文件的原因和 D51 起其它 main 模块一样：`coachController` 已 19KB+。
+ */
+
+const path = require("path");
+const weightStore = require("../core/weightStore");
+const { createPreferenceCollector } = require("../core/preferenceCollector");
+const { buildCoachPrompt } = require("../core/aiCoach");
+const { deriveBeatdown, buildBeatdownLine } = require("../core/tacticalPosture");
+const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
+const { speedFromText } = require("../core/deckProfile");
+const { buildFallbackSteps } = require("../core/fallbackSteps");
+const {
+  JUDGE_JSON_SCHEMA,
+  buildJudgePrompt,
+  parseJudgeResponse,
+  shortCircuitReason,
+} = require("../core/judgeMode");
+
+const MODE_SHORT = "short";
+const MODE_JUDGE = "judge";
+const MODE_FULL = "full";
+
+/**
+ * 决定这次请求怎么发。返回：
+ *   `{mode:"short", shortReason, steps}` 或 `{mode:"judge"|"full", prompt, judge}`
+ */
+function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdownLine = "", handReadLine = "", prefs = null } = {}) {
+  // D80：静默记下本回合候选线（偏好样本来源），失败不影响出建议。
+  if (prefs && turnSim && Array.isArray(turnSim.lines)) {
+    try {
+      prefs.recordTurn({
+        gameId: ctx.gameId,
+        turn: ctx.boardSnapshot && ctx.boardSnapshot.turn,
+        archetype: ctx.oppArchetype,
+        speed: (ctx.deckProfile && ctx.deckProfile.speed) || "",
+        lines: turnSim.lines,
+        primaryId: lineCompare && lineCompare.primary && lineCompare.primary.id,
+        alternativeId: lineCompare && lineCompare.alternative && lineCompare.alternative.id,
+      });
+    } catch {
+      // 采集是加分项，绝不阻塞出建议
+    }
+  }
+  const shortReason = shortCircuitReason({
+    tactical: ctx.tactical,
+    lineCompare,
+    boardSnapshot: ctx.boardSnapshot,
+  });
+  if (shortReason) {
+    const steps = buildFallbackSteps(turnSim, ctx.tactical);
+    if (steps.length) return { mode: MODE_SHORT, shortReason, steps };
+  }
+
+  const judge = Boolean(lineCompare && lineCompare.alternative);
+  const prompt = judge
+    ? buildJudgePrompt({
+        boardSnapshot: ctx.boardSnapshot,
+        beatdownLine,
+        handReadLine,
+        lineCompare,
+      })
+    : buildCoachPrompt({
+        ...ctx,
+        turnSim,
+        beatdownLine,
+        handReadLine,
+        lineCompareBlock: (lineCompare && lineCompare.promptBlock) || "",
+        requireTradeoff: false,
+      });
+  return { mode: judge ? MODE_JUDGE : MODE_FULL, prompt, judge };
+}
+
+/** 裁判模式专用调用参数：自定义解析器 + 精简 schema。 */
+function judgeRequestOptions() {
+  return { parseFn: (raw) => parseJudgeResponse(raw), format: JUDGE_JSON_SCHEMA };
+}
+
+/**
+ * 把模型结果收成最终状态字段。
+ * 裁判模式：`steps` 100% 复用选定路线（A 或 B）的精确牌名与交换目标；
+ * 该路线取不到步骤时退回 Line A；再取不到返回 `null`，由控制器保留错误态。
+ */
+function resolveAdvice({ mode = MODE_FULL, advice = null, lineCompare = null, turnSim = null, tactical = null, fallbackTradeoff = "" } = {}) {
+  const base = advice || {};
+  const tradeoff = base.tradeoff || fallbackTradeoff || "";
+  if (mode !== MODE_JUDGE) {
+    return {
+      pick: base.pick,
+      steps: base.steps,
+      reason: base.reason,
+      tradeoff,
+      judge: false,
+    };
+  }
+  const picked = base.pick === "B" && lineCompare ? lineCompare.alternative : lineCompare && lineCompare.primary;
+  let steps = buildFallbackSteps(turnSim, tactical, picked && picked.id);
+  let pick = base.pick || "A";
+  if (!steps.length) {
+    steps = buildFallbackSteps(turnSim, tactical);
+    pick = "A";
+  }
+  if (!steps.length) return null;
+  return { pick, steps, reason: base.reason, tradeoff, judge: true };
+}
+
+/** 攻防定位 + 读牌（D75/D76）：纯计算，放在这里让控制器只留调度。 */
+function buildCoachSignals(ctx = {}) {
+  const beatdown = deriveBeatdown({
+    boardSnapshot: ctx.boardSnapshot,
+    mySpeed: (ctx.deckProfile && ctx.deckProfile.speed) || speedFromText(ctx.deckName),
+    oppSpeed: speedFromText(ctx.oppArchetype),
+  });
+  const handRead = buildHandRead({
+    trackerSnapshot: ctx.trackerSnapshot || null,
+    boardSnapshot: ctx.boardSnapshot,
+    oppArchetype: ctx.oppArchetype,
+    oppDeckProfile: ctx.oppDeckProfile || null,
+    cardTextIndex: ctx.cardTextIndex || null,
+  });
+  return { beatdown, handRead, beatdownLine: buildBeatdownLine(beatdown), handReadLine: buildHandReadLine(handRead) };
+}
+
+/** D80：按 userData 装配权重表与偏好采集器；目录为空则纯内存（测试 / 冒烟）。 */
+function createCoachLearning(userDataDir = "") {
+  if (userDataDir) {
+    weightStore.configure({ filePath: path.join(userDataDir, "coach-weights.json") });
+  }
+  return {
+    weights: weightStore,
+    prefs: createPreferenceCollector({
+      filePath: userDataDir ? path.join(userDataDir, "coach-preferences.jsonl") : "",
+    }),
+  };
+}
+
+/** 模型失败 / 裁判路线取不到步骤时的本地兜底状态；没有具体牌返回 null。 */
+function buildFallbackState({ turnSim = null, tactical = null, lineCompare = null, res = null, signature = "" } = {}) {
+  const steps = buildFallbackSteps(turnSim, tactical);
+  if (!steps.length) return null;
+  return {
+    status: "ready",
+    signature,
+    pick: "A",
+    steps,
+    reason: "本地硬算",
+    tradeoff: (lineCompare && lineCompare.fallbackTradeoff) || "",
+    fallback: true,
+    latencyMs: res ? res.latencyMs : 0,
+    model: res ? res.model : "",
+  };
+}
+
+module.exports = {
+  MODE_SHORT,
+  MODE_JUDGE,
+  MODE_FULL,
+  planCoachRequest,
+  judgeRequestOptions,
+  resolveAdvice,
+  buildFallbackState,
+  createCoachLearning,
+  buildCoachSignals,
+};

@@ -299,6 +299,8 @@ function buildDiscoverSlots(
         cardTextIndex,
         beatdown,
         expectBoardThreat: handRead.expectBoardThreat,
+        // D80：发现权重按卡组原型分桶（画像缺失时落 default）。
+        speed: (deckProfile && deckProfile.speed) || "",
       });
     } catch {
       scoring = null;

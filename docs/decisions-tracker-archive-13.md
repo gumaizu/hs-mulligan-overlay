@@ -1,4 +1,4 @@
-# 决策归档 13：D77 双路线对比 + D78 跨回合规划（2026-12-12）
+# 决策归档 13：D77 双路线对比 + D78 跨回合规划 + D79 实战止血（2026-12-12）
 
 > 承接 [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)。D78 收尾时 `decisions-tracker.md` 已 13,285B，
 > 写入 D78 会破 16KB，按十进制口径把 D77 整段迁进本卷（主卷只留一行指针）。结论仍在生效，操作红线见 `HANDOFF.md` §3。
@@ -47,3 +47,25 @@
   - 在 `sortPlayActions` 里直接加「0 费跳费」档 —— 那是 D60/D64 三处共用的单点，`planTurnPlay` / `formatAltOption` 都会跟着变，为一个只在推演里需要的前置去改共用排序，收益不抵风险；改成在本模块追加最前档。
   - 给核心牌做「手牌留存加权」而不是扣分 —— 留存已在 D76 的读牌侧（对手视角），自己这侧扣分更直接：分数一降，`lineComparator` 自然会挑出「留组件线」当备选。
   - 危急判定复用 `tacticalPosture` 的阈值 —— 那里是四态定调用的，口径比「这回合会不会死」宽；`turnOrderRules` 只认 `血线 ≤12` 与 `敌场攻 ≥ 我血线` 两条硬线。
+
+### D79 实战止血：同名牌独立结算 / 封堵纯技能误推 / 抽象空话拦截（2026-12-12）
+
+- **问题**：真机复盘里三件事一起把教练带沟里——① 手里两张同名牌在 Prompt 里各占一条，7B 把第二条当重复项忽略，推演侧又被组合搜索按「牌名+费用」去重，双愤怒 / 双横扫连打推不出来；② D78 的裸拍扣分把 4–5 费体系随从也算了进去，一扣就把「正常出牌」压到「只点英雄技能」之下；③ 模型失败时只回错误态，或输出「优先解场 / 稳住血线 / 合理分配费用」这类没有任何牌名的空话，玩家拿不到可执行步骤。
+- **同名牌按实体**：`turnSimulator.cloneState` 给手牌副本带上 `entityId`（`c.id || c.entityId`），`consumeHand` 先按实体 ID 找那一张，找不到才退回牌名 / `cardId`；`simulateFromTactical` 把 `p.id` 透传成 `entityId`。上游 `playAdvisor.searchBestCombo` 的 `seenAtDepth` 与 `comboSignature` 从 `${cardId||name}:${cost}` 改成 `实体 id:费用`——那才是真正的去重源头，只改 `turnSimulator` 没用。Prompt 侧 `cardLineFormat.buildHandText` 按牌名分组，同名牌并成 `2费愤怒×2`：既省字数又让小模型看见数量。展示合并与推演分实体是两件事，互不干扰。
+- **保留名单收紧**：`turnOrderRules.buildRetentionRules` 只把 `cost >= CORE_MIN_COST=6` 的 `topCards` 放进核心集合；1–5 费过渡怪即使被画像点名也不扣裸拍。低费核心若真该留，走 `playbooks.comboLocks` 的拆配合路径（D78 已有），不在这里叠加。
+- **纯技能空过扣分**：新增纯函数 `heroOnlyPenalty(plays, boardSnapshot)`——仅当整条线都是 `type==="HP"`、且手牌里有 `0 < cost <= 当前法力` 的非技能牌时扣 `HERO_ONLY_PENALTY=12`；没牌可出时不罚，避免误伤被迫空过。放在 `turnOrderRules` 而不是 `turnSimulator`，后者已 19KB，塞不下。
+- **具体性硬校验**：`coachResponseParser.hasConcreteStep(steps, boardSnapshot)` 在「有可出手牌或有可攻击随从」时要求 steps 至少命中一个真实牌名（手牌 / 我方场 / 敌方场），或写出带身材的具体交换（`解 3/2`）；全是抽象空话直接返回 `null` 判废。场面未知不拦，口径同空场反幻觉。
+- **判废兜底**：新模块 `fallbackSteps.buildFallbackSteps(turnSim, tactical)` 把 Line A 的 `bestLine.plays` 翻成「打出 X」/「点英雄技能」，再从 `tactical.playSuggestion.steps` 补回带目标的交换命令。`coachController` 在模型 `offline`/`timeout`/`error`/`invalid_format` 且兜底步骤非空时，直接发 `status:"ready"`、`pick:"A"`、`fallback:true` 的具体线；只有连 Line A 都没有才保留原错误态。
+- **Prompt 减负**：把两条最长的规则行压紧，同时补上「steps 每一步必须写出具体牌名或随从名，禁止『优先解场/稳住血线/合理分配费用』这类空话」。`【定位】`/`【读牌】`/`【备选对比】` 三块的**前缀与顺序不动**——它们是测试与 7B 的定位锚点，冗余从相邻指令行里削。
+- **踩到的坑**：
+  - `playAdvisor` 原 19,560B，改完只剩 440B；`turnSimulator` 加实体判定直接破 20,291B——所有新增判定都挪进 `turnOrderRules` / 新模块，别再往这两个文件塞。
+  - `buildHandText` 只按牌名分组（展示口径），不能按 `cardId`：同一张牌的普通版与衍生版名字相同却可能费用不同，合并后再标 `×2` 会把费用差抹掉；真要区分就保留两条。
+  - Prompt 一改长度，32 节的 1200 临界夹具与 36 节的战斗行夹具全部失准；修夹具而不是回退规则，但「steps 每条一句直白操作命令」「按牌面效果配合」「除非需要抽牌或补刀解场」这些协议关键词被测试钉死，必须原样保留。
+  - 纯技能扣分不能只看 `plays.length===1`，双技能 / 技能+空动作都要覆盖：`every(type==="HP")` 才稳。
+- **测试**：新增 46 节（两张愤怒逐张扣费打脸且 Prompt 标 ×2 + `planTurnPlay` 仍给两条 / ≤5 费不进核心名单且正常出牌压过纯技能 / 有牌时纯技能吃 12 分与无牌时不罚 / 空话判废与真实牌名放行 / 控制器判废后 ready + 具体牌名与交换目标）。
+- **验收**：`replay:test` 46 节全过；`smoke` PASS（本机已有实例时 `hotkey=busy-nonfatal` 属正常）；`check:size` 185 文件全 ≤20,000B、豁免 0。
+- **被否**：
+  - 把「只点技能」直接判废整条路线 —— 万一手里真一张都打不起那是唯一合法动作；改成只在有适费手牌时扣分。
+  - 让模型自己在失败时补一句「我在做什么」—— 判废恰恰说明它输出不可信，本地硬算的比它编的更可执行。
+  - 把同名牌在 Prompt 里拆成 `愤怒(1/2)` 加序号 —— 7B 对这种标注照样看成一张，不如直接写 `×2` 直观。
+  - 为同名牌去重去改 D64 的 `sortPlayActions` —— 那个单点三处共用，风险远大于收益（D78 已否过一次）。

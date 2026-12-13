@@ -50,6 +50,17 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
     me: { ...snap.me, hand },
   });
 
+  // D80：无实质分歧会短路（0 模型调用），这些用例考的是触发/合并，注入一份固定分歧推演。
+  const divergentSim = {
+    bestLine: { id: "A", label: "A", plays: [{ name: "TEST_M1", cardId: "TEST_M1", cost: 2 }], attack: "trade" },
+    score: 50,
+    summary: "站场",
+    lines: [
+      { id: "A", label: "A", attack: "trade", score: 50, plays: [{ name: "TEST_M1", cardId: "TEST_M1", cost: 2 }], metrics: { oppHp: 28, meHp: 26, oppBoardAtk: 0, meBoardAtk: 3, oppMinions: 0, meMinions: 1, handLeft: 2, manaLeft: 2, lethal: false } },
+      { id: "B", label: "B", attack: "face", score: 45, plays: [{ name: "TEST_M1", cardId: "TEST_M1", cost: 2 }], metrics: { oppHp: 22, meHp: 26, oppBoardAtk: 2, meBoardAtk: 3, oppMinions: 1, meMinions: 1, handLeft: 2, manaLeft: 2, lethal: false } },
+    ],
+  };
+
   const makeHandCtrl = (overrides = {}) => {
     let fetches = 0;
     const client = new OllamaClient({
@@ -72,17 +83,18 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       handDelayMs: 20,
       discoverDelayMs: 1000,
     });
-    return { ctrl, states, count: () => fetches };
+    const update = (payload) => ctrl.onBoardUpdate({ turnSim: divergentSim, ...payload });
+    return { ctrl, states, count: () => fetches, update };
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // 1) D61：整回合锁退役——回合初算一次后，普通打牌改变局面签名也应触发重算
   {
     const h = makeHandCtrl();
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
+    h.update({ boardSnapshot: handSnap(baseHand), tactical: tac });
     await wait(30);
     assert(h.count() === 1, `回合初应正常自动触发 1 次，实际 ${h.count()}`);
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand.slice(0, 2)), tactical: tac });
+    h.update({ boardSnapshot: handSnap(baseHand.slice(0, 2)), tactical: tac });
     await wait(40);
     assert(h.count() === 2, `D61：回合内打牌改变签名后应重算，实际 ${h.count()}`);
     h.ctrl.dispose();
@@ -91,11 +103,11 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
   // 2) 连续抽 2 张只合并成 1 次请求
   {
     const h = makeHandCtrl();
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
+    h.update({ boardSnapshot: handSnap(baseHand), tactical: tac });
     await wait(30);
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
+    h.update({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
     await wait(5);
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne, drawTwo]), tactical: tac });
+    h.update({ boardSnapshot: handSnap([...baseHand, drawOne, drawTwo]), tactical: tac });
     await wait(60);
     assert(h.count() === 2, `连续抽 2 张应合并为 1 次重算（共 2 次请求），实际 ${h.count()}`);
     h.ctrl.dispose();
@@ -114,13 +126,13 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       },
     });
     const h = makeHandCtrl();
-    h.ctrl.onBoardUpdate({ boardSnapshot: idleSnap(costlyHand), tactical: tac });
+    h.update({ boardSnapshot: idleSnap(costlyHand), tactical: tac });
     await wait(40);
     assert(h.count() === 0, `0 费且无任何可用操作时应跳过，实际 ${h.count()}`);
-    h.ctrl.onBoardUpdate({ boardSnapshot: idleSnap([...costlyHand, drawOne]), tactical: tac });
+    h.update({ boardSnapshot: idleSnap([...costlyHand, drawOne]), tactical: tac });
     await wait(50);
     assert(h.count() === 0, `无可攻击随从且新牌 2 费打不起时不得重算，实际 ${h.count()}`);
-    h.ctrl.onBoardUpdate({ boardSnapshot: idleSnap([...costlyHand, drawOne, drawTwo]), tactical: tac });
+    h.update({ boardSnapshot: idleSnap([...costlyHand, drawOne, drawTwo]), tactical: tac });
     await wait(50);
     assert(h.count() === 1, `0 费新牌（幸运币）进手应触发重算，实际 ${h.count()}`);
     h.ctrl.dispose();
@@ -129,9 +141,9 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
   // 4) 新抽牌达成斩杀 -> 短路不调 Ollama
   {
     const h = makeHandCtrl();
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
+    h.update({ boardSnapshot: handSnap(baseHand), tactical: tac });
     await wait(30);
-    h.ctrl.onBoardUpdate({
+    h.update({
       boardSnapshot: handSnap([...baseHand, drawOne]),
       tactical: { ...tac, hasLethal: true },
     });
@@ -147,9 +159,9 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
   // 5) 关闭 aiCoachAutoTrigger 时新牌入脑不触发
   {
     const h = makeHandCtrl({ aiCoachAutoTrigger: false });
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
+    h.update({ boardSnapshot: handSnap(baseHand), tactical: tac });
     await wait(30);
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
+    h.update({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
     await wait(50);
     assert(h.count() === 0, `关闭自动触发后不得请求 Ollama，实际 ${h.count()}`);
     h.ctrl.dispose();
@@ -158,7 +170,7 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
   // 6) 发现弹窗期间不重算；选完新牌进手后自动衔接一次
   {
     const h = makeHandCtrl();
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap(baseHand), tactical: tac });
+    h.update({ boardSnapshot: handSnap(baseHand), tactical: tac });
     await wait(30);
     h.ctrl.onDiscoverStart({
       choiceId: 7,
@@ -170,11 +182,11 @@ module.exports = async function runSection18b({ snap, tac, cardIdIndex, createSt
       boardSnapshot: handSnap(baseHand),
       cardIdIndex,
     });
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
+    h.update({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
     await wait(50);
     assert(h.count() === 1, `发现弹窗激活期间不得触发普通重算，实际 ${h.count()}`);
     h.ctrl.onDiscoverEnd();
-    h.ctrl.onBoardUpdate({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
+    h.update({ boardSnapshot: handSnap([...baseHand, drawOne]), tactical: tac });
     await wait(60);
     assert(h.count() === 2, `发现选完新牌进手后应自动衔接 1 次重算，实际 ${h.count()}`);
     h.ctrl.dispose();

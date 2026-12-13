@@ -91,3 +91,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 ## D77 双路线对比与强制取舍理由（摘要，全文见 `decisions-tracker-archive-13.md`）
 
 **D77**：双路线对比与强制取舍理由——`turnSimulator` 多回一份 `lines`（全部已结算路线 + 量化 `metrics`），`lineComparator` 按**意图四轴**（解场控场 / 抢脸压血 / 留牌防返场 / 全交节奏）挑出「意图明显不同」的 Line B，输出 `{ primary, alternative, diffSummary, promptBlock, fallbackTradeoff }`；必杀回合 / 唯一出牌一律静默。`aiCoach` 在 `【读牌】` 之后注入 `【备选对比】`，并要求模型多给一句 `tradeoff`（`取舍：不选…，因为…`）；模型漏写时 `coachController` 用纯规则句补齐，记牌窗教练卡独立一行展示。解析逻辑整体搬进 `coachResponseParser`（`aiCoach` 只 re-export）。见 [`decisions-tracker`](./docs/decisions-tracker.md) D77。
+
+## D78 跨回合规划（B）摘要（全文见 `decisions-tracker-archive-13.md`）
+
+**D78**：跨回合规划（B）——`turnOrderRules` 只给 `turnSimulator` 补两条纯规则：① **核心组件保留权重**（`deckProfile.topCards` + `comboLocks`；裸拍扣 `PENALTY_CORE=18`、拆配合扣 `PENALTY_COMBO=12`、上限 24；**必杀线 / 危急防守 / 真解场**三种自动豁免）；② **出牌顺序**（0 费跳费强制最前，修 D68 复盘扫出的跳费倒序；`VALUE_CHAIN` 信息牌仅手牌 <9 前置）。排序**委托 D64 `playAdvisor.sortPlayActions`**，只追加最前档并把爆牌闸收到 9，不另写一套。`deckProfile` 带出 `comboLocks`，`coachController` 透传画像与卡表文本，缺省一律降级。见 [`tracker-archive-13`](./docs/decisions-tracker-archive-13.md) D78。

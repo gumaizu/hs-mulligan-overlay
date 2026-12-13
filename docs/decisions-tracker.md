@@ -2,7 +2,7 @@
 
 范围：`hs-mulligan-overlay` 双侧记牌窗（`src/core/trackerEngine.js` + `src/renderer/tracker.js`）。只记「会改变方向」的取舍，被否选项一并留档。
 
-> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77 / D78 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)。本文保留 D79。
+> **D1–D23 已归档** → [`decisions-tracker-archive.md`](./decisions-tracker-archive.md)（方向 / 形态 / 表达 / 概率与手牌趋势，均已落地）；**D24–D32 已归档** → [`decisions-tracker-archive-2.md`](./decisions-tracker-archive-2.md)。**D33–D38 已归档** → [`decisions-tracker-archive-3.md`](./decisions-tracker-archive-3.md)；**D39–D41 已归档** → [`decisions-tracker-archive-4.md`](./decisions-tracker-archive-4.md)；**D42–D44 已归档** → [`decisions-tracker-archive-5.md`](./decisions-tracker-archive-5.md)；**D45–D49 已归档** → [`decisions-tracker-archive-6.md`](./decisions-tracker-archive-6.md)；**D50–D54 已归档** → [`decisions-tracker-archive-7.md`](./decisions-tracker-archive-7.md)；**D55–D57 已归档** → [`decisions-tracker-archive-8.md`](./decisions-tracker-archive-8.md)；**D58–D62 已归档** → [`decisions-tracker-archive-9.md`](./decisions-tracker-archive-9.md)；**D63–D69 已归档** → [`decisions-tracker-archive-10.md`](./decisions-tracker-archive-10.md)；**D70–D73 已归档** → [`decisions-tracker-archive-11.md`](./decisions-tracker-archive-11.md)；**D52 / D74–D76 明细** → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)；**D77–D79 明细** → [`decisions-tracker-archive-13.md`](./docs/decisions-tracker-archive-13.md)。本文保留 D80。
 
 ## 红线速查（D1–D16 一句话摘要，细节见归档）
 
@@ -116,26 +116,34 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `handRetention.LONG_HELD_TURNS=4`；`handReadAdvisor`：`CURVE_WINDOW=1` / `BIG_COST=6` / `ENGINE_MIN_COST=4` / `COMBO_MIN_HELD=2` / `MAX_ALERTS=2`。
 - `lineComparator`：`MIN_FACE_DMG=3` / `MIN_BOARD_KILL=3` / `HOLD_HAND_SPENT=1` / `HOLD_MANA_LEFT=2` / `INTENT_DISTANCE=1` / `MAX_BLOCK_CHARS=92`。
 - `turnOrderRules`：`HAND_ROOM=9` / `DANGER_HP=12` / `CORE_MIN_COST=6` / `PENALTY_CORE=18` / `PENALTY_COMBO=12` / `MAX_PENALTY=24` / `HERO_ONLY_PENALTY=12`。
+- `weightLearner`：`CLAMP_LOW=0.65` / `CLAMP_HIGH=1.35` / `MIN_SAMPLES=12` / `HOLDOUT_RATIO=0.2` / `EPOCHS=240` / `LEARNING_RATE=0.35` / `L2=0.03`；`preferenceCollector`：胜 `1.0` / 败 `0.4`。
+- `judgeMode`：`MAX_JUDGE_REASON=25` / `MAX_JUDGE_PROMPT=520`。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
 
-### D79 实战止血：同名牌独立结算 / 封堵纯技能误推 / 抽象空话拦截（2026-12-12）
+### D79 已归档
 
-- **问题**：真机复盘里三件事一起把教练带沟里——① 手里两张同名牌在 Prompt 里各占一条，7B 把第二条当重复项忽略，推演侧又被组合搜索按「牌名+费用」去重，双愤怒 / 双横扫连打推不出来；② D78 的裸拍扣分把 4–5 费体系随从也算了进去，一扣就把「正常出牌」压到「只点英雄技能」之下；③ 模型失败时只回错误态，或输出「优先解场 / 稳住血线 / 合理分配费用」这类没有任何牌名的空话，玩家拿不到可执行步骤。
-- **同名牌按实体**：`turnSimulator.cloneState` 给手牌副本带上 `entityId`（`c.id || c.entityId`），`consumeHand` 先按实体 ID 找那一张，找不到才退回牌名 / `cardId`；`simulateFromTactical` 把 `p.id` 透传成 `entityId`。上游 `playAdvisor.searchBestCombo` 的 `seenAtDepth` 与 `comboSignature` 从 `${cardId||name}:${cost}` 改成 `实体 id:费用`——那才是真正的去重源头，只改 `turnSimulator` 没用。Prompt 侧 `cardLineFormat.buildHandText` 按牌名分组，同名牌并成 `2费愤怒×2`：既省字数又让小模型看见数量。展示合并与推演分实体是两件事，互不干扰。
-- **保留名单收紧**：`turnOrderRules.buildRetentionRules` 只把 `cost >= CORE_MIN_COST=6` 的 `topCards` 放进核心集合；1–5 费过渡怪即使被画像点名也不扣裸拍。低费核心若真该留，走 `playbooks.comboLocks` 的拆配合路径（D78 已有），不在这里叠加。
-- **纯技能空过扣分**：新增纯函数 `heroOnlyPenalty(plays, boardSnapshot)`——仅当整条线都是 `type==="HP"`、且手牌里有 `0 < cost <= 当前法力` 的非技能牌时扣 `HERO_ONLY_PENALTY=12`；没牌可出时不罚，避免误伤被迫空过。放在 `turnOrderRules` 而不是 `turnSimulator`，后者已 19KB，塞不下。
-- **具体性硬校验**：`coachResponseParser.hasConcreteStep(steps, boardSnapshot)` 在「有可出手牌或有可攻击随从」时要求 steps 至少命中一个真实牌名（手牌 / 我方场 / 敌方场），或写出带身材的具体交换（`解 3/2`）；全是抽象空话直接返回 `null` 判废。场面未知不拦，口径同空场反幻觉。
-- **判废兜底**：新模块 `fallbackSteps.buildFallbackSteps(turnSim, tactical)` 把 Line A 的 `bestLine.plays` 翻成「打出 X」/「点英雄技能」，再从 `tactical.playSuggestion.steps` 补回带目标的交换命令。`coachController` 在模型 `offline`/`timeout`/`error`/`invalid_format` 且兜底步骤非空时，直接发 `status:"ready"`、`pick:"A"`、`fallback:true` 的具体线；只有连 Line A 都没有才保留原错误态。
-- **Prompt 减负**：把两条最长的规则行压紧，同时补上「steps 每一步必须写出具体牌名或随从名，禁止『优先解场/稳住血线/合理分配费用』这类空话」。`【定位】`/`【读牌】`/`【备选对比】` 三块的**前缀与顺序不动**——它们是测试与 7B 的定位锚点，冗余从相邻指令行里削。
+高分段 AI 教练实战止血（同名牌实体化 / 封堵纯技能误推 / 空话拦截）——全文见 [`decisions-tracker-archive-13.md`](./decisions-tracker-archive-13.md)。结论仍在生效。
+
+### D80 权重自学习飞轮 + 裁判模式（Judge-Model）+ 简单回合短路（2026-12-13）
+
+- **问题**：D78/D79 之后教练的判断力够用，但三个结构性问题还在：① 手感常数散在 `turnSimulator` / `discoverScorer` 里，玩家实际怎么选完全没被记录，系统不会从对局里变强；② 简单回合（必杀 / 只有一条路 / 手里没牌）也要等一次 7B 推理，慢且纯属浪费；③ 复杂回合让 7B 重写 `steps`，它算错费、漏同名牌、写抽象空话的老毛病只能事后拦，拦不干净。
+- **权重外置**：新增 `weightStore.js`（纯 Node）——按 `aggro / tempo / combo / control` + `default` 五桶存一份扁平权重，覆盖推演侧的 `simBoardDiff` / `simFacePressure` / `simManaEff` / 随从身材与法强嘲讽系数、保留惩罚 `retainCorePenalty` / `retainComboPenalty` / `retainMaxPenalty`，以及发现侧四档标签权重与 `discQuestBonus`；外加 5 个偏好系数 `prefFace` / `prefBoard` / `prefHold` / `prefMana` / `prefPresence`（默认 1.0 = 中性）。
+  - **不进表**：斩杀置顶 `LETHAL_SCORE`、合法性校验（法力不够的动作跳过）、防爆牌红线、英雄技能空过惩罚——这些是铁律，学习器碰不到。
+  - 读取口径：文件缺失 / JSON 损坏 / 字段不全 → 逐项回退默认（缺哪个补哪个，没给的分桶整体默认），所以没跑过学习器的机器与旧单测行为完全一致。
+  - 写盘：`saveWeightsWithBackup` 先复制 `.bak` 再写新版本；`rollbackWeights` 只从 `.bak` 恢复，绝不删当前文件。
+  - 接入：`turnSimulator` 打分拆到新模块 `turnScoring.js`（它自己也快 20KB 了），按 `opts.deckProfile.speed` 取桶；`discoverScorer` 把四档标签权重改成 `DISC_KEYS` 映射 + `buildTagWeights`，`slotAdvisor` 传 `deckProfile.speed`；`turnOrderRules` 的保留系数与 `prefHold` 相乘。
+- **简单回合短路**：`judgeMode.shortCircuitReason` 三态——`tactical.hasLethal` / `lineComparator.alternative === null` / 手牌无牌可出，任一命中就 0 模型调用，直接发 `status:"ready"` + `fallbackSteps` 硬算具体线，带 `shortCircuit:true` 与 `shortReason`。
+- **裁判模式**：有 Line A/B 实质分歧时切精简 Prompt（`buildJudgePrompt`）——只留【定位】【读牌】+ 对比块 + 一行局面，不喂手牌效果文本、不带负向禁令清单，整段 ≤520 字；输出协议压到 `{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：…"}`，schema 用 `JUDGE_JSON_SCHEMA`。**`steps` 100% 由 `buildFallbackSteps(turnSim, tactical, lineId)` 从选定路线（A 或 B）生成**，模型再也碰不到牌序。模型超时 / 格式异常 / 选中的线取不到步骤 → 无缝落回 Line A 兜底。
+- **偏好采集**：`preferenceCollector.js`（纯 Node）——回合内 `recordTurn` 记候选线签名与归一化特征（`face` / `board` / `hold` / `mana` / `presence`，全部 0..1）；回合结束 `observeTurn` 用实际牌名多重集比对：命中 Line A 记「采纳」不产样本，命中别的线则生成 `winnerFeatures > loserFeatures` 样本；对局结束 `finishGame` 按胜负加权（胜 1.0 / 败 0.4）追加 JSONL。全程 try/catch，写盘失败静默。
+- **学习器**：`weightLearner.js` 纯 JS Pairwise 逻辑回归——`sigmoid(w·(x_win − x_lose))`，梯度 `lr*(g*diff − l2*(w−default))`。三道护栏：① L2 回拉默认值；② 所有系数夹在默认值 `[0.65×, 1.35×]`；③ 确定性 8:2 留出，只有新权重在 20% 校验集上一致率**严格更高**且样本数 ≥12 才落盘，否则输出 `no_holdout_gain` / `not_enough_samples` 拒绝覆盖。CLI `npm run coach:learn` 支持 `--dry-run` / `--rollback` / `--dir`。
 - **踩到的坑**：
-  - `playAdvisor` 原 19,560B，改完只剩 440B；`turnSimulator` 加实体判定直接破 20,291B——所有新增判定都挪进 `turnOrderRules` / 新模块，别再往这两个文件塞。
-  - `buildHandText` 只按牌名分组（展示口径），不能按 `cardId`：同一张牌的普通版与衍生版名字相同却可能费用不同，合并后再标 `×2` 会把费用差抹掉；真要区分就保留两条。
-  - Prompt 一改长度，32 节的 1200 临界夹具与 36 节的战斗行夹具全部失准；修夹具而不是回退规则，但「steps 每条一句直白操作命令」「按牌面效果配合」「除非需要抽牌或补刀解场」这些协议关键词被测试钉死，必须原样保留。
-  - 纯技能扣分不能只看 `plays.length===1`，双技能 / 技能+空动作都要覆盖：`every(type==="HP")` 才稳。
-- **测试**：新增 46 节（两张愤怒逐张扣费打脸且 Prompt 标 ×2 + `planTurnPlay` 仍给两条 / ≤5 费不进核心名单且正常出牌压过纯技能 / 有牌时纯技能吃 12 分与无牌时不罚 / 空话判废与真实牌名放行 / 控制器判废后 ready + 具体牌名与交换目标）。
-- **验收**：`replay:test` 46 节全过；`smoke` PASS（本机已有实例时 `hotkey=busy-nonfatal` 属正常）；`check:size` 185 文件全 ≤20,000B、豁免 0。
+  - `coachController` 加短路与裁判后直接 21.9KB 破线——把「短路 / 裁判 / 全量」三态派发整体拆进 `src/main/coachDispatch.js`，控制器回到 19.9KB；顺手把攻防定位与读牌计算（`buildCoachSignals`）也搬过去。
+  - `turnSimulator` 也只剩 300B 余量，打分与量化拆成 `turnScoring.js` 才装得下权重读取。
+  - 短路一上线，`18 / 18b / 44 / 46` 里那些「应请求 1 次」的控制器夹具全部变成 0 次——它们考的是触发与缓存，必须注入一份「留牌 vs 抢脸」的固定推演让分歧成立，而不是回退短路规则。
+  - 裁判模式下 `buildBoardSignature` 缓存仍然按盘面算，同一盘面重复请求直接命中缓存，不会再跑一次裁判。
+- **测试**：新增 47 节（权重缺失/损坏/缺字段回退 + 读写与 `.bak` 回滚 / 短路三态 0 调用 / 裁判只取 pick-reason-tradeoff 且 steps 复用 JS 牌名 / 偏好采集采纳与分歧 + 胜负 1.0-0.4 + JSONL 字段 / 学习器收敛与 `[0.65,1.35]` 限幅 + 无提升与样本不足两道拒绝）。
+- **验收**：`replay:test` 47 节全过；`smoke` PASS；`check:size` 193 文件全 ≤20,000B、豁免 0。
 - **被否**：
-  - 把「只点技能」直接判废整条路线 —— 万一手里真一张都打不起那是唯一合法动作；改成只在有适费手牌时扣分。
-  - 让模型自己在失败时补一句「我在做什么」—— 判废恰恰说明它输出不可信，本地硬算的比它编的更可执行。
-  - 把同名牌在 Prompt 里拆成 `愤怒(1/2)` 加序号 —— 7B 对这种标注照样看成一张，不如直接写 `×2` 直观。
-  - 为同名牌去重去改 D64 的 `sortPlayActions` —— 那个单点三处共用，风险远大于收益（D78 已否过一次）。
+  - 让学习器直接改 `simBoardDiff` 这类业务常数 —— 数值语义不同（有的是分/点，有的是乘数），混在一个梯度里必然学歪；改成只学 5 个无量纲偏好系数，再由它们乘到对应成份上。
+  - 裁判模式仍让模型输出 `steps` 再校验 —— 那等于把 D79 的拦截重做一遍；直接不给它写步骤的机会最干净。
+  - 短路条件加上「剩余法力为 0」 —— 0 费牌与英雄技能仍可行动，会误判成空过。

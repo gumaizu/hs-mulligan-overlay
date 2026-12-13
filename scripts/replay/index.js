@@ -63,6 +63,7 @@ const testHandRead = require("./sections/43-hand-read");
 const testDualLine = require("./sections/44-dual-line");
 const testCrossTurnOrder = require("./sections/45-cross-turn-order");
 const testCombatFixes = require("./sections/46-combat-fixes");
+const testJudgeAndLearner = require("./sections/47-judge-and-learner");
 
 async function runTests() {
   const ctx = {};
@@ -151,6 +152,8 @@ async function runTests() {
   await testCrossTurnOrder();
   // 46: D79 实战止血（同名牌实体化 / 技能空过 / 空话拦截与 Line A 兜底）
   await testCombatFixes();
+  // 47: D80 权重自学习 + 裁判模式 + 简单回合短路
+  await testJudgeAndLearner();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

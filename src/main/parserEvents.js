@@ -158,6 +158,17 @@ function setupParserEvents(ctx) {
     }
   });
 
+  // D80：把实际出牌喂给偏好采集（静默，失败不影响任何流程）。
+  state.parser.on("card:played", (play) => {
+    if (state.coachController && play) {
+      try {
+        state.coachController.recordPlay(play.turn, play);
+      } catch {
+        // ignore
+      }
+    }
+  });
+
   state.parser.on("game:end", (payload) => {
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
     if (
@@ -206,6 +217,14 @@ function setupParserEvents(ctx) {
 
     }
 
+    if (state.coachController && payload) {
+      try {
+        state.coachController.finishGame(payload.result === "win");
+      } catch {
+        // ignore
+      }
+    }
+
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
@@ -222,6 +241,7 @@ function setupParserEvents(ctx) {
 
   state.parser.on("game:create", () => {
     state.gameSeq += 1;
+
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     if (state.coachController) state.coachController.reset();

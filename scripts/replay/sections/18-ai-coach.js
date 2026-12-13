@@ -310,12 +310,22 @@ module.exports = async function runSection18() {
   assert(controllerFetchCount === 0, "斩杀回合触发 0 次 Ollama 请求");
 
   // Non-lethal check -> 1st manual triggers fetch, cached on repeat
-  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: tac });
+  // D80：无实质分歧会短路（0 模型调用），这里注入一份「留牌 vs 抢脸」的推演让裁判模式生效。
+  const divergentSim = {
+    bestLine: { id: "A", label: "A", plays: [{ name: "TEST_M1", cardId: "TEST_M1", cost: 2 }], attack: "trade" },
+    score: 50,
+    summary: "站场",
+    lines: [
+      { id: "A", label: "A", attack: "trade", score: 50, plays: [{ name: "TEST_M1", cardId: "TEST_M1", cost: 2 }], metrics: { oppHp: 28, meHp: 26, oppBoardAtk: 0, meBoardAtk: 3, oppMinions: 0, meMinions: 1, handLeft: 2, manaLeft: 2, lethal: false } },
+      { id: "B", label: "B", attack: "face", score: 45, plays: [{ name: "TEST_M1", cardId: "TEST_M1", cost: 2 }], metrics: { oppHp: 22, meHp: 26, oppBoardAtk: 2, meBoardAtk: 3, oppMinions: 1, meMinions: 1, handLeft: 2, manaLeft: 2, lethal: false } },
+    ],
+  };
+  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: tac, turnSim: divergentSim });
   await new Promise((r) => setTimeout(r, 30));
   assert(controllerFetchCount === 1, `我方回合自动触发应请求 1 次，实际 ${controllerFetchCount}`);
   assert(emitted.some((s) => s.status === "ready"), "控制器应推送 ready 状态");
 
-  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: tac });
+  ctrl.onBoardUpdate({ boardSnapshot: snap, tactical: tac, turnSim: divergentSim });
   await new Promise((r) => setTimeout(r, 20));
   assert(controllerFetchCount === 1, "同盘面签名命中缓存后不得重复请求");
   ctrl.dispose();

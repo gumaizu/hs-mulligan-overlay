@@ -180,12 +180,23 @@ module.exports = async function testCombatFixes() {
     const cfg = { aiCoachEnabled: true, aiCoachAutoTrigger: false, aiCoachModel: "qwen2.5:3b" };
     const configStore = { getAll: () => cfg, get: (k) => cfg[k] };
     const ctrl = new CoachController({ configStore, ollamaClient: stubClient, autoDelayMs: 1 });
+    // D80：无分歧会短路，注入一份「留牌 vs 抢脸」推演让请求真的走模型（考的是判废兜底）。
+    const divergentSim = {
+      bestLine: { id: "A", label: "A", plays: [{ name: "愤怒", cardId: "ANGER", cost: 2 }], attack: "trade" },
+      score: 40,
+      summary: "解场",
+      lines: [
+        { id: "A", label: "A", attack: "trade", score: 40, plays: [{ name: "愤怒", cardId: "ANGER", cost: 2 }], metrics: { oppHp: 30, meHp: 30, oppBoardAtk: 0, meBoardAtk: 0, oppMinions: 0, meMinions: 0, handLeft: 2, manaLeft: 2, lethal: false } },
+        { id: "B", label: "B", attack: "face", score: 35, plays: [{ name: "愤怒", cardId: "ANGER", cost: 2 }], metrics: { oppHp: 28, meHp: 30, oppBoardAtk: 3, meBoardAtk: 0, oppMinions: 1, meMinions: 0, handLeft: 2, manaLeft: 2, lethal: false } },
+      ],
+    };
     ctrl.onBoardUpdate({
       boardSnapshot: snap,
       tactical,
       deckName: "法师",
       oppArchetype: "猎人-快攻",
       cardTextIndex: new Map([["ANGER", "造成2点伤害。"]]),
+      turnSim: divergentSim,
     });
     const state = await ctrl.requestManual();
     assert(state.status === "ready", `判废后应由 Line A 兜底成 ready，实际 ${state.status}`);

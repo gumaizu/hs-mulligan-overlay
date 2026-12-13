@@ -52,7 +52,13 @@ const tacOf = (plays, alternatives = []) => ({
 
 /** 解场 vs 抢脸：我的 6/6 面前是对面 4/2（够格被交换的高威胁怪）。 */
 function clearVsFace() {
-  const snap = mkSnap({ mana: 0, me: [unit(1, "6/6", 6, 6)], opp: [unit(2, "4/2", 4, 2)] });
+  // D80：手牌无牌可出会短路，这里塞一张 0 费牌让请求照常走模型（考的是取舍句）。
+  const snap = mkSnap({
+    mana: 0,
+    me: [unit(1, "6/6", 6, 6)],
+    opp: [unit(2, "4/2", 4, 2)],
+    hand: [{ cardId: "GAME_005", name: "幸运币", cost: 0 }],
+  });
   return { snap, tactical: tacOf([SKILL]) };
 }
 

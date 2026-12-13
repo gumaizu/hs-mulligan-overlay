@@ -92,6 +92,8 @@ module.exports = async function testMainEvents() {
     setupParserEvents(mkEventCtx(state, spy));
     const got = state.parser.names().sort();
     const expect = [
+      // D80：实际出牌要喂给偏好采集
+      "card:played",
       "choice:end",
       "choice:start",
       "discover:end",

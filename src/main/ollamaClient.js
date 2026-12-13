@@ -129,13 +129,14 @@ class OllamaClient {
     }
   }
 
-  async generateCoachAdvice(prompt, parseContext = null) {
+  async generateCoachAdvice(prompt, parseContext = null, { parseFn = null, format = null } = {}) {
     return this._requestJson({
       prompt,
-      format: COACH_JSON_SCHEMA,
+      // D80：裁判模式传精简 schema + 自己的解析器（只回 pick/reason/tradeoff）。
+      format: format || COACH_JSON_SCHEMA,
       // D41：steps 数组比单条 order 长（3 条命令 + JSON 结构），96 容易截断成半个数组
-      numPredict: 150,
-      parseFn: (raw) => parseCoachResponse(raw, parseContext || {}),
+      numPredict: parseFn ? 96 : 150,
+      parseFn: parseFn || ((raw) => parseCoachResponse(raw, parseContext || {})),
     });
   }
 

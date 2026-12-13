@@ -12,15 +12,22 @@ const {
   buildDiscoverPrompt,
 } = require("../core/discoverCoach");
 // D75：攻防定位在 core 里算，controller 只负责把这一行塞进 Prompt。
-const { deriveBeatdown, buildBeatdownLine } = require("../core/tacticalPosture");
-const { speedFromText } = require("../core/deckProfile");
 // D76：对手手牌留存 → 读牌预警，同样在 core 里算，这里只负责接线。
-const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 // D77：双路线对比（Line A vs Line B）+ 取舍句兜底，推演只跑一次，两处共用。
 const { buildLineComparison } = require("../core/lineComparator");
 const { simulateFromTactical } = require("../core/turnSimulator");
 // D79：模型超时 / 判废时直接渲染 Line A 的具体牌名序列，不退回空泛提示。
 const { buildFallbackSteps } = require("../core/fallbackSteps");
+// D80：短路 / 裁判 / 全量三态派发（模型只选 A/B，steps 全由 JS 给）。
+const {
+  MODE_SHORT,
+  planCoachRequest,
+  judgeRequestOptions,
+  resolveAdvice,
+  buildFallbackState,
+  createCoachLearning,
+  buildCoachSignals,
+} = require("./coachDispatch");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -36,6 +43,7 @@ class CoachController {
     discoverDelayMs = 120,
     handDelayMs = 500,
     midturnDelayMs = null,
+    userDataDir = "",
   } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
@@ -59,6 +67,11 @@ class CoachController {
     // D56：出牌请求的自增令牌。被取消的旧请求只能在自己仍是「当前请求」时才动状态，
     // 否则晚到的 cancelled 会踩掉新请求刚写进去的 loading。
     this._runToken = 0;
+    this._turnPlays = [];
+    this._turnPlaysTurn = 0;
+    const learning = createCoachLearning(userDataDir); // D80：不传目录则纯内存
+    this._weights = learning.weights;
+    this._prefs = learning.prefs;
     this.syncConfig();
   }
 
@@ -282,8 +295,32 @@ class CoachController {
     }
   }
 
+  /** D80：记一张本回合实际打出的牌（parser 的 card:played 直接喂进来）。 */
+  recordPlay(turn, play) {
+    const t = Number(turn) || 0;
+    if (t !== this._turnPlaysTurn) {
+      this._turnPlaysTurn = t;
+      this._turnPlays = [];
+    }
+    if (play && play.name) this._turnPlays.push({ name: String(play.name) });
+  }
+
+  /** D80：对局结束时按胜负给偏好样本加权落盘。 */
+  finishGame(win) {
+    this._prefs.finishGame({ win: Boolean(win) });
+  }
+
   onBoardUpdate(ctx) {
     this._latestCtx = ctx || null;
+    // D80：回合结束比对实际牌序；对局结束按胜负给偏好样本加权落盘（全静默）。
+    if (ctx && this._prefs) {
+      if (ctx.boardSnapshot && ctx.boardSnapshot.active === false) {
+        this._prefs.finishGame({ gameId: ctx.gameId, win: Boolean(ctx.gameWin) });
+      } else if (this._turnPlays && this._turnPlays.length) {
+        this._prefs.observeTurn({ gameId: ctx.gameId, turn: this._turnPlaysTurn, plays: this._turnPlays });
+        this._turnPlays = [];
+      }
+    }
     const cfg = this._readConfig();
     if (!cfg.enabled) {
       this._clearDebounce();
@@ -387,21 +424,7 @@ class CoachController {
 
     // 每次真正发请求才推进令牌：缓存命中 / 跳过都不算，免得把在飞的请求误判成「已被接管」
     const runToken = ++this._runToken;
-    const beatdown = deriveBeatdown({
-      boardSnapshot: ctx.boardSnapshot,
-      mySpeed: (ctx.deckProfile && ctx.deckProfile.speed) || speedFromText(ctx.deckName),
-      oppSpeed: speedFromText(ctx.oppArchetype),
-    });
-    // D76 读牌：留存元数据来自记牌器快照（对手手牌槽位上的 turnsInHand），
-    // 没有快照时静默返回空串，Prompt 里不会多出空行。
-    const handRead = buildHandRead({
-      trackerSnapshot: ctx.trackerSnapshot || null,
-      boardSnapshot: ctx.boardSnapshot,
-      oppArchetype: ctx.oppArchetype,
-      oppDeckProfile: ctx.oppDeckProfile || null,
-      cardTextIndex: ctx.cardTextIndex || null,
-    });
-    const handReadLine = buildHandReadLine(handRead);
+    const { beatdown, handRead, beatdownLine, handReadLine } = buildCoachSignals(ctx);
     // D77：推演只跑一次——【最优推演】与【备选对比】读同一份结果，绝不各算一遍。
     // D78：顺带把卡组画像（核心牌 / 配合锁）与卡表文本传下去，出牌顺序与保留扣重要用。
     let turnSim = ctx.turnSim || null;
@@ -410,6 +433,7 @@ class CoachController {
         turnSim = simulateFromTactical(ctx.boardSnapshot, ctx.tactical, {
           deckProfile: ctx.deckProfile || null,
           cardTextIndex: ctx.cardTextIndex || null,
+          weights: this._weights.getWeights((ctx.deckProfile && ctx.deckProfile.speed) || ""),
         });
       } catch {
         turnSim = null;
@@ -422,14 +446,28 @@ class CoachController {
       beatdown,
       handRead,
     });
-    const prompt = buildCoachPrompt({
-      ...ctx,
-      turnSim,
-      beatdownLine: buildBeatdownLine(beatdown),
-      handReadLine,
-      lineCompareBlock: lineCompare.promptBlock,
-      requireTradeoff: Boolean(lineCompare.alternative),
-    });
+    // D80：必杀 / 无实质分歧 / 手牌无牌可出 → 0 模型调用，直接硬算具体线。
+    const plan = planCoachRequest({ ctx, turnSim, lineCompare, beatdownLine, handReadLine, prefs: this._prefs });
+    if (plan.mode === MODE_SHORT) {
+      const shortState = {
+        status: "ready",
+        signature,
+        pick: "A",
+        steps: plan.steps,
+        reason: "本地硬算",
+        tradeoff: lineCompare.fallbackTradeoff || "",
+        shortCircuit: true,
+        shortReason: plan.shortReason,
+        latencyMs: 0,
+        model: cfg.model,
+      };
+      if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
+      this._cache.set(signature, shortState);
+      this._emitState(shortState);
+      return this.getState();
+    }
+    const judge = plan.judge;
+    const prompt = plan.prompt;
     const parseContext = {
       boardSnapshot: ctx.boardSnapshot,
       alternatives:
@@ -446,11 +484,11 @@ class CoachController {
       this._emitState({ ...this._state, refreshing: true });
     }
 
-    const res = await this.ollamaClient.generateCoachAdvice(prompt, parseContext);
+    const res = judge
+      ? await this.ollamaClient.generateCoachAdvice(prompt, null, judgeRequestOptions())
+      : await this.ollamaClient.generateCoachAdvice(prompt, parseContext);
     if (res.status === "cancelled") {
-      // D56：取消不等于「什么也没发生」。换回合 / 发现 / 手动重算都会取消在飞请求，
-      // 原来这里静默 return，loading 就永久留在界面上（底下本地兜底建议照常刷新，所以只看到卡在思考中）。
-      // 只有令牌仍是自己时才回落，否则说明新请求已经接管，别去踩它的状态。
+      // D56：取消不是「什么也没发生」——只有令牌仍是自己时才回落，否则新请求已接管。
       if (runToken === this._runToken && this._state.status === "loading" && this._state.signature === signature) {
         const cached = this._cache.get(signature);
         this._emitState(cached ? { ...cached } : { status: "idle" });
@@ -459,15 +497,24 @@ class CoachController {
     }
 
     if (res.ok && res.advice) {
-      // D77：模型漏写取舍句时用纯规则兜底补齐，保证每个有备选线的回合都有理由可看。
-      const tradeoff = res.advice.tradeoff || lineCompare.fallbackTradeoff || "";
+      // D80：裁判模式只取 pick/reason/tradeoff，steps 从选定路线（A 或 B）精确复用。
+      const resolved = resolveAdvice({
+        mode: judge ? "judge" : "full",
+        advice: res.advice,
+        lineCompare,
+        turnSim,
+        tactical: ctx.tactical,
+        fallbackTradeoff: lineCompare.fallbackTradeoff || "",
+      });
+      // 裁判路线取不到步骤时 resolved 为 null → 落到下面 D79 的 Line A 兜底。
       const readyState = {
         status: "ready",
         signature,
-        pick: res.advice.pick,
-        steps: res.advice.steps,
-        reason: res.advice.reason,
-        tradeoff,
+        pick: resolved ? resolved.pick : "A",
+        steps: resolved ? resolved.steps : [],
+        reason: resolved ? resolved.reason : "",
+        tradeoff: resolved ? resolved.tradeoff : "",
+        judge: Boolean(resolved && resolved.judge),
         latencyMs: res.latencyMs,
         model: res.model,
       };
@@ -480,21 +527,9 @@ class CoachController {
       return this.getState();
     }
 
-    // D79：只要本地推演有 Line A，超时 / 判废都改用具体牌名兜底。
-    // 「点英雄技能」这类空过是在模型失败后才出现的，不能让它靠 0 扣分赢过正常出牌。
-    const fallbackSteps = buildFallbackSteps(turnSim, ctx.tactical);
-    if (fallbackSteps.length) {
-      const fallbackState = {
-        status: "ready",
-        signature,
-        pick: "A",
-        steps: fallbackSteps,
-        reason: "本地硬算",
-        tradeoff: lineCompare.fallbackTradeoff || "",
-        fallback: true,
-        latencyMs: res.latencyMs,
-        model: res.model,
-      };
+    // D79：只要本地推演有 Line A，超时 / 判废都改用具体牌名兜底（0 扣分空过不许赢正常出牌）。
+    const fallbackState = buildFallbackState({ turnSim, tactical: ctx.tactical, lineCompare, res, signature });
+    if (fallbackState) {
       if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
       this._cache.set(signature, fallbackState);
       this._emitState(fallbackState);

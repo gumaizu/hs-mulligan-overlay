@@ -16,10 +16,11 @@
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { getAoeSpec } = require("./aoeSpec");
 const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty } = require("./turnOrderRules");
+const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn } = require("./turnScoring");
+const { getWeights } = require("./weightStore");
 
 const MAX_SUMMARY_CHARS = 55;
 const MAX_LINES = 5;
-const LETHAL_SCORE = 100000;
 
 function num(v, d = 0) {
   const n = Number(v);
@@ -106,28 +107,6 @@ function consumeHand(state, play) {
     );
   }
   if (idx >= 0) state.hand.splice(idx, 1);
-}
-
-/** 回合末量化结果（D77 双路线对比用）：血线 / 场攻 / 随从数 / 剩余手牌与法力。 */
-function lineMetrics(state) {
-  const alive = (list) => (Array.isArray(list) ? list : []).filter((m) => m && m.hp > 0);
-  const oppMinions = alive(state.opp.minions);
-  const meMinions = alive(state.me.minions);
-  return {
-    oppHp: heroEffectiveHp(state.opp),
-    meHp: heroEffectiveHp(state.me),
-    oppBoardAtk: oppMinions.reduce((sum, m) => sum + num(m.atk), 0),
-    meBoardAtk: meMinions.reduce((sum, m) => sum + num(m.atk), 0),
-    oppMinions: oppMinions.length,
-    meMinions: meMinions.length,
-    handLeft: (state.hand || []).length,
-    manaLeft: num(state.mana),
-    lethal: heroEffectiveHp(state.opp) <= 0,
-  };
-}
-
-function heroEffectiveHp(side) {
-  return Math.max(0, num(side.hp) + num(side.armor));
 }
 
 function damageSpec(name, cardId, explicitDamage) {
@@ -290,37 +269,6 @@ function applyAttack(state, strategy) {
   return notes;
 }
 
-/**
- * 回合末打分：
- *   敌方死亡(必杀) +100000 压倒一切
- *   > 双方存活场面攻血差（嘲讽/高攻加权）
- *   > 压低敌方血线
- *   > 法力利用率
- */
-function scoreEndOfTurn(state) {
-  const oppDead = heroEffectiveHp(state.opp) <= 0;
-  const meDead = heroEffectiveHp(state.me) <= 0;
-  if (oppDead) return LETHAL_SCORE + (meDead ? 0 : 1000);
-  if (meDead) return -LETHAL_SCORE;
-
-  const sidePower = (minions, mine) =>
-    minions.reduce((sum, u) => {
-      if (!u || u.hp <= 0 || num(u.atk) <= 0) return sum;
-      const threat = num(u.atk) + Math.min(num(u.hp), 6) * 0.25 + num(u.spellPower) * 1.5;
-      return sum + threat + (u.taunt ? 1.5 : 0);
-    }, 0);
-  const minePower = sidePower(state.me.minions, true);
-  const oppPower = sidePower(state.opp.minions, false);
-  const boardDiff = (minePower - oppPower) * 12;
-
-  const oppHpLeft = heroEffectiveHp(state.opp);
-  const facePressure = (30 - Math.min(30, oppHpLeft)) * 1.5;
-  const manaUsed = num(state._manaStart) - num(state.mana);
-  const manaEff = num(state._manaStart) > 0 ? (manaUsed / state._manaStart) * 4 : 0;
-
-  return Math.round(boardDiff + facePressure + manaEff);
-}
-
 function lineFromCandidate(c, idx) {
   const candidate = c || {};
   const plays = Array.isArray(candidate.plays)
@@ -367,6 +315,9 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   // D78：排序上下文（手牌数 / 危急判定 / 核心牌与配合锁）整回合只算一次，
   // 每条路线共享；`deckProfile` 缺省时规则表为空 → 不排序、不扣分。
   const orderCtx = buildOrderContext(boardSnapshot, opts);
+  // D80：可学习权重按卡组原型分桶；缺省落 default，与旧版常数逐项相同。
+  const simWeights = opts.weights || getWeights((opts.deckProfile && opts.deckProfile.speed) || "");
+  orderCtx.weights = simWeights;
   const scoredList = [];
   try {
     for (const line of lines) {
@@ -390,7 +341,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         );
         const penalty = retentionPenalty(line.plays, orderCtx, { lethal, boardKill });
         const heroPenalty = heroOnlyPenalty(line.plays, boardSnapshot);
-        const score = scoreEndOfTurn(state) - penalty - heroPenalty;
+        const score = scoreEndOfTurn(state, simWeights) - penalty - heroPenalty;
         scoredList.push({ line, strategy, score, state, applied, attacks });
       }
     }

@@ -16,6 +16,8 @@ const {
 } = require("./cardRoleTagger");
 const { effectiveHp, boardAttack, nextMana } = require("./tacticalPosture");
 const { normalizeCardId } = require("./constants");
+// D80：四档标签权重与任务协同加分可学习（按原型分桶），默认值与旧版逐项相同。
+const { DEFAULT_BUCKET, getWeights } = require("./weightStore");
 
 /**
  * 跨职业发现情境打分（D75）。
@@ -46,31 +48,47 @@ const SITUATION_LABEL = {
   [SITUATION_EVEN]: "均势过渡",
 };
 
-const WEIGHTS = {
+/** 四档局势 -> 标签权重键（学习器只改这些键的值，不改「哪个标签在哪档值多少」的结构）。 */
+const DISC_KEYS = {
   [SITUATION_DEFEND]: {
-    [TAG_AOE]: 40,
-    [TAG_SURVIVE]: 35,
-    [TAG_TAUNT]: 30,
-    [TAG_REMOVAL]: 25,
+    [TAG_AOE]: "discDefendAoe",
+    [TAG_SURVIVE]: "discDefendSurvive",
+    [TAG_TAUNT]: "discDefendTaunt",
+    [TAG_REMOVAL]: "discDefendRemoval",
   },
   [SITUATION_LETHAL]: {
-    [TAG_FACE_DMG]: 40,
-    [TAG_CHEAP_SPELL]: 25,
-    [TAG_TAUNT]: 20,
-    [TAG_VALUE_CHAIN]: 10,
+    [TAG_FACE_DMG]: "discLethalFaceDmg",
+    [TAG_CHEAP_SPELL]: "discLethalCheapSpell",
+    [TAG_TAUNT]: "discLethalTaunt",
+    [TAG_VALUE_CHAIN]: "discLethalValueChain",
   },
   [SITUATION_CONTROL]: {
-    [TAG_VALUE_CHAIN]: 30,
-    [TAG_AOE]: 25,
-    [TAG_REMOVAL]: 20,
-    [TAG_SURVIVE]: 15,
+    [TAG_VALUE_CHAIN]: "discControlValueChain",
+    [TAG_AOE]: "discControlAoe",
+    [TAG_REMOVAL]: "discControlRemoval",
+    [TAG_SURVIVE]: "discControlSurvive",
   },
   [SITUATION_EVEN]: {
-    [TAG_CHEAP_SPELL]: 30,
-    [TAG_VALUE_CHAIN]: 25,
-    [TAG_TAUNT]: 20,
+    [TAG_CHEAP_SPELL]: "discEvenCheapSpell",
+    [TAG_VALUE_CHAIN]: "discEvenValueChain",
+    [TAG_TAUNT]: "discEvenTaunt",
   },
 };
+
+/** 扁平权重 -> 四档标签权重表（`WEIGHTS` 导出保持旧形状，测试与调用方不用改）。 */
+function buildTagWeights(flat) {
+  const src = flat || DEFAULT_BUCKET;
+  const out = {};
+  for (const code of Object.keys(DISC_KEYS)) {
+    out[code] = {};
+    for (const [tag, key] of Object.entries(DISC_KEYS[code])) {
+      out[code][tag] = Number(src[key] ?? DEFAULT_BUCKET[key]) || 0;
+    }
+  }
+  return out;
+}
+
+const WEIGHTS = buildTagWeights(DEFAULT_BUCKET);
 
 const DEFEND_HP = 12;
 const DEFEND_OPP_MINIONS = 3;
@@ -217,7 +235,7 @@ function scoreVariant({ variant, text, cost, ctx }) {
 
   // 任务协同：挂任务时资源/低费法术独立 +20，不参与多标签衰减。
   if (ctx.questActive && (tags.includes(TAG_VALUE_CHAIN) || tags.includes(TAG_CHEAP_SPELL))) {
-    score += QUEST_BONUS;
+    score += Number.isFinite(ctx.questBonus) ? ctx.questBonus : QUEST_BONUS;
   }
 
   // 费用时效：只在「手里没有适费牌」时给当回合/下回合加分。
@@ -312,12 +330,17 @@ function scoreDiscoverOptions({
   beatdown = null,
   questActive = null,
   expectBoardThreat = false,
+  speed = "",
+  weights = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
   const role = (beatdown && beatdown.role) || "";
   const situation = detectSituation({ boardSnapshot: snap, role, cardTextIndex });
+  // D80：按卡组原型取权重桶；`weights` 显式传入时优先（学习器 / 测试用）。
+  const flat = weights || getWeights(speed);
+  const tagWeights = buildTagWeights(flat);
   const threat = deathThreatOf(snap, cardTextIndex);
   const avail = Math.max(0, Number(snap.mana && snap.mana.avail) || 0);
   const hand = Array.isArray(me.hand) ? me.hand : [];
@@ -325,7 +348,7 @@ function scoreDiscoverOptions({
   const quests = Array.isArray(me.activeQuests) ? me.activeQuests : [];
   const ctx = {
     situation: situation.code,
-    weights: WEIGHTS[situation.code] || WEIGHTS[SITUATION_EVEN],
+    weights: tagWeights[situation.code] || tagWeights[SITUATION_EVEN],
     avail,
     nextMax: nextMana(snap, "me"),
     onCurve: hasOnCurveCard(hand, avail),
@@ -333,6 +356,7 @@ function scoreDiscoverOptions({
     oppMinions: (opp.minions || []).length,
     oppHp: effectiveHp(opp),
     questActive: questActive === null ? quests.length > 0 : Boolean(questActive),
+    questBonus: Number(flat.discQuestBonus ?? QUEST_BONUS) || 0,
     deathThreat: threat.deadly,
     deficit: threat.deficit,
     hpSafe: situation.code !== SITUATION_DEFEND && !threat.deadly,
@@ -408,6 +432,8 @@ module.exports = {
   SITUATION_EVEN,
   SITUATION_LABEL,
   WEIGHTS,
+  DISC_KEYS,
+  buildTagWeights,
   DEFEND_HP,
   DEFEND_OPP_MINIONS,
   LETHAL_OPP_HP,

@@ -207,6 +207,13 @@ function retentionPenalty(plays, ctx = {}, info = {}) {
   }
   const boardKill = num(info.boardKill);
 
+  // D80：保留系数可学习（按原型分桶），缺省回退 D78 常数。
+  const w = ctx.weights || {};
+  const prefHold = num(w.prefHold, 1);
+  const pCore = num(w.retainCorePenalty, PENALTY_CORE) * prefHold;
+  const pCombo = num(w.retainComboPenalty, PENALTY_COMBO) * prefHold;
+  const cap = num(w.retainMaxPenalty, MAX_PENALTY);
+
   let penalty = 0;
   for (const p of list) {
     if (!p) continue;
@@ -216,14 +223,14 @@ function retentionPenalty(plays, ctx = {}, info = {}) {
     if (lock) {
       // 锁里每张都交了 → 配合到位；只交一半 → 拆配合
       const done = [...lock.keys].every((k) => played.has(k));
-      if (!done) penalty = Math.max(penalty, PENALTY_COMBO);
+      if (!done) penalty = Math.max(penalty, pCombo);
       continue;
     }
     if (!keys.some((k) => rules.core.has(k))) continue;
     if (boardKill > 0 && isAnswerPlay(p, ctx)) continue;
-    penalty = Math.max(penalty, PENALTY_CORE);
+    penalty = Math.max(penalty, pCore);
   }
-  return Math.min(MAX_PENALTY, penalty);
+  return Math.min(cap, penalty);
 }
 
 /**

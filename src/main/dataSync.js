@@ -16,7 +16,27 @@ function createDataSync({
   pushPanelState,
   flushTrackerPush,
   applyDecksLogMatch,
+  diag = null,
 }) {
+  // P1：数据加载诊断日志。运行时把 stdout/stderr 重定向到文件（防 EPIPE），
+  // 这里只打印状态/错误码/卡组名，绝不碰 `.env.local` 或密钥。
+  const log =
+    typeof diag === "function"
+      ? (reason, detail) => {
+          try {
+            diag(reason, detail);
+          } catch {
+            // 诊断日志绝不阻塞主流程
+          }
+        }
+      : (reason, detail) => {
+          try {
+            console.log(`[data-diag] ${reason}${detail ? ` ${detail}` : ""}`);
+          } catch {
+            // 忽略 stdout 异常
+          }
+        };
+
   function recomputeMulliganAdvice() {
     const game = state.parser.getState();
     if (game.phase === "MULLIGAN" && game.mulliganCards.length > 0) {
@@ -83,13 +103,57 @@ function createDataSync({
     }
   }
 
+  /**
+   * P1：同步完成后统一「重算留牌 + 刷新贴牌条」。
+   *
+   * 后台线上同步（或缓存回填）落库后，只要当前处于换牌/对局，就必须把新的
+   * `decks`/`selectedDeckFull` 反映到 `mulliganAdvice` 与贴牌条上，否则起手条
+   * 会一直停在「无数据」。`recomputeMulliganAdvice` 内部已按 phase 判定，
+   * 这里只负责触发 + 诊断一行。
+   */
+  function refreshAdvice(reason) {
+    recomputeMulliganAdvice();
+    pushPanelState();
+    const phase = state.parser && state.parser.getState ? state.parser.getState().phase : "-";
+    const deckName = state.selectedDeckFull ? state.selectedDeckFull["卡组原型"] : "-";
+    const adviceCount = state.mulliganAdvice && state.mulliganAdvice.cards
+      ? state.mulliganAdvice.cards.length
+      : 0;
+    log("refresh", `reason=${reason} phase=${phase} deck=${deckName} advice=${adviceCount}`);
+  }
+
+  /** 有 Decks.log 待匹配就精确匹配，匹配失败则回退普通重算并打印「卡组未匹配」。 */
+  async function applyPendingMatchOrRefresh(reason) {
+    let matched = false;
+    if (state.pendingDecksLogPayload && !state.manualDeckOverrideInGame) {
+      try {
+        matched = Boolean(await applyDecksLogMatch(state.pendingDecksLogPayload));
+      } catch {
+        matched = false;
+      }
+      if (!matched) {
+        log("deck-not-matched", `pending=${state.pendingDecksLogPayload.code || "-"} reason=${reason}`);
+      }
+    }
+    if (!matched) refreshAdvice(reason);
+    return matched;
+  }
+
   async function hydrateInitialData() {
     if (!state.dataClient || typeof state.dataClient.hydrateFromLocalOrCache !== "function") {
+      log("hydrate-skip", "dataClient unavailable");
       return false;
     }
     try {
       const res = await state.dataClient.hydrateFromLocalOrCache();
-      if (!res || !res.hasIndex) return false;
+      if (!res || !res.hasIndex) {
+        // 缓存未命中：本地 mulligan_data.js 与磁盘缓存都没拿到，交给后续线上同步。
+        log(
+          "cache-miss",
+          `localFile=${(res && res.localFile) || "-"} dbf=${res ? Boolean(res.hasDbf) : false}`
+        );
+        return false;
+      }
       applyCardBaseStats();
       const savedCode = state.configStore.get("selectedDeckCode");
       const targetCode =
@@ -119,15 +183,11 @@ function createDataSync({
           deckName: state.pendingDecksLogPayload.name,
         });
       }
-      if (state.pendingDecksLogPayload && !state.manualDeckOverrideInGame) {
-        await applyDecksLogMatch(state.pendingDecksLogPayload);
-      } else {
-        recomputeMulliganAdvice();
-        pushPanelState();
-      }
+      await applyPendingMatchOrRefresh("hydrate");
       flushTrackerPush();
       return true;
-    } catch {
+    } catch (err) {
+      log("hydrate-error", (err && err.message) || String(err));
       return false;
     }
   }
@@ -151,6 +211,20 @@ function createDataSync({
         })),
       ]);
       applyCardBaseStats();
+      // P1 诊断：把「网络错误码 / 缓存命中 / 卡组未匹配」明确打进日志，别让「无数据」沉默。
+      if (idxRes && idxRes.remoteError) {
+        log("index-remote-error", `err=${idxRes.remoteError}`);
+      }
+      if (idxRes && idxRes.localError) {
+        log("index-local-error", `err=${idxRes.localError}`);
+      }
+      if (dbfRes && dbfRes.error) {
+        log("dbf-error", `err=${dbfRes.error}`);
+      }
+      log(
+        "index-loaded",
+        `source=${(idxRes && idxRes.source) || "-"} decks=${idxRes && idxRes.decks ? idxRes.decks.length : 0} fromCache=${Boolean(idxRes && idxRes.fromCache)}`
+      );
 
       const savedCode = state.configStore.get("selectedDeckCode");
       const targetCode =
@@ -163,6 +237,8 @@ function createDataSync({
       if (targetCode) {
         state.selectedDeckFull = await state.dataClient.getDeckFull(targetCode, { force });
         state.configStore.set({ selectedDeckCode: targetCode });
+      } else {
+        log("deck-not-matched", "no deck code available in index");
       }
 
       state.dataStatus = {
@@ -182,17 +258,14 @@ function createDataSync({
           deckName: state.pendingDecksLogPayload.name,
         });
       }
-      if (state.pendingDecksLogPayload && !state.manualDeckOverrideInGame) {
-        await applyDecksLogMatch(state.pendingDecksLogPayload);
-      } else {
-        recomputeMulliganAdvice();
-        pushPanelState();
-      }
+      await applyPendingMatchOrRefresh("online");
       flushTrackerPush();
     } catch (err) {
       if (silent && state.dataClient && state.dataClient.decks && state.dataClient.decks.length > 0) {
+        log("online-sync-error", `silent-keep-cache err=${(err && err.message) || String(err)}`);
         return;
       }
+      log("online-sync-error", `err=${(err && err.message) || String(err)}`);
       state.dataStatus = {
         ...state.dataStatus,
         loading: false,

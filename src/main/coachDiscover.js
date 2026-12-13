@@ -19,6 +19,7 @@ function startDiscover(
   {
     choiceId = null,
     cards = [],
+    source = null,
     boardSnapshot = null,
     deckName = "",
     oppArchetype = "",
@@ -55,6 +56,8 @@ function startDiscover(
   ctrl._activeDiscover = {
     choiceId,
     candidates,
+    // P2：来源牌（触发本次发现的牌），供 Prompt 注入中文名与效果文本。
+    source,
     boardSnapshot,
     deckName,
     oppArchetype,

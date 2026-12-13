@@ -141,6 +141,14 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
       cardIdIndex
     );
     const cost = rawCost === "-" || rawCost == null ? "?" : rawCost;
+    // P2：候选优先用实体实时 cost（含 0 费，`getCardCost` 用 `!= null` 判定不会把 0 当缺失）；
+    // 实时价与卡表原费不同时显式标注 `0费(原1费)`，避免 AI 把减费牌按原费算。
+    const staticCost =
+      meta && meta.cost != null && Number.isFinite(Number(meta.cost)) ? Number(meta.cost) : null;
+    let costLabel = cost === "?" ? "?" : `${cost}费`;
+    if (staticCost != null && cost !== "?" && Number(cost) !== staticCost) {
+      costLabel = `${cost}费(原${staticCost}费)`;
+    }
     const rawType = (meta && meta.type) || (entity && entity.cardType) || "";
     const typeLabel = TYPE_LABEL_MAP[rawType] || "卡牌";
     const aoeSpec = getAoeSpec(cardId);
@@ -166,6 +174,8 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
       cardId,
       name: trimEllipsis(name, 14),
       cost,
+      costLabel,
+      staticCost,
       typeLabel,
       effect,
     };
@@ -186,11 +196,42 @@ function formatBriefBoard(minions) {
 }
 
 /**
+ * P2：当前手牌清单（牌名 + 实时费用）。
+ *
+ * 费用用 `cost != null` 判定，0 费减费牌显示「(0费)」而不是被当成缺失丢掉。
+ * 最多列 8 张，超出补「+N」，避免把 1000 字预算挤爆。
+ */
+function formatHandList(hand, limit = 8) {
+  const list = Array.isArray(hand) ? hand : [];
+  if (!list.length) return "无";
+  const shown = list.slice(0, limit).map((c) => {
+    const name = (c && (c.name || c.cardId)) || "手牌";
+    const cost = c && c.cost;
+    return cost != null && Number.isFinite(Number(cost)) ? `${name}(${Number(cost)}费)` : String(name);
+  });
+  return shown.join("、") + (list.length > limit ? ` 等${list.length}张` : "");
+}
+
+/**
+ * P2：发现来源牌一行（中文名 + 效果文本），触发牌本身的效果决定候选该怎么选
+ * （如「线圈携载机」自带发现减费），不写进去 AI 就会把它当成普通发现忽略掉。
+ */
+function buildSourceLine(source, cardTextIndex) {
+  if (!source) return "";
+  const cardId = String(source.sourceCardId || "").trim();
+  const name = String(source.sourceEntityName || "").trim() || cardId;
+  if (!name) return "";
+  const effect = cardId ? stripCardText(getCardEffectText(cardId, cardTextIndex), MAX_EFFECT_CHARS) : "";
+  return effect ? `【发现来源】${name}：${effect}` : `【发现来源】${name}`;
+}
+
+/**
  * Build compact discover/choose-one prompt capped strictly at <= 900 chars.
  */
 function buildDiscoverPrompt({
   boardSnapshot = null,
   candidates = [],
+  source = null,
   deckName = "",
   oppArchetype = "",
   oppKeyCards = [],
@@ -221,10 +262,20 @@ function buildDiscoverPrompt({
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
 
+  // P2：候选费用优先用实时 `costLabel`（含 `0费(原1费)` 标注），退回旧口径。
   const candLines = candidates
     .slice(0, 4)
-    .map((c, idx) => `${idx + 1}. [${c.cost}费] ${c.name}(${c.typeLabel})：${c.effect}`)
+    .map((c, idx) => `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${c.typeLabel})：${c.effect}`)
     .join("\n");
+  // P2：来源牌一行（触发本次发现的牌），放在候选之前，让模型先懂这张牌为什么给这些选项。
+  const sourceLine = buildSourceLine(source, cardTextIndex);
+  // P2：本回合剩余可用法力 = 总法力 - 已用（已扣除刚打出的发现牌费用），明确标注 X/Y。
+  const manaMax = Number(mana.max) || 0;
+  const manaUsed = Number(mana.used) || 0;
+  const manaAvail = Math.max(0, manaMax - manaUsed);
+  const manaLine = `【本回合剩余可用法力 ${manaAvail}/${manaMax}】`;
+  // P2：当前手牌清单（含实时费用），发现时据此判断拿到的牌能不能当回合打出/后续配合。
+  const handLine = `【当前手牌】${formatHandList(me.hand)}`;
 
   // D42 斩杀找牌：三选一时如果已经在斩杀射程内，选牌标准要从「质量」切成「当回合破局」。
   // 费用是硬闸（含手牌跳费），超费的一律不许推荐——7B 最容易在这里编「本回合斩杀」。
@@ -264,7 +315,12 @@ function buildDiscoverPrompt({
   ].join("\n");
 
   const body = [
-    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 剩法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`,
+    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`,
+    // P2：剩余可用法力（X/Y，已扣除刚打出的发现牌费用）与当前手牌清单，必须进 Prompt。
+    manaLine,
+    handLine,
+    // P2：来源牌（触发本次发现的牌）效果，决定候选该怎么选（如自带减费/补牌）。
+    ...(sourceLine ? [sourceLine] : []),
     macroLine,
     // D86 本局锚点 / 下回合前瞻：三选一也得按这局的赢法选，不能只看单卡质量。
     ...(String(anchorLines || "").trim() ? [String(anchorLines).trim()] : []),

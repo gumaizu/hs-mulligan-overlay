@@ -76,6 +76,8 @@ const testFreePlan = require("./sections/53b-free-plan");
 const testCoachTelemetry = require("./sections/54-coach-telemetry");
 const testStartupPerf = require("./sections/55-startup-perf");
 const testStutterPerf = require("./sections/56-stutter-perf");
+// 57: P1/P2 实战合集修复（贴牌条无数据 + 发现上下文补齐）
+const testP1P2Fixes = require("./sections/57-p1-p2-fixes");
 
 async function runTests() {
   const ctx = {};
@@ -188,6 +190,8 @@ async function runTests() {
   // 55: 启动卡顿优化（locateLogsDir 短路 / 卡表签名缓存 / 跳过冗余 7B 预热 / 消除双算）
   await testStartupPerf();
   await testStutterPerf();
+  // 57: P1 贴牌条「无数据」修复（注入 fetch / 异步同步后重算）+ P2 发现来源牌 / 实时费用 / 剩余法力 / 手牌
+  await testP1P2Fixes();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

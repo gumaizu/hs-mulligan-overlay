@@ -205,6 +205,14 @@ const {
   pushPanelState,
   flushTrackerPush,
   applyDecksLogMatch: (payload) => applyDecksLogMatch(payload),
+  // P1：数据加载诊断走 stderr（运行时重定向到日志文件，避免 stdout 管道 EPIPE）。
+  diag: (reason, detail) => {
+    try {
+      process.stderr.write(`[data-diag] ${reason}${detail ? ` ${detail}` : ""}\n`);
+    } catch {
+      // 诊断日志绝不阻塞主流程
+    }
+  },
 });
 
 const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
@@ -334,6 +342,9 @@ app.whenReady().then(async () => {
     // `localDataDir` config wins; otherwise probe the default sibling layout.
     // Smoke stays hermetic: no probing of the real repo during tests.
     localSourceDirs: localDirs,
+    // P1：留牌数据 / dbf-map 与云端教练共用 Electron `net.fetch`（走系统代理）。
+    // smoke 下 `cloudFetch` 为 null，DataClient 回退 `globalThis.fetch`，单测仍可 mock。
+    fetchImpl: cloudFetch || undefined,
   });
   state.cardTextIndex = new Map();
   state.cardBaseStats = new Map();

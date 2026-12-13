@@ -116,6 +116,20 @@ const choiceMethods = {
           this.playerNameToId.set(pending.playerName, pid);
         }
       }
+      // P2：透传「发现来源牌」。`Source=[entityName=淹没的地图 id=96 cardId=TLC_442 player=2]`
+      // 里触发本次发现的实体 id / cardId 此前被整行丢弃，导致发现 Prompt 拿不到来源效果。
+      // cardId 为空（如英雄 / GameEntity）时，用 id 回查实体表兜底。
+      const idMatch = srcVal.match(/\bid=(\d+)/);
+      const cardMatch = srcVal.match(/\bcardId=([A-Za-z0-9_]*)/);
+      const nameMatch = srcVal.match(/entityName=([^\]]*?)\s+id=/);
+      if (idMatch) {
+        const sourceEntityId = Number(idMatch[1]);
+        const tracked = this.entities.get(sourceEntityId);
+        const inlineCardId = cardMatch ? String(cardMatch[1] || "").trim() : "";
+        pending.sourceEntityId = sourceEntityId;
+        pending.sourceCardId = inlineCardId || (tracked && tracked.cardId) || "";
+        if (nameMatch) pending.sourceEntityName = nameMatch[1].trim();
+      }
       return;
     }
 
@@ -213,10 +227,20 @@ const choiceMethods = {
       this.discoverChoiceId = pending.choiceId;
     }
 
+    // P2：来源牌（触发本次发现的牌）随 payload 一起透传，供发现 Prompt 注入效果文本。
+    const source = pending.sourceCardId || pending.sourceEntityId != null
+      ? {
+          sourceEntityId: pending.sourceEntityId != null ? pending.sourceEntityId : null,
+          sourceCardId: pending.sourceCardId || "",
+          sourceEntityName: pending.sourceEntityName || "",
+        }
+      : null;
+
     const state = this.getState();
     this.emit("choice:start", {
       choiceId: pending.choiceId,
       cards: this.generalChoiceCards.map((c) => ({ ...c })),
+      source,
       state,
     });
     if (cards.length === DISCOVER_OPTION_COUNT) {

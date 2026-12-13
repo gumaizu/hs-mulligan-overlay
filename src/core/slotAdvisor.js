@@ -262,13 +262,19 @@ function buildDiscoverSlots(
       entities && card && card.entityId != null && typeof entities.get === "function"
         ? entities.get(card.entityId) || null
         : null;
+    // P2：费用优先读实体实时 cost（含 0 费减费牌，用 `!= null` 判定，避免 0 被当缺失），
+    // 缺失才回退卡表静态原费；`baseCostNum` 保留原费供「0费(原1费)」标注。
+    const liveCost =
+      entity && entity.cost != null && isNum(entity.cost) ? Number(entity.cost) : null;
+    const baseCostNum = meta && isNum(meta.cost) ? Number(meta.cost) : null;
     return {
       card,
       cardId,
       meta,
       entity,
       name: (meta && meta.name) || (card && card.entityName) || cardId,
-      costNum: meta && isNum(meta.cost) ? Number(meta.cost) : null,
+      costNum: liveCost != null ? liveCost : baseCostNum,
+      baseCostNum,
       type: (meta && meta.type) || "",
       text: getCardEffectText(cardId, cardTextIndex) || String((card && card.text) || ""),
     };

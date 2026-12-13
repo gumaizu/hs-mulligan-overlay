@@ -160,6 +160,8 @@ function setupParserEvents(ctx) {
       state.coachController.onDiscoverStart({
         choiceId: payload.choiceId,
         cards: payload.cards,
+        // P2：触发本次发现的来源牌（淹没的地图 / 线圈携载机 …），供 Prompt 注入效果文本。
+        source: payload.source || null,
         boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
         deckName,
         oppArchetype: (oppPred && oppPred.best && oppPred.best.archetype) || "",

@@ -85,6 +85,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 - **`docs/handoff-archive-4.md`**：D55–D61 + **§附 D38–D55 批次索引**。
 - **`docs/handoff-archive-5.md`**：D62–D72（胜率增益 / 必杀线 / 顺序铁律 / 推演 / 离线复盘 / 卡表 / 快照时机 / 四连瘦身）。
 - **`docs/handoff-archive-6.md`**（本卷）：D73–D74 / D76 摘要 + **§附选牌 / 实体表坑点 + 归档索引**。
+- **`docs/handoff-archive-7.md`**（2026-12-13 新建）：D75–D83 教练红线原文 + 决策全文入口（D84 收尾时自 `HANDOFF.md` §3 迁入）。
 - **`docs/decisions-tracker.md`**：当前卷，只留最近批次决策全文（含被否方案）；逐卷覆盖范围：`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D73、`archive-12` D52/D74–D76 明细、`archive-13` D77–D79 明细、`archive-14` D80–D81 明细。
 - 更早查 `git log`。
 

@@ -1,0 +1,53 @@
+HANDOFF 归档 7：教练红线明细（D75–D83）+ D84 收尾基线（2026-12-13）
+
+> 承接 [`handoff-archive-6.md`](./handoff-archive-6.md)。本卷 2026-12-13 新建：`HANDOFF.md` 要写入
+> D84 收尾基线与四个待定架构决策，按十进制口径（15KB 强制归档）先把 §3 的八条教练红线原文整段迁到这里，
+> `HANDOFF.md` §3 只留一行指针。规则全部仍在生效，改教练链路前按编号回查。
+
+## §附 教练红线明细（D75–D83，自 HANDOFF.md §3 迁入，原文）
+
+**发现推荐只做「情境最该拿」，不改静态胜率**（D75）
+
+- 推荐是独立字段（`recommend` / `recommendReason`），`发现牌胜率` 原样保留；两条口径混进同一个排序会把「选到赢多少」与「现在能不能救命」都弄脏。
+
+**读牌宁可漏报，绝不误报**（D76）
+
+- 没有 `turnsInHand >= 4` 的非衍生牌就完全静默（`alerts=[]`、`summaryLine=""`、Prompt 不留空行）；原型未识别时只给一句保守预警，**且不凭空开 `expectBoardThreat`**——认不出牌组就别假装知道对面在攒什么。
+- 留存表每帧按「当前 HAND 集合」重建，不订阅事件，杜绝幽灵条目。
+
+**备选线不硬凑、取舍句不许空**（D77）
+
+- 必杀回合 / 主推线打死对手 / 所有路线只是「同一套牌换个顺序」时，`alternative` 必须是 `null`、`promptBlock` 必须是空串（Prompt 零字数）。
+- 反过来，一旦给出 `alternative`，教练卡就必须有一行 `取舍：不选…，因为…`——模型漏写由 `lineComparator.buildFallbackTradeoff` 补齐，绝不允许「有两条线却不说为什么不选」。
+- 取舍句拒收模板占位与术语（评分 / 权重 / 路径），理由必须落到血线 / 场攻 / 手牌 / 对手可能返场。
+
+**保留惩罚只做「非必杀 + 非危急」那一档**（D78）
+
+- 血线 `≤12` 或被对方场攻压死时 `urgent` 直接归零，必杀线与「真解掉了随从的解场牌」同样豁免——教练宁可少扣，也不能在要命的时候劝人留牌。
+- 顺序侧只允许加两件事（0 费跳费最前、信息牌 <9 前置），别再往 `turnOrderRules` 里塞第二套排序。
+
+**实战止血红线**（D79）
+
+- 核心保留惩罚只打 `cost>=6` 或配合锁，中低费体系牌一律不扣；有适费手牌时「只点英雄技能」必须判负。
+- 模型失败兜底必须是**具体牌名 + 交换目标**的具体线，禁止退回「优先解场 / 稳住血线 / 合理分配费用」这类空话；同名牌按实体逐张结算，Prompt 写 `牌名×N`。
+
+**2 层反推只罚「预期损失」，不猜具体牌**（D81）
+
+- `lethalRisk` 是铁律（被反杀必重罚），不吃 `simCounterRisk` / `simAoeFear`；群解按费用档虚拟估算，不做「他手里一定有横扫」的断言；没有 `oppContext` 时全部 0 惩罚，旧行为不变。
+
+**跳费不许隐式加费、不许默认 0 费**（D82）
+
+- 跳费牌必须在 `plays` 里显式成一步；未知 `cost` 按不可打出处理，整条线直接判非法，不靠 `applyPlay` 静默跳过；交币只为刷满法力利用率要扣机会成本。
+
+**密钥绝不入库、绝不打印；云端只出主意不出手**（D83）
+
+- `.env*` 已进 `.gitignore`，日志统一过 `redactSecret`，空 Key / 中文占位符一律当没配。
+- 必杀与唯一解仍本地秒出，云端方案必过 D82 行费闸门，超费拦回 Top-1——宁可少一条建议，也不给打不出来的线。
+
+## §附 决策全文入口
+
+- D75 / D76 → [`decisions-tracker-archive-12.md`](./decisions-tracker-archive-12.md)
+- D77 / D78 / D79 → [`decisions-tracker-archive-13.md`](./decisions-tracker-archive-13.md)
+- D80 / D81 / D82 → [`decisions-tracker-archive-14.md`](./decisions-tracker-archive-14.md)
+- D83 → [`decisions-tracker-archive-15.md`](./decisions-tracker-archive-15.md)
+- D84（当前卷）→ [`decisions-tracker.md`](./decisions-tracker.md)

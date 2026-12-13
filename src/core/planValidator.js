@@ -25,6 +25,7 @@ const {
   costOf,
   manaGainOf,
   discountOf,
+  windfuryGrantOf,
   normalizeAction,
   displayStep,
   maxAttacksOf,
@@ -83,12 +84,18 @@ function validatePlan({
   const newLocations = new Map();
   const usedLocations = new Set();
   const usedCoin = { value: false };
+  const windfuryGrants = new Map();
   const discounts = { nextSpell: 0, nextAny: 0, auraSpell: 0, auraAny: 0 };
   let heroPowerUsed = false;
   let boardTouched = false;
   let heroWeapon = me.weapon ? { ...me.weapon } : null;
   const steps = [];
   const keptActions = [];
+  const grantLimitOf = (key, baseLim, canAct) => {
+    if (!canAct) return baseLim;
+    const g = Math.max(num(windfuryGrants.get(key), 0), num(windfuryGrants.get("*"), 0));
+    return g > baseLim ? g : baseLim;
+  };
 
   const findHandCard = (ref) => {
     const hits = hand.filter((c) => matchesRef(c, ref));
@@ -262,6 +269,12 @@ function validatePlan({
         else if (disc.scope === "aura_spell") discounts.auraSpell += disc.amount;
         else if (disc.scope === "aura_any") discounts.auraAny += disc.amount;
       }
+      const wfGrant = windfuryGrantOf(card, cardTextIndex);
+      if (wfGrant > 0) {
+        const wfTarget = action.target && !action.target.face && action.target.ref ? resolveTargetMinion(myBoard, action.target) : null;
+        const wfKey = wfTarget ? String(wfTarget.id) : "*";
+        windfuryGrants.set(wfKey, Math.max(num(windfuryGrants.get(wfKey), 0), wfGrant));
+      }
 
       if (isMinion) {
         boardCount += 1;
@@ -331,7 +344,9 @@ function validatePlan({
             const mRem = m.rem != null ? num(m.rem, 0) : 1;
             const canZeroBuff = boardTouched && num(m.atk, 0) === 0;
             const effRem = mRem <= 0 && canZeroBuff ? 1 : mRem;
-            return effRem > 0 && num(usedAttack.get(String(m.id)), 0) < Math.min(maxAttacksOf(m), effRem);
+            const mKey = String(m.id);
+            const mLim = grantLimitOf(mKey, Math.min(maxAttacksOf(m), effRem), effRem > 0);
+            return effRem > 0 && num(usedAttack.get(mKey), 0) < mLim;
           }) ||
           boardHits[0] ||
           [...newSummons.values()].find((s) => matchesRef(s, attackerRef)) ||
@@ -351,9 +366,14 @@ function validatePlan({
           return fail(`第${stepNo}步非法攻击：「${attackerRef}」本回合无法攻击`);
         }
         const already = num(usedAttack.get(attackerKey), 0);
-        const limit = summon ? maxAttacksOf(summon) : Math.min(maxAttacksOf(attacker), effectiveRem);
+        const baseLim = summon ? maxAttacksOf(summon) : Math.min(maxAttacksOf(attacker), effectiveRem);
+        const limit = grantLimitOf(attackerKey, baseLim, summon ? true : effectiveRem > 0);
         if (already >= limit) {
           return fail(`第${stepNo}步重复攻击：「${attackerRef}」本回合攻击次数已用完`);
+        }
+        if (already + 1 > baseLim && !windfuryGrants.has(attackerKey) && windfuryGrants.has("*")) {
+          windfuryGrants.set(attackerKey, windfuryGrants.get("*"));
+          windfuryGrants.delete("*");
         }
       }
 

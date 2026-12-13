@@ -7,6 +7,7 @@ const {
   parseFreePlanResponse,
 } = require("../../../src/core/freePlan");
 const { maybeRunFreePlan } = require("../../../src/main/freePlanCoach");
+const { validatePlan } = require("../../../src/core/planValidator");
 
 /** 53b. D87 下半：自由规划 Prompt / 纠错重试 / 超时降级。全程 mock，零真实网络。 */
 
@@ -147,13 +148,13 @@ module.exports = async function testFreePlan() {
     const handled = await run({ ctrl, ctx: { boardSnapshot: snap(), ledgerLines: "【牌库】剩10" } });
     assert(handled === true, "决胜档应接管本次请求");
     assert(calls() === 1, `合法方案不该重试，实际 ${calls()} 次`);
-    assert(prompts[0].opts.reasoningEffort === "medium", "决胜档应用高推理深度");
-    assert(prompts[0].opts.timeoutMs > 0 && prompts[0].opts.timeoutMs <= 8000, "单次超时应在 7–8s 档");
+    assert(prompts[0].opts.reasoningEffort === "low", "决胜档应用 low 推理档位");
+    assert(prompts[0].opts.timeoutMs === 10000, "单次超时应为 10s 档");
     const ready = states.find((s) => s.status === "ready");
     assert(ready && ready.freePlan === true && ready.pick === "C", "应提交自由规划状态");
     assert(ready.steps[0] === "打出 奥术智慧", "校验通过后才落成中文步骤");
     assert(ctrl._cache.has("sig-1"), "结果应进缓存，避免同签名重复请求");
-    console.log("  [PASS] 决胜档：首次合法一次通过，高推理深度 + 中文步骤 + 缓存");
+    console.log("  [PASS] 决胜档：首次合法一次通过，low 推理 + 10s 超时 + 中文步骤 + 缓存");
   }
 
   // 4) 首次失败 → 带报错重试 1 次成功
@@ -209,5 +210,54 @@ module.exports = async function testFreePlan() {
     assert(!stale.ctrl._cache.has("sig-1"), "迟到响应不得写缓存");
     assert(!stale.states.some((s) => s.status === "ready"), "迟到响应不得改状态");
     console.log("  [PASS] 守门：非关键零请求 / 换令牌后迟到响应作废");
+  }
+
+  // 7) 局内风怒法术放行两次攻击并拦截第三次，通配风怒只给一个随从
+  {
+    const windfuryBoard = {
+      active: true,
+      isMyTurn: true,
+      mana: { avail: 2, max: 6, oppMax: 5 },
+      me: {
+        hp: 25, armor: 0, handCount: 1,
+        hand: [{ id: 501, cardId: "CS2_039", name: "风怒", cost: 2, type: "S" }],
+        minions: [
+          { id: 101, name: "森金持盾卫士", atk: 3, hp: 5, rem: 1 },
+          { id: 102, name: "冰川裂片", atk: 2, hp: 1, rem: 1 },
+        ],
+      },
+      opp: { hp: 20, armor: 0, minions: [] },
+    };
+    const ok2 = validatePlan({
+      boardSnapshot: windfuryBoard,
+      actions: [
+        { kind: "play", entityId: 501, name: "风怒" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+      ],
+    });
+    assert(ok2.ok, `风怒应允许同一随从攻两次：${ok2.reason}`);
+    const bad3 = validatePlan({
+      boardSnapshot: windfuryBoard,
+      actions: [
+        { kind: "play", entityId: 501, name: "风怒" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+      ],
+    });
+    assert(!bad3.ok && bad3.reason.includes("重复攻击"), "风怒随从第3次攻击应被拦截");
+    const noShare = validatePlan({
+      boardSnapshot: windfuryBoard,
+      actions: [
+        { kind: "play", entityId: 501, name: "风怒" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+        { kind: "attack", entityId: 101, name: "森金持盾卫士", target: "face" },
+        { kind: "attack", entityId: 102, name: "冰川裂片", target: "face" },
+        { kind: "attack", entityId: 102, name: "冰川裂片", target: "face" },
+      ],
+    });
+    assert(!noShare.ok && noShare.reason.includes("重复攻击"), "单体风怒被101消耗后不应让102也攻两次");
+    console.log("  [PASS] PlanValidator：局内风怒双打放行与单目标绑定");
   }
 };

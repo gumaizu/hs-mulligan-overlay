@@ -14,6 +14,7 @@ const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_TOTAL_BUDGET_MS,
   FREE_PLAN_MIN_RETRY_MS,
+  FREE_PLAN_REASONING_EFFORT,
   buildFreePlanPrompt,
 } = require("../core/freePlan");
 
@@ -26,7 +27,7 @@ function cloudReady(cfg, client) {
 
 async function requestPlan(client, prompt, timeoutMs) {
   try {
-    return await client.generateFreePlan(prompt, { timeoutMs, reasoningEffort: "medium" });
+    return await client.generateFreePlan(prompt, { timeoutMs, reasoningEffort: FREE_PLAN_REASONING_EFFORT });
   } catch {
     return null;
   }

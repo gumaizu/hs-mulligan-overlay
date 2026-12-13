@@ -18,6 +18,8 @@ const HERO_UNIT_RE = /^(?:hero|英雄|我方英雄|己方英雄|主角|脸)$/i;
 const OPP_FACE_RE = /^(?:face|hero|脸|英雄|对方英雄|敌方英雄)$/i;
 const AOE_TEXT_RE = /所有|全体|随机|每个|其余/;
 const COIN_SYNERGY_RE = /连击|法术迸发|施放[^。；]{0,6}法术|每施放|本回合已施法|压轴|流放/;
+const MEGA_WINDFURY_GRANT_RE = /(?:使|让)[^。；]*超级风怒|获得[^。；]*超级风怒/;
+const WINDFURY_GRANT_RE = /(?:使|让)[^。；]*风怒|获得[^。；]*风怒/;
 const ZH_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 };
 
 function num(value, fallback = 0) {
@@ -124,6 +126,14 @@ function discountOf(card, cardTextIndex) {
   const auraAny = text.match(/手牌.*?法力值消耗减少[（(]?(\d+)[）)]?/);
   if (auraAny) return { amount: Number(auraAny[1]) || 0, scope: "aura_any" };
   return null;
+}
+
+function windfuryGrantOf(card, cardTextIndex) {
+  if (!card) return 0;
+  const text = cardTextOf(card, cardTextIndex);
+  if (text && MEGA_WINDFURY_GRANT_RE.test(text)) return 4;
+  if ((text && WINDFURY_GRANT_RE.test(text)) || label(card.name) === "风怒") return 2;
+  return 0;
 }
 
 function normalizeKind(raw) {
@@ -279,6 +289,7 @@ module.exports = {
   costOf,
   manaGainOf,
   discountOf,
+  windfuryGrantOf,
   normalizeAction,
   displayStep,
   maxAttacksOf,

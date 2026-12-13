@@ -4,6 +4,7 @@ HANDOFF 归档 7：教练红线明细（D75–D83）+ 三个唯一入口 + D84 �
 > D84 收尾基线与四个待定架构决策，按十进制口径（15KB 强制归档）先把 §3 的八条教练红线原文整段迁到这里，
 > `HANDOFF.md` §3 只留一行指针。规则全部仍在生效，改教练链路前按编号回查。
 > 同日 D85 收尾时 `HANDOFF.md` 15,129B 再破 15KB，又把「面板 / 战术 / 复盘」三个唯一入口整段迁入本卷 §附二。
+> D86 收尾时再破一次，把 D84（云端发现降级）与 D85（台账口径）两条红线迁入 §附三。
 
 ## §附 教练红线明细（D75–D83，自 HANDOFF.md §3 迁入，原文）
 
@@ -62,3 +63,11 @@ HANDOFF 归档 7：教练红线明细（D75–D83）+ 三个唯一入口 + D84 �
 **战术展示唯一入口（D71）**：主窗不再有横幅（无 `#tacticalBar` / `#tacticalStepsBox` / `#miniTacticalBadge` / `#aiCoachBtn`）。`tactical` 只经 `sendTrackerSide("player", "tactical:state")` 发往玩家记牌窗，`buildPanelState()` 不许带 `tactical`。
 
 **复盘唯一入口（D69/D70/D74）**：局内无偏差统计 / 局后 AI 复盘卡 / 习惯提示；错题走离线 `npm run audit:replay` 或记牌窗「复盘最近对局」。渲染层不读盘、不调 Ollama / Gemini。
+
+## §附 云端发现降级（D84）与台账口径（D85）（自 HANDOFF.md §3 迁入，2026-12-13）
+
+> D86 收尾时 `HANDOFF.md` 破 15KB，两条整段迁入；§3 只留一行指针。
+
+**云端发现失败必须降级**（D84）：超时 / 判废回落本地 7B；`cancelInFlight()` 只取消**本次实际使用的客户端**（`ctrl._discoverClient`），换通道时额外取消旧客户端，不许卡 `loading`。
+
+**台账不另算一套口径**（D85）：牌库剩余量只认 `buildPlayerCards`，对手已出只认 `buildOpponentPlayedCards`，`cardLedger` 只做我方已出牌状态机；`displayTurn` 倒退（回溯）必须 `reset()`；衍生牌不进「已交」；没有卡牌文本索引就整行省略，绝不把二十张牌糊上去。

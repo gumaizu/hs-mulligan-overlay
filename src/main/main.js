@@ -44,9 +44,9 @@ const {
 const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
-const { CoachController } = require("./coachController");
 // D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
-const { loadLocalEnv, createCoachClients } = require("./coachClients");
+const { loadLocalEnv } = require("./coachClients");
+const { setupCoach } = require("./coachWiring");
 
 // D83：仓库根 `.env.local`（已进 `.gitignore`）只补 `process.env` 空缺，缺失静默。
 loadLocalEnv();
@@ -120,6 +120,8 @@ const state = {
   selectedDeckFull: null,
   dataStatus: { loading: true, error: null, syncedAt: null, deckCount: 0, cardIndexSize: 0 },
   mulliganAdvice: null,
+  // D86：起手 AI 结论（逐张留换 + 锚点），只用于贴牌条覆盖显示，不参与任何统计。
+  mulliganAi: null,
   deckOverview: null,
   manualDeckOverrideInGame: false,
   autoMatch: null,
@@ -432,21 +434,12 @@ app.whenReady().then(async () => {
   state.playbooks = CLI.smokeTest
     ? []
     : loadPlaybooks(path.join(__dirname, "..", "..", "data", "playbooks.json"));
-  const clients = createCoachClients({ configStore: state.configStore, smokeTest: CLI.smokeTest });
-  state.ollamaClient = clients.ollamaClient;
-  state.cloudClient = clients.cloudClient;
-  state.coachController = new CoachController({
-    configStore: state.configStore,
-    ollamaClient: state.ollamaClient,
-    cloudClient: state.cloudClient,
+  // D86：三客户端 + 控制器装配整体搬到 `coachWiring`（main.js 已顶到 20KB）。
+  setupCoach({
+    state,
     userDataDir,
-    autoDelayMs: CLI.smokeTest ? 600000 : 600,
-    discoverDelayMs: CLI.smokeTest ? 600000 : 120,
-    onStateChange: (coachState) => {
-      if (state.windowManager) {
-        state.windowManager.sendTrackerSide("player", "coach:state", coachState);
-      }
-    },
+    smokeTest: CLI.smokeTest,
+    onPanelChange: pushPanelState,
   });
   // 兄弟仓库本地 payload 目录：显式配置优先，否则按默认布局探测；smoke 不碰真实仓库。
   const localDirs = CLI.smokeTest

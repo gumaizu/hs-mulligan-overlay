@@ -8,6 +8,9 @@ const {
 } = require("../core/aiCoach");
 // D83：发现三选一流程整体搬到 coachDiscover.js。
 const { startDiscover, runDiscover, endDiscover } = require("./coachDiscover");
+// D86：起手留牌与简单回合后台前瞻（只写状态，绝不覆盖当前建议）。
+const { startMulligan, endMulligan, maybeLookahead } = require("./mulliganCoach");
+const { createGamePlan } = require("../core/gamePlan");
 // D75：攻防定位在 core 里算，controller 只负责把这一行塞进 Prompt。
 // D76：对手手牌留存 → 读牌预警，同样在 core 里算，这里只负责接线。
 // D77：双路线对比（Line A vs Line B）+ 取舍句兜底，推演只跑一次，两处共用。
@@ -41,7 +44,9 @@ class CoachController {
     configStore,
     ollamaClient,
     cloudClient = null,
+    backgroundClient = null,
     onStateChange = null,
+    onMulliganAdvice = null,
     autoDelayMs = 600,
     discoverDelayMs = 120,
     handDelayMs = 500,
@@ -52,7 +57,14 @@ class CoachController {
     this.ollamaClient = ollamaClient;
     // D83：可选云端通道；为 null 或未配置密钥时全程走本地。
     this.cloudClient = cloudClient;
+    // D86：后台前瞻专用客户端。必须与主客户端分开——`GeminiClient` 是单飞的，
+    // 共用实例会让前瞻请求把正在飞的出牌请求 cancel 掉。
+    this.backgroundClient = backgroundClient;
     this.onStateChange = onStateChange;
+    // D86：留牌结果回调（主进程负责并进 `state.mulliganAi` 并刷新贴牌条）。
+    this.onMulliganAdvice = onMulliganAdvice;
+    // D86：单局宏观计划（锚点 / 关键回合触发器 / 下回合前瞻）。
+    this.gamePlan = createGamePlan();
     this.autoDelayMs = autoDelayMs;
     this.discoverDelayMs = discoverDelayMs;
     this.handDelayMs = handDelayMs;
@@ -72,6 +84,11 @@ class CoachController {
     // D56：出牌请求的自增令牌。被取消的旧请求只能在自己仍是「当前请求」时才动状态，
     // 否则晚到的 cancelled 会踩掉新请求刚写进去的 loading。
     this._runToken = 0;
+    // D86：三条令牌各自负责一件事——换牌响应、前瞻响应、换局作废。
+    this._mulliganToken = 0;
+    this._lookaheadToken = 0;
+    this._lookaheadTurn = null;
+    this._gameToken = 0;
     this._turnPlays = [];
     this._turnPlaysTurn = 0;
     const learning = createCoachLearning(userDataDir); // D80：不传目录则纯内存
@@ -158,6 +175,14 @@ class CoachController {
         timeoutMs: cfg.provider.timeoutMs,
       });
     }
+    // D86：后台客户端跟主客户端同源配置，但实例独立（互不 cancel）。
+    if (this.backgroundClient && typeof this.backgroundClient.configure === "function") {
+      this.backgroundClient.configure({
+        apiKey: cfg.provider.apiKey,
+        model: cfg.provider.model,
+        timeoutMs: cfg.provider.timeoutMs,
+      });
+    }
     if (prevUrl !== (this.ollamaClient ? this.ollamaClient.baseUrl : cfg.url) || prevModel !== cfg.model) {
       this._cache.clear();
     }
@@ -196,6 +221,12 @@ class CoachController {
     this._latestCtx = null;
     this._activeDiscover = null;
     this._discoverState = null;
+    // D86：换局 = 所有在飞请求作废；宏观计划跟着清空（新局新锚点）。
+    this._mulliganToken += 1;
+    this._lookaheadToken += 1;
+    this._lookaheadTurn = null;
+    this._gameToken += 1;
+    this.gamePlan.reset();
     const cfg = this._readConfig();
     this._emitState({ status: cfg.enabled ? "idle" : "disabled" });
   }
@@ -222,6 +253,15 @@ class CoachController {
     return endDiscover(this);
   }
 
+  // D86：起手留牌整体搬到 mulliganCoach.js（只写状态，不进 coach:state）。
+  onMulliganStart(args = {}) {
+    return startMulligan(this, args);
+  }
+
+  onMulliganEnd() {
+    return endMulligan(this);
+  }
+
   /** D80：记一张本回合实际打出的牌（parser 的 card:played 直接喂进来）。 */
   recordPlay(turn, play) {
     const t = Number(turn) || 0;
@@ -239,6 +279,10 @@ class CoachController {
 
   onBoardUpdate(ctx) {
     this._latestCtx = ctx || null;
+    // D86：回溯（回合数倒退）清空宏观计划——重放的历史不该沿用旧锚点。
+    if (ctx && ctx.boardSnapshot) {
+      this.gamePlan.observeTurn(ctx.boardSnapshot.displayTurn || ctx.boardSnapshot.turn || 0);
+    }
     // D80：回合结束比对实际牌序；对局结束按胜负给偏好样本加权落盘（全静默）。
     if (ctx && this._prefs) {
       if (ctx.boardSnapshot && ctx.boardSnapshot.active === false) {
@@ -375,7 +419,17 @@ class CoachController {
       handRead,
     });
     // D80：必杀 / 无实质分歧 / 手牌无牌可出 → 0 模型调用，直接硬算具体线。
-    const plan = planCoachRequest({ ctx, turnSim, lineCompare, beatdownLine, handReadLine, prefs: this._prefs });
+    // D86：锚点与前瞻随请求一起进 Prompt（空串时一个字都不加）。
+    const anchorLines = this.gamePlan.promptText();
+    const plan = planCoachRequest({
+      ctx,
+      turnSim,
+      lineCompare,
+      beatdownLine,
+      handReadLine,
+      anchorLines,
+      prefs: this._prefs,
+    });
     if (plan.mode === MODE_SHORT) {
       const shortState = {
         status: "ready",
@@ -393,6 +447,9 @@ class CoachController {
       if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
       this._cache.set(signature, shortState);
       this._emitState(shortState);
+      // D86：简单回合是本局唯一的空闲窗口——后台想下一步，结果只进 gamePlan。
+      // 不 await、不改状态、失败静默：当前建议已经发出去了，谁也不能动它。
+      maybeLookahead(this, ctx);
       return this.getState();
     }
     const judge = plan.judge;

@@ -198,6 +198,7 @@ function buildDiscoverPrompt({
   cardTextIndex = null,
   playbookHint = "",
   ledgerLines = "",
+  anchorLines = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -265,6 +266,8 @@ function buildDiscoverPrompt({
   const body = [
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 剩法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`,
     macroLine,
+    // D86 本局锚点 / 下回合前瞻：三选一也得按这局的赢法选，不能只看单卡质量。
+    ...(String(anchorLines || "").trim() ? [String(anchorLines).trim()] : []),
     // D46 敌方持续效果：三选一时对面挂着的奥秘同样影响「该拿什么」
     `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
     // D85 对局台账：剩余牌库 + 双方已交牌，三选一同样要知道「还有没有解」。

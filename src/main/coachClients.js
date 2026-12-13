@@ -42,7 +42,15 @@ function createCoachClients({ configStore = null, smokeTest = false } = {}) {
     timeoutMs: provider.timeoutMs,
     fetchImpl: offlineStub,
   });
-  return { ollamaClient, cloudClient, provider };
+  // D86：后台前瞻必须用独立实例——GeminiClient 是单飞的（每次请求先 cancelInFlight），
+  // 共用实例会让「想下一步」把正在飞的出牌请求掐掉。
+  const backgroundClient = new GeminiClient({
+    apiKey: provider.apiKey,
+    model: provider.model,
+    timeoutMs: provider.timeoutMs,
+    fetchImpl: offlineStub,
+  });
+  return { ollamaClient, cloudClient, backgroundClient, provider };
 }
 
 module.exports = {

@@ -203,15 +203,21 @@ function buildMulliganSlots(cards = []) {
       ref = `胜率 ${Math.round(Number(card.baseWinrate))}%`;
     }
 
+    // D86：AI 结论只覆盖「徽章 + 第二行」，本地增益仍留在 delta 上——
+    // 两者口径不同（AI 看这局的曲线与对手形态，delta 看全服样本），不许互相顶掉。
+    const ai = card.ai;
+    const badge = ai ? (ai.keep ? "AI留" : "AI换") : verdict.label || "无数据";
+    const tone = ai ? (ai.keep ? "keep" : "drop") : verdict.tone || "unknown";
+
     return {
       slot: Number(card.slot) || index + 1,
       kind: "mulligan",
       name: card.name || card.cardId || "",
-      badge: verdict.label || "无数据",
-      tone: verdict.tone || "unknown",
+      badge,
+      tone,
       delta: formatImpact(card.baseImpact),
       deltaTone: impactTone(card.baseImpact),
-      ref,
+      ref: ai && ai.reason ? ai.reason : ref,
     };
   });
 }

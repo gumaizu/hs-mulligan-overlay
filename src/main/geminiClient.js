@@ -20,6 +20,18 @@ const {
 const { COACH_JSON_SCHEMA, parseCoachResponse } = require("../core/aiCoach");
 // D84：发现三选一也走云端，复用同一套 OpenAI 兼容请求 + 现有发现解析器。
 const { buildDiscoverSchema, parseDiscoverResponse } = require("../core/discoverCoach");
+// D86：起手留牌与后台前瞻——两条都是「结构化 JSON」，解析器在 core 里。
+const {
+  MULLIGAN_JSON_SCHEMA,
+  LOOKAHEAD_JSON_SCHEMA,
+  parseMulliganResponse,
+  parseLookaheadResponse,
+} = require("../core/planCoach");
+
+/** 换牌阶段独立超时：比出牌宽（要多想），但绝不能拖过换牌倒计时。 */
+const MULLIGAN_TIMEOUT_MS = 8000;
+/** 后台前瞻可以更短：它只写状态，超时就当没想。 */
+const LOOKAHEAD_TIMEOUT_MS = 6000;
 
 class GeminiClient {
   constructor({ apiKey = "", model = DEFAULT_GEMINI_MODEL, timeoutMs = CLOUD_TIMEOUT_MS, fetchImpl = null } = {}) {
@@ -92,23 +104,62 @@ class GeminiClient {
     });
   }
 
+  /**
+   * D86：起手留牌 + 本局锚点 + 关键回合触发器。
+   *
+   * 独立 8s 超时、`reasoning_effort:medium`（比裁判多想一步），
+   * 但整条请求仍然是「失败就静默」——换牌阶段宁可不给锚点，也不能卡住倒计时。
+   */
+  async generateMulliganAdvice(prompt, { cardCount = 0 } = {}) {
+    if (!this.configured) {
+      return { ok: false, status: "not_configured", latencyMs: 0, model: this.model, engine: "gemini" };
+    }
+    return this._requestJson({
+      prompt,
+      format: MULLIGAN_JSON_SCHEMA,
+      reasoningEffort: "medium",
+      timeoutMs: MULLIGAN_TIMEOUT_MS,
+      parseFn: (raw) => parseMulliganResponse(raw, { cardCount }),
+    });
+  }
+
+  /** D86：简单回合的后台前瞻。结果只写状态，调用方不许拿它覆盖当前建议。 */
+  async generateLookahead(prompt) {
+    if (!this.configured) {
+      return { ok: false, status: "not_configured", latencyMs: 0, model: this.model, engine: "gemini" };
+    }
+    return this._requestJson({
+      prompt,
+      format: LOOKAHEAD_JSON_SCHEMA,
+      timeoutMs: LOOKAHEAD_TIMEOUT_MS,
+      parseFn: (raw) => parseLookaheadResponse(raw),
+    });
+  }
+
   async checkHealth({ timeoutMs = 1500 } = {}) {
     return this.configured
       ? { ok: true, status: "online", latencyMs: 0, model: this.model }
       : { ok: false, status: "offline", error: "missing_key", latencyMs: 0 };
   }
 
-  async _requestJson({ prompt, format, parseFn }) {
+  async _requestJson({ prompt, format, parseFn, timeoutMs = null, reasoningEffort = "low" }) {
     this.cancelInFlight();
     const seq = ++this._seq;
     const startedAt = Date.now();
-    const limitMs = this.timeoutMs;
+    // D86：留牌 / 前瞻各自带独立超时，没传就沿用客户端默认（6s）。
+    const limitMs =
+      Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Number(timeoutMs) : this.timeoutMs;
     const fetchFn = this._fetch;
     if (typeof fetchFn !== "function") {
       return { ok: false, status: "offline", error: "fetch unavailable", latencyMs: 0, model: this.model, engine: "gemini" };
     }
 
-    const req = buildGeminiRequest({ prompt, model: this.model, apiKey: this.apiKey });
+    const req = buildGeminiRequest({
+      prompt,
+      model: this.model,
+      apiKey: this.apiKey,
+      reasoningEffort,
+    });
     // 裁判用的精简 schema 云端不吃 JSON schema，只要求「纯 JSON」——已在 Prompt 里写死。
     void format;
 

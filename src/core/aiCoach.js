@@ -138,6 +138,7 @@ function buildCoachPrompt({
   lineCompareBlock = "",
   requireTradeoff = false,
   ledgerLines = "",
+  anchorLines = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -223,8 +224,13 @@ function buildCoachPrompt({
     ? `【卡组思路】${String(playbookHint).trim()}`
     : "";
 
+  // D86 锚点 / 前瞻：要进 header，必须在拼 header 之前算好；空串零字数。
+  const anchorBlock = String(anchorLines || "").trim();
+
   let header = [
     `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
+    // D86 本局锚点 / 下回合前瞻：整局层面的前提，排在所有盘面细节之前、定位之后。
+    ...(anchorBlock ? [anchorBlock] : []),
     // D75 攻防定位：整局的宏观前提，必须排在所有盘面细节之前。
     ...(beatdownLine ? [beatdownLine] : []),
     // D76 读牌：紧跟定位之后。没有长捏牌时是空串，不留空行也不占字数。

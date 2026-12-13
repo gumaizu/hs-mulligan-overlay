@@ -30,6 +30,7 @@ function startDiscover(
     cardTextIndex = null,
     playbookHint = "",
     ledgerLines = "",
+    anchorLines = "",
   } = {}
 ) {
   ctrl._clearDebounce();
@@ -64,6 +65,8 @@ function startDiscover(
     playbookHint,
     // D85：剩余牌库 + 双方已交牌；外层没算出来时是空串，Prompt 自动省略
     ledgerLines,
+    // D86：本局锚点 / 下回合前瞻，同样空串即省略
+    anchorLines,
   };
   ctrl._discoverState = {
     mode: "discover",

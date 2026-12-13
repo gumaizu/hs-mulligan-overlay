@@ -53,12 +53,46 @@ function setupParserEvents(ctx) {
     flushTrackerPush();
   });
 
+  /** D86：本局锚点 / 前瞻的注入串；桩控制器可能没有 gamePlan，缺了就当空串。 */
+  function planLines() {
+    const ctrl = state.coachController;
+    return ctrl && ctrl.gamePlan && typeof ctrl.gamePlan.promptText === "function"
+      ? ctrl.gamePlan.promptText()
+      : "";
+  }
+
   state.parser.on("tracker:update", () => {
     scheduleTrackerPush();
   });
 
-  state.parser.on("mulligan:start", () => {
+  state.parser.on("mulligan:start", (payload) => {
     recomputeMulliganAdvice();
+    // D86：把起手牌交给云端定调（锚点 + 关键回合触发器 + 逐张留换）。
+    // 只走云端、8s 超时、失败静默——换牌倒计时不能被它拖住。
+    // 起手牌优先取事件载荷：桩测试里的 parser 不一定有 `getState`。
+    const game =
+      payload && Array.isArray(payload.mulliganCards)
+        ? payload
+        : typeof state.parser.getState === "function"
+          ? state.parser.getState()
+          : null;
+    if (state.coachController && game) {
+      try {
+        state.coachController.onMulliganStart({
+          cards: game.mulliganCards,
+          deckName: (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
+          deckClass: (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
+          isCoin: Boolean(game.isCoin),
+          opponentClassZh: game.opponentClassZh || "",
+          oppArchetype: state.lastOppArchetype || "",
+          cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+          cardTextIndex: state.cardTextIndex || null,
+          stats: state.mulliganAdvice,
+        });
+      } catch {
+        // 留牌请求失败绝不能挡住贴牌条与记牌窗
+      }
+    }
     // D73：主悬浮窗已下线，留牌建议只由贴牌条 + 我方记牌窗承载，不再有「自动展开」动作。
     if (state.configStore.get("trackerEnabled") && state.windowManager) {
       state.windowManager.showTrackers({ inactive: true });
@@ -96,6 +130,10 @@ function setupParserEvents(ctx) {
 
   state.parser.on("mulligan:end", () => {
     recomputeMulliganAdvice();
+    // D86：换牌结束——晚到的留牌结果作废，不许再改锚点或贴牌条。
+    if (state.coachController && typeof state.coachController.onMulliganEnd === "function") {
+      state.coachController.onMulliganEnd();
+    }
     pushPanelState();
     flushTrackerPush();
   });
@@ -153,6 +191,8 @@ function setupParserEvents(ctx) {
             trackerSnapshot.ledger.lines &&
             trackerSnapshot.ledger.lines.text) ||
           "",
+        // D86：本局锚点 / 下回合前瞻（还没定调时是空串）
+        anchorLines: planLines(),
       });
     } catch {
       // Discover coach failure must never break overlay
@@ -251,6 +291,8 @@ function setupParserEvents(ctx) {
 
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
+    // D86：上一局的留牌 AI 结论不许带进新局（锚点由 controller.reset() 一起清）。
+    state.mulliganAi = null;
     if (state.coachController) state.coachController.reset();
     // D56：开局预热。起手换牌有 30~60 秒空窗，正好用来把模型加载进显存，
     // 否则这一局第一个出牌请求会撞上冷启动（实测 72s）直接超时。后台跑，不阻塞对局。

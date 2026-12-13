@@ -34,7 +34,7 @@ const MODE_FULL = "full";
  * 决定这次请求怎么发。返回：
  *   `{mode:"short", shortReason, steps}` 或 `{mode:"judge"|"full", prompt, judge}`
  */
-function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdownLine = "", handReadLine = "", prefs = null } = {}) {
+function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdownLine = "", handReadLine = "", anchorLines = "", prefs = null } = {}) {
   // D80：静默记下本回合候选线（偏好样本来源），失败不影响出建议。
   if (prefs && turnSim && Array.isArray(turnSim.lines)) {
     try {
@@ -74,6 +74,8 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
         turnSim,
         beatdownLine,
         handReadLine,
+        // D86：本局锚点 / 下回合前瞻（空串时 Prompt 自动省略）
+        anchorLines,
         lineCompareBlock: (lineCompare && lineCompare.promptBlock) || "",
         requireTradeoff: false,
       });

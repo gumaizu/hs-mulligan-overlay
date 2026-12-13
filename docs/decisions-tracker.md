@@ -125,21 +125,20 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 
 零依赖 `.env.local` + Gemini 云端裁判（保留本地硬闸门）——全文见 [`decisions-tracker-archive-15.md`](./decisions-tracker-archive-15.md)。结论仍在生效。
 
-### D85 对局台账：已出牌状态机 + 剩余牌库 / 双方已交牌 Prompt 注入（2026-12-13）
+### D86 起手留牌 + 动态对局锚点 + 简单回合后台前瞻（2026-12-13）
 
-- **问题**：云端裁判只看得见「现在」——手牌、场面、血线，不知道我方牌库还剩几张解、对手交了几张群解，「还要不要留解」「能不能拖」全靠猜。
-- **只补缺的那一块**：对手已出牌早有权威口径 `buildOpponentPlayedCards`（全表扫描、幂等），再写一套增量版只会多一个「两个数对不上」的 bug 源；我方已出牌此前完全没记（`outOfDeckOriginal` 把在手上 / 在场上 / 进墓地混在一起）。所以 `core/cardLedger.js` 的状态机**只做我方已出牌**。
-- **状态机口径**：按 `entityId` 存上一帧 `{zone, cardId}`，只认 `HAND → PLAY / SECRET`（与 `card:played` 同口径）；`HAND → GRAVEYARD` 是弃牌 / 爆牌，不算打出；`DECK → PLAY` 是拉出来的，也不算「从手里打」。硬币与对手实体不计，同名牌按 `cardId` 合并成 `count`。
-- **回溯安全**：`displayTurn` 倒退一律 `reset()`——重放会把同一张牌再走一遍迁移，宁可丢掉重放前的历史，也不把一张牌算两次；`FULL_ENTITY - Updating` 换牌面时按新实体处理，不结算那次迁移。
-- **牌库行不重算**：剩余列表直接吃 `buildPlayerCards` 的结果（初始构筑 − 离库 + 洗入），`cardLedger` 只负责挑牌与压缩。同一条口径只留一处，数字才和记牌窗一致。
-- **两行摘要**：`【牌库】剩9：横扫x1 火球术x2 …另3种`（关键牌优先、同费按费用升序、剩余 0 剔除、超 7 种折叠）；`【已交】我 寒冰箭x2｜敌 横扫x2 奉献x1`（只认群解 / 单解 / 直伤 / 保命 / 资源五类，**衍生牌不算**——发现出来的解牌不消耗牌库那一张，算进去会虚报「他解牌用完了」）。
-- **降级**：无初始卡组 / 中途接入 → `【已知牌】…（无完整牌库，只记已见）`，绝不出现「剩 N 张」这种确定性措辞；没有卡牌文本索引 → 已交行整行省略（认不出关键牌就别说话）；一条信息都没有 → 空串，Prompt 一个字都不加。
-- **注入点**：出牌 Prompt 在【手牌】之后、【备选】之前；发现 Prompt 在【场面】之后、【候选】之前。两行合计 ≤190 字，远低于 200 token 目标。出牌侧超 1200 预算时台账排在让位链**最后**（攻略 → 推演 → 战斗硬算 → 台账），steps 规则与姿态永不让位。
-- **顺手修掉的坑**：`buildCoachPrompt` 的压缩阶梯原先按 `bodyLines[0..3]` / `[5]` 取下标，插一行就整体错位（D46 已经踩过一次）；这次改成先命名再拼数组，后续再加行不会再错。
-- **裁判模式不注入**：`buildJudgePrompt` 只有 520 字预算、只让模型在 A/B 之间选，两条线的步骤都由本地给——加台账纯属烧 token。
-- **测试**：拆两节防 20KB 红线——51 节测状态机与两行摘要（首帧不结算 / 同落点不重复 / 回手再打 / 硬币与对手不计 / 换牌面跳过 / 回溯重置 / 降级 / 上限 / 截断），51b 测接线与 Prompt（快照透传、抽牌扣库、打出计次、IDLE 清空、注入位置、空串零字数、预算让位、候选完整保留）。
-- **验收**：`replay:test` 52 节全过；`smoke` PASS；`check:size` 213 文件 0 豁免。
-- **被否**：① 给对手也写一套增量状态机——与现有权威口径重复，必出两个数；② 把台账挂在 `opponent` 快照下——层级错位（真踩了一次），渲染层也不该读教练字段；③ 无词库时列出所有已出牌——认不出关键牌，白烧 token 还误导。
+- **问题**：D85 让教练看见了「牌库还剩什么、双方交了什么」，但它仍然只会打当前这一回合。整局的赢法（该抢还是该拖、重点防哪张）没人定，关键回合也没有触发器；而简单回合本地 0.0s 出完建议后，云端算力整段空转。
+- **留牌只走云端**：`geminiClient.generateMulliganAdvice` 独立 8s 超时 + `reasoning_effort:"medium"`。不走本地 7B 是因为换牌只有 30~60 秒，7B 冷启动实测 25s 起（D56），一进队列就撞倒计时。没配密钥 / 超时 / 判废一律静默：锚点为空，贴牌条退回纯本地统计。
+- **一份响应三件事**：`cards[{slot,keep,reason}]` 逐张留换（理由 ≤14 字）、`game_plan_anchor`（≤60 字本局赢法）、`critical_triggers`（2~4 条，单条 ≤24 字）。解析只做归一不做臆测：槽位越界直接丢，`keep` 认 `true/1/"keep"/"留"`，只回锚点也照收（为一条缺字段的 cards 丢掉整份判断不划算）。
+- **贴牌条叠加不覆盖**：`mergeAiMulligan` 只往本地建议上挂 `ai` 字段；`buildMulliganSlots` 有 AI 结论时用 `AI留/AI换 + 理由` 占徽章与第二行，**本地统计增益仍留在 delta 上**——两者口径不同（AI 看这局的曲线与对手形态，delta 看全服样本），不许互相顶掉。
+- **锚点状态机**（`core/gamePlan.js`）：`anchor` / `triggers` / `nextTurnPlan` 三件套；`applyLookahead` 空字段不覆盖旧值（模型经常只回前瞻）；`observeTurn` 回合数倒退即 `reset()`（回溯重放不许沿用旧锚点）；新开一局由 `controller.reset()` 一起清。
+- **注入**：`【锚点】` 进 header、紧跟人设之后、排在定位与盘面之前；`【前瞻】` 紧随其后。出牌与发现两条 Prompt 都注入，空串零字数。
+- **后台前瞻**：只在 `MODE_SHORT`（本地 0.0s 硬算）分支触发，`_lookaheadTurn` 保证每回合最多 1 次，`_lookaheadToken` + `_gameToken` 保证新回合 / 换局后旧响应作废。**结果只写 `gamePlan`，不碰 `_state` / `_cache`**——当前建议已经发出去了，谁也不能动它。
+- **独立客户端**：`GeminiClient` 是单飞的（每次请求先 `cancelInFlight`），后台前瞻共用实例会把正在飞的出牌请求掐掉。`createCoachClients` 因此造第二个实例 `backgroundClient`，两边互不 cancel。
+- **顺手减负**：`main.js` 装配三客户端 + 控制器已顶到 19.9KB，整段搬进 `main/coachWiring.js`（`setupCoach`），main 回落到 19.2KB。
+- **测试**：52 节（锚点状态机 / 留牌与前瞻 Prompt 解析 / 贴牌条叠加）、52b 节（留牌成功失败与晚到作废 / 前瞻每回合一次与不覆盖 / 注入位置）。mock 客户端，零真实网络。
+- **验收**：`replay:test` 54 节全过；`smoke` PASS；`check:size` 219 文件 0 豁免。
+- **被否**：① 留牌兜底到本地 7B——冷启动必撞倒计时，反而比没有建议更糟；② 前瞻结果直接刷新当前建议——本回合的线已经给出去了，中途改口只会让玩家看见两个答案；③ 锚点每回合都重写——模型容易越写越短，只在局势变化时才允许覆盖。
 
 ## 阈值台账（改数值先看这里，别在业务分支里加特例）
 
@@ -153,6 +152,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `coachProvider`：`CLOUD_TIMEOUT_MS=6000` / `DEFAULT_GEMINI_MODEL=gemini-4-hydrogen` / 密钥最短 16 字符；`coachResult` 闸门只在 `engine==="gemini"` 时按手牌费用复核。
 - `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `COIN_WASTE_PENALTY=35` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
 - `oppCounterSim`：`MAX_COUNTER_PENALTY=90` / `LETHAL_RISK_BASE=70` / `TRADE_VALUE_RATE=4` / `AOE_PER_MINION=8` / `SINGLE_CORE_BASE=8` / `ALL_IN_MULTIPLIER=1.5` / `AOE_FEAR_HIGH=0.65` / `AOE_FEAR_BASE=0.25`；权重 `simCounterRisk` / `simAoeFear` 默认 1.0。
+- `gamePlan`（D86）：`MAX_ANCHOR_CHARS=60` / `MAX_PLAN_CHARS=40` / `MAX_TRIGGERS=4` / `MAX_TRIGGER_CHARS=24`；`planCoach`：`MAX_MULLIGAN_PROMPT_CHARS=900` / `MAX_MULLIGAN_REASON_CHARS=14` / `MAX_LOOKAHEAD_PROMPT_CHARS=700`；`geminiClient`：`MULLIGAN_TIMEOUT_MS=8000` / `LOOKAHEAD_TIMEOUT_MS=6000`。
 - `cardLedger`（D85）：`MAX_DECK_NAMES=7` / `MAX_PLAYED_NAMES=5` / `MAX_NAME_CHARS=7` / `MAX_LINE_CHARS=95`；「已交牌」只认 `AOE` / `REMOVAL` / `FACE_DMG` / `SURVIVE` / `VALUE_CHAIN` 五标签，`isCreated` 一律排除。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
 

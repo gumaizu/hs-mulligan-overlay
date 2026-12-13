@@ -69,6 +69,8 @@ const testCoinAuraWindow = require("./sections/49-coin-and-aura-window");
 const testGeminiProvider = require("./sections/50-gemini-provider");
 const testCardLedger = require("./sections/51-card-ledger");
 const testLedgerPrompt = require("./sections/51b-ledger-prompt");
+const testGamePlan = require("./sections/52-game-plan");
+const testPlanController = require("./sections/52b-plan-controller");
 
 async function runTests() {
   const ctx = {};
@@ -169,6 +171,10 @@ async function runTests() {
   await testCardLedger();
   // 51b: D85 台账接线与 Prompt 注入（出牌 / 发现两条通道 + 预算让位）
   await testLedgerPrompt();
+  // 52: D86 锚点状态机 + 留牌 / 前瞻两套 Prompt 与解析
+  await testGamePlan();
+  // 52b: D86 留牌接线 / 后台前瞻防重入 / 两条 Prompt 注入位置
+  await testPlanController();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

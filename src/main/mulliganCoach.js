@@ -1,0 +1,108 @@
+"use strict";
+
+/**
+ * D86：起手留牌（Mulligan）与简单回合后台前瞻的调度（从 `coachController` 拆出）。
+ *
+ * 两条请求共用一条铁律：**只写状态，绝不碰当前建议**。
+ *   · 留牌：换牌阶段没有出牌建议，结果落 `state.mulliganAi` + `gamePlan`；
+ *   · 前瞻：本回合已经给出 0.0s 本地硬算，结果只进 `gamePlan`，下一回合才生效。
+ *
+ * 为什么只走云端：换牌只有 30~60 秒，本地 7B 冷启动实测 25s 起（D56），
+ * 一进队列就会撞上倒计时；前瞻同理，等它回来这一回合早打完了。
+ * 没配密钥 / 云端失败 / 超时 —— 一律静默，锚点为空不阻塞任何东西。
+ */
+
+const { buildMulliganPrompt, buildLookaheadPrompt } = require("../core/planCoach");
+
+/** 云端是否真的可用（通道 + 密钥都成立才算）。 */
+function cloudReady(ctrl) {
+  const cfg = ctrl._readConfig();
+  return cfg.provider.provider === "gemini" && cfg.provider.configured;
+}
+
+/**
+ * 发起一次留牌请求。
+ *
+ * `token` 由控制器持有：新开一局 / 换牌结束 / `reset()` 都会推进令牌，
+ * 晚到的旧响应只能原地作废，绝不覆盖新一局的锚点。
+ */
+function startMulligan(ctrl, args = {}) {
+  ctrl._mulliganToken = (ctrl._mulliganToken || 0) + 1;
+  const token = ctrl._mulliganToken;
+
+  const cards = Array.isArray(args.cards) ? args.cards : [];
+  if (!cards.length || !ctrl.cloudClient || !cloudReady(ctrl)) return null;
+
+  const prompt = buildMulliganPrompt({ ...args, cards });
+  const task = Promise.resolve(
+    ctrl.cloudClient.generateMulliganAdvice(prompt, { cardCount: cards.length })
+  )
+    .then((res) => {
+      if (token !== ctrl._mulliganToken) return null;
+      if (!res || !res.ok || !res.advice) return null;
+      ctrl.gamePlan.applyMulligan({
+        anchor: res.advice.anchor,
+        triggers: res.advice.triggers,
+        turn: 0,
+      });
+      if (typeof ctrl.onMulliganAdvice === "function") {
+        ctrl.onMulliganAdvice(res.advice, { latencyMs: res.latencyMs, model: res.model });
+      }
+      return res;
+    })
+    .catch(() => null);
+  ctrl._mulliganTask = task;
+  return task;
+}
+
+/** 换牌结束：推进令牌，晚到的留牌结果直接作废。 */
+function endMulligan(ctrl) {
+  ctrl._mulliganToken = (ctrl._mulliganToken || 0) + 1;
+}
+
+/**
+ * 简单回合的后台前瞻。
+ *
+ * 四道闸，缺一不可：
+ *   ① 后台客户端必须存在且云端可用（`backgroundClient` 与主客户端分开，避免互相 cancel）；
+ *   ② 本回合还没发过（`_lookaheadTurn`）——每回合最多 1 次；
+ *   ③ 令牌未变（`_lookaheadToken`）——新回合 / `reset()` 会让旧响应作废；
+ *   ④ 对局未换（`_gameToken`）——换局后旧前瞻一个字都不许写进新局的锚点。
+ *
+ * 返回值只给测试用：生产路径不 `await`，也不读结果。
+ */
+function maybeLookahead(ctrl, ctx) {
+  const client = ctrl.backgroundClient;
+  if (!client || typeof client.generateLookahead !== "function") return null;
+  if (!cloudReady(ctrl)) return null;
+
+  const snap = ctx && ctx.boardSnapshot;
+  const turn = Number(snap && (snap.displayTurn || snap.turn)) || 0;
+  if (!turn) return null;
+  if (ctrl._lookaheadTurn === turn) return null;
+  ctrl._lookaheadTurn = turn;
+
+  const token = ++ctrl._lookaheadToken;
+  const gameToken = ctrl._gameToken;
+  const ledger = ctx && ctx.trackerSnapshot && ctx.trackerSnapshot.ledger;
+  const prompt = buildLookaheadPrompt({
+    boardSnapshot: snap,
+    ledgerLines: (ledger && ledger.lines && ledger.lines.text) || "",
+    plan: ctrl.gamePlan.snapshot(),
+    deckName: ctx.deckName,
+    oppArchetype: ctx.oppArchetype,
+  });
+
+  const task = Promise.resolve(client.generateLookahead(prompt))
+    .then((res) => {
+      if (token !== ctrl._lookaheadToken || gameToken !== ctrl._gameToken) return null;
+      if (!res || !res.ok || !res.advice) return null;
+      ctrl.gamePlan.applyLookahead(res.advice, { turn });
+      return res;
+    })
+    .catch(() => null);
+  ctrl._lookaheadTask = task;
+  return task;
+}
+
+module.exports = { startMulligan, endMulligan, maybeLookahead };

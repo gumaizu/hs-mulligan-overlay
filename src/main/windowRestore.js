@@ -13,6 +13,8 @@
  * 依赖全部由外层注入（本文件不 require electron），可在纯 Node 下用桩测几何。
  */
 
+const { mergeAiMulligan } = require("../core/planCoach");
+
 /**
  * @param {object} ctx
  * @param {object} ctx.state                    主进程共享状态（读 parser / configStore / dataClient / selectedDeckFull，写 slotStripKey）
@@ -69,7 +71,11 @@ function createWindowRestore(ctx) {
       });
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
-      return buildStripData({ kind: "mulligan", mulliganAdvice: state.mulliganAdvice });
+      // D86：有 AI 结论就叠一层——只加 `ai` 字段，本地统计口径一字不动。
+      return buildStripData({
+        kind: "mulligan",
+        mulliganAdvice: mergeAiMulligan(state.mulliganAdvice, state.mulliganAi),
+      });
     }
     return null;
   }

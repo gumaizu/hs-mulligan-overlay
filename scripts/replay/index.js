@@ -75,6 +75,7 @@ const testCriticalValidator = require("./sections/53-critical-validator");
 const testFreePlan = require("./sections/53b-free-plan");
 const testCoachTelemetry = require("./sections/54-coach-telemetry");
 const testStartupPerf = require("./sections/55-startup-perf");
+const testStutterPerf = require("./sections/56-stutter-perf");
 
 async function runTests() {
   const ctx = {};
@@ -186,6 +187,7 @@ async function runTests() {
   await testCoachTelemetry();
   // 55: 启动卡顿优化（locateLogsDir 短路 / 卡表签名缓存 / 跳过冗余 7B 预热 / 消除双算）
   await testStartupPerf();
+  await testStutterPerf();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

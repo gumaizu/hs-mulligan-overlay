@@ -160,6 +160,17 @@ scripts/       离线回归（replay/）+ 规格表生成器（gen-*.js）
 2. **日志格式依赖**。`Power.log` 的格式随炉石版本变动，大版本更新后可能需要调整解析规则并补夹具。
 3. **偏差复盘需要样本量**。十几场以内统计意义有限，结论仅供参考；引擎建议本身也可能错，偏差不等于"你打错了"。
 
+## 实战卡顿与画面合成（D90）
+
+复杂场面（连环亡语 / 大量随从交换）或「发现」瞬间若出现拖牌粘手，可读这一节：
+
+- **推送已合并**：`Power.log` 每行的重绘推送经 100ms trailing 节流（记牌数据 `trackerPush.js`、面板态 `main.js` 的 `schedulePanelState`），同一秒只补一帧，不再向透明窗口连推几十次。
+- **模拟有硬预算**：本地回合推演单次上限 35ms（`turnSimulator.js` 的 `SIM_TIME_BUDGET_MS`），超时截断返回当前最优候选，不会占死主线程。
+- **贴牌条零阴影**：`slotStrip.css` 去掉 `box-shadow`，发现贴牌条弹出不再触发额外的 DWM 阴影合成。
+
+若仍存在显卡合成冲突（NVIDIA Overlay / 多透明窗叠加），可**在启动前**关闭 Electron 硬件加速：
+在 `main.js` 的 `app.whenReady()` 之前加一行 `app.disableHardwareAcceleration()`。代价是文字略糊、GPU 占用下降；这是最后手段，正常情况下不需要。
+
 ## 开发约束
 
 改动前请先读 `AGENTS.md`，其中定义了不可破坏的架构边界（`src/core/` 禁止引入 Electron 依赖、禁止随意新增独立窗口）与验收红线（先设计后编码、双测试必须通过、新逻辑必须补 `scripts/replay/sections/` 用例）。本轮进度与待办见 `HANDOFF.md`。

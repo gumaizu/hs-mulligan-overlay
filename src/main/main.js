@@ -16,6 +16,7 @@ const {
 } = require("electron");
 
 const { SITE_ORIGIN, CLASS_COLORS } = require("../core/constants");
+const { trailingThrottle } = require("../core/throttle");
 const { inspectLogConfig, ensurePowerLogConfig } = require("../core/logConfig");
 const { locateLogsDir } = require("../core/logLocator");
 const { PowerLogWatcher } = require("../core/logWatcher");
@@ -222,6 +223,11 @@ function pushPanelState() {
   syncSlotStrip();
 }
 
+// D90：复杂场面 Power.log 每来一行都会触发 onStateChange，直接 pushPanelState
+// 会在同一秒向透明窗口推几十次重绘（DWM 合成抖动 = 拖牌粘手）。改成 100ms
+// trailing 合并：窗口内只补一帧最新状态。显式事件（选卡组/热键）仍走同步 pushPanelState。
+const schedulePanelState = trailingThrottle(() => pushPanelState(), 100);
+
 /**
  * 贴牌条落位：实现在 `./windowRestore`（D49）。
  * 这个包装只为保持 `main.js` 内部调用点不变，不承载任何业务判断。
@@ -260,7 +266,7 @@ function setupLogWatcher() {
     PowerLogWatcher,
     watchFile: CLI.watchFile,
     customLogsDir: state.configStore.get("customLogsDir"),
-    onStateChange: () => pushPanelState(),
+    onStateChange: () => schedulePanelState(),
     onRotate: () => recomputeMulliganAdvice(),
   });
 }

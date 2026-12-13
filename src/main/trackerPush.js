@@ -144,7 +144,12 @@ function createTrackerPush(ctx) {
     }
   }
 
-  /** 节流合并：窗口内只留一个定时器，到点补一帧最新状态（不是排队，是覆盖）。 */
+  /**
+   * 节流合并：窗口内只留一个定时器，到点补一帧最新状态（不是排队，是覆盖）。
+   * D90：`Power.log` 复杂场面短时吐几十行时，多行只触发一次 flush，
+   * 避免同一秒向透明窗口推几十次重绘 + 重复跑 buildTacticalState。
+   * 句柄挂在 state._trackerPushTimer 上，flush 时先清（见上文），保持与历史一致的语义。
+   */
   function scheduleTrackerPush() {
     if (state._trackerPushTimer) return;
     state._trackerPushTimer = setTimeout(() => {

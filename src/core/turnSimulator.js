@@ -29,6 +29,10 @@ const COUNTER_TOP_K = 5;
 
 const MAX_SUMMARY_CHARS = 55;
 const MAX_LINES = 5;
+// D90：复杂场面（手牌多 + 双方随从多）时同步推演的硬预算，超时截断返回当前最优，
+// 防止主线程被一次性算满几十条路线卡死（表现为「发现/复杂场面拖牌粘手」）。
+const SIM_TIME_BUDGET_MS = 35;
+const { createDeadline } = require("./throttle");
 
 function num(v, d = 0) {
   const n = Number(v);
@@ -153,15 +157,28 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   const simWeights = opts.weights || getWeights((opts.deckProfile && opts.deckProfile.speed) || "");
   orderCtx.weights = simWeights;
   const scoredList = [];
+  // D90：时间预算上限。opts.timeBudgetMs 可注入（测试用 0 强制截断）；nowImpl 可注入时钟。
+  const budgetMs = Number.isFinite(opts.timeBudgetMs) ? opts.timeBudgetMs : SIM_TIME_BUDGET_MS;
+  const deadline = createDeadline(budgetMs, opts.nowImpl);
+  let truncated = false;
   try {
     const manaStart = num(boardSnapshot.mana && boardSnapshot.mana.avail);
-    for (const line of lines) {
+    simLoop: for (const line of lines) {
+      // 每条路线开始前先看预算：超时立刻停，用已算出的候选返回（不浪费主线程）。
+      if (deadline.expired()) {
+        truncated = true;
+        break simLoop;
+      }
       // 出牌顺序在结算前统一整理（0 费跳费 / 信息牌前置），后续 summary 与输出都用这份。
       line.plays = orderPlays(line.plays, orderCtx);
       // D82：逐步行费硬校验——超费或费用未知的线直接判非法，不靠 applyPlay 静默跳过。
       const check = validateManaSequence(line.plays, manaStart, opts.cardTextIndex || null);
       if (!check.ok) continue;
       for (const strategy of strategies) {
+        if (deadline.expired()) {
+          truncated = true;
+          break simLoop;
+        }
         const state = cloneState(boardSnapshot);
         state._manaStart = state.mana;
         const oppMinionsBefore = state.opp.minions.filter((m) => m && m.hp > 0).length;
@@ -212,6 +229,11 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         .filter((m) => m && m.hp > 0)
         .map((m) => ({ atk: m.atk, hp: m.hp, taunt: m.taunt }));
     for (const item of scoredList.slice(0, COUNTER_TOP_K)) {
+      // D90：反推同样受预算约束——超时就停，剩余候选保留 baseScore（0 惩罚）。
+      if (deadline.expired()) {
+        truncated = true;
+        break;
+      }
       const post = {
         ...lineMetrics(item.state),
         myMinions: aliveOf(item.state.me.minions),
@@ -236,6 +258,8 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
     },
     score: best.score,
     summary: buildSummary(outLine, best.state, best.score),
+    // D90：是否因时间预算截断（诊断用；正常场面恒为 false，不影响既有字段）。
+    _timeBudgetTruncated: truncated,
     oppEffectiveHp: heroEffectiveHp(best.state.opp),
     // D77：全部已结算路线（按分数降序），双路线对比器只读这里，不重复推演。
     lines: scoredList.filter((item) => !item.line.hold).map((item, idx) => ({
@@ -332,4 +356,5 @@ module.exports = {
   lineMetrics,
   MAX_SUMMARY_CHARS,
   LETHAL_SCORE,
+  SIM_TIME_BUDGET_MS,
 };

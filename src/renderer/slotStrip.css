@@ -38,9 +38,10 @@ body {
   padding: 3px 6px 4px;
   box-sizing: border-box;
   border-radius: 9px;
-  background: rgba(2, 6, 23, 0.68);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+  background: rgba(2, 6, 23, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  /* D90：去掉 box-shadow —— 透明贴牌条每次弹出都要走一次 DWM 阴影合成，
+     复杂场面高频重绘时会抖；用更实的背景+边框保持可读性，零合成开销。 */
 }
 
 .row {

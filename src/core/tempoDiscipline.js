@@ -16,6 +16,8 @@ const TEMP_MANA_NAMES = new Set(["幸运币", "硬币", "thecoin", "激活", "�
 const TEMP_MANA_TEXT_RE = /法力水晶|法力值消耗减少|消耗减少|费用减少/;
 /** 交币机会成本：不是斩杀、也没换来站场/解场时扣。 */
 const COIN_OPPORTUNITY_PENALTY = 11;
+/** 铁律：交币只换来英雄技能 / 纯空打加费牌 —— 保留跳费牌空过必须绝对碾压。 */
+const COIN_WASTE_PENALTY = 35;
 /** Buff 空场裸开（依赖随从的牌，打出去没人可加）。 */
 const BUFF_NO_TARGET_PENALTY = 25;
 /** 光环窗口期断档：开完光环手牌最低费都接不上。 */
@@ -85,11 +87,23 @@ function hasRealPayoff(plays, cardTextIndex) {
   return false;
 }
 
-/** 交币机会成本：必杀豁免；换来站场/解场豁免；否则扣固定分。 */
+/**
+ * 交币机会成本（必杀豁免）：
+ *   ① 除了加费牌与英雄技能之外没打出任何实质牌 → 铁律重罚 `COIN_WASTE_PENALTY`；
+ *   ② 换来站场 / 解场 → 免；
+ *   ③ 其余（例如交币只多打一张小法术）→ 基础机会成本。
+ */
 function coinOpportunityPenalty(plays, { lethal = false, cardTextIndex = null } = {}) {
   const list = Array.isArray(plays) ? plays : [];
   if (lethal) return 0;
   if (!list.some((p) => isTempManaPlay(p, cardTextIndex))) return 0;
+  const substance = list.filter(
+    (p) =>
+      p &&
+      !isTempManaPlay(p, cardTextIndex) &&
+      String(p.type || "").toUpperCase() !== "HP"
+  );
+  if (!substance.length) return COIN_WASTE_PENALTY;
   return hasRealPayoff(list, cardTextIndex) ? 0 : COIN_OPPORTUNITY_PENALTY;
 }
 
@@ -133,6 +147,7 @@ function auraWindowPenalty(plays, ctx = {}, cardTextIndex = null) {
 module.exports = {
   TEMP_MANA_NAMES,
   COIN_OPPORTUNITY_PENALTY,
+  COIN_WASTE_PENALTY,
   BUFF_NO_TARGET_PENALTY,
   AURA_GAP_PENALTY,
   AURA_GAP_SLACK,

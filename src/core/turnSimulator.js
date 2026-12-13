@@ -112,6 +112,8 @@ function lineFromCandidate(c, idx) {
     id: candidate.id != null ? candidate.id : `L${idx + 1}`,
     label: candidate.label || candidate.summary || candidate.name || `路线${idx + 1}`,
     plays,
+    // D82：`hold` 是「保留手牌空过」基线，不产出任何出牌步骤。
+    hold: Boolean(candidate.hold),
     attack: candidate.attack || "trade",
   };
 }
@@ -138,7 +140,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   if (!boardSnapshot || !Array.isArray(candidates) || candidates.length === 0) return null;
   // 斩杀判定只用于结果标注：是否注入 Prompt 由 aiCoach 依据 D63【必杀线】决定。
   // 这里不提前 return，因为测试要看「斩杀路线得分压倒非斩杀路线」——那是打出来的，不是判出来的。
-  const lines = candidates.slice(0, MAX_LINES).map(lineFromCandidate).filter((l) => l.plays.length > 0);
+  const lines = candidates.slice(0, MAX_LINES).map(lineFromCandidate).filter((l) => l.plays.length > 0 || l.hold);
   if (!lines.length) return null;
 
   const strategies = Array.isArray(opts.strategies) && opts.strategies.length
@@ -236,7 +238,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
     summary: buildSummary(outLine, best.state, best.score),
     oppEffectiveHp: heroEffectiveHp(best.state.opp),
     // D77：全部已结算路线（按分数降序），双路线对比器只读这里，不重复推演。
-    lines: scoredList.map((item, idx) => ({
+    lines: scoredList.filter((item) => !item.line.hold).map((item, idx) => ({
       id: item.line.id || `L${idx + 1}`,
       label: item.line.label,
       attack: item.strategy,
@@ -291,6 +293,11 @@ function simulateFromTactical(snap, tactical, opts = {}) {
     { id: "trade", label: trimLabel(sug.summary, "优先交换"), plays, attack: "trade" },
     { id: "face", label: trimLabel(sug.summary, "优先走脸"), plays, attack: "face" },
   ];
+  // D82：计划里用了跳费牌时，额外给一条「保留手牌空过」基线，
+  // 让「交激活只点技能」被 -35 重罚后必然输给它。
+  if (plays.some((p) => p.isTempMana)) {
+    candidates.push({ id: "hold", label: "保留手牌", hold: true, plays: [], attack: "trade" });
+  }
   const alts = Array.isArray(sug.alternatives) ? sug.alternatives : [];
   for (const alt of alts.slice(0, 3)) {
     const altPlays = (alt.plan && Array.isArray(alt.plan.plays) ? alt.plan.plays : []).map((p) => ({

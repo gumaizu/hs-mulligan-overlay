@@ -6,6 +6,7 @@ const { simulateFromTactical, simulateTurnLines } = require("../../../src/core/t
 const { buildFallbackSteps } = require("../../../src/core/fallbackSteps");
 const {
   COIN_OPPORTUNITY_PENALTY,
+  COIN_WASTE_PENALTY,
   AURA_GAP_PENALTY,
   BUFF_NO_TARGET_PENALTY,
   validateManaSequence,
@@ -90,7 +91,9 @@ module.exports = async function testCoinAndAuraWindow() {
     const plan = planTurnPlay(board);
     const sim = simulateFromTactical(snapOf({ mana: 1, hand }), { hasLethal: false, playSuggestion: plan }, {});
     assert(sim, "光环线仍要能推演（只是分数低）");
-    assert(sim.score < 0, `1 费硬币空开光环应被扣成负分，实际 ${sim.score}`);
+    // D82：计划含跳费牌时会补一条「保留空过」基线，1 费空开光环必然输给它
+    assert(sim.bestLine.plays.length === 0, "应推保留空过，而不是 1 费硬币空开光环");
+    assert(sim.lines.length > 0 && sim.lines[0].score < 0, `空开光环线应被扣成负分，实际 ${sim.lines[0] && sim.lines[0].score}`);
 
     const ctx = { myMinions: [], handAfter: [{ name: "高费甲", cost: 6 }, { name: "高费乙", cost: 7 }], manaLeft: 1 };
     assert(
@@ -155,5 +158,47 @@ module.exports = async function testCoinAndAuraWindow() {
     assert(!names.includes("无价牌"), `缺省 cost 的牌不得入选，实际 ${names.join(",")}`);
   }
 
-  console.log("  [PASS] 硬币显式步骤 + 机会成本 + 光环窗口期断档与不误伤 + 逐步行费拦截 + 缺省 cost 拒绝");
+  // -------------------------------------------------------------------------
+  // 5) 铁律：交激活只点技能 / 纯空打加费牌 → -35，保留空过必须赢
+  // -------------------------------------------------------------------------
+  {
+    const ji = card("j1", "激活", 0, { cardType: "SPELL" });
+    const hand = [ji, card("h1", "六费大哥", 6, { cardType: "MINION" }), card("h2", "七费大哥", 7, { cardType: "MINION" })];
+    const board = rawBoard({ mana: 1, hand, heroPowerCost: 2 });
+    board.friendlyHeroPower.exhausted = false;
+    const plan = planTurnPlay(board);
+    // 规划层本身就拒绝「交币只点技能」：宁可空过也不白交跳费
+    assert(plan.plan.plays.length === 0, `规划层不该给出交激活点技能，实际 ${plan.plan.plays.map((p) => p.name).join(",")}`);
+
+    const activate = { name: "激活", cost: 0, type: "S", isTempMana: true };
+    const skill = { name: "点技能", cost: 2, type: "HP" };
+    assert(
+      coinOpportunityPenalty([activate, skill], { lethal: false }) === COIN_WASTE_PENALTY,
+      "交激活只点技能应吃铁律重罚"
+    );
+    assert(coinOpportunityPenalty([activate, skill], { lethal: true }) === 0, "必杀场景豁免铁律");
+    assert(coinOpportunityPenalty([{ name: "幸运币", cost: 0 }], {}) === COIN_WASTE_PENALTY, "纯空打加费牌也应重罚");
+    assert(
+      coinOpportunityPenalty([activate, { name: "二费随从", cost: 2, type: "M" }], {}) === 0,
+      "跳费换来站场不该罚"
+    );
+
+    // 端到端：交激活点技能（-35）必须输给保留空过（0）
+    const snap = snapOf({ mana: 1, hand });
+    const sim = simulateTurnLines(
+      snap,
+      [
+        { id: "waste", label: "交激活点技能", plays: [activate, skill], attack: "trade" },
+        { id: "hold", label: "保留手牌", hold: true, plays: [], attack: "trade" },
+      ],
+      {}
+    );
+    assert(sim.bestLine.plays.length === 0, `应推保留空过，实际 ${sim.bestLine.plays.map((p) => p.name).join(">")}`);
+    assert(sim.score >= 0, `保留空过分数不该为负，实际 ${sim.score}`);
+    assert(sim.lines.every((l) => l.id !== "hold"), "hold 基线不该混进可选路线列表");
+    const waste = simulateTurnLines(snap, [{ id: "waste", label: "waste", plays: [activate, skill], attack: "trade" }], {});
+    assert(waste && waste.score <= -30, `交激活点技能应被扣到 -30 以下，实际 ${waste && waste.score}`);
+  }
+
+  console.log("  [PASS] 硬币显式步骤 + 机会成本 + 光环窗口期断档与不误伤 + 逐步行费拦截 + 缺省 cost 拒绝 + 空打跳费铁律");
 };

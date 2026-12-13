@@ -17,7 +17,7 @@
 
 ## 1. 近期核心改动（D82；更早见 §6）
 
-**D82**：跳费纪律——① **跳费步骤不再被吞**：`planAdvisor.buildPlan` 把幸运币/激活/伺机待发作为显式一步塞进 `plan.plays`，`turnSettle.applyPlay` 真加 1 费，兜底步骤按 `01 打出 幸运币 → 02 打出 X` 输出；② **逐步行费硬校验**：`tempoDiscipline.validateManaSequence` 从当前法力逐步验算，超费或费用未知整条线判非法；③ **交币机会成本** `-11`（必杀、换来站场/解场豁免）；④ **光环/Buff 窗口期**：空场裸开随从 Buff `-25`，光环开完手牌最低费 `> 法力+2` 断档 `-22`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D82。
+**D82**：跳费纪律——① **跳费步骤不再被吞**：`planAdvisor.buildPlan` 把幸运币/激活/伺机待发作为显式一步塞进 `plan.plays`，`turnSettle.applyPlay` 真加 1 费，兜底步骤按 `01 打出 幸运币 → 02 打出 X` 输出；② **逐步行费硬校验**：`tempoDiscipline.validateManaSequence` 从当前法力逐步验算，超费或费用未知整条线判非法；③ **交币机会成本** `-11`，交币只换来技能/纯空打加费牌按铁律 `-35`（必杀豁免）；④ **光环/Buff 窗口期**：空场裸开随从 Buff `-25`，光环开完手牌最低费 `> 法力+2` 断档 `-22`。见 [`decisions-tracker`](./docs/decisions-tracker.md) D82。
 
 **D81**：纯本地 2 层反推（反杀 / 白吃 / AOE 清场预期）——见 [`tracker-archive-14`](./docs/decisions-tracker-archive-14.md) 全文。
 

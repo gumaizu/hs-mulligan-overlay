@@ -118,7 +118,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `turnOrderRules`：`HAND_ROOM=9` / `DANGER_HP=12` / `CORE_MIN_COST=6` / `PENALTY_CORE=18` / `PENALTY_COMBO=12` / `MAX_PENALTY=24` / `HERO_ONLY_PENALTY=12`。
 - `weightLearner`：`CLAMP_LOW=0.65` / `CLAMP_HIGH=1.35` / `MIN_SAMPLES=12` / `HOLDOUT_RATIO=0.2` / `EPOCHS=240` / `LEARNING_RATE=0.35` / `L2=0.03`；`preferenceCollector`：胜 `1.0` / 败 `0.4`。
 - `judgeMode`：`MAX_JUDGE_REASON=25` / `MAX_JUDGE_PROMPT=520`；`lineComparator.MAX_BLOCK_CHARS=120`。
-- `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
+- `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `COIN_WASTE_PENALTY=35` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
 - `oppCounterSim`：`MAX_COUNTER_PENALTY=90` / `LETHAL_RISK_BASE=70` / `TRADE_VALUE_RATE=4` / `AOE_PER_MINION=8` / `SINGLE_CORE_BASE=8` / `ALL_IN_MULTIPLIER=1.5` / `AOE_FEAR_HIGH=0.65` / `AOE_FEAR_BASE=0.25`；权重 `simCounterRisk` / `simAoeFear` 默认 1.0。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
 
@@ -140,7 +140,8 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - **跳费显式化**：`buildPlan(plays, useCoin, tradeSteps, cardStats, tempManaName)` 在 `useCoin` 时把跳费牌 `unshift` 成 `plan.plays[0]`（`{name, cost:0, isTempMana:true}`）；`simulateFromTactical` 透传 `isTempMana`；`turnSettle.applyPlay` 命中跳费牌时 **真的 `state.mana += 1`** 再返回「跳费+1」，不再只扣 0 费。兜底步骤因此天然是 `01 打出 幸运币 → 02 打出 X`。
 - **逐步行费硬校验**：`tempoDiscipline.validateManaSequence(plays, startMana)` 从当前法力起算，跳费牌先 +1、普通牌扣费；任何一步 `cost > mana` 返回 `over_budget`，费用缺失/非数字返回 `unknown_cost`。`turnSimulator` 在结算前对每条线跑一遍，非法线**整条跳过**（不再像以前那样由 `applyPlay` 静默跳过单步、留下半条假路线）。
 - **未知费用**：`planInputs` 原本就 `cost === null` 直接 `continue`，本次把口径写死到校验器——手牌缺 `cost` 不入选、候选线缺 `cost` 判非法，绝不默认 0 费。
-- **交币机会成本**：`coinOpportunityPenalty` —— 路线里出现跳费牌且**既没打死对手、也没换来站场随从或解场牌**时扣 `COIN_OPPORTUNITY_PENALTY=11`；必杀线豁免。避免「只为把 `simManaEff` 刷满就交币」。
+- **交币机会成本**：`coinOpportunityPenalty` 分三档——① 路线里出现跳费牌，但除加费牌与英雄技能外**没打出任何实质牌**（`激活→技能` / 纯空打加费牌）→ 铁律重罚 `COIN_WASTE_PENALTY=35`；② 换来站场随从或解场牌 → 免；③ 其余（交币只多打一张小牌）→ `COIN_OPPORTUNITY_PENALTY=11`。必杀线一律豁免。
+- **「保留手牌空过」基线**：`simulateFromTactical` 发现计划里含跳费牌时，追加一条 `{hold:true, plays:[]}` 基线（`turnSimulator` 给空出牌路线算 0 分，但**不放进 `lines` 输出**）。这样「交激活只点技能」被 -35 扣成负分后必然输给「保留激活空过」，玩家看到的是空过而不是白交跳费。规划层本身也拒绝交币只点技能（`searchBestCombo.validCoinUse` 要求币后必须打出非技能牌）。
 - **光环 / Buff 窗口期**：`auraWindowPenalty` 按「手牌能不能接上」判，不误伤纯跳费：
   - 牌名或牌面含「光环」：空场且手牌其余牌最低费 `minOtherCost > 当前法力 + 2` → `AURA_GAP_PENALTY=22`（开完接不上牌，窗口期白开）；场上有随从或本回合下了怪则免。
   - 依赖随从的 Buff（`使一个/所有随从获得…`、`+N/+N`，排除跳费/抽牌/发现/召唤）：空场且本回合不下怪 → `BUFF_NO_TARGET_PENALTY=25`。
@@ -149,7 +150,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
   - `toPlanItem` 之前丢掉了 `type`，推演里「随从」根本不出场，`hasRealPayoff` 判不出站场；补 `type` 后硬币豁免才正确生效。
   - 测试夹具里硬币只有 `entityName` 没有 `name`，跳费识别失败；`isTempManaPlay` 补 `isCoinCard` 兜底，夹具也补 `name`。
   - 逐步行费一上线，39 节审计夹具（棋盘上的 `3/3` 没有 `cost`）与 45 节（8 费核心牌配 5 费法力）直接被判非法线——修夹具而不是放宽规则，同时给 `3/3` 一个合理费用以免被费用升序顶到首步。
-- **测试**：新增 49 节（硬币显式 01/02 且随从真站场 / 光环断档重罚到负分且交币扣机会成本 / 有 2 费衔接不误伤 + Buff 空场重罚 / 逐步行费拦截超费与未知费用 / 缺省 cost 不进方案）。
+- **测试**：新增 49 节（硬币显式 01/02 且随从真站场 / 光环断档重罚到负分且交币扣机会成本 / 有 2 费衔接不误伤 + Buff 空场重罚 / 逐步行费拦截超费与未知费用 / 缺省 cost 不进方案 / 交激活只点技能 -35 且保留空过胜出）。
 - **验收**：`replay:test` 49 节全过；`smoke` PASS；`check:size` 199 文件全 ≤20,000B、豁免 0。
 - **被否**：
   - 在 `turnSimulator` 里给硬币「隐式 +1 费」而不进 `plays` —— 推演分数对了，但玩家看到的步骤仍然没有硬币，问题只是从分数搬到 UI。

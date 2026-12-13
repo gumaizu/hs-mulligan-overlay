@@ -104,7 +104,12 @@ async function maybeRunFreePlan({
   if (!first || !first.ok || !first.advice) return false;
 
   let advice = first.advice;
-  let check = validatePlan({ boardSnapshot, actions: advice.steps, cardTextIndex: ctx.cardTextIndex });
+  let check = validatePlan({
+    boardSnapshot,
+    actions: advice.steps,
+    cardIdIndex: ctx.cardIdIndex || null,
+    cardTextIndex: ctx.cardTextIndex || null,
+  });
   let retried = false;
   let latencyMs = first.latencyMs || Date.now() - startedAt;
 
@@ -121,7 +126,12 @@ async function maybeRunFreePlan({
     if (!second || !second.ok || !second.advice) return false;
     advice = second.advice;
     latencyMs += second.latencyMs || 0;
-    check = validatePlan({ boardSnapshot, actions: advice.steps, cardTextIndex: ctx.cardTextIndex });
+    check = validatePlan({
+      boardSnapshot,
+      actions: advice.steps,
+      cardIdIndex: ctx.cardIdIndex || null,
+      cardTextIndex: ctx.cardTextIndex || null,
+    });
     if (!check.ok) return false;
   }
 

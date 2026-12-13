@@ -29,7 +29,7 @@ const FREE_PLAN_JSON_SCHEMA = {
       items: {
         type: "object",
         properties: {
-          kind: { type: "string", enum: ["play", "attack", "hero_power"] },
+          kind: { type: "string", enum: ["play", "attack", "hero_power", "location", "forge", "trade"] },
           name: { type: "string" },
           entityId: { type: "string" },
           cardId: { type: "string" },
@@ -84,6 +84,10 @@ function minionText(list, includeRem) {
         m && m.charge ? "冲锋" : "",
         m && m.rush ? "突袭" : "",
         m && m.frozen ? "冻结" : "",
+        m && m.dormant ? "休眠" : "",
+        m && m.elusive ? "魔免" : "",
+        m && m.cantAttack ? "不可攻击" : "",
+        m && m.immune ? "免疫" : "",
       ]
         .filter(Boolean)
         .join("/");
@@ -118,6 +122,9 @@ function buildFreePlanPrompt({
   const hpPart = (u) => `${u && u.hp != null ? u.hp : 30}+${(u && u.armor) || 0}`;
   const oppNextMana = Math.min(10, Number(mana.oppMax || (opp && opp.max) || 0) + 1);
   const heroPower = me.heroPower || {};
+  const locText = Array.isArray(me.locations) && me.locations.length
+    ? ` | 地标 ${me.locations.slice(0, 4).map((l) => `${l.name || "地标"}(id=${l.id},${l.ready === false || l.cooldown > 0 ? "冷却" : "就绪"})`).join("/")}`
+    : "";
   const lines = [
     `你是${COACH_PERSONA}。这是关键回合：本地候选已不够用，请直接规划本回合完整出牌序列。`,
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 对手下回合约${oppNextMana}费`,
@@ -125,7 +132,7 @@ function buildFreePlanPrompt({
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),
     `【手牌】${handText(snap, cardTextIndex)}`,
-    `【我方场】${minionText(me.minions, true)} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
+    `【我方场】${minionText(me.minions, true)}${locText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
     `【敌方场】${minionText(opp.minions, false)}`,
     `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
     ...(String(correction || "").trim()

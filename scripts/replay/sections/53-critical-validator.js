@@ -238,4 +238,242 @@ module.exports = async function testCriticalValidator() {
 
   // 8) 低血量阈值必须来自台账而不是写死在控制器里
   assert(LOW_HP_TRIGGER === 12, "残血阈值变更必须同步更新决策台账");
+
+  // 9) 地标启用 & 占格（kind:"location" / "play"兼容 / 文本指令 / 新地标 / 7格上限）
+  {
+    const loc = (id, name, extra = {}) => ({ id, name, charges: 2, ready: true, cooldown: 0, ...extra });
+    const bLoc = snap({
+      mana: 0,
+      me: [],
+      opp: [],
+    });
+    bLoc.me.locations = [loc(61, "森林地标")];
+    for (const act of [
+      [{ kind: "location", name: "森林地标", entityId: 61 }],
+      [play("森林地标", { entityId: 61 })],
+      ["点地标 森林地标"],
+    ]) {
+      const r = validatePlan({ boardSnapshot: bLoc, actions: act });
+      assert(r.ok && r.steps[0] === "启用地标 森林地标", `地标启用应通过：${r.reason}`);
+    }
+    const repeatLoc = validatePlan({
+      boardSnapshot: bLoc,
+      actions: [{ kind: "location", name: "森林地标" }, { kind: "location", name: "森林地标" }],
+    });
+    assert(!repeatLoc.ok && repeatLoc.reason.includes("重复启用地标"), `重复启用应拦：${repeatLoc.reason}`);
+    for (const bad of [
+      { extra: { ready: false, cooldown: 1 }, expect: "冷却中" },
+      { extra: { charges: 0 }, expect: "耐久已耗尽" },
+    ]) {
+      const sb = snap({ mana: 0 });
+      sb.me.locations = [loc(62, "冷却地标", bad.extra)];
+      const r = validatePlan({ boardSnapshot: sb, actions: [{ kind: "location", name: "冷却地标" }] });
+      assert(!r.ok && r.reason.includes(bad.expect), `地标异常应拦：${r.reason}`);
+    }
+    const playAndUse = validatePlan({
+      boardSnapshot: snap({ mana: 3, hand: [card(63, "新地标", 3, "L")] }),
+      actions: [play("新地标"), { kind: "location", name: "新地标" }],
+    });
+    assert(playAndUse.ok && playAndUse.steps[1] === "启用地标 新地标", `打出并启用地标应通过：${playAndUse.reason}`);
+
+    const sixPlusLoc = snap({
+      mana: 5,
+      hand: [card(64, "水元素", 3, "M")],
+      me: Array.from({ length: 6 }, (_, i) => minion(70 + i, `怪${i}`, 1, 1)),
+    });
+    sixPlusLoc.me.locations = [loc(65, "占地地标")];
+    const fullErr = validatePlan({ boardSnapshot: sixPlusLoc, actions: [play("水元素")] });
+    assert(!fullErr.ok && fullErr.reason.includes("随从格子已满"), `6随从+1地标应判满格：${fullErr.reason}`);
+    console.log("  [PASS] PlanValidator：地标启用 / 冷却耐久 / 现下现用 / 7格占格");
+  }
+
+  // 10) 休眠随从 & 潜行/免疫嘲讽（不挡打脸，自身不可指）
+  {
+    const bypass = validatePlan({
+      boardSnapshot: snap({
+        me: [minion(21, "迅猛龙先锋", 3, 2)],
+        opp: [
+          minion(41, "休眠嘲讽", 4, 5, { taunt: true, dormant: true }),
+          minion(42, "潜行嘲讽", 4, 5, { taunt: true, stealth: true }),
+          minion(43, "免疫嘲讽", 4, 5, { taunt: true, immune: true }),
+        ],
+      }),
+      actions: [attack("迅猛龙先锋", "face")],
+    });
+    assert(bypass.ok, `休眠/潜行/免疫嘲讽不得挡打脸：${bypass.reason}`);
+
+    for (const [targetName, extra, expect] of [
+      ["休眠怪", { dormant: true }, "休眠"],
+      ["免疫怪", { immune: true }, "免疫"],
+    ]) {
+      const r = validatePlan({
+        boardSnapshot: snap({ me: [minion(21, "迅猛龙先锋", 3, 2)], opp: [minion(44, targetName, 2, 2, extra)] }),
+        actions: [attack("迅猛龙先锋", targetName)],
+      });
+      assert(!r.ok && r.reason.includes(expect), `${targetName}应被拦：${r.reason}`);
+    }
+    for (const [mName, extra] of [
+      ["己方休眠", { dormant: true }],
+      ["己方冰冻", { frozen: true }],
+      ["己方禁攻", { cantAttack: true }],
+    ]) {
+      const r = validatePlan({
+        boardSnapshot: snap({ me: [minion(22, mName, 3, 3, extra)] }),
+        actions: [attack(mName, "face")],
+      });
+      assert(!r.ok && r.reason.includes("无法攻击"), `${mName}攻击应被拦：${r.reason}`);
+    }
+    console.log("  [PASS] PlanValidator：休眠 / 免疫 / 潜行嘲讽穿透与自身禁攻拦截");
+  }
+
+  // 11) 英雄攻击 / 超级风怒 / 0攻Buff / 魔免分场景 / targetId & 实体id冲锋
+  {
+    const heroArmed = snap({ mana: 0 });
+    heroArmed.me.atk = 3;
+    heroArmed.me.weapon = { name: "炽炎战斧", atk: 3, durability: 2 };
+    assert(validatePlan({ boardSnapshot: heroArmed, actions: [attack("我方英雄", "face")] }).ok, "英雄持武器应能打脸");
+
+    const equipThenHit = snap({ mana: 2, hand: [card(81, "炽炎战斧", 2, "W", { atk: 3 })] });
+    assert(
+      validatePlan({ boardSnapshot: equipThenHit, actions: [play("炽炎战斧"), attack("英雄", "face")] }).ok,
+      "先挂武器再英雄打脸应通过"
+    );
+    const heroZero = snap({ mana: 0 });
+    heroZero.me.atk = 0;
+    heroZero.me.weapon = null;
+    assert(
+      !validatePlan({ boardSnapshot: heroZero, actions: [attack("我方英雄", "face")] }).ok,
+      "0攻无武器英雄攻击应被拦"
+    );
+
+    const megaBoard = snap({ me: [minion(82, "泰坦风怒", 4, 8, { megaWindfury: true, rem: 4 })] });
+    assert(
+      validatePlan({ boardSnapshot: megaBoard, actions: Array.from({ length: 4 }, () => attack("泰坦风怒", "face")) }).ok,
+      "超级风怒应允许攻击4次"
+    );
+    assert(
+      !validatePlan({ boardSnapshot: megaBoard, actions: Array.from({ length: 5 }, () => attack("泰坦风怒", "face")) }).ok,
+      "超级风怒第5次应被拦"
+    );
+
+    const zeroBuff = snap({
+      mana: 1,
+      hand: [card(83, "叫嚣buff", 1, "S")],
+      me: [minion(84, "末日蛋", 0, 2, { rem: 0 })],
+    });
+    assert(
+      validatePlan({ boardSnapshot: zeroBuff, actions: [play("叫嚣buff"), attack("末日蛋", "face")] }).ok,
+      "0攻随从贴Buff后应允许攻击"
+    );
+
+    const elusiveBoard = snap({
+      mana: 10,
+      hand: [
+        card(85, "火球术", 4, "S"),
+        { id: 86, cardId: "CS2_032", name: "烈焰风暴", cost: 7, type: "S" },
+        card(87, "战吼怪", 2, "M"),
+      ],
+      me: [minion(88, "打手", 3, 3)],
+      opp: [minion(89, "精灵龙", 3, 2, { elusive: true })],
+    });
+    assert(
+      validatePlan({ boardSnapshot: elusiveBoard, actions: [attack("打手", "", { targetId: 89 })] }).ok,
+      "仅传targetId物理攻击魔免随从应通过"
+    );
+    assert(
+      validatePlan({ boardSnapshot: elusiveBoard, actions: [play("烈焰风暴"), play("战吼怪", { targetId: 89 })] }).ok,
+      "AOE法术与战吼随从不得被魔免误杀"
+    );
+    for (const badAct of [play("火球术", { targetId: 89 }), { kind: "hero_power", name: "英雄技能", targetId: 89 }]) {
+      const r = validatePlan({ boardSnapshot: elusiveBoard, actions: [badAct] });
+      assert(!r.ok && r.reason.includes("魔免"), `单体法术/技能指魔免应拦：${r.reason}`);
+    }
+
+    const rushById = validatePlan({
+      boardSnapshot: snap({ mana: 2, hand: [card(90, "小野猪", 1, "M", { charge: true })] }),
+      actions: [play("小野猪", { entityId: 90 }), attack("", "face", { entityId: 90 })],
+    });
+    assert(rushById.ok, `新上场冲锋随从按entityId攻击应通过：${rushById.reason}`);
+    console.log("  [PASS] PlanValidator：英雄攻击 / 超级风怒 / 0攻Buff / 魔免 / targetId");
+  }
+
+  // 12) 锻造 & 可交易
+  {
+    const forgeBoard = snap({ mana: 7, hand: [card(91, "锻造巨斧", 5, "W")] });
+    const forgeOk = validatePlan({
+      boardSnapshot: forgeBoard,
+      actions: [{ kind: "forge", name: "锻造巨斧" }, play("锻造巨斧")],
+    });
+    assert(forgeOk.ok && forgeOk.steps[0] === "锻造 锻造巨斧", `锻造后同回合打出应通过：${forgeOk.reason}`);
+    const forgeTwice = validatePlan({
+      boardSnapshot: forgeBoard,
+      actions: ["锻造 锻造巨斧", "锻造 锻造巨斧"],
+    });
+    assert(!forgeTwice.ok && forgeTwice.reason.includes("重复锻造"), `重复锻造应拦：${forgeTwice.reason}`);
+
+    const tradeBoard = snap({
+      mana: 1,
+      hand: [card(92, "毒蛇", 4, "M")],
+      me: Array.from({ length: 7 }, (_, i) => minion(95 + i, `满场${i}`, 1, 1)),
+    });
+    tradeBoard.me.deckCount = 5;
+    assert(
+      validatePlan({ boardSnapshot: tradeBoard, actions: [{ kind: "trade", name: "毒蛇" }] }).ok,
+      "满场7格时交易随从应通过"
+    );
+    const tradeThenPlay = validatePlan({
+      boardSnapshot: snap({ mana: 10, hand: [card(92, "毒蛇", 4, "M")] }),
+      actions: ["交易 毒蛇", play("毒蛇")],
+    });
+    assert(!tradeThenPlay.ok && tradeThenPlay.reason.includes("已在本次计划中使用"), "交易后不得再打出同一张牌");
+    tradeBoard.me.deckCount = 0;
+    const emptyDeck = validatePlan({ boardSnapshot: tradeBoard, actions: [{ kind: "trade", name: "毒蛇" }] });
+    assert(!emptyDeck.ok && emptyDeck.reason.includes("牌库已空"), "牌库为0时交易应拦");
+    console.log("  [PASS] PlanValidator：锻造与可交易（含满场与空牌库）");
+  }
+
+  // 13) 0费 / 动态减费 / 激活跳费 / 伺机待发减费链
+  {
+    const zeroMana = snap({
+      mana: 0,
+      hand: [
+        card(101, "背刺", 0, "S"),
+        card(102, "减费巨人", 0, "M", { base: { cost: 4 } }),
+      ],
+    });
+    assert(
+      validatePlan({ boardSnapshot: zeroMana, actions: [play("背刺"), play("减费巨人")] }).ok,
+      "0费剩余法力应能打出0费与动态减为0费牌"
+    );
+
+    const rampChain = snap({
+      mana: 3,
+      hand: [
+        { id: 103, cardId: "EX1_169", name: "激活", cost: 0, type: "S" },
+        { id: 104, cardId: "EX1_145", name: "伺机待发", cost: 0, type: "S" },
+        card(105, "绝命乱斗", 5, "S"),
+        card(106, "奥术智慧", 2, "S"),
+      ],
+    });
+    assert(
+      validatePlan({
+        boardSnapshot: rampChain,
+        actions: [play("激活"), play("伺机待发"), play("绝命乱斗")],
+      }).ok,
+      "激活+伺机待发应允许3费回合打出5费法术"
+    );
+    const prepConsumed = validatePlan({
+      boardSnapshot: snap({
+        mana: 3,
+        hand: [
+          { id: 104, cardId: "EX1_145", name: "伺机待发", cost: 0, type: "S" },
+          card(107, "镜像", 1, "S"),
+          card(105, "绝命乱斗", 5, "S"),
+        ],
+      }),
+      actions: [play("伺机待发"), play("镜像"), play("绝命乱斗")],
+    });
+    assert(!prepConsumed.ok && prepConsumed.reason.includes("费用不足"), "伺机待发减费被首个法术后消耗，后续法术应恢复原费");
+    console.log("  [PASS] PlanValidator：0费 / 动态减费 / 激活 / 伺机待发链");
+  }
 };

@@ -273,4 +273,75 @@ module.exports = async function testFreePlan() {
     assert(!noShare.ok && noShare.reason.includes("重复攻击"), "单体风怒被101消耗后不应让102也攻两次");
     console.log("  [PASS] PlanValidator：局内风怒双打放行与单目标绑定");
   }
+
+  // 8) G3 T13：先解光嘲讽再打脸应放行；没解完/只破盾/只打残仍拦截
+  {
+    const board = {
+      active: true,
+      isMyTurn: true,
+      mana: { avail: 6, max: 10, oppMax: 6 },
+      me: {
+        hp: 13, armor: 1, handCount: 0, hand: [],
+        minions: [
+          { id: 601, name: "死亡之翼的后嗣", atk: 12, hp: 8, rem: 1 },
+          { id: 602, name: "奥卓克希昂", atk: 10, hp: 3, rem: 1 },
+          { id: 603, name: "奥拉基尔的士兵", atk: 4, hp: 4, rem: 1 },
+        ],
+      },
+      opp: {
+        hp: 18, armor: 0,
+        minions: [
+          { id: 36, name: "末世特使", atk: 9, health: 4, damage: 0, taunt: true },
+          { id: 9, name: "女巫的学徒", atk: 4, health: 1, damage: 0, taunt: true },
+        ],
+      },
+    };
+    const before = JSON.stringify(board.opp.minions);
+    const cleared = validatePlan({
+      boardSnapshot: board,
+      actions: [
+        { kind: "attack", entityId: 601, name: "死亡之翼的后嗣", target: "36" },
+        { kind: "attack", entityId: 602, name: "奥卓克希昂", target: "9" },
+        { kind: "attack", entityId: 603, name: "奥拉基尔的士兵", target: "face" },
+      ],
+    });
+    assert(cleared.ok, `解光两个嘲讽后打脸应通过：${cleared.reason}`);
+    assert(JSON.stringify(board.opp.minions) === before, "校验不得污染原始快照");
+
+    const half = validatePlan({
+      boardSnapshot: board,
+      actions: [
+        { kind: "attack", entityId: 601, name: "死亡之翼的后嗣", target: "36" },
+        { kind: "attack", entityId: 603, name: "奥拉基尔的士兵", target: "face" },
+      ],
+    });
+    assert(!half.ok && half.reason.includes("嘲讽"), "只解一个嘲讽时打脸仍应拦截");
+
+    const shielded = {
+      ...board,
+      opp: { hp: 18, armor: 0, minions: [{ id: 77, name: "圣盾嘲讽", atk: 3, health: 9, damage: 0, taunt: true, divineShield: true }] },
+    };
+    const shieldOnly = validatePlan({
+      boardSnapshot: shielded,
+      actions: [
+        { kind: "attack", entityId: 601, name: "死亡之翼的后嗣", target: "77" },
+        { kind: "attack", entityId: 603, name: "奥拉基尔的士兵", target: "face" },
+      ],
+    });
+    assert(!shieldOnly.ok && shieldOnly.reason.includes("嘲讽"), "只破圣盾未击杀时打脸仍应拦截");
+
+    const wounded = {
+      ...board,
+      opp: { hp: 18, armor: 0, minions: [{ id: 88, name: "高血嘲讽", atk: 3, health: 9, damage: 0, taunt: true }] },
+    };
+    const hurtOnly = validatePlan({
+      boardSnapshot: wounded,
+      actions: [
+        { kind: "attack", entityId: 603, name: "奥拉基尔的士兵", target: "88" },
+        { kind: "attack", entityId: 601, name: "死亡之翼的后嗣", target: "face" },
+      ],
+    });
+    assert(!hurtOnly.ok && hurtOnly.reason.includes("嘲讽"), "打残未击杀时打脸仍应拦截");
+    console.log("  [PASS] PlanValidator：解光嘲讽放行 / 半解·破盾·打残仍拦截");
+  }
 };

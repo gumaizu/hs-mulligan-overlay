@@ -1,12 +1,6 @@
 "use strict";
 
-/**
- * D87：云端自由规划的本地规则校验器。
- *
- * 云端只出主意，不能真动手：这里按当前快照逐步仿真一次，任何一步非法就
- * 整条判废，并返回一句精确中文原因给纠错 Prompt。校验只看「能不能这么做」，
- * 不评判战术好不好——战术分歧交给 D83 裁判 / D87 自由规划。
- */
+/** D87：按快照逐步仿真校验云端规划，只看能否执行，不评判战术优劣。 */
 
 const { isAoeCard } = require("./aoeSpec");
 const {
@@ -33,10 +27,7 @@ const {
   checkPointlessCoin,
 } = require("./planValidatorHelpers");
 
-/**
- * 逐步骤仿真校验。返回：
- *   `{ok, reason, steps, actions}` —— 失败时 `steps` 为空，绝不返回半成品。
- */
+/** 逐步仿真：失败时 steps 为空，绝不返回半成品。 */
 function validatePlan({
   boardSnapshot = null,
   actions = [],
@@ -49,7 +40,13 @@ function validatePlan({
   const hand = Array.isArray(me.hand) ? me.hand : [];
   const myBoard = Array.isArray(me.minions) ? me.minions : [];
   const myLocations = Array.isArray(me.locations) ? me.locations : [];
-  const oppBoard = Array.isArray(opp.minions) ? opp.minions : [];
+  // 只读浅拷贝，按步结算死亡随从。
+  const oppBoard = (Array.isArray(opp.minions) ? opp.minions : []).map((m) => ({
+    ...m,
+    hp: Number(m.hp != null ? m.hp : (Number(m.health) || 0) - (Number(m.damage) || 0)),
+    shield: Boolean(m.divineShield || m.shield),
+    dead: false,
+  }));
   const list = Array.isArray(actions) ? actions : [];
   const fail = (reason) => ({ ok: false, reason, steps: [], actions: [] });
 
@@ -379,7 +376,7 @@ function validatePlan({
 
       const target = action.target;
       if (!target || !target.ref) return fail(`第${stepNo}步目标不明：请写出对方英雄或随从名`);
-      const activeTaunts = oppBoard.filter((m) => m && m.taunt && !m.dormant && !m.stealth && !m.immune);
+      const activeTaunts = oppBoard.filter((m) => m && !m.dead && m.taunt && !m.dormant && !m.stealth && !m.immune);
       const toFace = target.face || OPP_FACE_RE.test(target.ref);
       let victim = null;
       if (toFace) {
@@ -396,7 +393,7 @@ function validatePlan({
           return fail(`第${stepNo}步非法攻击：「${attackerRef}」刚上场且无突袭，不能攻击随从`);
         }
         victim = resolveTargetMinion(
-          oppBoard,
+          oppBoard.filter((m) => !m.dead),
           target,
           (m) => !m.dormant && !m.stealth && !m.immune && (!activeTaunts.length || m.taunt)
         );
@@ -407,6 +404,15 @@ function validatePlan({
         if (victim.immune) return fail(`第${stepNo}步非法目标：「${vName}」处于免疫，无法被攻击`);
         if (activeTaunts.length && !victim.taunt) {
           return fail(`第${stepNo}步非法目标：对手有嘲讽，必须先攻击「${activeTaunts[0].name || activeTaunts[0].id}」`);
+        }
+      }
+      // 圣盾先破；否则扣血/剧毒归零；死亡不再挡嘲讽。
+      if (victim && !victim.dead) {
+        if (victim.shield) victim.shield = false;
+        else {
+          const a = isHero ? me : attacker;
+          victim.hp -= a && a.poisonous ? victim.hp : num(a && a.atk, 0);
+          if (victim.hp <= 0) victim.dead = true;
         }
       }
       usedAttack.set(attackerKey, num(usedAttack.get(attackerKey), 0) + 1);

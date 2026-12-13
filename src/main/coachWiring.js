@@ -37,13 +37,6 @@ function setupCoach({ state, userDataDir = "", smokeTest = false, cloudFetch = n
       if (typeof onPanelChange === "function") onPanelChange();
     },
     onStateChange: (coachState) => {
-      if (state.guideOverlay) {
-        try {
-          state.guideOverlay.onCoachUpdate(coachState);
-        } catch {
-          // 视觉指引绝不阻塞教练状态推送
-        }
-      }
       if (state.windowManager) {
         state.windowManager.sendTrackerSide("player", "coach:state", coachState);
       }

@@ -248,7 +248,6 @@ async function maybeRunFreePlan({
       signature,
       pick: "C",
       steps: check.steps,
-      actions: check.actions,
       reason: advice.reason || "自由规划",
       tradeoff: "",
       freePlan: true,

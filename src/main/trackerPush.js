@@ -69,7 +69,6 @@ function createTrackerPush(ctx) {
       ...snapshot,
       classColors: CLASS_COLORS,
       locked: Boolean(cfg.trackerLocked),
-      visualGuideEnabled: Boolean(cfg.visualGuideEnabled),
       trackerHotkey: cfg.trackerHotkey || "Alt+D",
       showPlayerTracker: Boolean(cfg.showPlayerTracker),
       showOpponentTracker: Boolean(cfg.showOpponentTracker),
@@ -136,13 +135,6 @@ function createTrackerPush(ctx) {
         });
       } catch {
         // AI coach must never block 100ms push
-      }
-    }
-    if (state.guideOverlay) {
-      try {
-        state.guideOverlay.onBoardUpdate(trackerSnapshot ? trackerSnapshot.boardSnapshot : null);
-      } catch {
-        // 视觉指引绝不阻塞 100ms 推流
       }
     }
     if (state.windowManager) {

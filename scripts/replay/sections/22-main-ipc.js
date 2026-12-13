@@ -114,8 +114,6 @@ module.exports = async function testMainIpc() {
       "tracker:set-height",
       "tracker:toggle-lock",
       "tracker:hide-side",
-      "guide:toggle",
-      "guide:get-state",
     ];
     for (const ch of expect) assert(typeof handlers[ch] === "function", `缺少通道 ${ch}`);
     assert(Object.keys(handlers).length === expect.length, "通道数量应与清单一致（无多余注册）");

@@ -408,24 +408,3 @@ body {
   border-radius: 1px !important;
   background: var(--sd-ink-2) !important;
 }
-
-/* 16:9 视觉指引极简模式：我方开关高亮并折叠复杂面板，只保留顶栏开关与简短教练卡 */
-#guideBtn.active {
-  border-color: var(--sd-cyan) !important;
-  color: var(--sd-cyan) !important;
-  background: rgba(56, 189, 248, 0.14) !important;
-}
-
-.tracker-shell.guide-compact #trackerViewNav,
-.tracker-shell.guide-compact #mismatchBanner,
-.tracker-shell.guide-compact #trackerSummary,
-.tracker-shell.guide-compact #trackerList,
-.tracker-shell.guide-compact #trackerViewStats,
-.tracker-shell.guide-compact #trackerViewSetup {
-  display: none !important;
-}
-
-.tracker-shell.guide-compact #trackerViewDeck {
-  display: flex !important;
-  flex-direction: column;
-}

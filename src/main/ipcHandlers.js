@@ -207,19 +207,6 @@ function registerIpcHandlers(ctx) {
     flushTrackerPush();
     if (state._refreshTrayMenu) state._refreshTrayMenu();
   });
-
-  ipcMain.handle("guide:toggle", (_ev, enabled) => {
-    if (!state.configStore) return { enabled: false };
-    const next = typeof enabled === "boolean" ? enabled : !state.configStore.get("visualGuideEnabled");
-    state.configStore.set({ visualGuideEnabled: next });
-    if (state.guideOverlay) state.guideOverlay.setEnabled(next);
-    flushTrackerPush();
-    return { enabled: next };
-  });
-
-  ipcMain.handle("guide:get-state", () =>
-    state.guideOverlay ? state.guideOverlay.getState() : { enabled: false, active: false }
-  );
 }
 
 module.exports = { registerIpcHandlers };

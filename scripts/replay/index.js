@@ -84,8 +84,6 @@ const testDarkGiftEnchantments = require("./sections/58-dark-gift-enchantments")
 const testQuestAndOppChoice = require("./sections/59-quest-and-opp-choice");
 // 60: 全通道完整牌面原文透传 + 0 费与皮肤幸运币防回退 + 无意义交币硬拦截
 const testFullTextAndCoinGuard = require("./sections/60-full-text-and-coin-guard");
-// 61: 16:9 透明视觉指引模式（坐标映射 / 自动推进 / 选牌避让 / 穿透约束）
-const testVisualGuide = require("./sections/61-visual-guide");
 
 async function runTests() {
   const ctx = {};
@@ -206,8 +204,6 @@ async function runTests() {
   await testQuestAndOppChoice();
   // 60: 全通道完整牌面原文透传 + 0 费与皮肤幸运币防回退 + 无意义交币硬拦截
   await testFullTextAndCoinGuard();
-  // 61: 16:9 透明视觉指引模式（坐标映射 / 自动推进 / 选牌避让 / 穿透约束）
-  await testVisualGuide();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

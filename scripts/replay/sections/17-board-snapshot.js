@@ -6,6 +6,7 @@ const {
   evaluateBoard,
   buildBoardSnapshot,
 } = require("../../../src/core/tacticalEngine");
+const { suggestBoardTrades } = require("../../../src/core/boardTrades");
 
 /**
  * 17. Phase 1 完整战局快照（武器/地标/剧毒/复生/扰魔/沉默/过载）与拆分后战术引擎回归。
@@ -224,6 +225,32 @@ module.exports = async function runSection17() {
   // 3) 独立导出 buildBoardSnapshot 也可用
   const directSnap = buildBoardSnapshot(bs, { cardIdIndex });
   assert(directSnap && directSnap.me.hand.length === 1 && directSnap.me.hand[0].name === "火球术", "buildBoardSnapshot 独立导出应正确");
+
+  // 4) 核心回归保留：NUM_ATTACKS_THIS_TURN/EXHAUSTED 实时透出与活嘲讽阻断非嘲讽交换
+  const bsExhausted = buildBoardSnapshot({
+    active: true,
+    turn: 6,
+    displayTurn: 3,
+    isMyTurn: true,
+    friendlyHero: { id: 1, health: 30, damage: 0, atk: 2, exhausted: true },
+    friendlyMinions: [
+      { id: 401, zonePos: 1, entityName: "已打随从", atk: 3, health: 2, damage: 0, numAttacksThisTurn: 1 },
+      { id: 402, zonePos: 2, entityName: "等待随从", atk: 3, health: 2, damage: 0, exhausted: true, justPlayed: true },
+    ],
+  });
+  assert(bsExhausted.me.rem === 0 && bsExhausted.me.canAttack === false, "英雄 exhausted 时 rem=0 且 canAttack=false");
+  assert(bsExhausted.me.minions[0].rem === 0 && bsExhausted.me.minions[0].canAttack === false, "已攻击随从 rem=0 且 canAttack=false");
+  assert(bsExhausted.me.minions[1].exhausted === true && bsExhausted.me.minions[1].canAttack === false, "等待随从 exhausted=true 且 canAttack=false");
+
+  const tauntTrade = suggestBoardTrades(
+    [{ id: 601, name: "光明之翼", atk: 3, hp: 2, rem: 1, canHitFace: true }],
+    [
+      { id: 701, zonePos: 1, entityName: "嘲讽甲虫", atk: 3, health: 4, damage: 0, taunt: true },
+      { id: 702, zonePos: 2, entityName: "非嘲讽脆皮", atk: 4, health: 3, damage: 0, taunt: false },
+    ],
+    null
+  );
+  assert(tauntTrade.tradeSteps.length === 0, "存在活嘲讽挡路时不得生成绕过嘲讽解非嘲讽随从的步骤");
 
   console.log("[17] 通过!");
 };

@@ -15,7 +15,7 @@ const path = require("path");
 const weightStore = require("../core/weightStore");
 const { createPreferenceCollector } = require("../core/preferenceCollector");
 const { buildCoachPrompt } = require("../core/aiCoach");
-const { deriveBeatdown, buildBeatdownLine } = require("../core/tacticalPosture");
+const { deriveBeatdown, buildBeatdownLine, nextMana } = require("../core/tacticalPosture");
 const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 const { speedFromText } = require("../core/deckProfile");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
@@ -127,7 +127,21 @@ function buildCoachSignals(ctx = {}) {
     oppDeckProfile: ctx.oppDeckProfile || null,
     cardTextIndex: ctx.cardTextIndex || null,
   });
-  return { beatdown, handRead, beatdownLine: buildBeatdownLine(beatdown), handReadLine: buildHandReadLine(handRead) };
+  // D81：2 层反推要的对手上下文（下回合法力 / 手牌数 / 原型速度 / D76 群解预警）。
+  const snap = ctx.boardSnapshot || {};
+  const oppContext = {
+    oppNextMana: nextMana(snap, "opp"),
+    oppHandCount: Number((snap.opp && snap.opp.handCount) || 0) || 0,
+    oppSpeed: speedFromText(ctx.oppArchetype),
+    expectAoeThreat: Boolean(handRead && handRead.expectAoeThreat),
+  };
+  return {
+    beatdown,
+    handRead,
+    oppContext,
+    beatdownLine: buildBeatdownLine(beatdown),
+    handReadLine: buildHandReadLine(handRead),
+  };
 }
 
 /** D80：按 userData 装配权重表与偏好采集器；目录为空则纯内存（测试 / 冒烟）。 */

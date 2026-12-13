@@ -18,6 +18,9 @@ const { getAoeSpec } = require("./aoeSpec");
 const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty } = require("./turnOrderRules");
 const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn } = require("./turnScoring");
 const { getWeights } = require("./weightStore");
+// D81：1 层 Top-K 之上再算一层对手反手（反杀 / 白吃 / 群解）。
+const { simulateOppCounter } = require("./oppCounterSim");
+const COUNTER_TOP_K = 5;
 
 const MAX_SUMMARY_CHARS = 55;
 const MAX_LINES = 5;
@@ -342,7 +345,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         const penalty = retentionPenalty(line.plays, orderCtx, { lethal, boardKill });
         const heroPenalty = heroOnlyPenalty(line.plays, boardSnapshot);
         const score = scoreEndOfTurn(state, simWeights) - penalty - heroPenalty;
-        scoredList.push({ line, strategy, score, state, applied, attacks });
+        scoredList.push({ line, strategy, score, baseScore: score, state, applied, attacks });
       }
     }
   } catch {
@@ -351,6 +354,24 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   if (!scoredList.length) return null;
   // 稳定排序：同分保留「先被枚举到的」那条，与旧版「严格大于才替换」的结果一致。
   scoredList.sort((a, b) => b.score - a.score);
+  // D81：只对 Top-K 做 2 层反推（省算力），扣完重排；没有对手上下文时全部 0 惩罚。
+  const oppContext = opts.oppContext || null;
+  if (oppContext) {
+    const aliveOf = (list) =>
+      (Array.isArray(list) ? list : [])
+        .filter((m) => m && m.hp > 0)
+        .map((m) => ({ atk: m.atk, hp: m.hp, taunt: m.taunt }));
+    for (const item of scoredList.slice(0, COUNTER_TOP_K)) {
+      const post = {
+        ...lineMetrics(item.state),
+        myMinions: aliveOf(item.state.me.minions),
+        oppMinions: aliveOf(item.state.opp.minions),
+      };
+      item.counter = simulateOppCounter(post, oppContext, simWeights);
+      item.score = item.baseScore - item.counter.counterPenalty;
+    }
+    scoredList.sort((a, b) => b.score - a.score);
+  }
   const best = scoredList[0];
 
   const outLine = { ...best.line, attack: best.strategy };
@@ -372,6 +393,12 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
       label: item.line.label,
       attack: item.strategy,
       score: item.score,
+      baseScore: item.baseScore,
+      counterPenalty: item.counter ? item.counter.counterPenalty : 0,
+      counterRiskTag: item.counter ? item.counter.counterRiskTag : "",
+      lethalRisk: item.counter ? item.counter.lethalRisk : 0,
+      aoeLoss: item.counter ? item.counter.aoeLoss : 0,
+      tradeLoss: item.counter ? item.counter.tradeLoss : 0,
       plays: item.line.plays.map((p) => ({
         name: p.name || "",
         cardId: p.cardId || "",

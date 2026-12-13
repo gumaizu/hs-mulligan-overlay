@@ -43,7 +43,8 @@ const HOLD_MANA_LEFT = 2;
 /** 量化分歧门槛（脸伤/4、清场/2、留牌/2、站场/2 取最大）。 */
 const INTENT_DISTANCE = 1;
 /** Prompt 里这一块的字数上限：再长会挤掉后面的盘面细节。 */
-const MAX_BLOCK_CHARS = 92;
+// D81：路线后要挂「防反杀 / 防群解」短标签，字数上限从 92 放到 120（裁判 Prompt 仍 520 总闸）。
+const MAX_BLOCK_CHARS = 120;
 /** 单条路线简述里最多点几张牌名。 */
 const MAX_PLAY_NAMES = 2;
 
@@ -137,6 +138,9 @@ function decorate(line, base) {
     playText: playText(line.plays),
     signature: signatureOf(line),
     lethal: Boolean(metrics.lethal),
+    // D81：2 层反推的风险短标签，直接进【备选对比】给裁判引用。
+    counterRiskTag: String(line.counterRiskTag || ""),
+    counterPenalty: Number(line.counterPenalty) || 0,
   };
 }
 
@@ -203,7 +207,8 @@ function buildDiffSummary(primary, alternative) {
 
 /** 单条路线的紧凑描述：意图 + 牌名 + 三个关键数字。 */
 function describeLine(line, tag) {
-  return `${tag}=${line.intentLabel}(${line.playText})：敌场攻${line.metrics.oppBoardAtk}、敌血${line.metrics.oppHp}、留牌${line.metrics.handLeft}`;
+  const risk = line.counterRiskTag ? `（${line.counterRiskTag}）` : "";
+  return `${tag}=${line.intentLabel}(${line.playText})${risk}：敌场攻${line.metrics.oppBoardAtk}、敌血${line.metrics.oppHp}、留牌${line.metrics.handLeft}`;
 }
 
 function buildPromptBlock({ primary, alternative, diffSummary }) {

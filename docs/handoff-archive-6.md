@@ -85,7 +85,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 - **`docs/handoff-archive-4.md`**：D55–D61 + **§附 D38–D55 批次索引**。
 - **`docs/handoff-archive-5.md`**：D62–D72（胜率增益 / 必杀线 / 顺序铁律 / 推演 / 离线复盘 / 卡表 / 快照时机 / 四连瘦身）。
 - **`docs/handoff-archive-6.md`**（本卷）：D73–D74 / D76 摘要 + **§附选牌 / 实体表坑点 + 归档索引**。
-- **`docs/decisions-tracker.md`**：当前卷，只留最近批次决策全文（含被否方案）；逐卷覆盖范围：`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D73、`archive-12` D52/D74–D76 明细、`archive-13` D77 明细。
+- **`docs/decisions-tracker.md`**：当前卷，只留最近批次决策全文（含被否方案）；逐卷覆盖范围：`archive` D1–D23、`archive-2` D24–D32、`archive-3` D33–D38、`archive-4` D39–D41、`archive-5` D42–D44、`archive-6` D45–D49、`archive-7` D50–D54、`archive-8` D55–D57、`archive-9` D58–D62、`archive-10` D63–D69、`archive-11` D70–D73、`archive-12` D52/D74–D76 明细、`archive-13` D77–D79 明细、`archive-14` D80 明细。
 - 更早查 `git log`。
 
 ## D77 双路线对比与强制取舍理由（摘要，全文见 `decisions-tracker-archive-13.md`）
@@ -95,3 +95,7 @@ HANDOFF 归档 6：D73–D74 / D76 明细 + 选牌 / 实体表坑点（2026-12-1
 ## D78 跨回合规划（B）摘要（全文见 `decisions-tracker-archive-13.md`）
 
 **D78**：跨回合规划（B）——`turnOrderRules` 只给 `turnSimulator` 补两条纯规则：① **核心组件保留权重**（`deckProfile.topCards` + `comboLocks`；裸拍扣 `PENALTY_CORE=18`、拆配合扣 `PENALTY_COMBO=12`、上限 24；**必杀线 / 危急防守 / 真解场**三种自动豁免）；② **出牌顺序**（0 费跳费强制最前，修 D68 复盘扫出的跳费倒序；`VALUE_CHAIN` 信息牌仅手牌 <9 前置）。排序**委托 D64 `playAdvisor.sortPlayActions`**，只追加最前档并把爆牌闸收到 9，不另写一套。`deckProfile` 带出 `comboLocks`，`coachController` 透传画像与卡表文本，缺省一律降级。见 [`tracker-archive-13`](./docs/decisions-tracker-archive-13.md) D78。
+
+## D79 实战止血（摘要，全文见 `decisions-tracker-archive-13.md`）
+
+**D79**：实战止血——① **同名牌实体化**：`turnSimulator` 按 `entityId` 逐张扣牌，`playAdvisor` 组合签名不再按牌名去重（双愤怒 / 双横扫可连打），`【手牌】` 同名牌并成 `2费愤怒×2` 防小模型看漏；② **封堵纯技能误推**：`turnOrderRules` 保留名单收紧到 `cost>=6` 或 `comboLocks`，1–5 费体系牌不再被 D78 扣到输给空过，有适费手牌时纯技能路线吃空过扣分；③ **抽象空话拦截**：`coachResponseParser.hasConcreteStep` 要求 steps 出现真实牌名或具体交换，模型超时 / 判废由 `fallbackSteps` 直接渲染 Line A 具体牌名序列 + 交换目标。见 [`decisions-tracker`](./docs/decisions-tracker.md) D79。

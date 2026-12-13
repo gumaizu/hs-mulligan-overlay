@@ -53,6 +53,9 @@ const DEFAULT_BUCKET = {
   prefHold: 1,
   prefMana: 1,
   prefPresence: 1,
+  // ---- D81：2 层反推折算系数（1.0 = 原样；`lethalRisk` 不吃这两个系数，属铁律）----
+  simCounterRisk: 1,
+  simAoeFear: 1,
 };
 
 const WEIGHT_KEYS = Object.keys(DEFAULT_BUCKET);

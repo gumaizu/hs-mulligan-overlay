@@ -24,6 +24,8 @@ const PREF_KEY = {
   mana: "prefMana",
   presence: "prefPresence",
 };
+/** 除 5 个偏好系数外，D81 的 2 层反推折算系数同样受硬限幅保护（不参与梯度，只夹紧）。 */
+const GUARDED_KEYS = ["simCounterRisk", "simAoeFear"];
 const CLAMP_LOW = 0.65;
 const CLAMP_HIGH = 1.35;
 const MIN_SAMPLES = 12;
@@ -73,6 +75,10 @@ function clampWeights(weights, defaults = DEFAULT_BUCKET) {
   const out = { ...weights };
   for (const key of FEATURES) {
     const k = PREF_KEY[key];
+    const base = num(defaults[k], 1) || 1;
+    out[k] = clamp(num(weights[k], base), base * CLAMP_LOW, base * CLAMP_HIGH);
+  }
+  for (const k of GUARDED_KEYS) {
     const base = num(defaults[k], 1) || 1;
     out[k] = clamp(num(weights[k], base), base * CLAMP_LOW, base * CLAMP_HIGH);
   }
@@ -174,6 +180,7 @@ function learnAndSave({ samples = [], minSamples = MIN_SAMPLES, filePath = "" } 
 module.exports = {
   FEATURES,
   PREF_KEY,
+  GUARDED_KEYS,
   CLAMP_LOW,
   CLAMP_HIGH,
   MIN_SAMPLES,

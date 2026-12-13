@@ -424,7 +424,7 @@ class CoachController {
 
     // 每次真正发请求才推进令牌：缓存命中 / 跳过都不算，免得把在飞的请求误判成「已被接管」
     const runToken = ++this._runToken;
-    const { beatdown, handRead, beatdownLine, handReadLine } = buildCoachSignals(ctx);
+    const { beatdown, handRead, beatdownLine, handReadLine, oppContext } = buildCoachSignals(ctx);
     // D77：推演只跑一次——【最优推演】与【备选对比】读同一份结果，绝不各算一遍。
     // D78：顺带把卡组画像（核心牌 / 配合锁）与卡表文本传下去，出牌顺序与保留扣重要用。
     let turnSim = ctx.turnSim || null;
@@ -434,6 +434,7 @@ class CoachController {
           deckProfile: ctx.deckProfile || null,
           cardTextIndex: ctx.cardTextIndex || null,
           weights: this._weights.getWeights((ctx.deckProfile && ctx.deckProfile.speed) || ""),
+          oppContext,
         });
       } catch {
         turnSim = null;

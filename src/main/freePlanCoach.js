@@ -49,6 +49,16 @@ function emitLoading(ctrl, { signature, cfg, silent }) {
   });
 }
 
+function emitFreePlanLog(ctrl, payload) {
+  try {
+    if (ctrl && ctrl.telemetry && typeof ctrl.telemetry.logFreePlan === "function") {
+      ctrl.telemetry.logFreePlan(payload);
+    }
+  } catch {
+    // 诊断日志绝不阻塞主流程
+  }
+}
+
 function commitState(ctrl, { signature, state }) {
   if (ctrl._cache) {
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
@@ -87,6 +97,7 @@ async function maybeRunFreePlan({
 
   const startedAt = Date.now();
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
+  const turn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   const client = ctrl.cloudClient;
   const promptArgs = {
     boardSnapshot,
@@ -100,8 +111,34 @@ async function maybeRunFreePlan({
   emitLoading(ctrl, { signature, cfg, silent });
 
   const first = await requestPlan(client, buildFreePlanPrompt(promptArgs), FREE_PLAN_TIMEOUT_MS);
-  if (runToken !== ctrl._runToken) return true;
-  if (!first || !first.ok || !first.advice) return false;
+  if (runToken !== ctrl._runToken) {
+    emitFreePlanLog(ctrl, {
+      turn,
+      triggers: reasons,
+      firstValid: false,
+      firstError: "",
+      retried: false,
+      retryError: "",
+      fallbackToD83: false,
+      fallbackReason: "stale",
+      latencyMs: Date.now() - startedAt,
+    });
+    return true;
+  }
+  if (!first || !first.ok || !first.advice) {
+    emitFreePlanLog(ctrl, {
+      turn,
+      triggers: reasons,
+      firstValid: false,
+      firstError: "",
+      retried: false,
+      retryError: "",
+      fallbackToD83: true,
+      fallbackReason: (first && first.status) || "request_failed",
+      latencyMs: (first && first.latencyMs) || Date.now() - startedAt,
+    });
+    return false;
+  }
 
   let advice = first.advice;
   let check = validatePlan({
@@ -112,18 +149,58 @@ async function maybeRunFreePlan({
   });
   let retried = false;
   let latencyMs = first.latencyMs || Date.now() - startedAt;
+  const firstError = check.ok ? "" : check.reason || "";
 
   if (!check.ok) {
     const remain = deadline - Date.now();
-    if (remain < FREE_PLAN_MIN_RETRY_MS) return false;
+    if (remain < FREE_PLAN_MIN_RETRY_MS) {
+      emitFreePlanLog(ctrl, {
+        turn,
+        triggers: reasons,
+        firstValid: false,
+        firstError,
+        retried: false,
+        retryError: "",
+        fallbackToD83: true,
+        fallbackReason: "budget_exhausted",
+        latencyMs: Date.now() - startedAt,
+      });
+      return false;
+    }
     retried = true;
     const retryPrompt = buildFreePlanPrompt({
       ...promptArgs,
       correction: check.reason,
     });
     const second = await requestPlan(client, retryPrompt, Math.min(FREE_PLAN_TIMEOUT_MS, remain));
-    if (runToken !== ctrl._runToken) return true;
-    if (!second || !second.ok || !second.advice) return false;
+    if (runToken !== ctrl._runToken) {
+      emitFreePlanLog(ctrl, {
+        turn,
+        triggers: reasons,
+        firstValid: false,
+        firstError,
+        retried: true,
+        retryError: "",
+        fallbackToD83: false,
+        fallbackReason: "stale",
+        latencyMs: Date.now() - startedAt,
+      });
+      return true;
+    }
+    if (!second || !second.ok || !second.advice) {
+      emitFreePlanLog(ctrl, {
+        turn,
+        triggers: reasons,
+        firstValid: false,
+        firstError,
+        retried: true,
+        retryError: "",
+        fallbackToD83: true,
+        fallbackReason: (second && second.status) || "retry_failed",
+        latencyMs: Date.now() - startedAt,
+      });
+      return false;
+    }
     advice = second.advice;
     latencyMs += second.latencyMs || 0;
     check = validatePlan({
@@ -132,8 +209,33 @@ async function maybeRunFreePlan({
       cardIdIndex: ctx.cardIdIndex || null,
       cardTextIndex: ctx.cardTextIndex || null,
     });
-    if (!check.ok) return false;
+    if (!check.ok) {
+      emitFreePlanLog(ctrl, {
+        turn,
+        triggers: reasons,
+        firstValid: false,
+        firstError,
+        retried: true,
+        retryError: check.reason || "",
+        fallbackToD83: true,
+        fallbackReason: "retry_invalid",
+        latencyMs,
+      });
+      return false;
+    }
   }
+
+  emitFreePlanLog(ctrl, {
+    turn,
+    triggers: reasons,
+    firstValid: !retried,
+    firstError,
+    retried,
+    retryError: "",
+    fallbackToD83: false,
+    fallbackReason: "",
+    latencyMs,
+  });
 
   commitState(ctrl, {
     signature,

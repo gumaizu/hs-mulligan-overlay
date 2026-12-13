@@ -14,6 +14,16 @@
 
 const { buildMulliganPrompt, buildLookaheadPrompt } = require("../core/planCoach");
 
+function emitLog(ctrl, method, payload) {
+  try {
+    if (ctrl && ctrl.telemetry && typeof ctrl.telemetry[method] === "function") {
+      ctrl.telemetry[method](payload);
+    }
+  } catch {
+    // 诊断日志绝不阻塞主流程
+  }
+}
+
 /** 云端是否真的可用（通道 + 密钥都成立才算）。 */
 function cloudReady(ctrl) {
   const cfg = ctrl._readConfig();
@@ -33,24 +43,53 @@ function startMulligan(ctrl, args = {}) {
   const cards = Array.isArray(args.cards) ? args.cards : [];
   if (!cards.length || !ctrl.cloudClient || !cloudReady(ctrl)) return null;
 
+  const startedAt = Date.now();
   const prompt = buildMulliganPrompt({ ...args, cards });
   const task = Promise.resolve(
     ctrl.cloudClient.generateMulliganAdvice(prompt, { cardCount: cards.length })
   )
     .then((res) => {
       if (token !== ctrl._mulliganToken) return null;
-      if (!res || !res.ok || !res.advice) return null;
+      const latencyMs = (res && res.latencyMs) || Date.now() - startedAt;
+      if (!res || !res.ok || !res.advice) {
+        emitLog(ctrl, "logMulligan", {
+          ok: false,
+          latencyMs,
+          anchor: "",
+          triggers: [],
+          reason: (res && res.status) || "empty",
+        });
+        return null;
+      }
       ctrl.gamePlan.applyMulligan({
         anchor: res.advice.anchor,
         triggers: res.advice.triggers,
         turn: 0,
+      });
+      emitLog(ctrl, "logMulligan", {
+        ok: true,
+        latencyMs,
+        anchor: res.advice.anchor || "",
+        triggers: res.advice.triggers || [],
+        reason: "",
       });
       if (typeof ctrl.onMulliganAdvice === "function") {
         ctrl.onMulliganAdvice(res.advice, { latencyMs: res.latencyMs, model: res.model });
       }
       return res;
     })
-    .catch(() => null);
+    .catch(() => {
+      if (token === ctrl._mulliganToken) {
+        emitLog(ctrl, "logMulligan", {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          anchor: "",
+          triggers: [],
+          reason: "exception",
+        });
+      }
+      return null;
+    });
   ctrl._mulliganTask = task;
   return task;
 }
@@ -73,13 +112,23 @@ function endMulligan(ctrl) {
  */
 function maybeLookahead(ctrl, ctx) {
   const client = ctrl.backgroundClient;
-  if (!client || typeof client.generateLookahead !== "function") return null;
-  if (!cloudReady(ctrl)) return null;
-
   const snap = ctx && ctx.boardSnapshot;
   const turn = Number(snap && (snap.displayTurn || snap.turn)) || 0;
   if (!turn) return null;
   if (ctrl._lookaheadTurn === turn) return null;
+
+  if (!client || typeof client.generateLookahead !== "function" || !cloudReady(ctrl)) {
+    if (ctrl._lookaheadSkipTurn !== turn) {
+      ctrl._lookaheadSkipTurn = turn;
+      emitLog(ctrl, "logLookahead", {
+        triggered: false,
+        ok: false,
+        turn,
+        reason: !client ? "no_client" : "cloud_not_ready",
+      });
+    }
+    return null;
+  }
   ctrl._lookaheadTurn = turn;
 
   const token = ++ctrl._lookaheadToken;
@@ -95,12 +144,37 @@ function maybeLookahead(ctrl, ctx) {
 
   const task = Promise.resolve(client.generateLookahead(prompt))
     .then((res) => {
-      if (token !== ctrl._lookaheadToken || gameToken !== ctrl._gameToken) return null;
-      if (!res || !res.ok || !res.advice) return null;
+      if (token !== ctrl._lookaheadToken || gameToken !== ctrl._gameToken) {
+        emitLog(ctrl, "logLookahead", { triggered: true, ok: false, turn, reason: "stale" });
+        return null;
+      }
+      if (!res || !res.ok || !res.advice) {
+        emitLog(ctrl, "logLookahead", {
+          triggered: true,
+          ok: false,
+          turn,
+          reason: (res && res.status) || "empty",
+        });
+        return null;
+      }
+      const before = ctrl.gamePlan.snapshot();
       ctrl.gamePlan.applyLookahead(res.advice, { turn });
+      const after = ctrl.gamePlan.snapshot();
+      emitLog(ctrl, "logLookahead", {
+        triggered: true,
+        ok: true,
+        turn,
+        refreshedAnchor: Boolean(after.anchor && after.anchor !== before.anchor),
+        refreshedNextTurn: Boolean(after.nextTurnPlan && after.nextTurnPlan !== before.nextTurnPlan),
+        refreshedTriggers: JSON.stringify(after.triggers || []) !== JSON.stringify(before.triggers || []),
+        reason: "",
+      });
       return res;
     })
-    .catch(() => null);
+    .catch(() => {
+      emitLog(ctrl, "logLookahead", { triggered: true, ok: false, turn, reason: "exception" });
+      return null;
+    });
   ctrl._lookaheadTask = task;
   return task;
 }

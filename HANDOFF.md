@@ -13,7 +13,7 @@
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`tracker.html` 按 `tracker.css`（外壳 / 记牌行）→ `tracker-panels.css`（战绩 / 设置 / 卡组 / 复盘）→ `coach-theme.css`（D44 主题，**必须最后**）；`slotStrip.html` 吃 `slotStrip.css`。
 - 测试：`scripts/replay/index.js` 编排 `sections/01..50` + `25b`（28 已删）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
-- **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager` / `logWatchers` / `hotkeys` / `windowRestore` / `parserEvents` / `ipcHandlers` / `rendererState` / `trackerPush` / `deckSelection` / `replayAudit` / `tray` / `coachController` / `coachExecute` / `coachDispatch` / `mulliganCoach` / `coachWiring` / `freePlanCoach` / `ollamaClient` / `geminiClient` 各自独立，依赖全显式注入。
+- **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager` / `logWatchers` / `hotkeys` / `windowRestore` / `parserEvents` / `ipcHandlers` / `rendererState` / `trackerPush` / `deckSelection` / `replayAudit` / `tray` / `coachController` / `coachExecute` / `coachDispatch` / `mulliganCoach` / `coachWiring` / `freePlanCoach` / `coachTelemetry` / `ollamaClient` / `geminiClient` 各自独立，依赖全显式注入。
 
 ## 1. 当前基线（D87 收尾，2026-12-13）
 
@@ -28,7 +28,7 @@
 
 ### 2.1 下一步立即执行
 
-- **D87 已闭环 + 实战前收口完成，不要重做**：`coachController` 拆出 `coachExecute`（13.1KB）；`planValidator` + `planValidatorHelpers` 补齐地标 / 休眠 / 免疫 / 魔免 / 锻造 / 交易 / 0 费减费兼容与 `53` 单测；56 节全过 / `smoke` PASS / `check:size` 227 文件 0 豁免。
+- **D87 已闭环 + 实战前收口完成，不要重做**：`coachController` 拆出 `coachExecute`（13.1KB）；`planValidator` + `planValidatorHelpers` 补齐特殊机制兼容；`coachTelemetry` 记录留牌 / 前瞻 / 决胜档诊断至 `coach-telemetry.jsonl`；57 节全过 / `smoke` PASS / `check:size` 229 文件 0 豁免。
 - **真机验收（唯一残留）**：换牌条出 `AI留 / AI换` 且理由 ≤14 字；进游戏后 Prompt 带 `【锚点】`，简单回合下一回合出现 `【前瞻】`；关键回合触发决胜档时应在 12s 内给出 `Gemini 云端` 建议，失败静默回落且不卡 loading；断网时全部静默，不许改掉已给出的本地建议。
 
 ### 2.2 高分段路线图（D85 → D86 → D87）
@@ -68,9 +68,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~53 + 25b/51b/52b/53b 共 **56 节**全通过（无 28 节），含 D84 云端发现、D85 台账、D86 锚点与前瞻、D87 决胜档。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
+- `npm run replay:test`：退出码 **0**，1~54 + 25b/51b/52b/53b 共 **57 节**全通过（无 28 节），含 D84 云端发现、D85 台账、D86 锚点与前瞻、D87 决胜档、实战诊断日志。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标 / 留牌条 / 记牌器 / 奥秘 / 发现 / 建议 / 记牌窗战绩视图 / 复盘按钮 / 热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，227 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，229 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令

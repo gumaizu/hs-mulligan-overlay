@@ -73,6 +73,7 @@ const testGamePlan = require("./sections/52-game-plan");
 const testPlanController = require("./sections/52b-plan-controller");
 const testCriticalValidator = require("./sections/53-critical-validator");
 const testFreePlan = require("./sections/53b-free-plan");
+const testCoachTelemetry = require("./sections/54-coach-telemetry");
 
 async function runTests() {
   const ctx = {};
@@ -180,6 +181,8 @@ async function runTests() {
   // 53: D87 决胜档判定 / PlanValidator 硬拦截 / 自由规划纠错重试与降级
   await testCriticalValidator();
   await testFreePlan();
+  // 54: 实战诊断日志（JSONL 写入 / 脱敏 / 轮转 / 容错 / 三节点埋点）
+  await testCoachTelemetry();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -14,6 +14,7 @@ const { createGamePlan } = require("../core/gamePlan");
 // D80：学习采集与状态收口。
 const { createCoachLearning } = require("./coachDispatch");
 const { executeCoach } = require("./coachExecute");
+const { createCoachTelemetry } = require("./coachTelemetry");
 const {
   ENGINE_OLLAMA,
   ENGINE_GEMINI,
@@ -39,6 +40,7 @@ class CoachController {
     handDelayMs = 500,
     midturnDelayMs = null,
     userDataDir = "",
+    telemetry = null,
   } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
@@ -75,9 +77,11 @@ class CoachController {
     this._mulliganToken = 0;
     this._lookaheadToken = 0;
     this._lookaheadTurn = null;
+    this._lookaheadSkipTurn = null;
     this._gameToken = 0;
     this._turnPlays = [];
     this._turnPlaysTurn = 0;
+    this.telemetry = telemetry || createCoachTelemetry({ userDataDir });
     const learning = createCoachLearning(userDataDir); // D80：不传目录则纯内存
     this._weights = learning.weights;
     this._prefs = learning.prefs;
@@ -212,6 +216,7 @@ class CoachController {
     this._mulliganToken += 1;
     this._lookaheadToken += 1;
     this._lookaheadTurn = null;
+    this._lookaheadSkipTurn = null;
     this._gameToken += 1;
     this.gamePlan.reset();
     const cfg = this._readConfig();

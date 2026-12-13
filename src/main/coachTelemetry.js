@@ -1,0 +1,159 @@
+"use strict";
+
+/**
+ * 极轻量实战诊断日志（本地 JSONL，仅记录关键节点耗时 / 成功率 / 校验拦截原因）。
+ *
+ * 约束：
+ *   - 绝不读取 `.env.local`，绝不记录任何 API 密钥或完整 Prompt；
+ *   - 单文件超 `maxBytes`（默认 2MB）自动轮转到 `.1`（轮转失败则截断）；
+ *   - 任何读写异常静默吞掉，绝不阻塞主流程。
+ */
+
+const fs = require("fs");
+const path = require("path");
+
+const TELEMETRY_FILENAME = "coach-telemetry.jsonl";
+const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
+
+function sanitizeText(text, maxChars = 120) {
+  const cleaned = String(text == null ? "" : text)
+    .replace(/AIza[A-Za-z0-9_-]{10,}/g, "[REDACTED]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/sk-[A-Za-z0-9_-]{10,}/g, "[REDACTED]")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  return cleaned.length <= maxChars ? cleaned : `${cleaned.slice(0, Math.max(1, maxChars - 1))}…`;
+}
+
+function cleanList(items, limit = 6, itemMaxChars = 48) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .slice(0, limit)
+    .map((item) => sanitizeText(item, itemMaxChars))
+    .filter(Boolean);
+}
+
+function msValue(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+}
+
+function createCoachTelemetry({
+  userDataDir = "",
+  filePath = "",
+  maxBytes = DEFAULT_MAX_BYTES,
+  fsImpl = fs,
+} = {}) {
+  const resolvedPath =
+    filePath || (userDataDir ? path.join(userDataDir, TELEMETRY_FILENAME) : "");
+  const limitBytes = Number(maxBytes) > 0 ? Number(maxBytes) : DEFAULT_MAX_BYTES;
+
+  function rotateIfNeeded() {
+    if (!resolvedPath) return;
+    let size = 0;
+    try {
+      size = fsImpl.statSync(resolvedPath).size || 0;
+    } catch {
+      return;
+    }
+    if (size < limitBytes) return;
+    const backupPath = `${resolvedPath}.1`;
+    try {
+      if (typeof fsImpl.unlinkSync === "function") {
+        try {
+          fsImpl.unlinkSync(backupPath);
+        } catch {
+          // 备份不存在时忽略
+        }
+      }
+      if (typeof fsImpl.renameSync === "function") {
+        fsImpl.renameSync(resolvedPath, backupPath);
+        return;
+      }
+    } catch {
+      // 轮转失败回退到截断
+    }
+    try {
+      fsImpl.writeFileSync(resolvedPath, "", "utf8");
+    } catch {
+      // 静默吞掉
+    }
+  }
+
+  function write(type, fields) {
+    if (!resolvedPath) return false;
+    try {
+      fsImpl.mkdirSync(path.dirname(resolvedPath), { recursive: true });
+      rotateIfNeeded();
+      const line = `${JSON.stringify({ ts: new Date().toISOString(), type, ...fields })}\n`;
+      fsImpl.appendFileSync(resolvedPath, line, "utf8");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return {
+    filePath: resolvedPath,
+    logMulligan({ ok = false, latencyMs = 0, anchor = "", triggers = [], reason = "" } = {}) {
+      return write("mulligan", {
+        ok: Boolean(ok),
+        latencyMs: msValue(latencyMs),
+        anchor: sanitizeText(anchor, 80),
+        triggers: cleanList(triggers),
+        reason: sanitizeText(reason, 60),
+      });
+    },
+    logLookahead({
+      triggered = false,
+      ok = false,
+      turn = 0,
+      refreshedAnchor = false,
+      refreshedNextTurn = false,
+      refreshedTriggers = false,
+      reason = "",
+    } = {}) {
+      return write("lookahead", {
+        triggered: Boolean(triggered),
+        ok: Boolean(ok),
+        turn: Number(turn) || 0,
+        refreshedAnchor: Boolean(refreshedAnchor),
+        refreshedNextTurn: Boolean(refreshedNextTurn),
+        refreshedTriggers: Boolean(refreshedTriggers),
+        reason: sanitizeText(reason, 60),
+      });
+    },
+    logFreePlan({
+      turn = 0,
+      triggers = [],
+      firstValid = false,
+      firstError = "",
+      retried = false,
+      retryError = "",
+      fallbackToD83 = false,
+      fallbackReason = "",
+      latencyMs = 0,
+    } = {}) {
+      return write("free_plan", {
+        turn: Number(turn) || 0,
+        triggers: cleanList(triggers),
+        firstValid: Boolean(firstValid),
+        firstError: sanitizeText(firstError, 120),
+        retried: Boolean(retried),
+        retryError: sanitizeText(retryError, 120),
+        fallbackToD83: Boolean(fallbackToD83),
+        fallbackReason: sanitizeText(fallbackReason, 60),
+        latencyMs: msValue(latencyMs),
+      });
+    },
+  };
+}
+
+module.exports = {
+  TELEMETRY_FILENAME,
+  DEFAULT_MAX_BYTES,
+  sanitizeText,
+  createCoachTelemetry,
+};

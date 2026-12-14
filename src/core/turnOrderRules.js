@@ -37,6 +37,9 @@ const MAX_PENALTY = 24;
 const HERO_ONLY_PENALTY = 12;
 const DANGER_HP = 12;
 const CORE_MIN_COST = 6;
+/** D95：兹伊 4/5 时用低费随从吃掉双倍战吼，等于白送一次资源。 */
+const ZEE_WASTE_PENALTY = 24;
+const ZEE_CHEAP_COST = 2;
 
 function num(v, d = 0) {
   const n = Number(v);
@@ -249,6 +252,28 @@ function heroOnlyPenalty(plays, boardSnapshot) {
   return hasCard ? HERO_ONLY_PENALTY : 0;
 }
 
+/**
+ * D95：兹伊的力量 4/5 时，用低费随从（≤2 费）吃掉「下张随从双倍战吼」要重罚。
+ *
+ * 低费随从无论带不带战吼，浪费的都是这一次性资源；不查卡面文本，避免引入
+ * `cardTextIndex` 依赖。濒死时不罚——活下来比留双倍战吼重要。
+ */
+function zeeDoubleBattlecryPenalty(plays, boardSnapshot) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (!list.length) return 0;
+  const me = (boardSnapshot && boardSnapshot.me) || {};
+  const hp = me.heroPower || {};
+  if (hp.cardId !== "JAIL_800hp2" || num(hp.scriptDataNum1) !== 4) return 0;
+  if (num(me.hp) + num(me.armor) <= DANGER_HP) return 0;
+  const wasted = list.some((p) => {
+    if (!p) return false;
+    const t = String(p.type || "").toUpperCase();
+    if (!/^(M|MINION|L)$/.test(t)) return false;
+    return num(p.cost, 99) <= ZEE_CHEAP_COST;
+  });
+  return wasted ? ZEE_WASTE_PENALTY : 0;
+}
+
 module.exports = {
   HAND_ROOM,
   DANGER_HP,
@@ -257,6 +282,9 @@ module.exports = {
   PENALTY_COMBO,
   MAX_PENALTY,
   HERO_ONLY_PENALTY,
+  ZEE_WASTE_PENALTY,
+  ZEE_CHEAP_COST,
+  zeeDoubleBattlecryPenalty,
   heroOnlyPenalty,
   buildRetentionRules,
   buildOrderContext,

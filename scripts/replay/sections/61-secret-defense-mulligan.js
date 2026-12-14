@@ -14,6 +14,11 @@ const {
   BIG_TURN_PLAYABLE,
   criticalReasons,
 } = require("../../../src/core/criticalTrigger");
+const {
+  ZEE_WASTE_PENALTY,
+  zeeDoubleBattlecryPenalty,
+} = require("../../../src/core/turnOrderRules");
+const { simulateFromTactical } = require("../../../src/core/turnSimulator");
 
 /**
  * 61. D93 敌方奥秘透出 + 防过墙双向算术 + mulligan 超时放宽；D94 决胜档门槛下调。
@@ -255,32 +260,32 @@ function bigTurnSnap({ avail = 5, costs = [2, 5, 9] } = {}) {
 }
 
 function testFreePlanThreshold() {
-  assert(BIG_TURN_MANA === 5, `BIG_TURN_MANA 应为 5，实际 ${BIG_TURN_MANA}`);
+  assert(BIG_TURN_MANA === 1, `BIG_TURN_MANA 应为 1，实际 ${BIG_TURN_MANA}`);
   assert(BIG_TURN_PLAYABLE === 2, `BIG_TURN_PLAYABLE 应为 2，实际 ${BIG_TURN_PLAYABLE}`);
 
-  // 5 费 + 2 张可打（2/5 费可打，9 费打不出）+ 有分歧 → 命中
+  // 2 费 + 2 张可打（1/2 费可打，9 费打不出）+ 有分歧 → 命中
   const hit = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 5, 9] }),
+    boardSnapshot: bigTurnSnap({ avail: 2, costs: [1, 2, 9] }),
     lineCompare: { alternative: "另一条线：先解场" },
   });
   assert(
-    hit.includes("大回合分歧：5费2张可打"),
-    `5费2张+有分歧应触发，实际：${JSON.stringify(hit)}`
+    hit.includes("大回合分歧：2费2张可打"),
+    `2费2张+有分歧应触发，实际：${JSON.stringify(hit)}`
   );
 
-  // 4 费 + 2 张可打 + 有分歧 → 不命中（费数不够）
-  const lowMana = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 4, costs: [2, 4, 9] }),
+  // 1 费 + 2 张可打 + 有分歧 → 命中（门槛已降到 1）
+  const oneMana = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 1, costs: [1, 1, 9] }),
     lineCompare: { alternative: "另一条线" },
   });
   assert(
-    !lowMana.some((r) => r.includes("大回合分歧")),
-    `4费不应触发大回合分歧，实际：${JSON.stringify(lowMana)}`
+    oneMana.includes("大回合分歧：1费2张可打"),
+    `1费2张+有分歧应触发，实际：${JSON.stringify(oneMana)}`
   );
 
-  // 5 费 + 2 张可打 + 无分歧 → 不命中（hasRealChoice 仍是硬条件）
+  // 2 费 + 2 张可打 + 无分歧 → 不命中（hasRealChoice 仍是硬条件）
   const noChoice = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 5, 9] }),
+    boardSnapshot: bigTurnSnap({ avail: 2, costs: [1, 2, 9] }),
     lineCompare: null,
   });
   assert(
@@ -288,24 +293,71 @@ function testFreePlanThreshold() {
     `无分歧不应触发大回合分歧，实际：${JSON.stringify(noChoice)}`
   );
 
-  // 5 费但只有 1 张可打 → 不命中（张数不够）
+  // 2 费但只有 1 张可打 → 不命中（张数不够）
   const onePlayable = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 5, costs: [5, 8, 9] }),
+    boardSnapshot: bigTurnSnap({ avail: 2, costs: [2, 8, 9] }),
     lineCompare: { alternative: "另一条线" },
   });
   assert(
     !onePlayable.some((r) => r.includes("大回合分歧")),
     `仅1张可打不应触发，实际：${JSON.stringify(onePlayable)}`
   );
+}
 
-  // 旧门槛（7费3张）已不再要求：6 费 2 张也应命中，证明门槛确实降了
-  const sixMana = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 6, costs: [2, 6, 9] }),
-    lineCompare: { alternative: "另一条线" },
+/** D95：兹伊 4/5 时低费随从吃掉双倍战吼要重罚，且要给出「空过」候选。 */
+function testZeeWastePenalty() {
+  const atFour = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 4 } } };
+  const cheapMinion = [{ type: "M", cost: 2 }];
+  assert(zeeDoubleBattlecryPenalty(cheapMinion, atFour) === ZEE_WASTE_PENALTY, "4/5 打 2 费随从应重罚");
+  assert(zeeDoubleBattlecryPenalty([{ type: "M", cost: 5 }], atFour) === 0, "4/5 打 5 费随从不罚");
+  assert(zeeDoubleBattlecryPenalty([{ type: "S", cost: 2 }], atFour) === 0, "法术不占随从位，不罚");
+
+  const dying = { me: { hp: 8, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 4 } } };
+  assert(zeeDoubleBattlecryPenalty(cheapMinion, dying) === 0, "濒死时活下来优先，不罚");
+
+  const atThree = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 3 } } };
+  assert(zeeDoubleBattlecryPenalty(cheapMinion, atThree) === 0, "非 4/5 不罚");
+
+  const otherHp = { me: { hp: 25, armor: 0, heroPower: { cardId: "HERO_02bp", scriptDataNum1: 4 } } };
+  assert(zeeDoubleBattlecryPenalty(cheapMinion, otherHp) === 0, "非兹伊技能不罚");
+
+  // 空过候选：4/5 且最优线含低费随从时必须补一条 hold，否则重罚后无处可去。
+  // 用 1/1 杂毛（场面收益 31 分 < 24 惩罚 + 空过基线 15）验证会被压成「空过」。
+  const mkZeeSnap = (progress) => ({
+    displayTurn: 6,
+    turn: 11,
+    isMyTurn: true,
+    mana: { avail: 6, max: 6, oppMax: 5 },
+    me: {
+      hp: 25,
+      armor: 0,
+      handCount: 2,
+      hand: [],
+      minions: [],
+      heroPower: { name: "兹伊的力量", cost: 0, ready: true, cardId: "JAIL_800hp2", scriptDataNum1: progress },
+    },
+    opp: { hp: 20, armor: 0, minions: [] },
+    tactical: {
+      playSuggestion: {
+        summary: "拍杂毛",
+        plan: { plays: [{ name: "杂毛", cardId: "X1", id: 1, cost: 2, type: "M", atk: 1, hp: 1 }] },
+        alternatives: [],
+      },
+    },
   });
+
+  const atFourSim = simulateFromTactical(mkZeeSnap(4), mkZeeSnap(4).tactical, {});
+  assert(Boolean(atFourSim), "4/5 模拟应返回结果");
   assert(
-    sixMana.includes("大回合分歧：6费2张可打"),
-    `6费2张应触发（旧门槛 7 费不会），实际：${JSON.stringify(sixMana)}`
+    atFourSim.bestLine.plays.length === 0,
+    `4/5 打 1/1 杂毛应被压成空过，实际：${JSON.stringify(atFourSim.bestLine.plays)}`
+  );
+  assert(atFourSim.summary.includes("空过"), `摘要应写空过，实际：${atFourSim.summary}`);
+
+  const atThreeSim = simulateFromTactical(mkZeeSnap(3), mkZeeSnap(3).tactical, {});
+  assert(
+    atThreeSim.bestLine.plays.length === 1,
+    `3/5 同一杂毛应正常打出，实际：${JSON.stringify(atThreeSim.bestLine.plays)}`
   );
 }
 
@@ -317,5 +369,6 @@ module.exports = async function testSecretDefenseMulligan() {
   testPromptBudget();
   testMulliganTimeout();
   testFreePlanThreshold();
-  console.log("[61] D93 奥秘/防过墙/mulligan + D94 门槛：PASS");
+  testZeeWastePenalty();
+  console.log("[61] D93 奥秘/防过墙/mulligan + D94/D95 门槛与兹伊惩罚：PASS");
 };

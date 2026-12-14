@@ -52,31 +52,13 @@ const ORDER_RULE =
   "【牌序】手牌未满10张时先过牌/发现再定后续；先随机效果后定向补刀；先Buff/法强/光环再攻击或用直伤；先算7格上限（随从+地标≤7）再决定拍不拍；同档费用从低到高用，跳费/硬币先补费。满手时先腾位，不要为过牌而爆牌。";
 
 // D91：卡表没有英雄技能 text，常见技能用极短简表补效果；未收录的标「效果未知」而非凭空猜。
-const HERO_POWER_BRIEF = {
-  图腾召唤: "召唤图腾",
-  生命分流: "抽1张损2血",
-  稳固射击: "打脸2伤",
-  火焰冲击: "打1伤",
-  变形: "变1/1",
-  匕首精通: "装备1/2刀",
-  兹伊的力量: "被动：第5张随从双倍战吼，注意留给强战吼怪",
-};
+// D95：简表与兹伊进度文案抽到 `heroPowerBrief.js`，与 `lookahead` 共用一份。
+const { heroPowerBrief } = require("./heroPowerBrief");
 const OMEN_BRIEF = "兆示：召奥拉基尔的士兵，相邻+1攻，兆示2次升级";
-const ZEE_T4_TIP = "进度4/5，下张随从双倍战吼；无强战吼且不危及生存时，允许空费留给下回合，勿用杂毛浪费";
 
 function withOmenBrief(effect) {
   if (!effect || !effect.includes("兆示") || effect.includes("奥拉基尔的士兵")) return effect;
   return `${effect}（${OMEN_BRIEF}）`;
-}
-
-function heroPowerBrief(heroPower) {
-  const name = String((heroPower && heroPower.name) || "英雄技能");
-  const brief = HERO_POWER_BRIEF[name] || "效果未知";
-  if (name !== "兹伊的力量") return brief;
-  const progress = Number(heroPower && heroPower.scriptDataNum1);
-  if (!Number.isFinite(progress) || progress <= 0) return brief;
-  if (progress === 4) return `${brief}；${ZEE_T4_TIP}`;
-  return `${brief}；进度${Math.min(progress, 5)}/5`;
 }
 
 const FREE_PLAN_JSON_SCHEMA = {
@@ -330,7 +312,6 @@ module.exports = {
   MAX_FREE_REASON_CHARS,
   MAX_THINK_CHARS,
   ORDER_RULE,
-  HERO_POWER_BRIEF,
   FREE_PLAN_JSON_SCHEMA,
   buildFreePlanPrompt,
   parseFreePlanResponse,

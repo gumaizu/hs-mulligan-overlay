@@ -16,6 +16,7 @@ const { lookupCardMeta } = require("./cardMeta");
 const { getCardEffectText } = require("./cardTextIndex");
 const { oppIncomingThreat } = require("./oppCounterSim");
 const { oppSecretBrief } = require("./oppEffect");
+const { heroPowerBrief } = require("./heroPowerBrief");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
@@ -213,12 +214,20 @@ function boardBrief(boardSnapshot) {
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const myMinions = (me.minions || []).length;
   const oppMinions = (opp.minions || []).length;
+  // D95：兹伊 4/5 是跨回合资源，前瞻必须看见进度，否则会安排「下回合随便拍个怪」。
+  const hp = me.heroPower || null;
+  const hpText = hp
+    ? `技能「${hp.name || "英雄技能"}」${hp.cost != null ? hp.cost : 2}费(${
+        hp.ready === false ? "已用" : "可用"
+      })：${heroPowerBrief(hp)}`
+    : "";
   return [
     `T${snap.displayTurn || snap.turn || 1}`,
     `法力 ${mana.avail || 0}/${mana.max || 0}`,
     `血甲 ${myHp} vs ${oppHp}`,
     `手牌 ${me.handCount ?? (me.hand || []).length}`,
     `场面 我${myMinions}随从 / 敌${oppMinions}随从${oppSecretBrief(opp)}`,
+    ...(hpText ? [hpText] : []),
   ].join(" | ");
 }
 

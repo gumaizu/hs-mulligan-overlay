@@ -5,10 +5,10 @@ const {
   MAX_FREE_PROMPT_CHARS,
   MAX_THINK_CHARS,
   ORDER_RULE,
-  HERO_POWER_BRIEF,
   buildFreePlanPrompt,
   parseFreePlanResponse,
 } = require("../../../src/core/freePlan");
+const { HERO_POWER_BRIEF } = require("../../../src/core/heroPowerBrief");
 const { maybeRunFreePlan } = require("../../../src/main/freePlanCoach");
 const { validatePlan } = require("../../../src/core/planValidator");
 

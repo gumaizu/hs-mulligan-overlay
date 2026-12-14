@@ -14,7 +14,7 @@
  * 本模块只做「轻量顺序结算 + 打分」，不做全新搜路，避免与 D63 战斗行 / D64 排序打架。
  */
 const { applyPlay, applyAttack } = require("./turnSettle");
-const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty } = require("./turnOrderRules");
+const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty, zeeDoubleBattlecryPenalty } = require("./turnOrderRules");
 const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn } = require("./turnScoring");
 const { getWeights } = require("./weightStore");
 // D81：1 层 Top-K 之上再算一层对手反手（反杀 / 白吃 / 群解）。
@@ -208,6 +208,8 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         );
         const penalty = retentionPenalty(line.plays, orderCtx, { lethal, boardKill });
         const heroPenalty = heroOnlyPenalty(line.plays, boardSnapshot);
+        // D95：兹伊 4/5 时用低费随从吃掉双倍战吼，重罚到「宁可空过」。
+        const zeeCost = zeeDoubleBattlecryPenalty(line.plays, boardSnapshot);
         // D82：交币机会成本（必杀豁免）+ 光环/Buff 窗口期断档。
         const coinCost = coinOpportunityPenalty(line.plays, {
           lethal,
@@ -223,7 +225,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           },
           opts.cardTextIndex || null
         );
-        const score = scoreEndOfTurn(state, simWeights) - penalty - heroPenalty - coinCost - auraCost;
+        const score = scoreEndOfTurn(state, simWeights) - penalty - heroPenalty - coinCost - auraCost - zeeCost;
         scoredList.push({ line, strategy, score, baseScore: score, state, applied, attacks });
       }
     }
@@ -339,7 +341,14 @@ function simulateFromTactical(snap, tactical, opts = {}) {
   pushWithCoinFree("face", plays, "face");
   // D82：计划里用了跳费牌时，额外给一条「保留手牌空过」基线，
   // 让「交激活只点技能」被 -35 重罚后必然输给它。
-  if (plays.some((p) => p.isTempMana)) {
+  // D95：兹伊 4/5 且最优线含低费随从时也补一条——只重罚不给空过选项，
+  // 本地只会换另一条同样浪费的线，等于白罚。
+  const hpNow = (snap && snap.me && snap.me.heroPower) || {};
+  const zeeWaste =
+    hpNow.cardId === "JAIL_800hp2" &&
+    num(hpNow.scriptDataNum1) === 4 &&
+    plays.some((p) => /^(M|MINION|L)$/i.test(String(p.type || "")) && num(p.cost, 99) <= 2);
+  if (plays.some((p) => p.isTempMana) || zeeWaste) {
     candidates.push({ id: "hold", label: "保留手牌", hold: true, plays: [], attack: "trade" });
   }
   const alts = Array.isArray(sug.alternatives) ? sug.alternatives : [];

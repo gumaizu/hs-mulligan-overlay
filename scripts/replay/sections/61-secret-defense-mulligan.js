@@ -309,6 +309,20 @@ function testZeeWastePenalty() {
   const atFour = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 4 } } };
   const cheapMinion = [{ type: "M", cost: 2 }];
   assert(zeeDoubleBattlecryPenalty(cheapMinion, atFour) === ZEE_WASTE_PENALTY, "4/5 打 2 费随从应重罚");
+  // D96：低费兆示核心怪豁免——双倍战吼正是它的收益，罚它会把正解压成空过。
+  assert(
+    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_565" }], atFour) === 0,
+    "4/5 打 CATA_565 天空之墙哨兵不罚"
+  );
+  const omenIdx = new Map([["CATA_900", "战吼：兆示，召唤一个奥拉基尔的士兵。"]]);
+  assert(
+    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_900" }], atFour, { cardTextIndex: omenIdx }) === 0,
+    "卡牌文本含兆示的低费随从不罚"
+  );
+  assert(
+    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_999", text: "普通战吼" }], atFour) === ZEE_WASTE_PENALTY,
+    "普通 1~2 费杂毛仍罚 24 分"
+  );
   assert(zeeDoubleBattlecryPenalty([{ type: "M", cost: 5 }], atFour) === 0, "4/5 打 5 费随从不罚");
   assert(zeeDoubleBattlecryPenalty([{ type: "S", cost: 2 }], atFour) === 0, "法术不占随从位，不罚");
 

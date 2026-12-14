@@ -209,7 +209,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         const penalty = retentionPenalty(line.plays, orderCtx, { lethal, boardKill });
         const heroPenalty = heroOnlyPenalty(line.plays, boardSnapshot);
         // D95：兹伊 4/5 时用低费随从吃掉双倍战吼，重罚到「宁可空过」。
-        const zeeCost = zeeDoubleBattlecryPenalty(line.plays, boardSnapshot);
+        const zeeCost = zeeDoubleBattlecryPenalty(line.plays, boardSnapshot, opts);
         // D82：交币机会成本（必杀豁免）+ 光环/Buff 窗口期断档。
         const coinCost = coinOpportunityPenalty(line.plays, {
           lethal,

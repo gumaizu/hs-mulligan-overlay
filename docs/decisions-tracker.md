@@ -112,8 +112,8 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 ### D87 决胜档：云端自由规划 + 本地 PlanValidator + 报错重试 1 次（2026-12-13）
 
 - **问题**：D83 的裁判只在本地生成的 A/B 里挑，仍然受启发式剪枝上限约束；D86 给了整局锚点与关键回合触发器，却还没有「关键回合跳出候选池」的通道。云端直接写步骤又会产生幻觉（打不出的牌、越墙打脸、格子上限），所以必须配一个本地硬校验器。
-- **路由不动**：`criticalTrigger.js` 先守门——必杀 / 非我方回合 / 无可打手牌一律不进决胜档；`MODE_SHORT` 本地 0.0s 保持短路；普通分歧继续 D83 裁判。**只有「非短路 + 命中关键条件」才升级**。条件有两类：D86 `critical_triggers` 的自然语言映射（对手到 N 费、我方 ≤N 血、斩杀组件、清场预警），以及通用高危（有效血量 ≤12、对手残血且近似跨回合斩杀、7 费 ≥3 可打牌且有 A/B 分歧、3 随从面对清场威胁且有分歧）。看不懂的自定义触发器一律不猜。
-- **自由规划协议**：`geminiClient.generateFreePlan` 用 `reasoning_effort:"medium"`、单次 7.5s；`core/freePlan.js` 要求结构化 `{steps:[{kind:"play|attack|hero_power", name, entityId, target, useCoin, reason}], reason}`，Prompt 完整带入手牌实体 id、双方随从 id / 攻血 / 嘲讽 / 潜行 / 可攻次数、D85 台账、D86 锚点与前瞻。
+- **路由不动**：`criticalTrigger.js` 先守门——必杀 / 非我方回合 / 无可打手牌一律不进决胜档；`MODE_SHORT` 本地 0.0s 保持短路；普通分歧继续 D83 裁判。**只有「非短路 + 命中关键条件」才升级**。条件有两类：D86 `critical_triggers` 的自然语言映射（对手到 N 费、我方 ≤N 血、斩杀组件、清场预警），以及通用高危（有效血量 ≤12、对手残血且近似跨回合斩杀、5 费 ≥2 可打牌且有 A/B 分歧、3 随从面对清场威胁且有分歧）。看不懂的自定义触发器一律不猜。
+- **自由规划协议**：`geminiClient.generateFreePlan` 用 `reasoning_effort:"low"`、单次 10s；`core/freePlan.js` 要求结构化 `{steps:[{kind:"play|attack|hero_power", name, entityId, target, useCoin, reason}], reason}`，Prompt 完整带入手牌实体 id、双方随从 id / 攻血 / 嘲讽 / 潜行 / 可攻次数、D85 台账、D86 锚点与前瞻。
 - **本地校验**（`core/planValidator.js`）：按当前快照逐步仿真——手牌存在、同实体重复、费用（当前 cost 为准，`useCoin` 补 1 费）、随从 7 格、攻击次数、嘲讽越墙、潜行不可指向、刚下随从无冲锋不能打脸 / 无突袭不能打随从、英雄技能已用或费用不足。失败返回**精确中文原因**，如「第2步费用不足：剩余2费无法打出3费奥术智慧」，并整条判废，绝不把半成品步骤交给渲染层。
 - **纠错重试**：只在校验失败且总预算仍有 ≥1.8s 时重发一次，Prompt 的【上次错误】原样带回中文原因；仍失败 / 超时 / 异常 / 令牌已变 → 返回 `false`，交回原 D83 路径兜底。客户端层不自动重试，两次请求合计 ≤12s。只有校验通过的步骤才进 `_cache` 并推 ready 状态，标 `freePlan:true` / `retried` / `criticalReasons`。
 - **体积**：核心逻辑全在新文件（`criticalTrigger` / `planValidator` / `freePlan` / `freePlanCoach`）；`coachController.js` 只加 1 个 require 与 1 个 `maybeRunFreePlan` 分支，19,720B；`geminiClient.js` 只加一个薄方法。
@@ -134,7 +134,7 @@ Prompt 提智：发现候选接 `cardTextIndex` / 场上随从补 ≤30 字效�
 - `tempoDiscipline`：`COIN_OPPORTUNITY_PENALTY=11` / `COIN_WASTE_PENALTY=35` / `BUFF_NO_TARGET_PENALTY=25` / `AURA_GAP_PENALTY=22` / `AURA_GAP_SLACK=2`。
 - `oppCounterSim`：`MAX_COUNTER_PENALTY=90` / `LETHAL_RISK_BASE=70` / `TRADE_VALUE_RATE=4` / `AOE_PER_MINION=8` / `SINGLE_CORE_BASE=8` / `ALL_IN_MULTIPLIER=1.5` / `AOE_FEAR_HIGH=0.65` / `AOE_FEAR_BASE=0.25`；权重 `simCounterRisk` / `simAoeFear` 默认 1.0。
 - `gamePlan`（D86）：`MAX_ANCHOR_CHARS=60` / `MAX_PLAN_CHARS=40` / `MAX_TRIGGERS=4` / `MAX_TRIGGER_CHARS=24`；`planCoach`：`MAX_MULLIGAN_PROMPT_CHARS=900` / `MAX_MULLIGAN_REASON_CHARS=14` / `MAX_LOOKAHEAD_PROMPT_CHARS=700`；`geminiClient`：`MULLIGAN_TIMEOUT_MS=8000` / `LOOKAHEAD_TIMEOUT_MS=6000`。
-- `criticalTrigger`（D87）：`LOW_HP_TRIGGER=12` / `NEAR_LETHAL_RATIO=0.6` / `BIG_TURN_MANA=7` / `BIG_TURN_PLAYABLE=3` / `CROWD_BOARD_COUNT=3` / `CROWD_AOE_MANA=5`。`freePlan`（D87）：`FREE_PLAN_TIMEOUT_MS=7500` / `FREE_PLAN_TOTAL_BUDGET_MS=12000` / `FREE_PLAN_MIN_RETRY_MS=1800` / `MAX_FREE_PROMPT_CHARS=1900` / `MAX_ACTIONS=6`；`planValidator`：`MAX_BOARD=7` / `DEFAULT_HERO_POWER_COST=2`；重试最多 1 次，推理深度 `medium`。
+- `criticalTrigger`（D87）：`LOW_HP_TRIGGER=12`（=`constants.CRITICAL_HP`，与 `turnOrderRules.DANGER_HP` 同一处） / `NEAR_LETHAL_RATIO=0.6` / `BIG_TURN_MANA=5` / `BIG_TURN_PLAYABLE=2` / `CROWD_BOARD_COUNT=3` / `CROWD_AOE_MANA=5`。`freePlan`（D87）：`FREE_PLAN_TIMEOUT_MS=10000` / `FREE_PLAN_TOTAL_BUDGET_MS=18000` / `FREE_PLAN_MIN_RETRY_MS=1800` / `MAX_FREE_PROMPT_CHARS=2800` / `MAX_ACTIONS=6`；`planValidator`：`MAX_BOARD=7` / `DEFAULT_HERO_POWER_COST=2`；重试最多 1 次，推理深度 `low`。
 - `cardLedger`（D85）：`MAX_DECK_NAMES=7` / `MAX_PLAYED_NAMES=5` / `MAX_NAME_CHARS=7` / `MAX_LINE_CHARS=95`；「已交牌」只认 `AOE` / `REMOVAL` / `FACE_DMG` / `SURVIVE` / `VALUE_CHAIN` 五标签，`isCreated` 一律排除。
 - `tradeoffLine`：`MAX_TRADEOFF_CHARS=40`；`turnSimulator`：`LETHAL_SCORE=100000` / `MAX_LINES=5` / `MAX_SUMMARY_CHARS=55`。
 

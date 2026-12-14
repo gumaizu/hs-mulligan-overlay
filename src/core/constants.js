@@ -1,6 +1,8 @@
 "use strict";
 
 const SITE_ORIGIN = "https://hs-mulligan.pages.dev";
+/** 危急血量线：决胜档残血判定与出牌纪律的「活下来优先」共用同一口径。 */
+const CRITICAL_HP = 12;
 
 const CLASS_ENUM_TO_ZH = {
   DEATHKNIGHT: "死亡骑士",
@@ -114,6 +116,7 @@ function resolveClassEnumFromCardId(cardId) {
 
 module.exports = {
   SITE_ORIGIN,
+  CRITICAL_HP,
   CLASS_ENUM_TO_ZH,
   CLASS_ENUM_TO_EN,
   CLASS_COLORS,

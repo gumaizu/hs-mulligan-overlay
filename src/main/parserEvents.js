@@ -68,7 +68,7 @@ function setupParserEvents(ctx) {
   state.parser.on("mulligan:start", (payload) => {
     recomputeMulliganAdvice();
     // D86：把起手牌交给云端定调（锚点 + 关键回合触发器 + 逐张留换）。
-    // 只走云端、8s 超时、失败静默——换牌倒计时不能被它拖住。
+    // 只走云端、10s 超时、失败静默——换牌倒计时不能被它拖住。
     // 起手牌优先取事件载荷：桩测试里的 parser 不一定有 `getState`。
     const game =
       payload && Array.isArray(payload.mulliganCards)

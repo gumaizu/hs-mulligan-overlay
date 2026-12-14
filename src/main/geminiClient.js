@@ -158,7 +158,7 @@ class GeminiClient {
   }
 
   /**
-   * D87：关键回合自由规划。单次 7.5s / medium 推理；纠错重试由上层按总预算控制，
+   * D87：关键回合自由规划。单次 10s / low 推理；纠错重试由上层按总预算控制，
    * 这里不自动重发，免得两次请求叠起来烧过 12s 总闸。
    */
   async generateFreePlan(prompt, { timeoutMs = FREE_PLAN_TIMEOUT_MS, reasoningEffort = FREE_PLAN_REASONING_EFFORT } = {}) {

@@ -1,5 +1,7 @@
 "use strict";
 
+const { CRITICAL_HP } = require("./constants");
+
 /**
  * D87：决胜档入口判定。
  *
@@ -12,7 +14,7 @@
  *   ② 通用高危局面（残血、近似跨回合斩杀、大回合多牌分歧、防清场博弈）。
  */
 
-const LOW_HP_TRIGGER = 12;
+const LOW_HP_TRIGGER = CRITICAL_HP;
 const NEAR_LETHAL_RATIO = 0.6;
 // D94：决胜档费用门槛 7→5；D95 一度降到 1；D96 实战 8 回合触发 6 次但全数
 // stale/timeout（累计白等 40.9s），其中 T3(1费)/T4(4费) 两次纯属低价值等待。

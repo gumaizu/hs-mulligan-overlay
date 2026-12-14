@@ -16,7 +16,7 @@
  * 零 Electron、零网络、纯函数；任何入参缺失都降级成「不排序、不扣分」，
  * 保证老单测与 `replayAuditor` 完全不受影响。
  */
-const { normalizeCardId } = require("./constants");
+const { normalizeCardId, CRITICAL_HP } = require("./constants");
 const {
   tagCard,
   TAG_VALUE_CHAIN,
@@ -36,7 +36,7 @@ const PENALTY_CORE = 18;
 const PENALTY_COMBO = 12;
 const MAX_PENALTY = 24;
 const HERO_ONLY_PENALTY = 12;
-const DANGER_HP = 12;
+const DANGER_HP = CRITICAL_HP;
 const CORE_MIN_COST = 6;
 /** D95：兹伊 4/5 时用低费随从吃掉双倍战吼，等于白送一次资源。 */
 const ZEE_WASTE_PENALTY = 24;

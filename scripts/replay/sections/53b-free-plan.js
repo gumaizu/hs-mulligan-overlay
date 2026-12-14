@@ -5,6 +5,7 @@ const {
   MAX_FREE_PROMPT_CHARS,
   MAX_THINK_CHARS,
   ORDER_RULE,
+  HERO_POWER_BRIEF,
   buildFreePlanPrompt,
   parseFreePlanResponse,
 } = require("../../../src/core/freePlan");
@@ -408,5 +409,18 @@ module.exports = async function testFreePlan() {
     );
     assert(noThink && noThink.think === "", "缺 think 时不得判废整份方案");
     console.log("  [PASS] D91：牌序铁律 / 算术·交换喂饭 / think 前置草稿解析");
+  }
+
+  // 10) D91b：技能简表（含兹伊的力量）透出名称/费用/效果
+  {
+    assert(HERO_POWER_BRIEF["兹伊的力量"] && HERO_POWER_BRIEF["兹伊的力量"].includes("第5张随从双倍战吼"),
+      "HERO_POWER_BRIEF 必须收录兹伊的力量被动说明");
+    const board = snap({ hand: [card(1, "哀嚎蒸汽", 1)] });
+    board.me.heroPower = { cost: 2, ready: true, name: "兹伊的力量" };
+    const p = buildFreePlanPrompt({ boardSnapshot: board });
+    assert(p.includes('技能「兹伊的力量」2费(可用)：被动：第5张随从双倍战吼，注意留给强战吼怪'),
+      "Prompt 必须透出变身技能名、费用与效果文本");
+    assert(p.length <= MAX_FREE_PROMPT_CHARS, `技能简表注入后 Prompt 超预算：${p.length}`);
+    console.log("  [PASS] D91b：技能简表含兹伊的力量，名称/费用/效果全透出");
   }
 };

@@ -152,10 +152,12 @@ function createCoachTelemetry({
       fallbackToD83 = false,
       fallbackReason = "",
       latencyMs = 0,
+      think = "",
     } = {}) {
       return write("free_plan", {
         turn: Number(turn) || 0,
         triggers: cleanList(triggers),
+        think: sanitizeText(think, 40),
         firstValid: Boolean(firstValid),
         firstError: sanitizeText(firstError, 120),
         retried: Boolean(retried),

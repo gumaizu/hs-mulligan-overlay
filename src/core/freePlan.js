@@ -43,6 +43,17 @@ const MAX_ARITH_CHARS = 90;
 const ORDER_RULE =
   "【牌序】手牌未满10张时先过牌/发现再定后续；先随机效果后定向补刀；先Buff/法强/光环再攻击或用直伤；先算7格上限（随从+地标≤7）再决定拍不拍；同档费用从低到高用，跳费/硬币先补费。满手时先腾位，不要为过牌而爆牌。";
 
+// D91：卡表没有英雄技能 text，常见技能用极短简表补效果；未收录的标「效果未知」而非凭空猜。
+const HERO_POWER_BRIEF = {
+  图腾召唤: "召唤图腾",
+  生命分流: "抽1张损2血",
+  稳固射击: "打脸2伤",
+  火焰冲击: "打1伤",
+  变形: "变1/1",
+  匕首精通: "装备1/2刀",
+  兹伊的力量: "被动：第5张随从双倍战吼，注意留给强战吼怪",
+};
+
 const FREE_PLAN_JSON_SCHEMA = {
   type: "object",
   properties: {
@@ -207,6 +218,9 @@ function buildFreePlanPrompt({
   const heroCanAttack =
     !heroBlocked && Number.isFinite(heroAtk) && heroAtk > 0 && Number.isFinite(heroRem) && heroRem > 0;
   const myHeroText = ` | 我方英雄 攻${heroAtk > 0 ? heroAtk : 0}${heroCanAttack ? `，可攻${heroRem}` : "，不可攻"}`;
+  const hpName = String(heroPower.name || "英雄技能");
+  const hpBrief = HERO_POWER_BRIEF[hpName] || "效果未知";
+  const heroPowerText = ` | 技能「${hpName}」${heroPower.cost != null ? heroPower.cost : 2}费(${heroPower.ready === false ? "已用" : "可用"})：${hpBrief}`;
   const oppLocStr = formatLocationsBrief(opp.locations, cardTextIndex, { includeCooldown: true });
   const oppLocText = oppLocStr ? ` | 地标 ${oppLocStr}` : "";
   const oppWpnText = opp.weapon ? ` | 武器 ${formatWeaponBrief(opp.weapon, cardTextIndex)}` : "";
@@ -232,7 +246,7 @@ function buildFreePlanPrompt({
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),
     `【手牌】${handText(snap, cardTextIndex)}`,
-    `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText}${myHeroText} | 英雄技能${heroPower.cost != null ? heroPower.cost : 2}费${heroPower.ready === false ? "(已用)" : "(可用)"}`,
+    `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
     `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}`,
     ...(arith ? [`【算术】${arith}`] : []),
     ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
@@ -272,6 +286,7 @@ module.exports = {
   MAX_FREE_REASON_CHARS,
   MAX_THINK_CHARS,
   ORDER_RULE,
+  HERO_POWER_BRIEF,
   FREE_PLAN_JSON_SCHEMA,
   buildFreePlanPrompt,
   parseFreePlanResponse,

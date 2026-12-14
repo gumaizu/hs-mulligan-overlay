@@ -224,6 +224,10 @@ class CoachController {
     this._discoverState = null;
     // D86：换局 = 所有在飞请求作废；宏观计划跟着清空（新局新锚点）。
     this._mulliganToken += 1;
+    this._mulliganInFlight = false;
+    this._mulliganTask = null;
+    this._freePlanTurn = 0;
+    this._lastFreePlanThink = "";
     this._lookaheadToken += 1;
     this._lookaheadTurn = null;
     this._lookaheadSkipTurn = null;

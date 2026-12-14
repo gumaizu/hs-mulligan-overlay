@@ -37,12 +37,19 @@ function cloudReady(ctrl) {
  * 晚到的旧响应只能原地作废，绝不覆盖新一局的锚点。
  */
 function startMulligan(ctrl, args = {}) {
+  // D91：同一局里两个 CREATE_GAME 会各推一次 mulligan:start；
+  // 上一笔还在飞就复用它，绝不发第二笔全价请求（原来一条 ok 一条 timeout）。
+  if (ctrl._mulliganInFlight) return ctrl._mulliganTask || null;
+  ctrl._mulliganInFlight = true;
   ctrl._mulliganToken = (ctrl._mulliganToken || 0) + 1;
   const token = ctrl._mulliganToken;
 
   const cards = Array.isArray(args.cards) ? args.cards : [];
   const client = ctrl.mulliganClient || ctrl.cloudClient;
-  if (!cards.length || !client || !cloudReady(ctrl)) return null;
+  if (!cards.length || !client || !cloudReady(ctrl)) {
+    ctrl._mulliganInFlight = false;
+    return null;
+  }
 
   const startedAt = Date.now();
   const prompt = buildMulliganPrompt({ ...args, cards });
@@ -94,6 +101,9 @@ function startMulligan(ctrl, args = {}) {
         });
       }
       return null;
+    })
+    .finally(() => {
+      ctrl._mulliganInFlight = false;
     });
   ctrl._mulliganTask = task;
   return task;

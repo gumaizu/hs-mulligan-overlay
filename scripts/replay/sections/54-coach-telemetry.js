@@ -73,6 +73,7 @@ module.exports = async function testCoachTelemetry() {
         retried: true,
         fallbackToD83: false,
         latencyMs: 850,
+        think: "先解墙再抢脸".repeat(20),
       });
 
       const rows = readLines(tel.filePath);
@@ -82,7 +83,8 @@ module.exports = async function testCoachTelemetry() {
       assert(!JSON.stringify(rows[0]).includes("secret-token-abc"), "Bearer token 必须脱敏");
       assert(rows[1].type === "lookahead" && rows[1].refreshedAnchor === true && rows[1].refreshedNextTurn === true, "lookahead 字段应完整");
       assert(rows[2].type === "free_plan" && rows[2].retried === true && rows[2].firstError === "第1步费用不足", "free_plan 字段应完整");
-      console.log("  [PASS] JSONL 写入、三类事件字段与密钥脱敏");
+      assert(typeof rows[2].think === "string" && rows[2].think.length <= 40 && rows[2].think.startsWith("先解墙再抢脸"), "free_plan 必须落 think 且截断到 40 字内");
+      console.log("  [PASS] JSONL 写入、三类事件字段、think 草稿与密钥脱敏");
     }
 
     // 2) 超限自动轮转（.1 备份）
@@ -121,7 +123,7 @@ module.exports = async function testCoachTelemetry() {
 
       const freeResponses = [
         { ok: true, status: "ready", advice: { steps: [{ kind: "play", name: "火球术", entityId: 999 }], reason: "错牌" }, latencyMs: 40, model: "m" },
-        { ok: true, status: "ready", advice: { steps: [{ kind: "play", name: "奥术智慧", entityId: 1 }], reason: "改过" }, latencyMs: 60, model: "m" },
+        { ok: true, status: "ready", advice: { steps: [{ kind: "play", name: "奥术智慧", entityId: 1 }], reason: "改过", think: "先比解场与抢脸两条线" }, latencyMs: 60, model: "m" },
         { ok: true, status: "ready", advice: { steps: [{ kind: "play", name: "火球术", entityId: 999 }], reason: "错1" }, latencyMs: 30, model: "m" },
         { ok: true, status: "ready", advice: { steps: [{ kind: "play", name: "火球术", entityId: 999 }], reason: "错2" }, latencyMs: 30, model: "m" },
       ];
@@ -184,16 +186,20 @@ module.exports = async function testCoachTelemetry() {
 
       const cfg = { model: "gemini-4-hydrogen", provider: { provider: "gemini", configured: true } };
       await maybeRunFreePlan({ ctrl, ctx: { boardSnapshot: snap }, cfg, signature: "s1", runToken: ctrl._runToken, plan: { mode: "full" }, silent: true });
-      await maybeRunFreePlan({ ctrl, ctx: { boardSnapshot: snap }, cfg, signature: "s2", runToken: ctrl._runToken, plan: { mode: "full" }, silent: true });
+      // D91：换到 T8 才发第二笔（同 turn 的重复调用已被去重锁挡住）。
+      await maybeRunFreePlan({ ctrl, ctx: { boardSnapshot: { ...snap, turn: 8, displayTurn: 8 } }, cfg, signature: "s2", runToken: ctrl._runToken, plan: { mode: "full" }, silent: true });
 
       ctrl.backgroundClient = null;
       await maybeLookahead(ctrl, { boardSnapshot: { ...snap, turn: 8, displayTurn: 8 }, deckName: "法师" });
 
+      // D91：同 turn 再发一笔必须被去重锁挡住，不产生第三条 free_plan。
+      await maybeRunFreePlan({ ctrl, ctx: { boardSnapshot: { ...snap, turn: 8, displayTurn: 8 } }, cfg, signature: "s3", runToken: ctrl._runToken, plan: { mode: "full" }, silent: true });
       const events = readLines(path.join(wiredDir, TELEMETRY_FILENAME));
-      assert(events.length === 5, `端到端应记录 5 条日志，实际 ${events.length}`);
+      assert(events.length === 5, `端到端应记录 5 条日志（同回合第三笔被去重），实际 ${events.length}`);
       assert(events[0].type === "mulligan" && events[0].ok && events[0].anchor === "铺场控节奏", "留牌事件应记录成功锚点");
       assert(events[1].type === "lookahead" && events[1].triggered && events[1].refreshedAnchor && events[1].refreshedNextTurn, "前瞻事件应记录刷新结果");
       assert(events[2].type === "free_plan" && events[2].retried === true && events[2].fallbackToD83 === false && events[2].firstError.includes("手牌中没有"), "决胜档首次报错+重试成功应落盘");
+      assert(events[2].think === "先比解场与抢脸两条线", "云端 think 必须端到端落进 free_plan 遥测");
       assert(events[3].type === "free_plan" && events[3].fallbackToD83 === true && events[3].fallbackReason === "retry_invalid", "决胜档二次失败降级 D83 应落盘");
       assert(events[4].type === "lookahead" && events[4].triggered === false && events[4].reason === "no_client", "未触发前瞻应记录原因");
       console.log("  [PASS] 控制器三节点端到端埋点（留牌 / 前瞻 / 决胜档重试与降级）");

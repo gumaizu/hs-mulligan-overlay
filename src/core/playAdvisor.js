@@ -41,11 +41,7 @@ function getCardStat(cardStats, item) {
   return cardStats.get(normalizeCardId(item.cardId)) || null;
 }
 
-/**
- * D60 技能分：补刀/斩杀边缘照旧给高分（那是技能的真正价值），
- * 但普通技能压到 BASE，且**没有其它手牌可选时才作为填费兜底**——
- * 这一层「有没有手牌」的闸放在 searchBestCombo 的 dfs 里做（见 HERO_POWER_BASE_SCORE 处）。
- */
+/** D60：补刀/斩杀技能照旧高分；普通技能压到 BASE，仅无可出手牌时填费兜底（闸在 dfs）。 */
 function scoreHeroPower(item, { survivingEnemyList = [], oppEffectiveHp = 99 } = {}) {
   const dmg = heroPowerDamage(item.name);
   if (
@@ -61,15 +57,10 @@ function scoreHeroPower(item, { survivingEnemyList = [], oppEffectiveHp = 99 } =
 }
 
 /**
- * 出牌动作排序（单点，三处共用，别再各写一份）。
- * 档位从上到下（D60 + D64）：
- *   ① 抽牌/配合类技能前置（先抽再花）——D60；
- *   ② 不爆牌时过牌/发现前置（handCount<10）；手牌已满则取消前置，先打别的腾位——D64；
- *   ③ 法强/减费源排在伤害法术之前（先铺增益再打直伤）——D64；
- *   ④ 普通技能末位（排在随从与关键法术之后）——D60；
- *   ⑤ 同组内按费用升序。isHeroPower 档位优先于 cost，费用升序不会把技能顶到 01 位。
+ * 出牌排序（单点，D60+D64）：①抽牌技能前置 ②未满10张时过牌/发现前置
+ * ③法强/减费先于伤害法术 ④普通技能末位 ⑤同档费用升序（isHeroPower 优先于 cost）。
  * @param {Array} chosen 候选动作
- * @param {number} handCount 出牌前手牌数，用于爆牌闸；缺省 0 时视作未满（不挡前置）
+ * @param {number} handCount 出牌前手牌数，用于爆牌闸；缺省 0 视作未满
  */
 function sortPlayActions(chosen, handCount = 0) {
   const wouldBurn = Number(handCount) >= 10;
@@ -436,7 +427,13 @@ function planTurnPlay(
 
   // 硬规则（D41）：去掉这张跳费牌后，方案里其余牌的总费用没超过基础水晶 → 白打，不许入选
   const coinNeeded = planWithCoin.spentMana > availableMana;
-  const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0 && coinNeeded;
+  // D91：只为多拍低费白板交币不值。交币必须换来跨水晶上限的高费牌，或斩杀/解场救命。
+  const coinCards = planWithCoin.chosen.filter((x) => !x.isHeroPower);
+  const jumpsCurve = coinCards.some((x) => Number(x.cost) > availableMana);
+  const lethalPush = oppEffectiveHp > 0 && oppEffectiveHp <= coinCards.reduce((s, x) => s + (x.isDamage ? Number(x.cost) || 1 : 0), 0);
+  const rescueClear = survivingEnemies >= 2 && coinCards.some((x) => x.isDamage);
+  const coinWorth = jumpsCurve || lethalPush || rescueClear;
+  const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0 && coinNeeded && coinWorth;
   const bestPlan = usedCoin ? planWithCoin : planNoCoin;
   const orderedChosen = sortPlayActions(bestPlan.chosen, handCount);
 

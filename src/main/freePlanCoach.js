@@ -67,7 +67,7 @@ function emitStaleState(ctrl, { signature, cfg }) {
 function emitFreePlanLog(ctrl, payload) {
   try {
     if (ctrl && ctrl.telemetry && typeof ctrl.telemetry.logFreePlan === "function") {
-      ctrl.telemetry.logFreePlan(payload);
+      ctrl.telemetry.logFreePlan({ ...payload, think: ctrl._lastFreePlanThink || "" });
     }
   } catch {
     // 诊断日志绝不阻塞主流程
@@ -109,6 +109,12 @@ async function maybeRunFreePlan({
     lineCompare,
   });
   if (!reasons.length) return false;
+
+  // D91：同一 displayTurn 只允许一笔决胜档全价请求。此前 midturn 防抖会在
+  // 同回合连续排两次 _execute，两笔签名不同绕开 _cache，白烧双倍 API。
+  const planTurn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
+  if (planTurn && ctrl._freePlanTurn === planTurn) return false;
+  if (planTurn) ctrl._freePlanTurn = planTurn;
 
   const startedAt = Date.now();
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
@@ -162,6 +168,7 @@ async function maybeRunFreePlan({
   }
 
   let advice = first.advice;
+  ctrl._lastFreePlanThink = String(advice.think || "");
   let check = validatePlan({
     boardSnapshot,
     actions: advice.steps,
@@ -224,6 +231,7 @@ async function maybeRunFreePlan({
       return false;
     }
     advice = second.advice;
+    ctrl._lastFreePlanThink = String(advice.think || "");
     latencyMs += second.latencyMs || 0;
     check = validatePlan({
       boardSnapshot,

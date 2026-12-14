@@ -19,6 +19,7 @@ const {
   zeeDoubleBattlecryPenalty,
 } = require("../../../src/core/turnOrderRules");
 const { simulateFromTactical } = require("../../../src/core/turnSimulator");
+const { buildDefenseHint } = require("../../../src/main/coachExecute");
 
 /**
  * 61. D93 敌方奥秘透出 + 防过墙双向算术 + mulligan 超时放宽；D94 决胜档门槛下调。
@@ -260,32 +261,32 @@ function bigTurnSnap({ avail = 5, costs = [2, 5, 9] } = {}) {
 }
 
 function testFreePlanThreshold() {
-  assert(BIG_TURN_MANA === 1, `BIG_TURN_MANA 应为 1，实际 ${BIG_TURN_MANA}`);
+  assert(BIG_TURN_MANA === 5, `BIG_TURN_MANA 应为 5，实际 ${BIG_TURN_MANA}`);
   assert(BIG_TURN_PLAYABLE === 2, `BIG_TURN_PLAYABLE 应为 2，实际 ${BIG_TURN_PLAYABLE}`);
 
-  // 2 费 + 2 张可打（1/2 费可打，9 费打不出）+ 有分歧 → 命中
+  // 5 费 + 2 张可打（2/5 费可打，9 费打不出）+ 有分歧 → 命中
   const hit = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 2, costs: [1, 2, 9] }),
+    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 5, 9] }),
     lineCompare: { alternative: "另一条线：先解场" },
   });
   assert(
-    hit.includes("大回合分歧：2费2张可打"),
-    `2费2张+有分歧应触发，实际：${JSON.stringify(hit)}`
+    hit.includes("大回合分歧：5费2张可打"),
+    `5费2张+有分歧应触发，实际：${JSON.stringify(hit)}`
   );
 
-  // 1 费 + 2 张可打 + 有分歧 → 命中（门槛已降到 1）
-  const oneMana = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 1, costs: [1, 1, 9] }),
+  // 4 费 + 2 张可打 + 有分歧 → 不命中（回调后 1~4 费不再进决胜档）
+  const fourMana = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 4, costs: [2, 4, 9] }),
     lineCompare: { alternative: "另一条线" },
   });
   assert(
-    oneMana.includes("大回合分歧：1费2张可打"),
-    `1费2张+有分歧应触发，实际：${JSON.stringify(oneMana)}`
+    !fourMana.some((r) => r.includes("大回合分歧")),
+    `4费2张不应再触发，实际：${JSON.stringify(fourMana)}`
   );
 
-  // 2 费 + 2 张可打 + 无分歧 → 不命中（hasRealChoice 仍是硬条件）
+  // 5 费 + 2 张可打 + 无分歧 → 不命中（hasRealChoice 仍是硬条件）
   const noChoice = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 2, costs: [1, 2, 9] }),
+    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 5, 9] }),
     lineCompare: null,
   });
   assert(
@@ -293,15 +294,39 @@ function testFreePlanThreshold() {
     `无分歧不应触发大回合分歧，实际：${JSON.stringify(noChoice)}`
   );
 
-  // 2 费但只有 1 张可打 → 不命中（张数不够）
+  // 5 费但只有 1 张可打 → 不命中（张数不够）
   const onePlayable = criticalReasons({
-    boardSnapshot: bigTurnSnap({ avail: 2, costs: [2, 8, 9] }),
+    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 8, 9] }),
     lineCompare: { alternative: "另一条线" },
   });
   assert(
     !onePlayable.some((r) => r.includes("大回合分歧")),
     `仅1张可打不应触发，实际：${JSON.stringify(onePlayable)}`
   );
+}
+
+/** D96：决胜档失败时的本地防守提示——叫杀且墙挡不住才出，零额外网络请求。 */
+function testDefenseHintFallback() {
+  const foes = [4, 4, 4, 4, 3, 3].map((atk, i) => ({ id: i, atk, hp: 3 }));
+  const lethal = buildDefenseHint({
+    me: { hp: 22, armor: 0, minions: [] },
+    opp: { hp: 26, armor: 0, minions: foes },
+  });
+  assert(lethal.includes("敌方明面22伤"), `叫杀必须给出明面场攻：${lethal}`);
+  assert(lethal.includes("墙0面挡不住6次"), `必须说清频率模型：${lethal}`);
+  assert(lethal.includes("优先解场或回血"), `必须给出处置建议：${lethal}`);
+
+  const safe = buildDefenseHint({
+    me: { hp: 30, armor: 0, minions: [] },
+    opp: { hp: 26, armor: 0, minions: foes.slice(0, 3) },
+  });
+  assert(safe === "", `未叫杀不应出提示，实际：${safe}`);
+
+  const walled = buildDefenseHint({
+    me: { hp: 22, armor: 0, minions: [{ atk: 0, hp: 20, taunt: true }] },
+    opp: { hp: 26, armor: 0, minions: [{ atk: 22, hp: 5 }] },
+  });
+  assert(walled === "", `有够硬的单墙且只1次攻击不应误报：${walled}`);
 }
 
 /** D95：兹伊 4/5 时低费随从吃掉双倍战吼要重罚，且要给出「空过」候选。 */
@@ -383,6 +408,7 @@ module.exports = async function testSecretDefenseMulligan() {
   testPromptBudget();
   testMulliganTimeout();
   testFreePlanThreshold();
+  testDefenseHintFallback();
   testZeeWastePenalty();
   console.log("[61] D93 奥秘/防过墙/mulligan + D94/D95 门槛与兹伊惩罚：PASS");
 };

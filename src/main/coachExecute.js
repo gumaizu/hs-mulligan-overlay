@@ -16,6 +16,30 @@ const {
   buildCoachSignals,
 } = require("./coachDispatch");
 const { ENGINE_LOCAL, applyCoachResult } = require("./coachResult");
+const { oppIncomingThreat } = require("../core/oppCounterSim");
+
+function safeNum(v, d = 0) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+
+/** D96：叫杀且墙挡不住时的一条本地防守提示；无额外网络请求，纯盘面算术。 */
+function buildDefenseHint(boardSnapshot) {
+  const snap = boardSnapshot || {};
+  const me = snap.me || {};
+  const opp = snap.opp || {};
+  const myHp = safeNum(me.hp) + safeNum(me.armor);
+  const th = oppIncomingThreat({
+    myMinions: me.minions || [],
+    oppMinions: opp.minions || [],
+    myHp,
+    oppWeaponAtk: safeNum(opp.weapon && opp.weapon.atk),
+    oppHandCount: safeNum(opp.handCount),
+    oppSpeed: "",
+  });
+  if (!th.lethal || th.wallHolds) return "";
+  return `敌方明面${th.boardAtk}伤(潜在${th.incoming})/我血甲${myHp}，墙${th.tauntCount}面挡不住${th.attackFreq}次，优先解场或回血`;
+}
 
 async function executeCoach(ctrl, { force = false, silent = false } = {}) {
   const ctx = ctrl._latestCtx;
@@ -73,6 +97,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     prefs: ctrl._prefs,
   });
   // D87：只有「非本地短路 + 命中关键条件」才升级决胜档；失败原路交回 D83。
+  let defenseHint = "";
   if (plan.mode !== MODE_SHORT) {
     const handled = await maybeRunFreePlan({
       ctrl,
@@ -87,7 +112,15 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
       silent,
     });
     if (handled) return ctrl.getState();
+    // D96：决胜档失败（stale/timeout）时，叫杀局面不能没有提示——lookahead 只在
+    // 本地短路回合触发，不会在这里回退。用本地算术直接补一条，零额外网络请求。
+    const snap = ctx.boardSnapshot || {};
+    const t = Number(snap.displayTurn || snap.turn) || 0;
+    if (t && ctrl._freePlanTurn === t) {
+      defenseHint = buildDefenseHint(snap);
+    }
   }
+
   if (plan.mode === MODE_SHORT) {
     const shortState = {
       status: "ready",
@@ -144,7 +177,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
   }
 
   // D83：结果统一进 coachResult —— 含 D82 逐步行费硬闸门（模型超费即拦截回 Top-1 合法线）。
-  const resultState = applyCoachResult({
+  let resultState = applyCoachResult({
     res,
     judge: Boolean(judge),
     lineCompare,
@@ -154,6 +187,12 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     signature,
     engine,
   });
+  if (resultState && defenseHint) {
+    resultState = {
+      ...resultState,
+      tradeoff: [resultState.tradeoff, defenseHint].filter(Boolean).join("；"),
+    };
+  }
   if (resultState) {
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
     ctrl._cache.set(signature, resultState);
@@ -165,7 +204,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     res.status === "offline" || res.status === "timeout" ? "offline" : "error";
   ctrl._emitState({
     status: mappedStatus,
-    reason: res.status,
+    reason: defenseHint || res.status,
     signature,
     latencyMs: res.latencyMs,
     model: cfg.model,
@@ -175,4 +214,5 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
 
 module.exports = {
   executeCoach,
+  buildDefenseHint,
 };

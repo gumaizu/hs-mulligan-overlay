@@ -420,7 +420,10 @@ module.exports = async function testFreePlan() {
     const p = buildFreePlanPrompt({ boardSnapshot: board });
     assert(p.includes('技能「兹伊的力量」2费(可用)：被动：第5张随从双倍战吼，注意留给强战吼怪'),
       "Prompt 必须透出变身技能名、费用与效果文本");
-    assert(p.length <= MAX_FREE_PROMPT_CHARS, `技能简表注入后 Prompt 超预算：${p.length}`);
+    board.me.heroPower.scriptDataNum1 = 4;
+    const p4 = buildFreePlanPrompt({ boardSnapshot: board });
+    assert(p4.includes("进度4/5，下张随从双倍战吼；无强战吼且不危及生存时，允许空费留给下回合，勿用杂毛浪费"), "进度4必须提示留强战吼且允许空费");
+    assert(p4.length <= MAX_FREE_PROMPT_CHARS, `进度提示后 Prompt 超预算：${p4.length}`);
     console.log("  [PASS] D91b：技能简表含兹伊的力量，名称/费用/效果全透出");
   }
 };

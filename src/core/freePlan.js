@@ -53,6 +53,23 @@ const HERO_POWER_BRIEF = {
   匕首精通: "装备1/2刀",
   兹伊的力量: "被动：第5张随从双倍战吼，注意留给强战吼怪",
 };
+const OMEN_BRIEF = "兆示：召奥拉基尔的士兵，相邻+1攻，兆示2次升级";
+const ZEE_T4_TIP = "进度4/5，下张随从双倍战吼；无强战吼且不危及生存时，允许空费留给下回合，勿用杂毛浪费";
+
+function withOmenBrief(effect) {
+  if (!effect || !effect.includes("兆示") || effect.includes("奥拉基尔的士兵")) return effect;
+  return `${effect}（${OMEN_BRIEF}）`;
+}
+
+function heroPowerBrief(heroPower) {
+  const name = String((heroPower && heroPower.name) || "英雄技能");
+  const brief = HERO_POWER_BRIEF[name] || "效果未知";
+  if (name !== "兹伊的力量") return brief;
+  const progress = Number(heroPower && heroPower.scriptDataNum1);
+  if (!Number.isFinite(progress) || progress <= 0) return brief;
+  if (progress === 4) return `${brief}；${ZEE_T4_TIP}`;
+  return `${brief}；进度${Math.min(progress, 5)}/5`;
+}
 
 const FREE_PLAN_JSON_SCHEMA = {
   type: "object",
@@ -141,7 +158,7 @@ function handText(snap, cardTextIndex) {
             ? `${cost}费(原${baseCost}费)`
             : `${cost}费`;
         const type = String((c && c.type) || "S").toUpperCase();
-        const effect = cardEffect(c, cardTextIndex);
+        const effect = withOmenBrief(cardEffect(c, cardTextIndex));
         const flags = [c && c.charge ? "冲锋" : "", c && c.rush ? "突袭" : "", c && c.isCoin ? "硬币" : ""]
           .filter(Boolean)
           .join("/");
@@ -170,7 +187,7 @@ function minionText(list, includeRem, cardTextIndex = null) {
         .filter(Boolean)
         .join("/");
       const rem = includeRem && m && m.rem != null ? `,可攻${m.rem}` : "";
-      const eff = formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS);
+      const eff = withOmenBrief(formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS));
       return `${m && m.name ? m.name : "随从"}(id=${m && m.id},${m && m.atk || 0}/${m && m.hp || 0}${rem}${tags ? `,${tags}` : ""}${eff ? `,${eff}` : ""})`;
     })
     .join("; ");
@@ -219,7 +236,7 @@ function buildFreePlanPrompt({
     !heroBlocked && Number.isFinite(heroAtk) && heroAtk > 0 && Number.isFinite(heroRem) && heroRem > 0;
   const myHeroText = ` | 我方英雄 攻${heroAtk > 0 ? heroAtk : 0}${heroCanAttack ? `，可攻${heroRem}` : "，不可攻"}`;
   const hpName = String(heroPower.name || "英雄技能");
-  const hpBrief = HERO_POWER_BRIEF[hpName] || "效果未知";
+  const hpBrief = heroPowerBrief(heroPower);
   const heroPowerText = ` | 技能「${hpName}」${heroPower.cost != null ? heroPower.cost : 2}费(${heroPower.ready === false ? "已用" : "可用"})：${hpBrief}`;
   const oppLocStr = formatLocationsBrief(opp.locations, cardTextIndex, { includeCooldown: true });
   const oppLocText = oppLocStr ? ` | 地标 ${oppLocStr}` : "";

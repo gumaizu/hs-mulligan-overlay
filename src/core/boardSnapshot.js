@@ -157,12 +157,15 @@ function compactWeapon(w, cardIdIndex) {
 function compactHeroPower(hp, cardIdIndex) {
   if (!hp) return null;
   const cardId = String(hp.cardId || "").trim();
-  return {
+  const out = {
     cardId,
     name: getCardMetaName(hp, cardIdIndex) || cardId || "英雄技能",
     cost: getCardCost(hp, 2, cardIdIndex),
     ready: !hp.exhausted,
   };
+  const progress = Number(hp.scriptDataNum1);
+  if (Number.isFinite(progress) && progress > 0) out.scriptDataNum1 = progress;
+  return out;
 }
 
 function compactLocation(loc, cardIdIndex) {

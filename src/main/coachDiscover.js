@@ -153,6 +153,7 @@ async function runDiscover(ctrl) {
         error: res.error || "",
         fellBack,
         latencyMs: res.latencyMs,
+        usage: res.usage,
       });
     }
   } catch {

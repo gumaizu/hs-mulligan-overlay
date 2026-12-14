@@ -15,6 +15,7 @@ const {
   DEFAULT_GEMINI_MODEL,
   buildGeminiRequest,
   extractGeminiContent,
+  extractUsage,
   redactSecret,
 } = require("../core/coachProvider");
 const { COACH_JSON_SCHEMA, parseCoachResponse } = require("../core/aiCoach");
@@ -245,7 +246,16 @@ class GeminiClient {
           engine: "gemini",
         };
       }
-      return { ok: true, status: "ready", advice, latencyMs, model: this.model, engine: "gemini" };
+      // D96：只被动记录 Token 用量，不参与任何分支判断。
+      return {
+        ok: true,
+        status: "ready",
+        advice,
+        latencyMs,
+        model: this.model,
+        engine: "gemini",
+        usage: extractUsage(data),
+      };
     } catch (err) {
       const latencyMs = Date.now() - startedAt;
       if (timedOut) {

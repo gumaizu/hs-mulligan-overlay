@@ -67,7 +67,11 @@ function emitStaleState(ctrl, { signature, cfg }) {
 function emitFreePlanLog(ctrl, payload) {
   try {
     if (ctrl && ctrl.telemetry && typeof ctrl.telemetry.logFreePlan === "function") {
-      ctrl.telemetry.logFreePlan({ ...payload, think: ctrl._lastFreePlanThink || "" });
+      ctrl.telemetry.logFreePlan({
+        ...payload,
+        think: ctrl._lastFreePlanThink || "",
+        usage: ctrl._lastUsage || null,
+      });
     }
   } catch {
     // 诊断日志绝不阻塞主流程
@@ -131,6 +135,8 @@ async function maybeRunFreePlan({
     tactical: ctx.tactical || null,
   };
   emitLoading(ctrl, { signature, cfg, silent });
+  // D96：每轮重置，避免上一局的 Token 数串到本轮的失败行里。
+  ctrl._lastUsage = null;
 
   const first = await requestPlan(client, buildFreePlanPrompt(promptArgs), FREE_PLAN_TIMEOUT_MS);
   if (runToken !== ctrl._runToken) {
@@ -169,6 +175,7 @@ async function maybeRunFreePlan({
 
   let advice = first.advice;
   ctrl._lastFreePlanThink = String(advice.think || "");
+  ctrl._lastUsage = first.usage || null;
   let check = validatePlan({
     boardSnapshot,
     actions: advice.steps,
@@ -232,6 +239,7 @@ async function maybeRunFreePlan({
     }
     advice = second.advice;
     ctrl._lastFreePlanThink = String(advice.think || "");
+    ctrl._lastUsage = second.usage || null;
     latencyMs += second.latencyMs || 0;
     check = validatePlan({
       boardSnapshot,

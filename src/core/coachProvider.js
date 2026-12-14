@@ -101,6 +101,31 @@ function extractGeminiContent(data) {
   return "";
 }
 
+/**
+ * D96：从响应里抠 Token 用量，只做被动计量（不参与任何决策）。
+ *
+ * 官方 OpenAI 兼容层用 `usage.{prompt_tokens, completion_tokens}`，
+ * 原生 Gemini 形状用 `usageMetadata.{promptTokenCount, candidatesTokenCount}`——
+ * 两种键名都认，都取不到就给 0，绝不让计量拖垮主流程。
+ */
+function extractUsage(data) {
+  const u = (data && data.usage) || null;
+  const meta = (data && data.usageMetadata) || null;
+  // 注意 `Number(null) === 0`：必须先判空，否则「键不存在」会被误读成真实的 0。
+  const pick = (a, b) => {
+    for (const v of [a, b]) {
+      if (v == null || v === "") continue;
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) return Math.round(n);
+    }
+    return 0;
+  };
+  return {
+    inTok: pick(u && u.prompt_tokens, meta && meta.promptTokenCount),
+    outTok: pick(u && u.completion_tokens, meta && meta.candidatesTokenCount),
+  };
+}
+
 /** 把密钥从任意字符串里抹掉（日志 / 错误信息 / 状态对象统一走这里）。 */
 function redactSecret(text, secret) {
   const s = String(text == null ? "" : text);
@@ -119,5 +144,6 @@ module.exports = {
   resolveProviderConfig,
   buildGeminiRequest,
   extractGeminiContent,
+  extractUsage,
   redactSecret,
 };

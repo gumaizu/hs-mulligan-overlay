@@ -70,6 +70,7 @@ function startMulligan(ctrl, args = {}) {
           anchor: "",
           triggers: [],
           reason: failReason,
+          usage: res && res.usage,
         });
         return null;
       }
@@ -84,6 +85,7 @@ function startMulligan(ctrl, args = {}) {
         anchor: res.advice.anchor || "",
         triggers: res.advice.triggers || [],
         reason: "",
+        usage: res.usage,
       });
       if (typeof ctrl.onMulliganAdvice === "function") {
         ctrl.onMulliganAdvice(res.advice, { latencyMs: res.latencyMs, model: res.model });
@@ -169,6 +171,7 @@ function maybeLookahead(ctrl, ctx) {
           ok: false,
           turn,
           reason: (res && res.status) || "empty",
+          usage: res && res.usage,
         });
         return null;
       }
@@ -183,6 +186,7 @@ function maybeLookahead(ctrl, ctx) {
         refreshedNextTurn: Boolean(after.nextTurnPlan && after.nextTurnPlan !== before.nextTurnPlan),
         refreshedTriggers: JSON.stringify(after.triggers || []) !== JSON.stringify(before.triggers || []),
         reason: "",
+        usage: res.usage,
       });
       return res;
     })

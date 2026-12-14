@@ -40,6 +40,12 @@ function msValue(value) {
   return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
 }
 
+/** D96：Token 用量字段。取不到（本地通道 / 老响应）一律写 0，字段恒在，行形状不漂移。 */
+function usageFields(usage) {
+  const u = usage && typeof usage === "object" ? usage : {};
+  return { inTok: msValue(u.inTok), outTok: msValue(u.outTok) };
+}
+
 function createCoachTelemetry({
   userDataDir = "",
   filePath = "",
@@ -97,13 +103,14 @@ function createCoachTelemetry({
 
   return {
     filePath: resolvedPath,
-    logMulligan({ ok = false, latencyMs = 0, anchor = "", triggers = [], reason = "" } = {}) {
+    logMulligan({ ok = false, latencyMs = 0, anchor = "", triggers = [], reason = "", usage = null } = {}) {
       return write("mulligan", {
         ok: Boolean(ok),
         latencyMs: msValue(latencyMs),
         anchor: sanitizeText(anchor, 80),
         triggers: cleanList(triggers),
         reason: sanitizeText(reason, 60),
+        ...usageFields(usage),
       });
     },
     logLookahead({
@@ -114,6 +121,7 @@ function createCoachTelemetry({
       refreshedNextTurn = false,
       refreshedTriggers = false,
       reason = "",
+      usage = null,
     } = {}) {
       return write("lookahead", {
         triggered: Boolean(triggered),
@@ -123,6 +131,7 @@ function createCoachTelemetry({
         refreshedNextTurn: Boolean(refreshedNextTurn),
         refreshedTriggers: Boolean(refreshedTriggers),
         reason: sanitizeText(reason, 60),
+        ...usageFields(usage),
       });
     },
     logDiscover({
@@ -132,6 +141,7 @@ function createCoachTelemetry({
       error = "",
       fellBack = false,
       latencyMs = 0,
+      usage = null,
     } = {}) {
       return write("discover", {
         ok: Boolean(ok),
@@ -140,6 +150,7 @@ function createCoachTelemetry({
         error: sanitizeText(error, 120),
         fellBack: Boolean(fellBack),
         latencyMs: msValue(latencyMs),
+        ...usageFields(usage),
       });
     },
     logFreePlan({
@@ -153,6 +164,7 @@ function createCoachTelemetry({
       fallbackReason = "",
       latencyMs = 0,
       think = "",
+      usage = null,
     } = {}) {
       return write("free_plan", {
         turn: Number(turn) || 0,
@@ -165,6 +177,7 @@ function createCoachTelemetry({
         fallbackToD83: Boolean(fallbackToD83),
         fallbackReason: sanitizeText(fallbackReason, 60),
         latencyMs: msValue(latencyMs),
+        ...usageFields(usage),
       });
     },
   };
@@ -174,5 +187,6 @@ module.exports = {
   TELEMETRY_FILENAME,
   DEFAULT_MAX_BYTES,
   sanitizeText,
+  usageFields,
   createCoachTelemetry,
 };

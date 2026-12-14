@@ -9,16 +9,22 @@ const {
   buildLookaheadPrompt,
 } = require("../../../src/core/planCoach");
 const { MULLIGAN_TIMEOUT_MS } = require("../../../src/main/geminiClient");
+const {
+  BIG_TURN_MANA,
+  BIG_TURN_PLAYABLE,
+  criticalReasons,
+} = require("../../../src/core/criticalTrigger");
 
 /**
- * 61. D93 敌方奥秘透出 + 防过墙双向算术 + mulligan 超时放宽。
+ * 61. D93 敌方奥秘透出 + 防过墙双向算术 + mulligan 超时放宽；D94 决胜档门槛下调。
  *
  *   ① `oppSecretBrief`：有候选 / 无候选 / 0 个三种口径；
  *   ② 奥秘进 `freePlan` 的【敌方场】与 `lookahead` 的【局面】行；
  *   ③ `oppIncomingThreat`：明面场攻、攻击频率、墙数、致死与墙能否挡住；
  *   ④ 频率模型而非血量池：0/2 墙挡不住 3 只怪；
  *   ⑤ 两条 Prompt 的长度上限；
- *   ⑥ mulligan 超时 10000ms、推理档 low。
+ *   ⑥ mulligan 超时 10000ms、推理档 low；
+ *   ⑦ D94 门槛：5 费 + 2 张可打 + 有分歧才进决胜档。
  */
 
 const unit = (id, name, atk, hp, extra = {}) => ({
@@ -229,6 +235,80 @@ function testMulliganTimeout() {
   assert(mulliganBlock.includes('reasoningEffort: "low"'), "mulligan 推理档必须是 low");
 }
 
+/** 构造一个只可能命中「大回合分歧」的盘面：满血、无墙、无致死，排除其他触发器干扰。 */
+function bigTurnSnap({ avail = 5, costs = [2, 5, 9] } = {}) {
+  return {
+    active: true,
+    isMyTurn: true,
+    turn: 8,
+    displayTurn: 4,
+    mana: { avail, max: avail, oppMax: 4 },
+    me: {
+      hp: 30,
+      armor: 0,
+      handCount: costs.length,
+      hand: costs.map((cost, i) => ({ id: 90 + i, name: `手牌${i}`, cost, type: "M" })),
+      minions: [],
+    },
+    opp: { hp: 30, armor: 0, minions: [] },
+  };
+}
+
+function testFreePlanThreshold() {
+  assert(BIG_TURN_MANA === 5, `BIG_TURN_MANA 应为 5，实际 ${BIG_TURN_MANA}`);
+  assert(BIG_TURN_PLAYABLE === 2, `BIG_TURN_PLAYABLE 应为 2，实际 ${BIG_TURN_PLAYABLE}`);
+
+  // 5 费 + 2 张可打（2/5 费可打，9 费打不出）+ 有分歧 → 命中
+  const hit = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 5, 9] }),
+    lineCompare: { alternative: "另一条线：先解场" },
+  });
+  assert(
+    hit.includes("大回合分歧：5费2张可打"),
+    `5费2张+有分歧应触发，实际：${JSON.stringify(hit)}`
+  );
+
+  // 4 费 + 2 张可打 + 有分歧 → 不命中（费数不够）
+  const lowMana = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 4, costs: [2, 4, 9] }),
+    lineCompare: { alternative: "另一条线" },
+  });
+  assert(
+    !lowMana.some((r) => r.includes("大回合分歧")),
+    `4费不应触发大回合分歧，实际：${JSON.stringify(lowMana)}`
+  );
+
+  // 5 费 + 2 张可打 + 无分歧 → 不命中（hasRealChoice 仍是硬条件）
+  const noChoice = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 5, costs: [2, 5, 9] }),
+    lineCompare: null,
+  });
+  assert(
+    !noChoice.some((r) => r.includes("大回合分歧")),
+    `无分歧不应触发大回合分歧，实际：${JSON.stringify(noChoice)}`
+  );
+
+  // 5 费但只有 1 张可打 → 不命中（张数不够）
+  const onePlayable = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 5, costs: [5, 8, 9] }),
+    lineCompare: { alternative: "另一条线" },
+  });
+  assert(
+    !onePlayable.some((r) => r.includes("大回合分歧")),
+    `仅1张可打不应触发，实际：${JSON.stringify(onePlayable)}`
+  );
+
+  // 旧门槛（7费3张）已不再要求：6 费 2 张也应命中，证明门槛确实降了
+  const sixMana = criticalReasons({
+    boardSnapshot: bigTurnSnap({ avail: 6, costs: [2, 6, 9] }),
+    lineCompare: { alternative: "另一条线" },
+  });
+  assert(
+    sixMana.includes("大回合分歧：6费2张可打"),
+    `6费2张应触发（旧门槛 7 费不会），实际：${JSON.stringify(sixMana)}`
+  );
+}
+
 module.exports = async function testSecretDefenseMulligan() {
   testSecretBrief();
   testSecretInPrompts();
@@ -236,5 +316,6 @@ module.exports = async function testSecretDefenseMulligan() {
   testDefenseWording();
   testPromptBudget();
   testMulliganTimeout();
-  console.log("[61] D93 奥秘透出 / 防过墙双向算术 / mulligan 超时：PASS");
+  testFreePlanThreshold();
+  console.log("[61] D93 奥秘/防过墙/mulligan + D94 门槛：PASS");
 };

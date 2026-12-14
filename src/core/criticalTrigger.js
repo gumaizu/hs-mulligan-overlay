@@ -14,8 +14,11 @@
 
 const LOW_HP_TRIGGER = 12;
 const NEAR_LETHAL_RATIO = 0.6;
-const BIG_TURN_MANA = 7;
-const BIG_TURN_PLAYABLE = 3;
+// D94：决胜档费用门槛 7→5、可打张数 3→2。实测长局常打到 5~6 费就结束，
+// 旧门槛下整局一次 free_plan 都不触发（8 回合 0 条），云端规划完全没机会介入。
+// `hasRealChoice` 仍保留：没有真分歧时本地候选已经够用，不值得付 6~9s 延迟。
+const BIG_TURN_MANA = 5;
+const BIG_TURN_PLAYABLE = 2;
 const CROWD_BOARD_COUNT = 3;
 const CROWD_AOE_MANA = 5;
 

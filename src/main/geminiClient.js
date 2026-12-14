@@ -36,7 +36,9 @@ const {
 } = require("../core/freePlan");
 
 /** 换牌阶段独立超时：比出牌宽（要多想），但绝不能拖过换牌倒计时。 */
-const MULLIGAN_TIMEOUT_MS = 8000;
+// D93：8000→10000。实测留牌成功耗时就落在 6.2~7.6s，8s 只剩 0.4~1.8s 余量，
+// 网络稍抖就打满；换牌倒计时 30~60s，10s 仍安全（晚到结果由 endMulligan 令牌作废）。
+const MULLIGAN_TIMEOUT_MS = 10000;
 /** 后台前瞻可以更短：它只写状态，超时就当没想。 */
 const LOOKAHEAD_TIMEOUT_MS = 6000;
 
@@ -124,8 +126,9 @@ class GeminiClient {
   /**
    * D86：起手留牌 + 本局锚点 + 关键回合触发器。
    *
-   * 独立 8s 超时、`reasoning_effort:medium`（比裁判多想一步），
-   * 但整条请求仍然是「失败就静默」——换牌阶段宁可不给锚点，也不能卡住倒计时。
+   * 独立 10s 超时；D93 起 reasoning_effort 从 medium 降到 low——
+   * 留牌是启发式判断，不需要长思维链，medium 的典型耗时反而贴着超时线。
+   * 整条请求仍是「失败就静默」——换牌阶段宁可不给锚点，也不能卡住倒计时。
    */
   async generateMulliganAdvice(prompt, { cardCount = 0 } = {}) {
     if (!this.configured) {
@@ -134,7 +137,7 @@ class GeminiClient {
     return this._requestJson({
       prompt,
       format: MULLIGAN_JSON_SCHEMA,
-      reasoningEffort: "medium",
+      reasoningEffort: "low",
       timeoutMs: MULLIGAN_TIMEOUT_MS,
       parseFn: (raw) => parseMulliganResponse(raw, { cardCount }),
     });
@@ -275,4 +278,4 @@ class GeminiClient {
   }
 }
 
-module.exports = { GeminiClient };
+module.exports = { GeminiClient, MULLIGAN_TIMEOUT_MS, LOOKAHEAD_TIMEOUT_MS };

@@ -95,6 +95,19 @@ function buildOppEffectLine({ boardSnapshot = null, cardTextIndex = null } = {})
   return `【敌方持续】${parts.join(" · ")}`;
 }
 
+/**
+ * 奥秘短语（行内复用）：口径与 `buildOppEffectLine` 完全一致，
+ * 供【敌方场】这种已在拼的行尾追加，避免再开一行挤预算。
+ */
+function oppSecretBrief(opp) {
+  const secrets = toNum(opp && opp.secretCount);
+  if (secrets <= 0) return "";
+  const hints = (Array.isArray(opp && opp.secretHints) ? opp.secretHints : [])
+    .filter(Boolean)
+    .slice(0, MAX_HINT_NAMES);
+  return ` | 奥秘${secrets}个未鉴定${hints.length ? `（可能${hints.join("/")}）` : "，别当没有"}`;
+}
+
 module.exports = {
   MAX_AURA_CHARS,
   MAX_AURA_MINIONS,
@@ -102,4 +115,5 @@ module.exports = {
   pickAuraText,
   collectAuraMinions,
   buildOppEffectLine,
+  oppSecretBrief,
 };

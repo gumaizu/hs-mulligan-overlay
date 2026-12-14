@@ -60,6 +60,38 @@ function burstBuffer(oppSpeed, oppHandCount) {
   return Math.min(9, base + (oppSpeed === "aggro" ? 2 : 0));
 }
 
+/**
+ * 下回合敌方明面进攻（供 Prompt 层复用，不参与评分）。
+ *
+ * 复用 `incoming` 口径，但额外给出攻击频率与墙数：Prompt 要判断的是
+ * 「墙能不能挡住多频率围殴」，不是「墙的血量能不能吸收伤害」——
+ * 0/2 嘲讽只挡 1 次攻击，挡不住 3 只怪的 3 次频率。
+ */
+function oppIncomingThreat({
+  myMinions = [],
+  oppMinions = [],
+  myHp = 0,
+  oppWeaponAtk = 0,
+  oppHandCount = 0,
+  oppSpeed = "",
+} = {}) {
+  const foes = alive(oppMinions);
+  const weaponAtk = Math.max(0, num(oppWeaponAtk));
+  const boardAtk = foes.reduce((s, m) => s + num(m.atk), 0) + weaponAtk;
+  const attackFreq =
+    foes.reduce((s, m) => s + (m.megaWindfury ? 3 : m.windfury ? 2 : 1), 0) + (weaponAtk > 0 ? 1 : 0);
+  const tauntCount = alive(myMinions).filter((m) => m && m.taunt).length;
+  const hp = Math.max(0, num(myHp));
+  return {
+    boardAtk: Math.round(boardAtk),
+    incoming: Math.round(boardAtk + burstBuffer(oppSpeed, oppHandCount)),
+    attackFreq,
+    tauntCount,
+    lethal: hp > 0 && boardAtk >= hp,
+    wallHolds: tauntCount >= attackFreq,
+  };
+}
+
 function emptyResult() {
   return { counterPenalty: 0, lethalRisk: 0, aoeLoss: 0, tradeLoss: 0, counterRiskTag: "" };
 }
@@ -146,5 +178,6 @@ module.exports = {
   AOE_FEAR_BASE,
   virtualAoeDamage,
   burstBuffer,
+  oppIncomingThreat,
   simulateOppCounter,
 };

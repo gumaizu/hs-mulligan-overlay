@@ -84,6 +84,7 @@ const testDarkGiftEnchantments = require("./sections/58-dark-gift-enchantments")
 const testQuestAndOppChoice = require("./sections/59-quest-and-opp-choice");
 // 60: 全通道完整牌面原文透传 + 0 费与皮肤幸运币防回退 + 无意义交币硬拦截
 const testFullTextAndCoinGuard = require("./sections/60-full-text-and-coin-guard");
+const testSecretDefenseMulligan = require("./sections/61-secret-defense-mulligan");
 
 async function runTests() {
   const ctx = {};
@@ -204,6 +205,8 @@ async function runTests() {
   await testQuestAndOppChoice();
   // 60: 全通道完整牌面原文透传 + 0 费与皮肤幸运币防回退 + 无意义交币硬拦截
   await testFullTextAndCoinGuard();
+  // 61: D93 敌方奥秘透出 + 防过墙双向算术 + mulligan 超时放宽
+  await testSecretDefenseMulligan();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

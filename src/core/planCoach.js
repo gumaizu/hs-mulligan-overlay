@@ -14,6 +14,8 @@
 const { COACH_PERSONA, trimEllipsis, stripCardText } = require("./coachContext");
 const { lookupCardMeta } = require("./cardMeta");
 const { getCardEffectText } = require("./cardTextIndex");
+const { oppIncomingThreat } = require("./oppCounterSim");
+const { oppSecretBrief } = require("./oppEffect");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
@@ -216,7 +218,7 @@ function boardBrief(boardSnapshot) {
     `法力 ${mana.avail || 0}/${mana.max || 0}`,
     `血甲 ${myHp} vs ${oppHp}`,
     `手牌 ${me.handCount ?? (me.hand || []).length}`,
-    `场面 我${myMinions}随从 / 敌${oppMinions}随从`,
+    `场面 我${myMinions}随从 / 敌${oppMinions}随从${oppSecretBrief(opp)}`,
   ].join(" | ");
 }
 
@@ -239,10 +241,28 @@ function buildLookaheadPrompt({
   const anchor = clipPlanText(plan && plan.anchor, MAX_ANCHOR_CHARS);
   const triggers = normalizeTriggers(plan && plan.triggers);
   const ledger = String(ledgerLines || "").trim();
+  // D93：前瞻也要看见「对面下回合能打多少」，否则只推演我方节奏、拍墙时不数频率。
+  const me = snap.me || {};
+  const myHpNum = Math.max(0, Number(me.hp) || 0) + Math.max(0, Number(me.armor) || 0);
+  const threat = oppIncomingThreat({
+    myMinions: me.minions,
+    oppMinions: opp.minions,
+    myHp: myHpNum,
+    oppWeaponAtk: opp.weapon && opp.weapon.atk,
+    oppHandCount: opp.handCount,
+    oppSpeed: "",
+  });
+  const threatLine =
+    threat.boardAtk > 0
+      ? `【敌方威胁】下回合明面约${threat.boardAtk}伤(潜在${threat.incoming}) vs 我血甲${myHpNum}；墙${threat.tauntCount}面/敌攻频${threat.attackFreq}次${
+          threat.lethal && !threat.wallHolds ? "，挡不住多频率，优先解场或回血，勿盲目拍小墙" : ""
+        }`
+      : "";
 
   const lines = [
     `你是${COACH_PERSONA}。这回合本地已经直接给出最优线，你只做两件事：① 推演对手下回合最可能的动作；② 给我方下回合的节奏安排。`,
     `【局面】${boardBrief(snap)} | ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 14)}`,
+    ...(threatLine ? [threatLine] : []),
     ...(ledger ? [ledger] : []),
     ...(anchor ? [`【当前锚点】${anchor}`] : []),
     ...(triggers.length ? [`【当前触发器】${triggers.join(" / ")}`] : []),

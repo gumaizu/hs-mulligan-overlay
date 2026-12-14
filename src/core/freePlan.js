@@ -14,6 +14,8 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { extractJson } = require("./planCoach");
 const { MAX_TRIGGER_CHARS } = require("./gamePlan");
 const { MAX_ACTIONS } = require("./planValidator");
+const { oppIncomingThreat } = require("./oppCounterSim");
+const { oppSecretBrief } = require("./oppEffect");
 const {
   buildActiveQuestLine,
   buildQuestRuleLine,
@@ -36,7 +38,13 @@ const MAX_FREE_PROMPT_CHARS = 2800;
 const MAX_FREE_REASON_CHARS = 40;
 const MAX_EFFECT_CHARS = 100;
 const MAX_THINK_CHARS = 40;
-const MAX_ARITH_CHARS = 90;
+const MAX_ARITH_CHARS = 120;
+
+// D93 防过墙：敌方明面总攻压到血甲时，墙要按「攻击频率」而不是「血量池」算。
+// 0/2 嘲讽只能挡 1 次攻击，3 只怪围殴就是 3 次频率，拍小墙等于白送。
+// 末尾半句管奥秘：知道有奥秘还拿核心牌头铁去撞，等于把节奏交给对手。
+const DEFENSE_RULE =
+  "【防过墙】敌方下回合明面总攻≥我血甲时，先数墙能挡几次：单个低血嘲讽(如0/2)只挡1次频率，多怪围殴挡不住时优先解场/回血，勿盲目拍小墙；有奥秘先用低价值牌/小怪试探，防法反或爆炸符文。"
 
 // D91 牌序铁律：与本地 sortPlayActions（D60/D64）同口径，云端只出主意也要守序。
 // 满手（>=10）时过牌取消前置，先打别的腾位——这一条是 D64 爆牌闸。
@@ -118,10 +126,26 @@ function arithmeticLine(boardSnapshot, tactical) {
   const hand = Math.max(0, num(tactical.handAndPowerDamage));
   const total = Math.max(num(tactical.maxTotalDamage), face + hand);
   const gap = Math.max(0, hp - total);
+  // D93 双向算术：上面是我方斩杀，这里补敌方下回合反打。
+  // 致死判定用「明面」boardAtk（incoming 含手牌爆发缓冲，不能当明面用）。
+  const me = (boardSnapshot && boardSnapshot.me) || {};
+  const opp = (boardSnapshot && boardSnapshot.opp) || {};
+  const myHp = Math.max(0, num(me.hp) + num(me.armor));
+  const threat = oppIncomingThreat({
+    myMinions: me.minions,
+    oppMinions: opp.minions,
+    myHp,
+    oppWeaponAtk: opp.weapon && opp.weapon.atk,
+    oppHandCount: opp.handCount,
+    oppSpeed: "",
+  });
+  const def = threat.lethal
+    ? ` · 敌方明面${threat.boardAtk}≥我血甲${myHp}${threat.wallHolds ? "" : "，墙挡不住多频率"}`
+    : ` · 敌方明面${threat.boardAtk}伤(潜在${threat.incoming})/我血甲${myHp}`;
   const text =
     `我方场攻${Math.max(0, num(ctx.boardAtk))}(可打脸${face})` +
     ` · 明面总伤${total}/敌${hp}血${gap > 0 ? `，差${gap}` : "，已够看能否过墙"}` +
-    ` · 嘲讽${Math.max(0, num(ctx.taunts))}`;
+    ` · 嘲讽${Math.max(0, num(ctx.taunts))}${def}`;
   return clip(text, MAX_ARITH_CHARS);
 }
 
@@ -241,6 +265,8 @@ function buildFreePlanPrompt({
   const oppLocStr = formatLocationsBrief(opp.locations, cardTextIndex, { includeCooldown: true });
   const oppLocText = oppLocStr ? ` | 地标 ${oppLocStr}` : "";
   const oppWpnText = opp.weapon ? ` | 武器 ${formatWeaponBrief(opp.weapon, cardTextIndex)}` : "";
+  // D93：奥秘身份未知，只给数量+候选；0 个时整段不出现，不能留空标题占预算。
+  const oppSecretText = oppSecretBrief(opp);
   const handCount = Number(
     me.handCount != null ? me.handCount : Array.isArray(me.hand) ? me.hand.length : 0
   ) || 0;
@@ -264,11 +290,12 @@ function buildFreePlanPrompt({
     ...(ledger ? [ledger] : []),
     `【手牌】${handText(snap, cardTextIndex)}`,
     `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
-    `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}`,
+    `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}`,
     ...(arith ? [`【算术】${arith}`] : []),
     ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
     `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。【我方场】的英雄标注不可攻时禁止安排英雄攻击，只有标注可攻且 attack 目标合法才可安排。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
     ORDER_RULE,
+    DEFENSE_RULE,
     ...(String(correction || "").trim()
       ? [`【上次错误】${clip(correction, 60)}。请整份重出， corrected steps 必须避开这条错误。`]
       : []),

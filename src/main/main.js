@@ -27,6 +27,10 @@ const {
   resolveStateMetaMatch,
   buildMulliganMetaHint,
 } = require("../core/metaFeedClient");
+const { OpponentRadarClient } = require("../core/opponentRadarClient");
+const { detectOpponentArchetype } = require("../core/opponentDetector");
+const { evaluateThreatAlert } = require("../core/threatAlert");
+const { buildCardNameIndex } = require("../core/combatInsights");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
 const { loadCardTextIndexAsync } = require("../core/cardTextIndex");
 const { loadPlaybooks, resolvePlaybookHints, findPlaybook } = require("../core/deckPlaybook");
@@ -114,6 +118,7 @@ const state = {
   windowManager: null,
   dataClient: null,
   metaFeedClient: null,
+  opponentRadarClient: null,
   parser: new PowerLogParser(),
   decksParser: new DecksLogParser(),
   trackerEngine: new TrackerEngine({ origin: SITE_ORIGIN }),
@@ -141,6 +146,8 @@ const state = {
   cloudClient: null,
   coachController: null,
   lastOppArchetype: null,
+  lastOppRadarSlug: null,
+  _radarCatalogCache: null,
   gameSeq: 0,
   _trackerPushTimer: null,
   _refreshTrayMenu: null,
@@ -180,6 +187,51 @@ const { buildPanelState, buildTacticalState, withPosture } = rendererState;
 // D59 卡组攻略：出牌与发现共用同一个 resolver（装配在 playbookHint.js），匹配口径只有一处。
 state.resolvePlaybookHint = createPlaybookHint({ state, resolvePlaybookHints }).resolvePlaybookHint;
 
+function resolveOpponentRadar(snapshot) {
+  if (!snapshot || !snapshot.active || !snapshot.opponent || !state.opponentRadarClient) return null;
+  const radarDecks = state.opponentRadarClient.getDecks();
+  if (!radarDecks.length) return null;
+
+  const opp = snapshot.opponent;
+  const revealed = [
+    ...(Array.isArray(opp.playedCards) ? opp.playedCards : []),
+    ...(Array.isArray(opp.hand) ? opp.hand.filter((h) => h && h.name && !h.isCreated) : []),
+  ];
+  const detection = detectOpponentArchetype({
+    oppClassZh: opp.classZh || snapshot.opponentClassZh || "",
+    revealedCards: revealed,
+    radarDecks,
+  });
+
+  const cardIdIndex = state.dataClient && state.dataClient.cardIdIndex ? state.dataClient.cardIdIndex : null;
+  const textSize = state.cardTextIndex ? state.cardTextIndex.size : 0;
+  const cardSize = cardIdIndex ? cardIdIndex.size : 0;
+  let cardCatalog = null;
+  if (cardIdIndex && cardSize > 0) {
+    const cached = state._radarCatalogCache;
+    if (!cached || cached.cardSize !== cardSize || cached.textSize !== textSize) {
+      state._radarCatalogCache = {
+        cardSize,
+        textSize,
+        catalog: buildCardNameIndex({
+          cardIdIndex,
+          cardTextIndex: { map: state.cardTextIndex, baseStats: state.cardBaseStats },
+        }),
+      };
+    }
+    cardCatalog = state._radarCatalogCache.catalog;
+  }
+
+  const mana = snapshot.boardSnapshot && snapshot.boardSnapshot.mana;
+  return evaluateThreatAlert({
+    detection,
+    oppMaxMana: mana ? mana.oppMax : 0,
+    oppHand: opp.hand || [],
+    oppPlayedCards: opp.playedCards || [],
+    cardCatalog,
+  });
+}
+
 const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrackerPush({
   state,
   CLASS_COLORS,
@@ -188,6 +240,7 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   resolvePlaybookHint: state.resolvePlaybookHint,
   resolveMetaMatch: () => resolveStateMetaMatch(state),
   buildMulliganMetaHint,
+  resolveOpponentRadar,
 });
 
 // D74：冒烟不碰真实机器（不查注册表/进程、不扫真实日志）。
@@ -359,6 +412,10 @@ app.whenReady().then(async () => {
     cacheFile: path.join(userDataDir, "meta-feed-cache.json"),
     fetchImpl: cloudFetch || undefined,
   });
+  state.opponentRadarClient = new OpponentRadarClient({
+    cacheFile: path.join(userDataDir, "opponent-radar-cache.json"),
+    fetchImpl: cloudFetch || undefined,
+  });
   state.cardTextIndex = new Map();
   state.cardBaseStats = new Map();
 
@@ -422,6 +479,13 @@ app.whenReady().then(async () => {
     .load()
     .then(() => {
       pushPanelState();
+      flushTrackerPush();
+    })
+    .catch(() => {});
+  state.opponentRadarClient.hydrateFromCache();
+  state.opponentRadarClient
+    .load()
+    .then(() => {
       flushTrackerPush();
     })
     .catch(() => {});

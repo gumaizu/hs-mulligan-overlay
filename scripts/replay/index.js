@@ -89,6 +89,7 @@ const testTokenUsage = require("./sections/62-token-usage");
 const testMetaFeed = require("./sections/63-meta-feed");
 const testCombatInsights = require("./sections/64-combat-insights");
 const testCombatInsightsGuide = require("./sections/64b-combat-insights-guide");
+const testOpponentRadar = require("./sections/65-opponent-radar");
 
 async function runTests() {
   const ctx = {};
@@ -219,6 +220,8 @@ async function runTests() {
   await testCombatInsights();
   // 64b: 打法提炼过审率优化 / 简称锚点 / 分级挽救与诊断日志
   await testCombatInsightsGuide();
+  // 65: 对手原型雷达识别 + 下回合定点威胁预警
+  await testOpponentRadar();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -522,3 +522,74 @@ body {
 .meta-chip.drop .meta-gain {
   color: var(--sd-red);
 }
+
+/* ---------------------------------------------------------------------------
+ * 对手原型雷达与定点亮灯预警（折叠态零噪音，触达门槛才点亮 1 条）
+ * ------------------------------------------------------------------------- */
+.opp-radar-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--sd-hair);
+  border-bottom: 1px solid var(--sd-hair);
+  background: var(--sd-ink-2);
+}
+
+.opp-radar-bar.locked {
+  border-left: 2px solid var(--sd-cyan);
+}
+
+.radar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.radar-state {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid var(--sd-hair);
+  font-size: var(--sd-fs-note);
+  color: var(--sd-gray);
+}
+
+.radar-state.locked {
+  border-color: var(--sd-cyan);
+  color: var(--sd-cyan);
+}
+
+.radar-name {
+  color: var(--sd-paper);
+  font-size: var(--sd-fs-meta);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radar-alert {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--sd-fs-meta);
+  color: var(--sd-paper);
+}
+
+.radar-dot {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--sd-cyan);
+}
+
+.radar-alert.lethal .radar-dot,
+.radar-alert.aoe .radar-dot {
+  background: var(--sd-red);
+}
+
+.radar-alert.lethal {
+  color: var(--sd-red);
+}

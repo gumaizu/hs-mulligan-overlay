@@ -274,11 +274,38 @@
     cardEl.innerHTML = headHtml + alertHtml + overviewHtml + keepHtml + dropHtml;
   }
 
+  function renderOpponentRadarBar(barEl, radar) {
+    if (!barEl) return;
+    if (!radar || radar.state === "unknown" || !radar.name) {
+      barEl.hidden = true;
+      barEl.className = "opp-radar-bar";
+      barEl.innerHTML = "";
+      return;
+    }
+    const isLocked = radar.state === "locked";
+    const stateText = isLocked ? "已锁定" : "疑似";
+    const alert = radar.alert && radar.alert.text ? radar.alert : null;
+    const cat = alert ? alert.category || "swing" : "";
+    const alertHtml = alert
+      ? `<div class="radar-alert ${esc(cat)}"><span class="radar-dot"></span><span>${esc(alert.text)}</span></div>`
+      : "";
+
+    barEl.hidden = false;
+    barEl.className = `opp-radar-bar ${isLocked ? "locked" : "likely"}`;
+    barEl.innerHTML =
+      `<div class="radar-head">` +
+      `<span class="radar-state ${isLocked ? "locked" : "likely"}">${stateText}</span>` +
+      `<span class="radar-name">${esc(radar.name)}</span>` +
+      `</div>` +
+      alertHtml;
+  }
+
   if (typeof globalThis !== "undefined" && globalThis.window) {
     globalThis.window.renderTrackerCoachCard = renderTrackerCoachCard;
     globalThis.window.renderMulliganMetaCard = renderMulliganMetaCard;
+    globalThis.window.renderOpponentRadarBar = renderOpponentRadarBar;
   }
   if (typeof module === "object" && module.exports) {
-    module.exports = { renderTrackerCoachCard, renderMulliganMetaCard };
+    module.exports = { renderTrackerCoachCard, renderMulliganMetaCard, renderOpponentRadarBar };
   }
 })();

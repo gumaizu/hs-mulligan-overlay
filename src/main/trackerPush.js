@@ -30,6 +30,7 @@ function createTrackerPush(ctx) {
     resolvePlaybookHint,
     resolveMetaMatch = null,
     buildMulliganMetaHint = null,
+    resolveOpponentRadar = null,
   } = ctx;
 
   function buildTrackerState(precomputedTactical = null) {
@@ -65,6 +66,12 @@ function createTrackerPush(ctx) {
       snapshot.opponent.prediction.best.archetype
     ) {
       state.lastOppArchetype = snapshot.opponent.prediction.best.archetype;
+    }
+
+    if (snapshot.active && snapshot.opponent && typeof resolveOpponentRadar === "function") {
+      const radar = resolveOpponentRadar(snapshot);
+      snapshot.opponent.radar = radar;
+      state.lastOppRadarSlug = (radar && radar.slug) || null;
     }
 
     let mulliganMeta = null;

@@ -18,6 +18,7 @@
     summary: $("trackerSummary"),
     coachCard: $("trackerCoachCard"),
     mulliganMetaCard: $("mulliganMetaCard"),
+    oppRadarBar: $("oppRadarBar"),
     oppHandBar: $("oppHandBar"),
     oppPredictBar: $("oppPredictBar"),
     oppSecretBar: $("oppSecretBar"),
@@ -67,6 +68,12 @@
   function renderMetaCard(meta) {
     if (typeof window.renderMulliganMetaCard === "function") {
       window.renderMulliganMetaCard(els.mulliganMetaCard, meta || null);
+    }
+  }
+
+  function renderRadarBar(radar) {
+    if (typeof window.renderOpponentRadarBar === "function") {
+      window.renderOpponentRadarBar(els.oppRadarBar, radar || null);
     }
   }
 
@@ -187,6 +194,7 @@
     const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
     const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
     const metaH = els.mulliganMetaCard && !els.mulliganMetaCard.hidden ? els.mulliganMetaCard.offsetHeight || 0 : 0;
+    const radarH = els.oppRadarBar && !els.oppRadarBar.hidden ? els.oppRadarBar.offsetHeight || 0 : 0;
     const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
     const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
     const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
@@ -227,6 +235,7 @@
       // D73：只有我方记牌窗有视图切换（对手侧不显示）
       if (els.viewNav) els.viewNav.hidden = false;
       els.deckSub.textContent = p.deckName || clsZh || "";
+      renderRadarBar(null);
       els.oppHandBar.hidden = true;
       els.oppPredictBar.hidden = true;
       els.oppSecretBar.hidden = true;
@@ -261,6 +270,7 @@
 
       if (!st.active) {
         els.summary.hidden = true;
+        renderRadarBar(null);
         els.oppHandBar.hidden = true;
         els.oppPredictBar.hidden = true;
         els.oppSecretBar.hidden = true;
@@ -330,6 +340,7 @@
         }
 
         els.list.innerHTML = renderCardRows(played, false);
+        renderRadarBar(o.radar);
         renderPrediction(o.prediction, o);
         renderSecrets(o.secrets);
       }

@@ -609,6 +609,8 @@ module.exports = {
   DEFAULT_META_FEED_URL,
   DEFAULT_META_TIMEOUT_MS,
   normalizeHeroZh,
+  normCardKey,
+  stripClassSuffix,
   parseMetaFeed,
   matchMetaDeck,
   resolveStateMetaMatch,

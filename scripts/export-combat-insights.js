@@ -14,7 +14,7 @@ const path = require("path");
 const { MetaFeedClient } = require("../src/core/metaFeedClient");
 const { collectLogFiles } = require("../src/core/replayAuditScan");
 const { locateLogsDir } = require("../src/core/logLocator");
-const { buildCardIdIndexFromLocal } = require("../src/core/cardTextIndex");
+const { buildCardIdIndexFromLocal, loadCardTextIndex } = require("../src/core/cardTextIndex");
 const { loadEnvFile } = require("../src/core/envLocal");
 const {
   resolveProviderConfig,
@@ -23,6 +23,7 @@ const {
   redactSecret,
 } = require("../src/core/coachProvider");
 const {
+  buildCardNameIndex,
   extractWinningGamesFromLog,
   aggregateCombatInsights,
   generateDeckGuide,
@@ -114,6 +115,7 @@ async function exportCombatInsights({
   logTargets = [],
   metaFeed = null,
   cardIdIndex = null,
+  cardTextIndex = null,
   requestText = null,
   readFile = null,
   fetchImpl = globalThis.fetch,
@@ -155,11 +157,23 @@ async function exportCombatInsights({
   if (withGuide && feed && Array.isArray(feed.decks) && feed.decks.length) {
     const requester = typeof requestText === "function" ? requestText : createCloudRequester({ env, fetchImpl });
     if (requester) {
+      let textIndex = cardTextIndex;
+      if (!textIndex) {
+        try {
+          textIndex = loadCardTextIndex();
+        } catch {
+          textIndex = null;
+        }
+      }
+      const cardCatalog = buildCardNameIndex({ cardIdIndex: index, cardTextIndex: textIndex });
       const topDecks = [...feed.decks]
         .sort((a, b) => (b.games || 0) - (a.games || 0))
         .slice(0, guideLimit);
       for (const deck of topDecks) {
-        const g = await generateDeckGuide(deck, insights[deck.slug] || null, { requestText: requester });
+        const g = await generateDeckGuide(deck, insights[deck.slug] || null, {
+          requestText: requester,
+          cardCatalog,
+        });
         if (g) guides[deck.slug] = g;
       }
     } else {

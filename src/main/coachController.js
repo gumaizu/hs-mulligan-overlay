@@ -16,11 +16,14 @@ const { createCoachLearning } = require("./coachDispatch");
 const { executeCoach } = require("./coachExecute");
 const { createCoachTelemetry } = require("./coachTelemetry");
 const {
+  ENGINE_LOCAL,
   ENGINE_OLLAMA,
   ENGINE_GEMINI,
   engineLabel,
 } = require("./coachResult");
 const { resolveProviderConfig } = require("../core/coachProvider");
+const { simulateFromTactical } = require("../core/turnSimulator");
+const { buildFallbackSteps } = require("../core/fallbackSteps");
 // D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
@@ -36,7 +39,7 @@ class CoachController {
     mulliganClient = null,
     onStateChange = null,
     onMulliganAdvice = null,
-    autoDelayMs = 600,
+    autoDelayMs = 200,
     discoverDelayMs = 120,
     handDelayMs = 500,
     midturnDelayMs = null,
@@ -228,6 +231,9 @@ class CoachController {
     this._mulliganTask = null;
     this._freePlanTurn = 0;
     this._lastFreePlanThink = "";
+    this._lastFreePlanFailReason = "";
+    this._lastFreePlanLatencyMs = 0;
+    this._localBaseline = null;
     this._lookaheadToken += 1;
     this._lookaheadTurn = null;
     this._lookaheadSkipTurn = null;
@@ -323,6 +329,8 @@ class CoachController {
     if (guard.skip) {
       this._clearDebounce();
       this._cancelInFlight();
+      this._runToken += 1;
+      this._localBaseline = null;
       if (!boardSnapshot || !boardSnapshot.active) {
         this._lastTurnKey = null;
         this._lastMidturnSig = null;
@@ -337,13 +345,17 @@ class CoachController {
     if (!hasPlayableAction(boardSnapshot)) {
       this._clearDebounce();
       this._cancelInFlight();
+      this._runToken += 1;
+      this._localBaseline = null;
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._emitState({ status: "skipped", reason: "no_action", signature: "" });
       return;
     }
 
-
     if (this._cache.has(signature)) {
+      this._clearDebounce();
+      this._cancelInFlight();
+      this._runToken += 1;
       this._emitState({ ...this._cache.get(signature) });
       return;
     }
@@ -354,24 +366,63 @@ class CoachController {
     if (turnChanged) this._lastTurnKey = turnKey;
 
     // D61：解除整回合锁。局面签名改变（打牌 / 偏离计划 / 随从交换死亡召唤 / 新牌进手）
-    // 就排一次 700ms 防抖；同签名连续事件被合并。换回合首帧仍走回合初节奏。
+    // 就排一次防抖；同签名连续事件被合并。
     const midSig = buildMidturnSignature(boardSnapshot);
     if (!turnChanged && midSig === this._lastMidturnSig) return;
     this._lastMidturnSig = midSig;
 
     this._clearDebounce();
+    // 竞态修复1：有效动作/手牌变化时立即中止旧请求并推进令牌，不等防抖窗口。
+    this._cancelInFlight();
+    this._runToken += 1;
+    // 路线B：回合首帧及变盘时立刻用同步本地推演先出完整编号步骤（refreshing: true）。
+    this._emitLocalBaseline(ctx, cfg, signature, { refreshing: true });
     const delay = turnChanged ? this.autoDelayMs : this.midturnDelayMs;
-    // 换回合首帧推 loading（显示「思考中」）；回合内重算静默（保留旧建议，只标更新中）。
     const silent = !turnChanged;
     this._debounceTimer = setTimeout(() => {
       this._debounceTimer = null;
-      // D61：防抖到期时若上一条请求仍在飞，先取消；_execute 会推进 _runToken，
-      // D56 的令牌检查保证这条被取消的旧请求不会踩掉新请求的状态。
-      if (this._state.status === "loading" && this.ollamaClient) {
-        this._cancelInFlight();
-      }
+      // 竞态修复2：无论 loading 还是 ready+refreshing，发起新请求前一律取消在途请求。
+      this._cancelInFlight();
       this._execute({ force: false, silent });
     }, delay);
+  }
+
+  _emitLocalBaseline(ctx, cfg, signature, { refreshing = true } = {}) {
+    if (!ctx || !ctx.boardSnapshot) return null;
+    let turnSim = ctx.turnSim || null;
+    if (!turnSim) {
+      try {
+        turnSim = simulateFromTactical(ctx.boardSnapshot, ctx.tactical, {
+          deckProfile: ctx.deckProfile || null,
+          cardTextIndex: ctx.cardTextIndex || null,
+          weights: this._weights
+            ? this._weights.getWeights((ctx.deckProfile && ctx.deckProfile.speed) || "")
+            : undefined,
+        });
+      } catch {
+        turnSim = null;
+      }
+    }
+    const steps = buildFallbackSteps(turnSim, ctx.tactical);
+    if (!steps.length) {
+      this._localBaseline = null;
+      return null;
+    }
+    this._localBaseline = { signature, steps };
+    this._emitState({
+      status: "ready",
+      signature,
+      pick: "A",
+      steps,
+      reason: "本地保底",
+      tradeoff: "",
+      source: "local_baseline",
+      engine: ENGINE_LOCAL,
+      refreshing: Boolean(refreshing),
+      latencyMs: 0,
+      model: cfg.model,
+    });
+    return { steps, turnSim };
   }
 
   async requestManual() {

@@ -15,8 +15,10 @@ const {
   judgeRequestOptions,
   buildCoachSignals,
 } = require("./coachDispatch");
-const { ENGINE_LOCAL, applyCoachResult } = require("./coachResult");
+const { ENGINE_LOCAL, ENGINE_GEMINI, applyCoachResult } = require("./coachResult");
 const { oppIncomingThreat } = require("../core/oppCounterSim");
+const { buildFallbackSteps } = require("../core/fallbackSteps");
+const { comparePlans } = require("../core/planDiff");
 
 function safeNum(v, d = 0) {
   const n = Number(v);
@@ -96,9 +98,29 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     anchorLines,
     prefs: ctrl._prefs,
   });
-  // D87：只有「非本地短路 + 命中关键条件」才升级决胜档；失败原路交回 D83。
+  const localSteps = buildFallbackSteps(turnSim, ctx.tactical);
+  const turn = Number(ctx.boardSnapshot && (ctx.boardSnapshot.displayTurn || ctx.boardSnapshot.turn)) || 0;
+  // D87：只有「非本地短路 + 命中关键条件」才升级决胜档；失败原路交回 D83（超时除外）。
   let defenseHint = "";
   if (plan.mode !== MODE_SHORT) {
+    if (
+      localSteps.length > 0 &&
+      (ctrl._state.status !== "ready" || ctrl._state.signature !== signature || !ctrl._state.refreshing)
+    ) {
+      ctrl._emitState({
+        status: "ready",
+        signature,
+        pick: "A",
+        steps: localSteps,
+        reason: "本地保底",
+        tradeoff: (lineCompare && lineCompare.fallbackTradeoff) || "",
+        source: "local_baseline",
+        engine: ENGINE_LOCAL,
+        refreshing: true,
+        latencyMs: 0,
+        model: cfg.model,
+      });
+    }
     const handled = await maybeRunFreePlan({
       ctrl,
       ctx,
@@ -110,18 +132,51 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
       lineCompare,
       anchorLines,
       silent,
+      localSteps,
     });
     if (handled) return ctrl.getState();
-    // D96：决胜档失败（stale/timeout）时，叫杀局面不能没有提示——lookahead 只在
-    // 本地短路回合触发，不会在这里回退。用本地算术直接补一条，零额外网络请求。
     const snap = ctx.boardSnapshot || {};
     const t = Number(snap.displayTurn || snap.turn) || 0;
     if (t && ctrl._freePlanTurn === t) {
       defenseHint = buildDefenseHint(snap);
     }
+    // 路线B：free_plan 已超时时严禁再串行发 6s D83 请求，直接收敛为本地保底 · 云端超时。
+    if (ctrl._lastFreePlanFailReason === "timeout") {
+      if (runToken !== ctrl._runToken) return ctrl.getState();
+      if (localSteps.length > 0) {
+        const timeoutState = {
+          status: "ready",
+          signature,
+          pick: "A",
+          steps: localSteps,
+          reason: "本地保底 · 云端超时",
+          tradeoff: [lineCompare && lineCompare.fallbackTradeoff, defenseHint].filter(Boolean).join("；"),
+          fallback: true,
+          source: "local_baseline",
+          verdict: "timeout",
+          refreshing: false,
+          engine: ENGINE_LOCAL,
+          latencyMs: ctrl._lastFreePlanLatencyMs || 0,
+          model: cfg.model,
+        };
+        if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
+        ctrl._cache.set(signature, timeoutState);
+        ctrl._emitState(timeoutState);
+      } else {
+        ctrl._emitState({
+          status: "offline",
+          reason: defenseHint || "timeout",
+          signature,
+          latencyMs: ctrl._lastFreePlanLatencyMs || 0,
+          model: cfg.model,
+        });
+      }
+      return ctrl.getState();
+    }
   }
 
   if (plan.mode === MODE_SHORT) {
+    ctrl._cancelInFlight();
     const shortState = {
       status: "ready",
       signature,
@@ -131,6 +186,8 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
       tradeoff: lineCompare.fallbackTradeoff || "",
       shortCircuit: true,
       shortReason: plan.shortReason,
+      refreshing: false,
+      source: "local_short",
       engine: ENGINE_LOCAL,
       latencyMs: 0,
       model: cfg.model,
@@ -153,25 +210,30 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
         ctx.tactical.playSuggestion.alternatives) ||
       null,
   };
-  // D61 无感刷新：回合内二次重算不推 loading 空壳，而是保留上一条 ready 建议，
-  // 只加 refreshing 标记让状态栏显示「更新中…」；新结果回来直接覆盖。
-  if (!silent) {
-    ctrl._emitState({ status: "loading", signature, model: cfg.model, engine: ctrl._activeEngine() });
-  } else if (ctrl._state.status === "ready" && Array.isArray(ctrl._state.steps)) {
+  // D61/路线B 无感刷新：已有 ready steps 时始终保留旧步骤并标 refreshing，不切回 loading 空壳。
+  if (ctrl._state.status === "ready" && Array.isArray(ctrl._state.steps) && ctrl._state.steps.length > 0) {
     ctrl._emitState({ ...ctrl._state, refreshing: true });
+  } else if (!silent) {
+    ctrl._emitState({ status: "loading", signature, model: cfg.model, engine: ctrl._activeEngine() });
   }
 
   // D83：云端优先（已配密钥时），超时 / 报错一律走下面的本地兜底，绝不卡住悬浮窗。
   const client = ctrl._activeClient();
   const engine = ctrl._activeEngine();
+  const d83Start = Date.now();
   const res = judge
     ? await client.generateCoachAdvice(prompt, null, judgeRequestOptions())
     : await client.generateCoachAdvice(prompt, parseContext);
+  // 竞态修复4：D83 晚到且令牌已过期 → 直接静默丢弃，绝不覆写新状态。
+  if (runToken !== ctrl._runToken) {
+    return ctrl.getState();
+  }
   if (res.status === "cancelled") {
-    // D56：取消不是「什么也没发生」——只有令牌仍是自己时才回落，否则新请求已接管。
-    if (runToken === ctrl._runToken && ctrl._state.status === "loading" && ctrl._state.signature === signature) {
+    if (ctrl._state.status === "loading" && ctrl._state.signature === signature) {
       const cached = ctrl._cache.get(signature);
       ctrl._emitState(cached ? { ...cached } : { status: "idle" });
+    } else if (ctrl._state.status === "ready" && ctrl._state.refreshing) {
+      ctrl._emitState({ ...ctrl._state, refreshing: false });
     }
     return ctrl.getState();
   }
@@ -187,6 +249,27 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     signature,
     engine,
   });
+  const okCloud = Boolean(res && res.ok && resultState && !resultState.fallback);
+  const diff = resultState ? comparePlans(localSteps, resultState.steps) : { agreed: null, localSig: "", cloudSig: "" };
+  try {
+    if (ctrl.telemetry && typeof ctrl.telemetry.logCoach === "function") {
+      ctrl.telemetry.logCoach({
+        mode: judge ? "judge" : "full",
+        turn,
+        ok: okCloud,
+        engine,
+        status: (res && res.status) || "",
+        pick: (resultState && resultState.pick) || "",
+        agreed: okCloud && localSteps.length ? diff.agreed : null,
+        localSig: diff.localSig,
+        cloudSig: diff.cloudSig,
+        latencyMs: (res && res.latencyMs) || Date.now() - d83Start,
+        usage: (res && res.usage) || null,
+      });
+    }
+  } catch {
+    // 诊断日志绝不阻塞主流程
+  }
   if (resultState && defenseHint) {
     resultState = {
       ...resultState,
@@ -194,6 +277,24 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     };
   }
   if (resultState) {
+    const isTimeout = Boolean(res && res.status === "timeout");
+    resultState = {
+      ...resultState,
+      refreshing: false,
+      ...(okCloud
+        ? {
+            source: engine === ENGINE_GEMINI ? "cloud" : engine,
+            agreed: localSteps.length ? diff.agreed : null,
+            verdict: localSteps.length ? (diff.agreed ? "confirmed" : "revised") : "",
+          }
+        : isTimeout
+          ? {
+              source: "local_baseline",
+              verdict: "timeout",
+              reason: "本地保底 · 云端超时",
+            }
+          : { source: resultState.fallback ? "local_baseline" : engine }),
+    };
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
     ctrl._cache.set(signature, resultState);
     ctrl._emitState(resultState);

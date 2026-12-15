@@ -160,10 +160,12 @@ function maybeLookahead(ctrl, ctx) {
     metaMatch: ctx.metaMatch || null,
   });
 
+  const startedAt = Date.now();
   const task = Promise.resolve(client.generateLookahead(prompt))
     .then((res) => {
+      const latencyMs = (res && res.latencyMs) || Date.now() - startedAt;
       if (token !== ctrl._lookaheadToken || gameToken !== ctrl._gameToken) {
-        emitLog(ctrl, "logLookahead", { triggered: true, ok: false, turn, reason: "stale" });
+        emitLog(ctrl, "logLookahead", { triggered: true, ok: false, turn, reason: "stale", latencyMs });
         return null;
       }
       if (!res || !res.ok || !res.advice) {
@@ -172,6 +174,7 @@ function maybeLookahead(ctrl, ctx) {
           ok: false,
           turn,
           reason: (res && res.status) || "empty",
+          latencyMs,
           usage: res && res.usage,
         });
         return null;
@@ -187,12 +190,19 @@ function maybeLookahead(ctrl, ctx) {
         refreshedNextTurn: Boolean(after.nextTurnPlan && after.nextTurnPlan !== before.nextTurnPlan),
         refreshedTriggers: JSON.stringify(after.triggers || []) !== JSON.stringify(before.triggers || []),
         reason: "",
+        latencyMs,
         usage: res.usage,
       });
       return res;
     })
     .catch(() => {
-      emitLog(ctrl, "logLookahead", { triggered: true, ok: false, turn, reason: "exception" });
+      emitLog(ctrl, "logLookahead", {
+        triggered: true,
+        ok: false,
+        turn,
+        reason: "exception",
+        latencyMs: Date.now() - startedAt,
+      });
       return null;
     });
   ctrl._lookaheadTask = task;

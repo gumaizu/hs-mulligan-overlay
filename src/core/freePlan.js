@@ -8,7 +8,7 @@
  * 的事实」原样喂出去，否则本地 PlanValidator 没法学。
  */
 
-const { COACH_PERSONA, trimEllipsis, lethalSearchContext } = require("./coachContext");
+const { trimEllipsis, lethalSearchContext } = require("./coachContext");
 const { suggestBoardTrades } = require("./boardTrades");
 const { getCardEffectText } = require("./cardTextIndex");
 const { extractJson } = require("./planCoach");
@@ -45,12 +45,11 @@ const MAX_ARITH_CHARS = 120;
 // 0/2 嘲讽只能挡 1 次攻击，3 只怪围殴就是 3 次频率，拍小墙等于白送。
 // 末尾半句管奥秘：知道有奥秘还拿核心牌头铁去撞，等于把节奏交给对手。
 const DEFENSE_RULE =
-  "【防过墙】敌方下回合明面总攻≥我血甲时，先数墙能挡几次：单个低血嘲讽(如0/2)只挡1次频率，多怪围殴挡不住时优先解场/回血，勿盲目拍小墙；有奥秘先用低价值牌/小怪试探，防法反或爆炸符文。"
+  "【防过墙】敌明面≥我血甲先数墙挡频(低血墙挡1次)，挡不住先解/回血；有奥秘先低费试探，防法反或爆炸符文。";
 
 // D91 牌序铁律：与本地 sortPlayActions（D60/D64）同口径，云端只出主意也要守序。
-// 满手（>=10）时过牌取消前置，先打别的腾位——这一条是 D64 爆牌闸。
 const ORDER_RULE =
-  "【牌序】手牌未满10张时先过牌/发现再定后续；先随机效果后定向补刀；先Buff/法强/光环再攻击或用直伤；先算7格上限（随从+地标≤7）再决定拍不拍；同档费用从低到高用，跳费/硬币先补费。满手时先腾位，不要为过牌而爆牌。兹伊5/5双倍战吼优先给纯己方收益战吼，勿白送让对手抽牌的战吼(除非敌手牌≥8可爆牌)。";
+  "【牌序】未满10手先过牌/发现(依赖结果只写到该步)；先随机后定向；先Buff/法强再攻/直伤；先算7格；同档费用从低到高，跳费/币先出；满手先腾位。兹伊5/5给纯己方战吼，勿喂敌抽牌(敌≥8手除外)。";
 
 // D91：卡表没有英雄技能 text，常见技能用极短简表补效果；未收录的标「效果未知」而非凭空猜。
 // D95：简表与兹伊进度文案抽到 `heroPowerBrief.js`，与 `lookahead` 共用一份。
@@ -62,11 +61,53 @@ const {
   formatOmenBrief,
   computeBestHeraldFaceGain,
 } = require("./heraldCombat");
-const { normalizeCardId } = require("./constants");
+const { normalizeCardId, isCoinCardId } = require("./constants");
 
-function withOmenBrief(effect, heraldBonus = 1) {
-  if (!effect || !effect.includes("兆示") || effect.includes("奥拉基尔的士兵")) return effect;
-  return `${effect}（${formatOmenBrief(heraldBonus)}）`;
+// 路线B：兆示说明全局只出一次（顶部一行），不再给每张带兆示的牌重复拼接。
+function isOmenEffect(effect) {
+  return Boolean(effect && effect.includes("兆示") && !effect.includes("奥拉基尔的士兵"));
+}
+
+function omenLine(snap, cardTextIndex, heraldBonus) {
+  const me = (snap && snap.me) || {};
+  const list = [...(Array.isArray(me.hand) ? me.hand : []), ...(Array.isArray(me.minions) ? me.minions : [])];
+  const hit = list.some(
+    (c) =>
+      c &&
+      normalizeCardId(c.cardId).toUpperCase() !== HERALD_SOLDIER_ID &&
+      isOmenEffect(formatCardFullEffect(String(c.cardId || ""), cardTextIndex, "", MAX_EFFECT_CHARS))
+  );
+  return hit ? formatOmenBrief(heraldBonus) : "";
+}
+
+// 不可打的高费牌只给名+费；但带减费/触发词的仍注全文（它们会改变本回合算费）。
+const KEEP_TEXT_RE = /减少|变为|消耗为|费用|法力值消耗/;
+
+function needsFullText(c, avail, cardTextIndex) {
+  const cost = Number(c && c.cost);
+  if (!c || c.isCoin || !Number.isFinite(cost) || cost <= avail) return true;
+  const baseCost = c.base && c.base.cost != null ? Number(c.base.cost) : NaN;
+  if (Number.isFinite(baseCost) && cost < baseCost) return true;
+  return KEEP_TEXT_RE.test(String(getCardEffectText(String(c.cardId || ""), cardTextIndex) || ""));
+}
+
+// 场上随从的战吼已结算，且已进 tags 的关键词不必在效果正文复读。
+function stripMinionRedundant(effect, m) {
+  let out = String(effect || "").replace(/战吼：[^。]*。?/g, "");
+  if (m && m.taunt) out = out.replace(/嘲讽[，、。]?\s*/g, "");
+  if (m && m.stealth) out = out.replace(/潜行[，、。]?\s*/g, "");
+  if (m && m.charge) out = out.replace(/冲锋[，、。]?\s*/g, "");
+  if (m && m.rush) out = out.replace(/突袭[，、。]?\s*/g, "");
+  return out.replace(/^[，、。\s]+/, "").trim();
+}
+
+function hasCoinInHand(snap) {
+  const hand = (snap && snap.me && snap.me.hand) || [];
+  return hand.some((c) => {
+    if (!c) return false;
+    const id = String(c.cardId || "");
+    return Boolean(c.isCoin || c.isCoinCard || isCoinCardId(id) || c.name === "激活" || id === "EX1_169");
+  });
 }
 
 const FREE_PLAN_JSON_SCHEMA = {
@@ -162,8 +203,10 @@ function cardEffect(card, cardTextIndex) {
   return formatCardFullEffect(String((card && card.cardId) || ""), cardTextIndex, "", MAX_EFFECT_CHARS);
 }
 
-function handText(snap, cardTextIndex, heraldBonus = 1) {
+function handText(snap, cardTextIndex) {
   const hand = (snap.me && snap.me.hand) || [];
+  const coins = hand.filter((c) => c && c.isCoin).length;
+  const avail = num(snap.mana && snap.mana.avail) + coins;
   return (
     hand
       .slice(0, 10)
@@ -175,11 +218,13 @@ function handText(snap, cardTextIndex, heraldBonus = 1) {
             ? `${cost}费(原${baseCost}费)`
             : `${cost}费`;
         const type = String((c && c.type) || "S").toUpperCase();
-        const effect = withOmenBrief(cardEffect(c, cardTextIndex), heraldBonus);
+        const name = c && c.name ? c.name : "手牌";
+        if (!needsFullText(c, avail, cardTextIndex)) return `${name}(id=${c && c.id},${costTxt},${type})`;
+        const effect = cardEffect(c, cardTextIndex);
         const flags = [c && c.charge ? "冲锋" : "", c && c.rush ? "突袭" : "", c && c.isCoin ? "硬币" : ""]
           .filter(Boolean)
           .join("/");
-        return `${c && c.name ? c.name : "手牌"}(id=${c && c.id},${costTxt},${type}${flags ? `,${flags}` : ""}${effect ? `,${effect}` : ""})`;
+        return `${name}(id=${c && c.id},${costTxt},${type}${flags ? `,${flags}` : ""}${effect ? `,${effect}` : ""})`;
       })
       .join("; ") || "空"
   );
@@ -208,7 +253,10 @@ function minionText(list, includeRem, cardTextIndex = null, heraldBonus = 1) {
         (m && normalizeCardId(m.cardId).toUpperCase() === HERALD_SOLDIER_ID) ||
         (m && m.name === HERALD_SOLDIER_NAME);
       const liveBonus = Math.max(1, num(m && m.scriptDataNum1) || heraldBonus || 1);
-      const rawEff = withOmenBrief(formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS), heraldBonus);
+      const rawEff = stripMinionRedundant(
+        formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS),
+        m
+      );
       const eff = isSoldier
         ? `相邻随从+${liveBonus}攻`
         : rawEff;
@@ -276,14 +324,15 @@ function buildFreePlanPrompt({
   const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
   const discountHint = buildDiscountHint(snap, cardTextIndex);
   const heraldBonus = resolveHeraldState(snap).atkBonus;
+  const omen = omenLine(snap, cardTextIndex, heraldBonus);
   const arith = arithmeticLine(snap, tactical, cardTextIndex);
   const tradeHint = tradeHintLine(snap);
   const metaLine = formatMetaPromptLine(metaMatch, opp.classZh);
   const lines = [
-    `你是${COACH_PERSONA}。这是关键回合：本地候选已不够用，请直接规划本回合完整出牌序列。`,
+    "炉石老哥：规划本回合出牌序列。",
     GROUNDING_RULE,
-    COIN_DISCIPLINE_RULE,
-    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 对手下回合约${oppNextMana}费`,
+    ...(hasCoinInHand(snap) ? [COIN_DISCIPLINE_RULE] : []),
+    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费`,
     ...(metaLine ? [metaLine] : []),
     ...(questLine ? [questLine] : []),
     ...(questRule ? [questRule] : []),
@@ -292,18 +341,19 @@ function buildFreePlanPrompt({
     ...(String(climb || "").trim() ? [String(climb).trim()] : []),
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),
-    `【手牌】${handText(snap, cardTextIndex, heraldBonus)}`,
+    ...(omen ? [`【兆示】${omen}`] : []),
+    `【手牌】${handText(snap, cardTextIndex)}`,
     `【我方场】${minionText(me.minions, true, cardTextIndex, heraldBonus)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
     `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}`,
     ...(arith ? [`【算术】${arith}`] : []),
     ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
-    `【协议】steps 最多${MAX_ACTIONS}步；play 填手牌 id/name（使用硬币加 useCoin:true）；attack 填我方随从 id/name + target（对方随从 id/name 或 "face"）；hero_power 只填 name:"英雄技能"。【我方场】的英雄标注不可攻时禁止安排英雄攻击，只有标注可攻且 attack 目标合法才可安排。对方有嘲讽时不能打脸或打非嘲讽；潜行不能被指向；刚下场无冲锋/突袭的随从不能攻击。每步写 12 字内 reason。`,
+    `【协议】steps≤${MAX_ACTIONS}；play填id/name(币useCoin:true)；attack填id/name+target(id/name|"face")；hero_power填name:"英雄技能"。标注不可攻时禁止安排英雄攻击；嘲讽禁打脸/非嘲讽；禁指潜行；新怪无冲锋/突袭禁攻。`,
     ORDER_RULE,
     DEFENSE_RULE,
     ...(String(correction || "").trim()
-      ? [`【上次错误】${clip(correction, 60)}。请整份重出， corrected steps 必须避开这条错误。`]
+      ? [`【上次错误】${clip(correction, 60)}。请整份重出，避开这条错误。`]
       : []),
-    `仅输出JSON：{"think":"40字内先比两条线再定序","steps":[{"kind":"play","name":"牌名","entityId":"手牌id","target":"","reason":"为什么"}],"reason":"25字内总理由"}`,
+    `仅输出JSON(空字段省略)：{"steps":[{"kind":"play","name":"牌名","entityId":"id"}],"reason":"20字内"}，step.reason仅关键序写(≤8字)`,
     "",
   ].join("\n");
 

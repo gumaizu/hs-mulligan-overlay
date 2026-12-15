@@ -142,19 +142,39 @@
           : coach.pick && coach.pick !== "custom"
             ? `方案${coach.pick}`
             : "微调";
+      const isBaseline = coach.source === "local_baseline";
+      const verdict = String(coach.verdict || "");
+      let headLabel = `AI 教练 · ${pickTag}`;
+      let tagClass = "coach-tag ready";
+      let cardStateClass = "ready";
+      if (isBaseline) {
+        headLabel = verdict === "timeout" ? "本地保底 · 云端超时" : "本地保底";
+      } else if (verdict === "confirmed") {
+        headLabel = "云端已确认";
+        tagClass = "coach-tag ready confirmed";
+      } else if (verdict === "revised") {
+        headLabel = "云端改判";
+        tagClass = "coach-tag ready revised";
+        cardStateClass = "ready revised";
+      }
       const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
-      // D61：回合内静默重算时保留上一条建议，只在状态栏轻提示「更新中…」。
-      // refreshing 不进 flashKey —— 卡片不重闪，旧 steps 保持可见直到新结果覆盖。
+      // D61/路线B：无感刷新时保留步骤，只在状态栏显示「云端复核中…」/「更新中…」，不触发闪屏。
       const refreshing = coach.refreshing === true;
-      const flashKey = `${coach.signature || ""}|${(coach.steps || []).join("|")}|${coach.latencyMs || ""}`;
-      const shouldFlash = flashKey !== lastFlashKey;
+      const refreshText = isBaseline ? "云端复核中…" : "更新中…";
+      const flashVerdict = verdict === "revised" ? "revised" : "";
+      const flashKey = `${coach.signature || ""}|${(coach.steps || []).join("|")}|${flashVerdict}`;
+      const shouldFlash =
+        flashKey !== lastFlashKey &&
+        !refreshing &&
+        !isBaseline &&
+        verdict !== "confirmed";
       cardEl.hidden = false;
-      cardEl.className = "tracker-coach-card ready no-drag";
+      cardEl.className = `tracker-coach-card ${cardStateClass} no-drag`;
       cardEl.innerHTML =
         `<div class="coach-head">` +
-        `<span class="coach-tag ready">AI 教练 · ${esc(pickTag)}</span>` +
+        `<span class="${tagClass}">${esc(headLabel)}</span>` +
         engineBadge(coach) +
-        (refreshing ? `<span class="coach-refreshing">更新中…</span>` : sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
+        (refreshing ? `<span class="coach-refreshing">${refreshText}</span>` : sec ? `<span class="coach-latency">${esc(sec)}</span>` : "") +
         refreshBtn +
         `</div>` +
         renderSteps(coach.steps) +

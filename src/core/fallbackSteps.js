@@ -32,18 +32,27 @@ function buildFallbackSteps(turnSim, tactical, lineId = "") {
   const out = [];
   const seen = new Set();
 
+  const sug = tactical && tactical.playSuggestion;
+  const localSteps = sug && Array.isArray(sug.steps) ? sug.steps : [];
+
   for (const p of plays) {
     const name = cleanStep(p && p.name);
     if (!name) continue;
-    const step = String(p.type).toUpperCase() === "HP" ? "点英雄技能" : `打出 ${name}`;
+    const isQuest =
+      Boolean(p && p.isQuest) ||
+      localSteps.some((s) => typeof s === "string" && s.includes(`挂任务：${name}`));
+    const step =
+      String(p.type).toUpperCase() === "HP"
+        ? "点英雄技能"
+        : isQuest
+          ? `挂任务：${name}`
+          : `打出 ${name}`;
     if (seen.has(step)) continue;
     seen.add(step);
     out.push(step);
   }
 
   // 交换目标只有本地战术步骤里有，推演只记策略（trade/face），补回来才算「具体交换」。
-  const sug = tactical && tactical.playSuggestion;
-  const localSteps = sug && Array.isArray(sug.steps) ? sug.steps : [];
   for (const raw of localSteps) {
     const step = cleanStep(raw);
     if (!TRADE_RE.test(step) || seen.has(step)) continue;

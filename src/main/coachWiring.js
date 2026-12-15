@@ -32,7 +32,7 @@ function setupCoach({ state, userDataDir = "", smokeTest = false, cloudFetch = n
     // 留牌也走独立客户端：mulligan:start 随后的空盘面守门不能掐掉留牌请求。
     mulliganClient: clients.mulliganClient,
     userDataDir,
-    autoDelayMs: smokeTest ? 600000 : 600,
+    autoDelayMs: smokeTest ? 600000 : 200,
     discoverDelayMs: smokeTest ? 600000 : 120,
     onMulliganAdvice: (advice) => {
       state.mulliganAi = advice;

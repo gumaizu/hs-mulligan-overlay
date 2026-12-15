@@ -221,10 +221,7 @@ module.exports = async function testFreePlan() {
     assert(staleHandled === true, "迟到响应应被令牌作废，不再交回旧 D83 路径");
     assert(!stale.ctrl._cache.has("sig-1"), "迟到响应不得写缓存");
     assert(!stale.states.some((s) => s.status === "ready"), "迟到响应不得改状态");
-    assert(
-      stale.states.some((s) => s.status === "loading" && s.reason === "局面已变，重新规划中…"),
-      "stale 必须推送局面已变的 loading 提示，不能静默干等"
-    );
+    assert(!stale.states.some((s) => s.status === "loading"), "stale 必须静默丢弃，不得反向覆盖为 loading");
     console.log("  [PASS] 守门：非关键零请求 / 换令牌后迟到响应作废");
   }
 
@@ -384,7 +381,7 @@ module.exports = async function testFreePlan() {
     assert(withFeed.includes("嘲讽1"), "算术行必须透出嘲讽数");
     assert(withFeed.includes("【交换参考】") && withFeed.includes("末世特使"),
       "交换参考行必须带本地白吃结论");
-    assert(withFeed.includes('"think":"40字内先比两条线再定序"'), "JSON 示例必须引导 think 前置比对");
+    assert(!withFeed.includes('"think":'), "瘦身模板不应再要求模型输出 think");
     assert(withFeed.length <= MAX_FREE_PROMPT_CHARS, `喂饭后 Prompt 超预算：${withFeed.length}`);
 
     // 无 tactical / 无可解交换时这两行整行不出现（零字数）

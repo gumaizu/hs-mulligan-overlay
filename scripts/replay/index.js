@@ -92,6 +92,7 @@ const testCombatInsightsGuide = require("./sections/64b-combat-insights-guide");
 const testOpponentRadar = require("./sections/65-opponent-radar");
 const testBlunderLoop = require("./sections/66-blunder-loop");
 const testHeraldLethalAndZee = require("./sections/67-herald-lethal-and-zee");
+const testRouteBSpeedAndAbort = require("./sections/68-route-b-speed-and-abort");
 
 async function runTests() {
   const ctx = {};
@@ -228,6 +229,8 @@ async function runTests() {
   await testBlunderLoop();
   // 67: 萨满兆示加攻斩杀 + 兹伊5/5修正 + 避让对手抽牌战吼 + 被动技能过滤 + 抓捕日志
   await testHeraldLethalAndZee();
+  // 68: 路线B 0.1s本地保底无感改判 + 4处Abort竞态修复 + 砍超时瀑布 + Prompt瘦身 + 全通道遥测
+  await testRouteBSpeedAndAbort();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

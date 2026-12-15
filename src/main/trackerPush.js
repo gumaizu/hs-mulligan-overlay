@@ -172,6 +172,9 @@ function createTrackerPush(ctx) {
       } catch {
         // AI coach must never block 100ms push
       }
+      if (trackerSnapshot) {
+        trackerSnapshot.aiCoach = state.coachController.getState();
+      }
     }
     if (state.windowManager) {
       state.windowManager.sendTracker("tracker:state", trackerSnapshot);

@@ -121,6 +121,7 @@ function createCoachTelemetry({
       refreshedNextTurn = false,
       refreshedTriggers = false,
       reason = "",
+      latencyMs = 0,
       usage = null,
     } = {}) {
       return write("lookahead", {
@@ -131,6 +132,7 @@ function createCoachTelemetry({
         refreshedNextTurn: Boolean(refreshedNextTurn),
         refreshedTriggers: Boolean(refreshedTriggers),
         reason: sanitizeText(reason, 60),
+        latencyMs: msValue(latencyMs),
         ...usageFields(usage),
       });
     },
@@ -162,6 +164,9 @@ function createCoachTelemetry({
       retryError = "",
       fallbackToD83 = false,
       fallbackReason = "",
+      agreed = null,
+      localSig = "",
+      cloudSig = "",
       latencyMs = 0,
       think = "",
       usage = null,
@@ -176,6 +181,36 @@ function createCoachTelemetry({
         retryError: sanitizeText(retryError, 120),
         fallbackToD83: Boolean(fallbackToD83),
         fallbackReason: sanitizeText(fallbackReason, 60),
+        agreed: agreed == null ? null : Boolean(agreed),
+        localSig: sanitizeText(localSig, 80),
+        cloudSig: sanitizeText(cloudSig, 80),
+        latencyMs: msValue(latencyMs),
+        ...usageFields(usage),
+      });
+    },
+    logCoach({
+      mode = "judge",
+      turn = 0,
+      ok = false,
+      engine = "",
+      status = "",
+      pick = "",
+      agreed = null,
+      localSig = "",
+      cloudSig = "",
+      latencyMs = 0,
+      usage = null,
+    } = {}) {
+      return write("coach", {
+        mode: sanitizeText(mode, 16),
+        turn: Number(turn) || 0,
+        ok: Boolean(ok),
+        engine: sanitizeText(engine, 20),
+        status: sanitizeText(status, 40),
+        pick: sanitizeText(pick, 8),
+        agreed: agreed == null ? null : Boolean(agreed),
+        localSig: sanitizeText(localSig, 80),
+        cloudSig: sanitizeText(cloudSig, 80),
         latencyMs: msValue(latencyMs),
         ...usageFields(usage),
       });

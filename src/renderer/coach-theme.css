@@ -278,6 +278,17 @@ body {
   border-top-color: var(--sd-hair-2) !important;
 }
 
+/* 路线B：云端改判轻量点题，冰灰青顶边高亮 */
+.tracker-coach-card.ready.revised {
+  border-top: 2px solid var(--sd-cyan) !important;
+}
+.coach-tag.revised {
+  color: var(--sd-cyan) !important;
+}
+.coach-tag.confirmed {
+  color: var(--sd-gray) !important;
+}
+
 /* 必斩：顶部 2px 朱红实线，标题与序号切朱红 */
 .tracker-coach-card.lethal {
   border-top: 2px solid var(--sd-red) !important;

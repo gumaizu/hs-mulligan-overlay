@@ -10,6 +10,7 @@
 
 const { criticalReasons } = require("../core/criticalTrigger");
 const { validatePlan } = require("../core/planValidator");
+const { comparePlans } = require("../core/planDiff");
 const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_TOTAL_BUDGET_MS,
@@ -34,31 +35,15 @@ async function requestPlan(client, prompt, timeoutMs) {
 }
 
 function emitLoading(ctrl, { signature, cfg, silent }) {
-  if (silent) {
-    if (ctrl._state && ctrl._state.status === "ready" && Array.isArray(ctrl._state.steps)) {
-      ctrl._emitState({ ...ctrl._state, refreshing: true });
-    }
+  if (ctrl._state && ctrl._state.status === "ready" && Array.isArray(ctrl._state.steps) && ctrl._state.steps.length > 0) {
+    ctrl._emitState({ ...ctrl._state, refreshing: true });
     return;
   }
+  if (silent) return;
   ctrl._emitState({
     status: "loading",
     signature,
     model: cfg.model || "",
-    engine: "gemini",
-    freePlan: true,
-  });
-}
-
-/** 局面已变时给界面一个明确提示，别让 loading 一直空转（两处 stale 分支共用）。 */
-const STALE_REASON = "局面已变，重新规划中…";
-
-function emitStaleState(ctrl, { signature, cfg }) {
-  if (!ctrl || typeof ctrl._emitState !== "function") return;
-  ctrl._emitState({
-    status: "loading",
-    signature,
-    reason: STALE_REASON,
-    model: (cfg && cfg.model) || "",
     engine: "gemini",
     freePlan: true,
   });
@@ -100,6 +85,7 @@ async function maybeRunFreePlan({
   lineCompare = null,
   anchorLines = "",
   silent = false,
+  localSteps = [],
 } = {}) {
   if (!ctrl || !plan || plan.mode === "short") return false;
   if (!cloudReady(cfg, ctrl.cloudClient)) return false;
@@ -119,6 +105,8 @@ async function maybeRunFreePlan({
   const planTurn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   if (planTurn && ctrl._freePlanTurn === planTurn) return false;
   if (planTurn) ctrl._freePlanTurn = planTurn;
+  ctrl._lastFreePlanFailReason = "";
+  ctrl._lastFreePlanLatencyMs = 0;
 
   const startedAt = Date.now();
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
@@ -152,7 +140,6 @@ async function maybeRunFreePlan({
       fallbackReason: "stale",
       latencyMs: Date.now() - startedAt,
     });
-    emitStaleState(ctrl, { signature, cfg });
     return true;
   }
   if (!first || !first.ok || !first.advice) {
@@ -160,6 +147,8 @@ async function maybeRunFreePlan({
       first && first.status === "offline" && first.error
         ? `offline: ${first.error}`
         : (first && first.status) || "request_failed";
+    ctrl._lastFreePlanFailReason = failReason;
+    ctrl._lastFreePlanLatencyMs = (first && first.latencyMs) || Date.now() - startedAt;
     emitFreePlanLog(ctrl, {
       turn,
       triggers: reasons,
@@ -167,9 +156,9 @@ async function maybeRunFreePlan({
       firstError: "",
       retried: false,
       retryError: "",
-      fallbackToD83: true,
+      fallbackToD83: failReason !== "timeout",
       fallbackReason: failReason,
-      latencyMs: (first && first.latencyMs) || Date.now() - startedAt,
+      latencyMs: ctrl._lastFreePlanLatencyMs,
     });
     return false;
   }
@@ -190,6 +179,8 @@ async function maybeRunFreePlan({
   if (!check.ok) {
     const remain = deadline - Date.now();
     if (remain < FREE_PLAN_MIN_RETRY_MS) {
+      ctrl._lastFreePlanFailReason = "budget_exhausted";
+      ctrl._lastFreePlanLatencyMs = Date.now() - startedAt;
       emitFreePlanLog(ctrl, {
         turn,
         triggers: reasons,
@@ -199,7 +190,7 @@ async function maybeRunFreePlan({
         retryError: "",
         fallbackToD83: true,
         fallbackReason: "budget_exhausted",
-        latencyMs: Date.now() - startedAt,
+        latencyMs: ctrl._lastFreePlanLatencyMs,
       });
       return false;
     }
@@ -221,10 +212,12 @@ async function maybeRunFreePlan({
         fallbackReason: "stale",
         latencyMs: Date.now() - startedAt,
       });
-      emitStaleState(ctrl, { signature, cfg });
       return true;
     }
     if (!second || !second.ok || !second.advice) {
+      const failReason = (second && second.status) || "retry_failed";
+      ctrl._lastFreePlanFailReason = failReason;
+      ctrl._lastFreePlanLatencyMs = Date.now() - startedAt;
       emitFreePlanLog(ctrl, {
         turn,
         triggers: reasons,
@@ -232,9 +225,9 @@ async function maybeRunFreePlan({
         firstError,
         retried: true,
         retryError: "",
-        fallbackToD83: true,
-        fallbackReason: (second && second.status) || "retry_failed",
-        latencyMs: Date.now() - startedAt,
+        fallbackToD83: failReason !== "timeout",
+        fallbackReason: failReason,
+        latencyMs: ctrl._lastFreePlanLatencyMs,
       });
       return false;
     }
@@ -249,6 +242,8 @@ async function maybeRunFreePlan({
       cardTextIndex: ctx.cardTextIndex || null,
     });
     if (!check.ok) {
+      ctrl._lastFreePlanFailReason = "retry_invalid";
+      ctrl._lastFreePlanLatencyMs = latencyMs;
       emitFreePlanLog(ctrl, {
         turn,
         triggers: reasons,
@@ -264,6 +259,8 @@ async function maybeRunFreePlan({
     }
   }
 
+  const diff = comparePlans(localSteps, check.steps);
+  const hasBaseline = Array.isArray(localSteps) && localSteps.length > 0;
   emitFreePlanLog(ctrl, {
     turn,
     triggers: reasons,
@@ -273,6 +270,9 @@ async function maybeRunFreePlan({
     retryError: "",
     fallbackToD83: false,
     fallbackReason: "",
+    agreed: hasBaseline ? diff.agreed : null,
+    localSig: diff.localSig,
+    cloudSig: diff.cloudSig,
     latencyMs,
   });
 
@@ -284,11 +284,15 @@ async function maybeRunFreePlan({
       pick: "C",
       steps: check.steps,
       reason: advice.reason || "自由规划",
-      tradeoff: "",
+      tradeoff: !diff.agreed && lineCompare && lineCompare.fallbackTradeoff ? lineCompare.fallbackTradeoff : "",
       freePlan: true,
       retried,
       criticalReasons: reasons,
       gateBlocked: false,
+      refreshing: false,
+      source: "cloud",
+      agreed: hasBaseline ? diff.agreed : null,
+      verdict: hasBaseline ? (diff.agreed ? "confirmed" : "revised") : "",
       engine: "gemini",
       latencyMs,
       model: (first && first.model) || cfg.model || "",

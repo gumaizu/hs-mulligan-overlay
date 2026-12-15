@@ -56,7 +56,11 @@ const MOCK_RADAR = {
 };
 
 const MOCK_CARD_ID_INDEX = new Map([
+  ["RLK_506", { cardId: "RLK_506", name: "殒命暗影", cost: 0, type: "S" }],
+  ["EX1_557", { cardId: "EX1_557", name: "纳特·帕格", cost: 2, type: "M" }],
   ["EX1_259", { cardId: "EX1_259", name: "闪电风暴", cost: 3, type: "S" }],
+  ["CORE_CS2_182", { cardId: "CORE_CS2_182", name: "冰风雪人", cost: 4, type: "M" }],
+  ["BAR_074", { cardId: "BAR_074", name: "前沿哨所", cost: 3, type: "M" }],
   ["CATA_901", { cardId: "CATA_901", name: "奥卓克希昂", cost: 6, type: "M" }],
   ["OG_280", { cardId: "OG_280", name: "克苏恩", cost: 8, type: "M" }],
   ["CS2_046", { cardId: "CS2_046", name: "嗜血", cost: 5, type: "S" }],
@@ -65,14 +69,22 @@ const MOCK_CARD_ID_INDEX = new Map([
 
 const MOCK_CARD_TEXT_INDEX = {
   map: new Map([
+    ["RLK_506", "变形为你施放的上一张法术。"],
+    ["EX1_557", "在你的回合开始时，你有50%的几率额外抽一张牌。"],
     ["EX1_259", "对所有敌方随从造成3点伤害。过载：（2）"],
+    ["CORE_CS2_182", "白板随从。"],
+    ["BAR_074", "无法攻击。在你的对手抽一张牌后，使其手牌中的那张牌法力值消耗增加（1）点。"],
     ["CATA_901", "战吼：召唤两个具有突袭的4/4龙并获得护甲。"],
     ["OG_280", "战吼：造成等同于该随从攻击力的伤害，随机分配到所有敌人身上。"],
     ["CS2_046", "在本回合中，使你的所有随从获得+3攻击力。"],
     ["EX1_567", "风怒，过载：（2）"],
   ]),
   baseStats: new Map([
+    ["RLK_506", { cost: 0 }],
+    ["EX1_557", { cost: 2 }],
     ["EX1_259", { cost: 3 }],
+    ["CORE_CS2_182", { cost: 4 }],
+    ["BAR_074", { cost: 3 }],
     ["CATA_901", { cost: 6 }],
     ["OG_280", { cost: 8 }],
     ["CS2_046", { cost: 5 }],
@@ -247,6 +259,76 @@ module.exports = async function testOpponentRadar() {
     assert(
       createdNotExtinguished.alert && createdNotExtinguished.alert.name === "奥卓克希昂",
       "衍生打出的同名牌不得把真构筑 copies 熄灯"
+    );
+
+    // 低费防噪音兜底 + 3费分级门禁 + 高费临近门槛排序
+    const noisyDetection = {
+      state: "locked",
+      slug: "cthun-shaman",
+      name: "克苏恩萨",
+      deck: {
+        slug: "cthun-shaman",
+        name: "克苏恩萨",
+        keyCards: [
+          { name: "殒命暗影", copies: 1 }, // 0费传说 -> 必须过滤
+          { name: "纳特·帕格", copies: 1 }, // 2费传说 -> 必须过滤
+          { name: "前沿哨所", copies: 2 }, // 3费普通swing -> 不得亮灯
+          { name: "闪电风暴", copies: 2 }, // 3费aoe -> 2费末应亮灯
+          { name: "冰风雪人", copies: 2 }, // 4费普通swing
+          { name: "奥卓克希昂", copies: 1 }, // 6费swing
+          { name: "克苏恩", copies: 1 }, // 8费lethal
+        ],
+      },
+    };
+
+    for (const mana of [0, 1]) {
+      const lowTurn = evaluateThreatAlert({
+        detection: noisyDetection,
+        oppMaxMana: mana,
+        cardIdIndex: MOCK_CARD_ID_INDEX,
+        cardTextIndex: MOCK_CARD_TEXT_INDEX,
+      });
+      assert(
+        lowTurn.alert === null &&
+          !lowTurn.remainingThreats.some((t) => t.cost <= 2 || (t.cost === 3 && t.category === "swing")),
+        `第${mana + 1}费回合不得因0-2费传说或3费普通swing亮灯噪音`
+      );
+    }
+
+    const turn3Aoe = evaluateThreatAlert({
+      detection: noisyDetection,
+      oppMaxMana: 2, // 下回合3费，3费aoe应亮灯
+      cardIdIndex: MOCK_CARD_ID_INDEX,
+      cardTextIndex: MOCK_CARD_TEXT_INDEX,
+    });
+    assert(
+      turn3Aoe.alert && turn3Aoe.alert.text === "下回合防 3 费 闪电风暴(清场)",
+      `2费末应点亮3费aoe，实际 ${JSON.stringify(turn3Aoe.alert)}`
+    );
+
+    const turn6Threshold = evaluateThreatAlert({
+      detection: noisyDetection,
+      oppMaxMana: 5, // 下回合6费：早期4费冰风雪人未交，但新触达6费奥卓克希昂必须优先亮灯
+      oppPlayedCards: [{ name: "闪电风暴", count: 2 }],
+      cardIdIndex: MOCK_CARD_ID_INDEX,
+      cardTextIndex: MOCK_CARD_TEXT_INDEX,
+    });
+    assert(
+      turn6Threshold.alert && turn6Threshold.alert.name === "奥卓克希昂",
+      `6费门槛应优先点亮新触达的6费威胁而非4费旧swing，实际 ${JSON.stringify(turn6Threshold.alert)}`
+    );
+
+    const turn8CoinThreshold = evaluateThreatAlert({
+      detection: noisyDetection,
+      oppMaxMana: 6, // 下回合7费，含硬币有效8费 -> 新触达8费克苏恩(斩杀)必须压过4费旧swing
+      oppHand: [{ isCoin: true, cardId: "GAME_005" }],
+      oppPlayedCards: [{ name: "闪电风暴", count: 2 }],
+      cardIdIndex: MOCK_CARD_ID_INDEX,
+      cardTextIndex: MOCK_CARD_TEXT_INDEX,
+    });
+    assert(
+      turn8CoinThreshold.alert && turn8CoinThreshold.alert.text === "含硬币防 8 费 克苏恩(斩杀)",
+      `含硬币触达8费应优先点亮克苏恩，实际 ${JSON.stringify(turn8CoinThreshold.alert)}`
     );
   }
 

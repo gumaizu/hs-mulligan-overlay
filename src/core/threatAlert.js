@@ -20,6 +20,12 @@ const AOE_THREAT_RE =
 const LETHAL_THREAT_RE =
   /克苏恩|冲锋|风怒|额外回合|跳过.*回合|随机分配到所有敌人|对敌方英雄造成\d+点伤害|造成(?:[5-9]|\d{2,})点伤害/;
 
+function isAlertEligibleThreat(cost, category) {
+  if (cost == null || !Number.isFinite(cost) || cost <= 2) return false;
+  if (cost === 3) return category === "aoe" || category === "lethal";
+  return cost >= 4;
+}
+
 function classifyThreatCard(name, text = "") {
   const n = String(name || "");
   const t = String(text || "");
@@ -54,6 +60,7 @@ function resolveThreatTable(keyCards, cardCatalog = null) {
 
     const text = String((meta && meta.text) || (!Array.isArray(item) && item && item.text) || "").trim();
     const category = classifyThreatCard(name, text);
+    if (!isAlertEligibleThreat(cost, category)) continue;
     out.push({
       name,
       copies,
@@ -131,7 +138,9 @@ function evaluateThreatAlert({
     }
   }
 
-  const reachable = remainingThreats.filter((t) => t.cost <= effectiveNextMana);
+  const reachable = remainingThreats.filter(
+    (t) => isAlertEligibleThreat(t.cost, t.category) && t.cost <= effectiveNextMana
+  );
   let alert = null;
   if (reachable.length > 0) {
     const isThresholdHit = (t) => t.cost === nextMana || (hasCoin && t.cost === effectiveNextMana);
@@ -176,6 +185,7 @@ function evaluateThreatAlert({
 
 module.exports = {
   CATEGORY_LABELS,
+  isAlertEligibleThreat,
   classifyThreatCard,
   resolveThreatTable,
   countPlayedCopies,

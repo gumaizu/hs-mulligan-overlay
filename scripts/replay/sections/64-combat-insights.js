@@ -243,9 +243,9 @@ module.exports = async function testCombatInsights() {
     assert(!parseAndValidateGuide('{"early":"2费下邪灵召唤师…","late":"10费拍克苏恩","trap":"别留妖术"}').ok, "省略号必拦");
     assert(
       !parseAndValidateGuide(
-        '{"early":"两费抢先下随从把对面直接按死在前期别让对面喘气顺便过牌拉开卡差建立巨大优势","late":"克苏恩斩杀","trap":"别留妖术"}'
+        '{"early":"两费抢先下随从把对面直接按死在前期别让对面喘气顺便过牌拉开卡差建立起完全无法挽回的巨大场面压制优势","late":"克苏恩斩杀","trap":"别留妖术"}'
       ).ok,
-      "超35字必须打回重精简，不可硬切片"
+      "超45字必须打回重精简，不可硬切片"
     );
     assert(
       !parseAndValidateGuide('{"early":"按节奏出牌抢先手","late":"慢慢打消耗战","trap":"别乱交资源"}', {
@@ -261,7 +261,7 @@ module.exports = async function testCombatInsights() {
         if (calls === 1) {
           return '{"early":"1费先找石头护手…接起源熔炉锻造过牌","late":"5费准时火炮长返场","trap":"别留突牙"}';
         }
-        assert(prompt.includes("【上次不合格】"), "重试 Prompt 应带原因");
+        assert(prompt.includes("【上次不合格"), "重试 Prompt 应带原因");
         return JSON.stringify({
           early: "1费留石头护手接3费起源熔炉锻造",
           late: "4费钩手拖曳接5费火炮长抢场",
@@ -274,7 +274,7 @@ module.exports = async function testCombatInsights() {
       guide.early.length <= MAX_GUIDE_FIELD_CHARS &&
         guide.late.length <= MAX_GUIDE_FIELD_CHARS &&
         guide.trap.length <= MAX_GUIDE_FIELD_CHARS,
-      "三字段必须均 <= 35 字"
+      "三字段必须均 <= 45 字"
     );
 
     const dropped = await generateDeckGuide(feed.decks[0], yogg, {
@@ -313,6 +313,33 @@ module.exports = async function testCombatInsights() {
     const capped = buildCombatInsightsPayload({ insights: hugeInsights });
     const cappedBytes = Buffer.byteLength(JSON.stringify(capped), "utf8");
     assert(cappedBytes <= MAX_OUTPUT_BYTES && cappedBytes < 20000, `产物体积超标: ${cappedBytes} B`);
+
+    const prioGuides = {};
+    const deckOrder = [];
+    for (let i = 0; i < 35; i++) {
+      const slug = `meta-deck-${i}`;
+      deckOrder.push(slug);
+      prioGuides[slug] = {
+        early: `前期留牌节奏说明_${i}_保留核心组件打出配合`,
+        late: `后期核心终端爆发方案_${i}_连续施压取胜`,
+        trap: `起手误区提醒_${i}_不要留高费卡手牌`,
+      };
+    }
+    const prioPayload = buildCombatInsightsPayload({
+      insights: { "local-win-deck": { avgPlayTurn: { 石头护手: 1.5 }, combos: [] } },
+      guides: {
+        "local-win-deck": { early: "1费留石头护手", late: "5费火炮长抢场", trap: "别留突牙" },
+        ...prioGuides,
+      },
+      deckOrder,
+      maxBytes: 2400,
+    });
+    assert(
+      prioPayload.insights["local-win-deck"] &&
+        prioPayload.insights["meta-deck-0"] &&
+        !prioPayload.insights["meta-deck-34"],
+      "体积裁剪应优先保留含本地胜局及热度靠前的卡组"
+    );
 
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-combat-insights-"));
     try {

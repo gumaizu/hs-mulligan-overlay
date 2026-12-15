@@ -23,10 +23,11 @@ const {
   redactSecret,
 } = require("../src/core/coachProvider");
 const {
+  MAX_OUTPUT_BYTES,
   buildCardNameIndex,
   extractWinningGamesFromLog,
   aggregateCombatInsights,
-  generateDeckGuide,
+  generateDeckGuideDetailed,
   buildCombatInsightsPayload,
 } = require("../src/core/combatInsights");
 
@@ -120,6 +121,7 @@ async function exportCombatInsights({
   readFile = null,
   fetchImpl = globalThis.fetch,
   env = process.env,
+  logger = console.log,
 } = {}) {
   let feed = metaFeed;
   if (!feed) {
@@ -153,8 +155,15 @@ async function exportCombatInsights({
 
   const insights = feed ? aggregateCombatInsights(winningGames, feed) : {};
   const guides = {};
+  const rankedDecks =
+    feed && Array.isArray(feed.decks)
+      ? [...feed.decks].sort((a, b) => (b.games || 0) - (a.games || 0))
+      : [];
+  const deckOrder = rankedDecks.map((d) => d.slug).filter(Boolean);
+  let guideStats = null;
+  const log = typeof logger === "function" ? logger : () => {};
 
-  if (withGuide && feed && Array.isArray(feed.decks) && feed.decks.length) {
+  if (withGuide && rankedDecks.length) {
     const requester = typeof requestText === "function" ? requestText : createCloudRequester({ env, fetchImpl });
     if (requester) {
       let textIndex = cardTextIndex;
@@ -166,23 +175,61 @@ async function exportCombatInsights({
         }
       }
       const cardCatalog = buildCardNameIndex({ cardIdIndex: index, cardTextIndex: textIndex });
-      const topDecks = [...feed.decks]
-        .sort((a, b) => (b.games || 0) - (a.games || 0))
-        .slice(0, guideLimit);
+      const topDecks = rankedDecks.slice(0, guideLimit);
+      guideStats = {
+        total: topDecks.length,
+        pass: 0,
+        partial: 0,
+        skip: 0,
+        skipReasons: {},
+        details: [],
+      };
       for (const deck of topDecks) {
-        const g = await generateDeckGuide(deck, insights[deck.slug] || null, {
+        const res = await generateDeckGuideDetailed(deck, insights[deck.slug] || null, {
           requestText: requester,
           cardCatalog,
         });
-        if (g) guides[deck.slug] = g;
+        const label = `${deck.name || deck.slug}(${deck.slug})`;
+        if (res.status === "pass") {
+          guides[deck.slug] = res.guide;
+          guideStats.pass += 1;
+          log(`[export-insights] PASS ${label} | 保留:${res.keptFields.join(",")}`);
+        } else if (res.status === "partial") {
+          guides[deck.slug] = res.guide;
+          guideStats.partial += 1;
+          log(
+            `[export-insights] PARTIAL(${res.keptFields.join(",")}) ${label} | 剔除:${res.droppedFields.join(",")} (${res.reasonCode}: ${res.reason})`
+          );
+        } else {
+          const code = res.reasonCode || "llm-error";
+          guideStats.skip += 1;
+          guideStats.skipReasons[code] = (guideStats.skipReasons[code] || 0) + 1;
+          log(`[export-insights] SKIP(${code}) ${label} | ${res.reason || "未知原因"}`);
+        }
+        guideStats.details.push({
+          slug: deck.slug,
+          status: res.status,
+          reasonCode: res.reasonCode || null,
+          keptFields: res.keptFields || [],
+          droppedFields: res.droppedFields || [],
+        });
       }
+      const distText =
+        Object.entries(guideStats.skipReasons)
+          .map(([k, v]) => `${k}=${v}`)
+          .join(" ") || "无";
+      log(
+        `[export-insights] 提炼汇总: 过审 ${guideStats.pass + guideStats.partial}/${guideStats.total}（PASS ${guideStats.pass} / PARTIAL ${guideStats.partial} / SKIP ${guideStats.skip}）| 跳过原因分布: ${distText}`
+      );
     } else {
       console.warn("[export-insights] 未配置可用的云端密钥，跳过 --with-guide 提炼，继续纯离线导出。");
     }
   }
 
-  const payload = buildCombatInsightsPayload({ insights, guides });
-  const serialized = JSON.stringify(payload, null, 2);
+  const payload = buildCombatInsightsPayload({ insights, guides, deckOrder });
+  const pretty = JSON.stringify(payload, null, 2);
+  const serialized =
+    Buffer.byteLength(pretty, "utf8") <= MAX_OUTPUT_BYTES ? pretty : JSON.stringify(payload);
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, serialized, "utf8");
 
@@ -193,6 +240,7 @@ async function exportCombatInsights({
     winningGames: winningGames.length,
     deckCount: Object.keys(payload.insights).length,
     guideCount: Object.keys(guides).length,
+    guideStats,
     payload,
   };
 }

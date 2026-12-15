@@ -88,6 +88,7 @@ const testSecretDefenseMulligan = require("./sections/61-secret-defense-mulligan
 const testTokenUsage = require("./sections/62-token-usage");
 const testMetaFeed = require("./sections/63-meta-feed");
 const testCombatInsights = require("./sections/64-combat-insights");
+const testCombatInsightsGuide = require("./sections/64b-combat-insights-guide");
 
 async function runTests() {
   const ctx = {};
@@ -216,6 +217,8 @@ async function runTests() {
   await testMetaFeed();
   // 64: 实战日志胜局聚合 / 黑话校验 / combat-insights.json 导出
   await testCombatInsights();
+  // 64b: 打法提炼过审率优化 / 简称锚点 / 分级挽救与诊断日志
+  await testCombatInsightsGuide();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

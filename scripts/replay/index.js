@@ -90,6 +90,7 @@ const testMetaFeed = require("./sections/63-meta-feed");
 const testCombatInsights = require("./sections/64-combat-insights");
 const testCombatInsightsGuide = require("./sections/64b-combat-insights-guide");
 const testOpponentRadar = require("./sections/65-opponent-radar");
+const testBlunderLoop = require("./sections/66-blunder-loop");
 
 async function runTests() {
   const ctx = {};
@@ -222,6 +223,8 @@ async function runTests() {
   await testCombatInsightsGuide();
   // 65: 对手原型雷达识别 + 下回合定点威胁预警
   await testOpponentRadar();
+  // 66: 二期闭环（严苛档错斩/伏笔抓捕 + 离线补传队列 + 同对局回流提醒）
+  await testBlunderLoop();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

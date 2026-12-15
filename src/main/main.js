@@ -74,6 +74,7 @@ const { createRendererState } = require("./rendererState");
 const { createTrackerPush } = require("./trackerPush");
 const { createDeckSelection } = require("./deckSelection");
 const { createDataSync } = require("./dataSync");
+const { createBlunderLoop } = require("./blunderWiring");
 // D74：离线复盘装配（目录收集 + 卡表索引 + core 扫描）。
 const { createReplayAudit } = require("./replayAudit");
 
@@ -145,6 +146,7 @@ const state = {
   ollamaClient: null,
   cloudClient: null,
   coachController: null,
+  blunderLoop: null,
   lastOppArchetype: null,
   lastOppRadarSlug: null,
   _radarCatalogCache: null,
@@ -241,6 +243,11 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   resolveMetaMatch: () => resolveStateMetaMatch(state),
   buildMulliganMetaHint,
   resolveOpponentRadar,
+  resolveBlunderReminder: (snap, radar) =>
+    state.blunderLoop ? state.blunderLoop.resolveBlunderReminder(snap, radar) : null,
+  onTrackerSnapshot: (snap, tac) => {
+    if (state.blunderLoop) state.blunderLoop.onTrackerSnapshot(snap, tac);
+  },
 });
 
 // D74：冒烟不碰真实机器（不查注册表/进程、不扫真实日志）。
@@ -415,6 +422,14 @@ app.whenReady().then(async () => {
   state.opponentRadarClient = new OpponentRadarClient({
     cacheFile: path.join(userDataDir, "opponent-radar-cache.json"),
     fetchImpl: cloudFetch || undefined,
+  });
+  state.blunderLoop = createBlunderLoop({
+    state,
+    userDataDir,
+    smokeTest: CLI.smokeTest,
+    cloudFetch,
+    resolveMetaMatch: () => resolveStateMetaMatch(state),
+    flushTrackerPush,
   });
   state.cardTextIndex = new Map();
   state.cardBaseStats = new Map();

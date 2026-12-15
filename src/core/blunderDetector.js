@@ -1,0 +1,358 @@
+"use strict";
+
+/**
+ * 扩展严苛档错斩/伏笔抓捕器（纯 Node，零 Electron）：
+ *   1. missed_lethal (severity=3)：确认可斩杀却未斩且对局继续；
+ *   2. missed_defense (severity=2)：对手明牌场攻可斩杀、我有保命线却未交且下回合立即阵亡；
+ *   3. major_throw (severity=1)：T>=4 出现极大模拟分差断层且 <=2 回合内输掉。
+ * 每局最多取最高严重度 1 条，彻底剔除战网 ID/昵称，零黑话与套话。
+ */
+
+const crypto = require("crypto");
+const {
+  simulateTurnLines,
+  cloneState,
+  LETHAL_SCORE,
+  lineMetrics,
+} = require("./turnSimulator");
+const { heroEffectiveHp, scoreEndOfTurn } = require("./turnScoring");
+const { applyPlay, applyAttack } = require("./turnSettle");
+const { oppIncomingThreat } = require("./oppCounterSim");
+const { normalizeHeroZh } = require("./metaFeedClient");
+const { GUIDE_JARGON_RE } = require("./combatInsightsGuide");
+
+const MAJOR_THROW_SCORE_GAP = 65;
+const MAX_BOARD_SUMMARY_CHARS = 80;
+const MAX_ACTUAL_PLAY_CHARS = 60;
+const MAX_BEST_PLAY_CHARS = 80;
+const MAX_TIP_CHARS = 36;
+const SEVERITY = { missed_lethal: 3, missed_defense: 2, major_throw: 1 };
+
+const BATTLETAG_RE = /[A-Za-z0-9_\u4e00-\u9fff]+#\d{3,6}/g;
+
+function num(v, d = 0) {
+  if (v == null || v === "") return d;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+
+function sanitizeBlunderText(text, maxChars, playerNames = []) {
+  let s = String(text == null ? "" : text).replace(BATTLETAG_RE, "");
+  for (const name of Array.isArray(playerNames) ? playerNames : []) {
+    const clean = String(name || "").trim();
+    if (clean.length >= 2) s = s.split(clean).join("");
+  }
+  s = s.replace(GUIDE_JARGON_RE, "").replace(/\s+/g, " ").trim();
+  if (s.length <= maxChars) return s;
+  return maxChars <= 1 ? s.slice(0, maxChars) : `${s.slice(0, maxChars - 1)}…`;
+}
+
+function computeDedupeKey({ matchKey = "", mySlug = "", oppSlug = "", turn = 0, kind = "" }) {
+  const seed = `${matchKey || "anon"}|${mySlug || "unknown"}|${oppSlug || "unknown"}|${turn}|${kind}`;
+  return crypto.createHash("sha256").update(seed).digest("hex").slice(0, 16);
+}
+
+function isFrozenAllPlay(p) {
+  const txt = String((p && p.text) || "");
+  return Boolean(p && (p.freezeAll || p.freeze)) || /冻结.*所有敌方|冻结.*敌方随从/.test(txt);
+}
+
+function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}) {
+  const state = cloneState(boardSnapshot);
+  state._manaStart = state.mana;
+  const applied = [];
+  for (const raw of Array.isArray(plays) ? plays : []) {
+    if (!raw) continue;
+    const p = { ...raw };
+    const cost = num(p.cost);
+    if (cost > state.mana) continue;
+
+    const r = applyPlay(state, p);
+    if (r) {
+      applied.push(r);
+    } else if (num(p.heal) > 0 || num(p.armor) > 0 || isFrozenAllPlay(p)) {
+      state.mana -= cost;
+      applied.push({ text: p.name || "保命牌" });
+    }
+    if (num(p.heal) > 0) state.me.hp = Math.min(30, state.me.hp + num(p.heal));
+    if (num(p.armor) > 0) state.me.armor += num(p.armor);
+    if (isFrozenAllPlay(p)) state._oppFrozen = true;
+  }
+  applyAttack(state, attack);
+  return {
+    state,
+    applied,
+    score: scoreEndOfTurn(state),
+    metrics: lineMetrics(state),
+    oppHp: heroEffectiveHp(state.opp),
+    meHp: heroEffectiveHp(state.me),
+  };
+}
+
+function isDeadToVisibleBoard(endStateOrSnap, oppWeaponAtk = 0) {
+  if (!endStateOrSnap) return false;
+  if (endStateOrSnap._oppFrozen) return false;
+  const me = endStateOrSnap.me || {};
+  const opp = endStateOrSnap.opp || {};
+  const myEffHp = Math.max(0, num(me.hp) + num(me.armor));
+  if (myEffHp <= 0) return true;
+
+  const activeOpp = (Array.isArray(opp.minions) ? opp.minions : []).filter(
+    (m) => m && num(m.hp, 1) > 0 && !m.frozen && !m.dormant && num(m.atk) > 0
+  );
+  const wAtk = Math.max(0, num(oppWeaponAtk || (opp.weapon && opp.weapon.atk)));
+  const threat = oppIncomingThreat({
+    myMinions: me.minions || [],
+    oppMinions: activeOpp,
+    myHp: myEffHp,
+    oppWeaponAtk: wAtk,
+  });
+  if (!threat.lethal || threat.wallHolds) return false;
+  const tauntHp = (Array.isArray(me.minions) ? me.minions : [])
+    .filter((m) => m && m.taunt && num(m.hp, 1) > 0)
+    .reduce((s, m) => s + num(m.hp), 0);
+  return threat.boardAtk - tauntHp >= myEffHp;
+}
+
+function playToSimItem(c) {
+  return {
+    entityId: String(c.id || c.entityId || ""),
+    name: c.name || c.shortName || c.entityName || "",
+    cardId: c.cardId || "",
+    cost: c.cost != null ? num(c.cost, null) : null,
+    type: c.type || (c.cardType === "MINION" ? "M" : c.cardType === "SPELL" ? "S" : ""),
+    damage: c.damage != null ? num(c.damage) : null,
+    aoe: Boolean(c.aoe),
+    atk: c.atk,
+    hp: c.hp,
+    taunt: Boolean(c.taunt),
+    charge: Boolean(c.charge),
+    spellPower: num(c.spellPower),
+    heal: num(c.heal),
+    armor: num(c.armor),
+    freezeAll: Boolean(c.freezeAll || c.freeze),
+    text: c.text || "",
+  };
+}
+
+function buildAutoCandidates(boardSnapshot, tactical, explicitLines = []) {
+  const candidates = [];
+  const seen = new Set();
+  const addLine = (label, plays, attack = "trade") => {
+    const clean = (Array.isArray(plays) ? plays : []).filter((p) => p && p.name);
+    if (!clean.length) return;
+    const sig = `${attack}:${clean.map((p) => p.entityId || p.name).join(">")}`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    candidates.push({ id: `c${candidates.length + 1}`, label, plays: clean, attack });
+  };
+
+  for (const c of Array.isArray(explicitLines) ? explicitLines : []) {
+    if (c && Array.isArray(c.plays)) addLine(c.label || "候选", c.plays, c.attack || "trade");
+  }
+
+  const sug = tactical && tactical.playSuggestion;
+  if (sug && sug.plan && Array.isArray(sug.plan.plays)) {
+    const basePlays = sug.plan.plays.map(playToSimItem);
+    addLine(sug.summary || "建议线", basePlays, "trade");
+    addLine("走脸线", basePlays, "face");
+  }
+
+  const avail = num(boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.avail);
+  const hand = (boardSnapshot && boardSnapshot.me && boardSnapshot.me.hand) || [];
+  const playable = hand
+    .map(playToSimItem)
+    .filter((c) => c.name && c.cost != null && c.cost <= avail)
+    .sort((a, b) => (b.cost || 0) - (a.cost || 0));
+
+  for (const card of playable.slice(0, 3)) {
+    addLine(card.name, [card], "trade");
+    if (card.damage || card.charge) addLine(`${card.name}走脸`, [card], "face");
+  }
+  for (let i = 0; i < playable.length && candidates.length < 5; i++) {
+    for (let j = i + 1; j < playable.length && candidates.length < 5; j++) {
+      if ((playable[i].cost || 0) + (playable[j].cost || 0) <= avail) {
+        addLine(`${playable[i].name}+${playable[j].name}`, [playable[i], playable[j]], "trade");
+      }
+    }
+  }
+  return candidates.slice(0, 5);
+}
+
+function summarizeBoard(boardSnapshot, turn) {
+  const snap = boardSnapshot || {};
+  const me = snap.me || {};
+  const opp = snap.opp || {};
+  const myAtk = (me.minions || []).reduce((s, m) => s + num(m && m.atk), 0);
+  const oppAtk = (opp.minions || []).reduce((s, m) => s + num(m && m.atk), 0);
+  const myHp = num(me.hp, 30) + num(me.armor);
+  const oppHp = num(opp.hp, 30) + num(opp.armor);
+  const mana = num(snap.mana && snap.mana.avail);
+  return `T${turn} ${mana}费 我${myHp}血(场攻${myAtk}) vs 敌${oppHp}血(场攻${oppAtk})`;
+}
+
+function formatPlayList(plays, emptyText = "空过未打") {
+  const list = (Array.isArray(plays) ? plays : [])
+    .map((p) => (typeof p === "string" ? p : p && p.name))
+    .filter(Boolean);
+  return list.length ? list.join("→") : emptyText;
+}
+
+function buildDefensiveTip(plays, avail) {
+  const names = formatPlayList(plays, "交解牌/嘲讽");
+  return `${avail}费优先打${names}保命防反杀`;
+}
+
+/**
+ * 从整局回合记录中抓捕最多 1 条最高严重度的严苛失误。
+ */
+function detectGameBlunder(gameRecord, opts = {}) {
+  const g = gameRecord || {};
+  const turns = Array.isArray(g.turns) ? g.turns : [];
+  if (!turns.length) return null;
+
+  const mySlug = String(g.mySlug || "").trim() || "unknown";
+  const oppSlug = String(g.oppSlug || "").trim() || "unknown";
+  const oppCls = normalizeHeroZh(g.oppCls || "") || String(g.oppCls || "").trim();
+  const result = String(g.result || "");
+  const finalTurn = Math.max(0, num(g.finalTurn));
+  const playerNames = Array.isArray(g.playerNames) ? g.playerNames : [];
+  const majorGap = num(opts.majorThrowGap, MAJOR_THROW_SCORE_GAP);
+  const matchKey = String(g.matchKey || g.fingerprint || `${mySlug}:${oppSlug}:${finalTurn}`);
+
+  const findings = [];
+  for (const t of turns) {
+    if (!t || !t.boardSnapshot || num(t.turn) <= 0) continue;
+    const turn = num(t.turn);
+    const snap = t.boardSnapshot;
+    const avail = num(snap.mana && snap.mana.avail);
+    const actualPlays = Array.isArray(t.actualPlays) ? t.actualPlays.map(playToSimItem) : [];
+    const actualEval = evalLineEndState(snap, actualPlays, t.actualAttack || "trade", opts);
+
+    const candidates = buildAutoCandidates(snap, t.tactical, t.candidateLines);
+    const bestSim = candidates.length
+      ? simulateTurnLines(snap, candidates, {
+          cardTextIndex: opts.cardTextIndex || null,
+          strategies: ["trade", "face"],
+          timeBudgetMs: 35,
+        })
+      : null;
+
+    const oppSurvived =
+      t.oppSurvived !== undefined
+        ? Boolean(t.oppSurvived)
+        : !(result === "win" && turn >= finalTurn);
+
+    // 1) 严苛档错斩：有确切斩杀线却未斩且对手活过本回合
+    const tacLethal = Boolean(t.tactical && t.tactical.hasLethal);
+    const simLethal = Boolean(bestSim && bestSim.oppEffectiveHp <= 0 && bestSim.score >= LETHAL_SCORE);
+    if (oppSurvived && actualEval.oppHp > 0 && (tacLethal || simLethal)) {
+      const lethalNames =
+        tacLethal && Array.isArray(t.tactical.lethalSteps) && t.tactical.lethalSteps.length
+          ? t.tactical.lethalSteps.slice(0, 3).join("→")
+          : formatPlayList(bestSim && bestSim.bestLine && bestSim.bestLine.plays, "直伤+场攻全走脸");
+      findings.push({
+        turn,
+        kind: "missed_lethal",
+        severity: SEVERITY.missed_lethal,
+        scoreGap: LETHAL_SCORE,
+        boardSummary: summarizeBoard(snap, turn),
+        actualPlay: formatPlayList(actualPlays),
+        bestPlay: lethalNames,
+        tip: `${avail}费手牌加场攻已够斩杀别漏算`,
+      });
+      continue;
+    }
+
+    // 2) 严苛档漏防：对手明牌场攻已够斩、我有可行保命线却没打且下回合立即阵亡
+    const diedNextTurn =
+      Boolean(t.oppKilledUsNextTurn) ||
+      (result === "loss" && finalTurn > 0 && finalTurn <= turn + 1);
+    const endSnap = t.endBoardSnapshot || actualEval.state;
+    const oppWeaponAtk = num(t.oppWeaponAtk || (snap.opp && snap.opp.weapon && snap.opp.weapon.atk));
+    if (diedNextTurn && isDeadToVisibleBoard(endSnap, oppWeaponAtk)) {
+      let saveLine = null;
+      for (const cand of candidates) {
+        const candEnd = evalLineEndState(snap, cand.plays, cand.attack || "trade", opts);
+        if (!isDeadToVisibleBoard(candEnd.state, oppWeaponAtk)) {
+          saveLine = cand;
+          break;
+        }
+      }
+      if (saveLine) {
+        findings.push({
+          turn,
+          kind: "missed_defense",
+          severity: SEVERITY.missed_defense,
+          scoreGap: 1000,
+          boardSummary: summarizeBoard(snap, turn),
+          actualPlay: formatPlayList(actualPlays),
+          bestPlay: formatPlayList(saveLine.plays),
+          tip: buildDefensiveTip(saveLine.plays, avail),
+        });
+        continue;
+      }
+    }
+
+    // 3) 严苛档重大伏笔：T>=4 极大模拟断层且 <=2 回合内输掉
+    const lostSoon = result === "loss" && finalTurn >= turn && finalTurn - turn <= 2;
+    if (turn >= 4 && lostSoon && bestSim && bestSim.score < LETHAL_SCORE) {
+      const gap = bestSim.score - actualEval.score;
+      const actualSig = formatPlayList(actualPlays);
+      const bestSig = formatPlayList(bestSim.bestLine && bestSim.bestLine.plays);
+      if (gap >= majorGap && actualSig !== bestSig) {
+        findings.push({
+          turn,
+          kind: "major_throw",
+          severity: SEVERITY.major_throw,
+          scoreGap: gap,
+          boardSummary: summarizeBoard(snap, turn),
+          actualPlay: actualSig,
+          bestPlay: bestSig,
+          tip: `${avail}费优先走${bestSig}别贪错节奏`,
+        });
+      }
+    }
+  }
+
+  if (!findings.length) return null;
+  findings.sort(
+    (a, b) => b.severity - a.severity || b.turn - a.turn || b.scoreGap - a.scoreGap
+  );
+  const top = findings[0];
+  const createdAt = g.createdAt || new Date().toISOString();
+  return {
+    dedupeKey: computeDedupeKey({
+      matchKey,
+      mySlug,
+      oppSlug,
+      turn: top.turn,
+      kind: top.kind,
+    }),
+    mySlug,
+    oppSlug,
+    oppCls,
+    turn: top.turn,
+    kind: top.kind,
+    severity: top.severity,
+    boardSummary: sanitizeBlunderText(top.boardSummary, MAX_BOARD_SUMMARY_CHARS, playerNames),
+    actualPlay: sanitizeBlunderText(top.actualPlay, MAX_ACTUAL_PLAY_CHARS, playerNames),
+    bestPlay: sanitizeBlunderText(top.bestPlay, MAX_BEST_PLAY_CHARS, playerNames),
+    tip: sanitizeBlunderText(top.tip, MAX_TIP_CHARS, playerNames),
+    createdAt,
+  };
+}
+
+module.exports = {
+  MAJOR_THROW_SCORE_GAP,
+  MAX_BOARD_SUMMARY_CHARS,
+  MAX_ACTUAL_PLAY_CHARS,
+  MAX_BEST_PLAY_CHARS,
+  MAX_TIP_CHARS,
+  SEVERITY,
+  sanitizeBlunderText,
+  computeDedupeKey,
+  evalLineEndState,
+  isDeadToVisibleBoard,
+  detectGameBlunder,
+};

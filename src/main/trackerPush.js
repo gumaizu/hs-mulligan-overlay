@@ -31,6 +31,8 @@ function createTrackerPush(ctx) {
     resolveMetaMatch = null,
     buildMulliganMetaHint = null,
     resolveOpponentRadar = null,
+    resolveBlunderReminder = null,
+    onTrackerSnapshot = null,
   } = ctx;
 
   function buildTrackerState(precomputedTactical = null) {
@@ -70,6 +72,9 @@ function createTrackerPush(ctx) {
 
     if (snapshot.active && snapshot.opponent && typeof resolveOpponentRadar === "function") {
       const radar = resolveOpponentRadar(snapshot);
+      if (radar && typeof resolveBlunderReminder === "function") {
+        radar.blunderAlert = resolveBlunderReminder(snapshot, radar);
+      }
       snapshot.opponent.radar = radar;
       state.lastOppRadarSlug = (radar && radar.slug) || null;
     }
@@ -106,6 +111,13 @@ function createTrackerPush(ctx) {
     }
     const tactical = buildTacticalState();
     const trackerSnapshot = buildTrackerState(tactical);
+    if (typeof onTrackerSnapshot === "function") {
+      try {
+        onTrackerSnapshot(trackerSnapshot, tactical);
+      } catch {
+        // never block push
+      }
+    }
     // 姿态 / 防关键回合要在教练 Prompt 与玩家记牌卡看到同一份结果，
     // 所以先挂到 tactical 上，再统一用这一份。
     const deckName =

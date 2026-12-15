@@ -218,6 +218,13 @@ function setupParserEvents(ctx) {
         // ignore
       }
     }
+    if (state.blunderLoop && play) {
+      try {
+        state.blunderLoop.onCardPlayed(play);
+      } catch {
+        // ignore
+      }
+    }
   });
 
   state.parser.on("game:end", (payload) => {
@@ -275,6 +282,13 @@ function setupParserEvents(ctx) {
         // ignore
       }
     }
+    if (state.blunderLoop && payload) {
+      try {
+        state.blunderLoop.onGameEnd(payload);
+      } catch {
+        // ignore
+      }
+    }
 
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
@@ -298,6 +312,13 @@ function setupParserEvents(ctx) {
     // D86：上一局的留牌 AI 结论不许带进新局（锚点由 controller.reset() 一起清）。
     state.mulliganAi = null;
     if (state.coachController) state.coachController.reset();
+    if (state.blunderLoop) {
+      try {
+        state.blunderLoop.onGameCreate();
+      } catch {
+        // ignore
+      }
+    }
     // D56：开局预热。起手换牌有 30~60 秒空窗，正好用来把模型加载进显存，
     // 否则这一局第一个出牌请求会撞上冷启动（实测 72s）直接超时。后台跑，不阻塞对局。
     if (state.ollamaClient && typeof state.ollamaClient.warmup === "function") {

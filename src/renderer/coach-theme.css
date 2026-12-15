@@ -593,3 +593,15 @@ body {
 .radar-alert.lethal {
   color: var(--sd-red);
 }
+
+.radar-blunder {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--sd-fs-meta);
+  color: var(--sd-cyan);
+}
+
+.radar-blunder .radar-dot {
+  background: var(--sd-cyan);
+}

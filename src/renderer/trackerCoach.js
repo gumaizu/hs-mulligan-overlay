@@ -289,6 +289,10 @@
     const alertHtml = alert
       ? `<div class="radar-alert ${esc(cat)}"><span class="radar-dot"></span><span>${esc(alert.text)}</span></div>`
       : "";
+    const blunder = radar.blunderAlert && radar.blunderAlert.text ? radar.blunderAlert : null;
+    const blunderHtml = blunder
+      ? `<div class="radar-blunder"><span class="radar-dot"></span><span>${esc(blunder.text)}</span></div>`
+      : "";
 
     barEl.hidden = false;
     barEl.className = `opp-radar-bar ${isLocked ? "locked" : "likely"}`;
@@ -297,7 +301,8 @@
       `<span class="radar-state ${isLocked ? "locked" : "likely"}">${stateText}</span>` +
       `<span class="radar-name">${esc(radar.name)}</span>` +
       `</div>` +
-      alertHtml;
+      alertHtml +
+      blunderHtml;
   }
 
   if (typeof globalThis !== "undefined" && globalThis.window) {

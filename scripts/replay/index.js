@@ -87,6 +87,7 @@ const testFullTextAndCoinGuard = require("./sections/60-full-text-and-coin-guard
 const testSecretDefenseMulligan = require("./sections/61-secret-defense-mulligan");
 const testTokenUsage = require("./sections/62-token-usage");
 const testMetaFeed = require("./sections/63-meta-feed");
+const testCombatInsights = require("./sections/64-combat-insights");
 
 async function runTests() {
   const ctx = {};
@@ -213,6 +214,8 @@ async function runTests() {
   await testTokenUsage();
   // 63: meta-feed.json 拉取缓存 / 原型匹配 / 起手提示卡与云端 Prompt 注入
   await testMetaFeed();
+  // 64: 实战日志胜局聚合 / 黑话校验 / combat-insights.json 导出
+  await testCombatInsights();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -12,7 +12,8 @@
     "gen:icons": "node scripts/gen-icons.js",
     "audit:replay": "node scripts/audit-replay.js",
     "check:size": "node scripts/check-file-size.mjs --all",
-    "coach:learn": "node scripts/coach-learn.js"
+    "coach:learn": "node scripts/coach-learn.js",
+    "export:insights": "node scripts/export-combat-insights.js"
   },
   "private": true,
   "devDependencies": {

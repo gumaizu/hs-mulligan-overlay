@@ -198,6 +198,7 @@ function createCoachTelemetry({
       agreed = null,
       localSig = "",
       cloudSig = "",
+      fallbackReason = "",
       latencyMs = 0,
       usage = null,
     } = {}) {
@@ -211,8 +212,26 @@ function createCoachTelemetry({
         agreed: agreed == null ? null : Boolean(agreed),
         localSig: sanitizeText(localSig, 80),
         cloudSig: sanitizeText(cloudSig, 80),
+        ...(fallbackReason ? { fallbackReason: sanitizeText(fallbackReason, 60) } : {}),
         latencyMs: msValue(latencyMs),
         ...usageFields(usage),
+      });
+    },
+    logBlunderEnd({
+      result = "",
+      turns = 0,
+      buf = 0,
+      mySlug = "",
+      oppSlug = "",
+      status = "",
+    } = {}) {
+      return write("blunder_end", {
+        result: sanitizeText(result, 20),
+        turns: Number(turns) || 0,
+        buf: Number(buf) || 0,
+        mySlug: sanitizeText(mySlug, 48),
+        oppSlug: sanitizeText(oppSlug, 48),
+        status: sanitizeText(status, 60),
       });
     },
   };

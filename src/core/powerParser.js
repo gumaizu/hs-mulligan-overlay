@@ -503,7 +503,10 @@ class PowerLogParser extends EventEmitter {
       return;
     }
 
-    const pid = this._resolvePlayerIdFromEntityToken(entityToken);
+    let pid = this._resolvePlayerIdFromEntityToken(entityToken);
+    if (pid === null && typeof this._maybeBindUnknownPlayerName === "function") {
+      pid = this._maybeBindUnknownPlayerName(entityToken, tag);
+    }
     if (pid !== null) {
       this._applyPlayerTagChange(pid, tag, value);
       return;

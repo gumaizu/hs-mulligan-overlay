@@ -11,6 +11,7 @@ const path = require("path");
 const { detectGameBlunder } = require("../core/blunderDetector");
 const { BlunderSyncClient } = require("../core/blunderSyncClient");
 const { selectBlunderReminder } = require("../core/blunderAlert");
+const { createCoachTelemetry } = require("./coachTelemetry");
 
 function cloneSnap(snap) {
   if (!snap) return null;
@@ -29,6 +30,7 @@ function createBlunderLoop({
   resolveMetaMatch = null,
   flushTrackerPush = () => {},
   log = null,
+  telemetry = null,
 } = {}) {
   const emitLog = (msg) => {
     try {
@@ -39,6 +41,16 @@ function createBlunderLoop({
     }
   };
   const cfg = state && state.configStore ? state.configStore.getAll() : {};
+  let fallbackTelemetry = null;
+  const resolveTelemetry = () => {
+    if (telemetry && typeof telemetry.logBlunderEnd === "function") return telemetry;
+    const ctrlTel = state && state.coachController && state.coachController.telemetry;
+    if (ctrlTel && typeof ctrlTel.logBlunderEnd === "function") return ctrlTel;
+    if (!fallbackTelemetry && !smokeTest && userDataDir) {
+      fallbackTelemetry = createCoachTelemetry({ userDataDir });
+    }
+    return fallbackTelemetry;
+  };
   const syncClient = new BlunderSyncClient({
     storageDir: path.join(userDataDir || ".", "blunder-store"),
     config: cfg,
@@ -190,6 +202,21 @@ function createBlunderLoop({
     emitLog(
       `[blunder] end result=${result} turns=${turns} buf=${turnRecords.size} matchup=${mySlug}->${oppSlug} status=${status}`
     );
+    try {
+      const tel = resolveTelemetry();
+      if (tel && typeof tel.logBlunderEnd === "function") {
+        tel.logBlunderEnd({
+          result,
+          turns,
+          buf: turnRecords.size,
+          mySlug,
+          oppSlug,
+          status,
+        });
+      }
+    } catch {
+      // 遥测失败绝不阻塞主流程
+    }
     resetGame();
   }
 

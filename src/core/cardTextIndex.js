@@ -5,6 +5,7 @@ const path = require("path");
 const { normalizeCardId } = require("./constants");
 const { stripCardText, MAX_HAND_EFFECT_CHARS } = require("./coachContext");
 const { defaultCandidateDirs, parseWindowAssignment } = require("./localDataSource");
+const { lookupTokenFallback, mergeTokenFallbackNames } = require("./tokenCardFallback");
 
 /**
  * 卡牌中文效果文本索引。
@@ -29,9 +30,6 @@ const PREVIEW_FILENAME = "cards.latest.json";
 const ALL_FILENAME = "cards.all.json";
 const CARD_TEXT_CACHE_FILE = "card-text-index.v1.json";
 const CARD_TEXT_CACHE_VERSION = 3;
-const LOCAL_CARD_TEXT_FALLBACK = {
-  CATA_565T: "相邻的随从获得+1攻击力（随兆示升级为+2/+4）。",
-};
 
 function resolveCardTextsFile(candidateDirs) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length
@@ -243,6 +241,7 @@ function loadCardTextIndex({ dirs = null, maxChars = MAX_HAND_EFFECT_CHARS } = {
   } catch {
     // 旧 payload 坏了不影响官方两源
   }
+  mergeTokenFallbackNames(extraNames);
   return {
     map,
     baseStats,
@@ -312,7 +311,7 @@ async function loadCardTextIndexAsync({
       ) {
         const map = new Map(Object.entries(cached.texts));
         const baseStats = new Map(Object.entries(cached.baseStats));
-        const extraNames = new Map(Object.entries(cached.extraNames));
+        const extraNames = mergeTokenFallbackNames(new Map(Object.entries(cached.extraNames)));
         return {
           map,
           baseStats,
@@ -389,6 +388,7 @@ async function loadCardTextIndexAsync({
     }
   }
 
+  mergeTokenFallbackNames(extraNames);
   return {
     map,
     baseStats,
@@ -410,7 +410,8 @@ function getCardEffectText(cardId, cardTextIndex) {
     const hit = cardTextIndex.get(norm) || cardTextIndex.get(norm.toUpperCase());
     if (hit) return hit;
   }
-  return LOCAL_CARD_TEXT_FALLBACK[norm.toUpperCase()] || "";
+  const fb = lookupTokenFallback(cardId);
+  return (fb && fb.text) || "";
 }
 
 /**

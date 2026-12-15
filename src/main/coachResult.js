@@ -13,6 +13,7 @@
 const { planCostWithinBudget } = require("../core/aiCoach");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
 const { validateManaSequence } = require("../core/tempoDiscipline");
+const { validateFullSteps } = require("../core/fullPlanGuard");
 const { MODE_JUDGE, resolveAdvice, buildFallbackState } = require("./coachDispatch");
 
 const ENGINE_LOCAL = "local";
@@ -68,6 +69,7 @@ function guardResolved({
   turnSim = null,
   tactical = null,
   boardSnapshot = null,
+  cardTextIndex = null,
   enforceCost = true,
 } = {}) {
   const base = resolved || {};
@@ -94,6 +96,8 @@ function guardResolved({
   if (enforceCost && mode !== MODE_JUDGE && steps.length) {
     const budget = startMana == null ? { ok: true } : planCostWithinBudget(steps, { boardSnapshot: view });
     if (!budget.ok) return blocked("over_budget");
+    const existence = validateFullSteps(steps, view, { cardTextIndex });
+    if (!existence.ok) return blocked(existence.reason || "full_hallucination");
   }
 
   return { pick, steps, blocked: false, reason: "" };
@@ -110,6 +114,7 @@ function applyCoachResult({
   turnSim = null,
   tactical = null,
   boardSnapshot = null,
+  cardTextIndex = null,
   signature = "",
   engine = ENGINE_OLLAMA,
 } = {}) {
@@ -131,6 +136,7 @@ function applyCoachResult({
       turnSim,
       tactical,
       boardSnapshot,
+      cardTextIndex,
       // D83：云端方案一律按手牌真实费用复核；本地 7B 保持原行为。
       enforceCost: activeEngine === ENGINE_GEMINI,
     });

@@ -246,11 +246,28 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     turnSim,
     tactical: ctx.tactical,
     boardSnapshot: ctx.boardSnapshot,
+    cardTextIndex: ctx.cardTextIndex || null,
     signature,
     engine,
   });
-  const okCloud = Boolean(res && res.ok && resultState && !resultState.fallback);
+  const gateHallucination = Boolean(
+    resultState && resultState.gateBlocked && resultState.gateReason === "full_hallucination"
+  );
+  const okCloud = Boolean(
+    res && res.ok && resultState && !resultState.fallback && !gateHallucination
+  );
   const diff = resultState ? comparePlans(localSteps, resultState.steps) : { agreed: null, localSig: "", cloudSig: "" };
+  const pickUpper = String((resultState && resultState.pick) || "").toUpperCase();
+  const agreed = okCloud && localSteps.length
+    ? pickUpper === "A"
+      ? true
+      : Boolean(diff.agreed)
+    : null;
+  const fallbackReason = gateHallucination
+    ? "full_hallucination"
+    : resultState && resultState.gateBlocked
+      ? resultState.gateReason || ""
+      : "";
   try {
     if (ctrl.telemetry && typeof ctrl.telemetry.logCoach === "function") {
       ctrl.telemetry.logCoach({
@@ -260,9 +277,10 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
         engine,
         status: (res && res.status) || "",
         pick: (resultState && resultState.pick) || "",
-        agreed: okCloud && localSteps.length ? diff.agreed : null,
+        agreed,
         localSig: diff.localSig,
         cloudSig: diff.cloudSig,
+        fallbackReason,
         latencyMs: (res && res.latencyMs) || Date.now() - d83Start,
         usage: (res && res.usage) || null,
       });
@@ -284,16 +302,23 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
       ...(okCloud
         ? {
             source: engine === ENGINE_GEMINI ? "cloud" : engine,
-            agreed: localSteps.length ? diff.agreed : null,
-            verdict: localSteps.length ? (diff.agreed ? "confirmed" : "revised") : "",
+            agreed,
+            verdict: localSteps.length ? (agreed ? "confirmed" : "revised") : "",
           }
-        : isTimeout
+        : gateHallucination
           ? {
               source: "local_baseline",
-              verdict: "timeout",
-              reason: "本地保底 · 云端超时",
+              reason: "本地保底",
+              fallback: true,
+              verdict: "",
             }
-          : { source: resultState.fallback ? "local_baseline" : engine }),
+          : isTimeout
+            ? {
+                source: "local_baseline",
+                verdict: "timeout",
+                reason: "本地保底 · 云端超时",
+              }
+            : { source: resultState.fallback ? "local_baseline" : engine }),
     };
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
     ctrl._cache.set(signature, resultState);

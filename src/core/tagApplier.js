@@ -8,7 +8,45 @@
 // 分工：`_handleTagChange` 的三路分发留在 powerParser，本文件只负责「玩家」和「实体」两路；
 // 块内 tag（FULL_ENTITY 后的缩进 tag 行）走 `_applyBlockTag`，两条入口共用 `_applyEntityCombatTag`。
 
+const PLAYER_LEVEL_TAGS = new Set([
+  "RESOURCES",
+  "RESOURCES_USED",
+  "TEMP_RESOURCES",
+  "PLAYSTATE",
+  "CURRENT_PLAYER",
+  "FIRST_PLAYER",
+  "NUM_TURNS_IN_PLAY",
+  "MULLIGAN_STATE",
+  "OVERLOAD_OWED",
+  "OVERLOAD_LOCKED",
+  "NUM_CARDS_PLAYED_THIS_TURN",
+]);
+
 const tagApplierMethods = {
+  _maybeBindUnknownPlayerName(entityToken, tag) {
+    if (!PLAYER_LEVEL_TAGS.has(tag)) return null;
+    const raw = String(entityToken || "").trim();
+    if (!raw || raw === "GameEntity" || raw === "UNKNOWN HUMAN PLAYER" || /^\d+$/.test(raw) || raw.startsWith("[")) {
+      return null;
+    }
+    if (this.playerNameToId && this.playerNameToId.has(raw)) {
+      return this.playerNameToId.get(raw);
+    }
+    if (!this.players || typeof this.players.values !== "function") return null;
+    let unnamed = [...this.players.values()].filter(
+      (p) => p && (!p.name || p.name === "UNKNOWN HUMAN PLAYER")
+    );
+    if (unnamed.length > 1 && this.localPlayerId != null) {
+      const nonLocal = unnamed.filter((p) => p.playerId !== this.localPlayerId);
+      if (nonLocal.length === 1) unnamed = nonLocal;
+    }
+    if (unnamed.length !== 1) return null;
+    const target = unnamed[0];
+    target.name = raw;
+    if (this.playerNameToId) this.playerNameToId.set(raw, target.playerId);
+    return target.playerId;
+  },
+
   _applyPlayerResourceTag(p, tag, value) {
     if (!p) return false;
     if (tag === "RESOURCES") {

@@ -93,6 +93,7 @@ const testOpponentRadar = require("./sections/65-opponent-radar");
 const testBlunderLoop = require("./sections/66-blunder-loop");
 const testHeraldLethalAndZee = require("./sections/67-herald-lethal-and-zee");
 const testRouteBSpeedAndAbort = require("./sections/68-route-b-speed-and-abort");
+const testP0OppManaFallbackTokens = require("./sections/69-p0-oppmana-fallback-tokens");
 
 async function runTests() {
   const ctx = {};
@@ -231,6 +232,8 @@ async function runTests() {
   await testHeraldLethalAndZee();
   // 68: 路线B 0.1s本地保底无感改判 + 4处Abort竞态修复 + 砍超时瀑布 + Prompt瘦身 + 全通道遥测
   await testRouteBSpeedAndAbort();
+  // 69: P0 对手满费绑定 / 保底步骤去重与防误判 / 衍生牌与0费兜底 / D83幻觉拦截与假改判 / 抓捕落盘
+  await testP0OppManaFallbackTokens();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

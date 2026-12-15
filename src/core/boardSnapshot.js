@@ -1,9 +1,14 @@
 const { isCoinCardId, classifyQuestCard, normalizeCardId } = require("./constants");
+const { lookupTokenFallback, inferRevealedZeroCost } = require("./tokenCardFallback");
 
 function lookupCardMetaById(rawId, cardIdIndex) {
   const id = String(rawId || "").trim();
-  if (!id || !cardIdIndex || typeof cardIdIndex.get !== "function") return null;
-  return cardIdIndex.get(id) || cardIdIndex.get(normalizeCardId(id)) || null;
+  if (!id) return null;
+  if (cardIdIndex && typeof cardIdIndex.get === "function") {
+    const hit = cardIdIndex.get(id) || cardIdIndex.get(normalizeCardId(id));
+    if (hit) return hit;
+  }
+  return lookupTokenFallback(id);
 }
 
 function stripCorePrefix(cardId) {
@@ -38,6 +43,10 @@ function getCardCost(card, defaultCost = null, cardIdIndex = null) {
   }
   if (card && (card.isCoin || card.isCoinCard || (rawId && isCoinCardId(rawId)))) {
     return 0;
+  }
+  if (defaultCost === null) {
+    const inferred = inferRevealedZeroCost(card, meta);
+    if (inferred !== null) return inferred;
   }
   return defaultCost;
 }

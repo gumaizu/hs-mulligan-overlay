@@ -9,10 +9,20 @@
  */
 
 const MAX_FALLBACK_STEPS = 6;
-const TRADE_RE = /撞|解|交换|吃掉|换掉|走脸|过墙/;
+const PLAY_PREFIX_RE = /^(?:打出|使用|挂任务[:：]?|点英雄技能|使用英雄技能)/;
+// 仅匹配明确的随从交换/攻击动作模式，严禁匹配卡名中间单字「解」（如「被破解的安保机器人」）。
+const TRADE_RE =
+  /^(?:场上)?全员(?:打脸|走脸)|(?:撞|白吃|剧毒吃掉|吃掉|换掉|交换|过墙|走脸|打脸|解掉)|->|→|\s解\s|用\S+解/;
 
 function cleanStep(text) {
   return String(text || "").replace(/\s+/g, " ").trim();
+}
+
+function stripPlayNote(text) {
+  return cleanStep(text)
+    .replace(/\s*\(\d+费[^)]*\)(?:\s*[+-]?\d+(?:\.\d+)?%[^\s]*)?$/, "")
+    .replace(/\s*[+-]?\d+(?:\.\d+)?%抽到$/, "")
+    .trim();
 }
 
 /**
@@ -30,33 +40,33 @@ function buildFallbackSteps(turnSim, tactical, lineId = "") {
   }
   const plays = best && Array.isArray(best.plays) ? best.plays : [];
   const out = [];
-  const seen = new Set();
+  let hpUsed = false;
 
   const sug = tactical && tactical.playSuggestion;
   const localSteps = sug && Array.isArray(sug.steps) ? sug.steps : [];
 
   for (const p of plays) {
-    const name = cleanStep(p && p.name);
+    const name = stripPlayNote(p && p.name);
     if (!name) continue;
+    const isHp = String(p.type || "").toUpperCase() === "HP";
+    if (isHp) {
+      if (hpUsed) continue;
+      hpUsed = true;
+    }
     const isQuest =
       Boolean(p && p.isQuest) ||
       localSteps.some((s) => typeof s === "string" && s.includes(`挂任务：${name}`));
-    const step =
-      String(p.type).toUpperCase() === "HP"
-        ? "点英雄技能"
-        : isQuest
-          ? `挂任务：${name}`
-          : `打出 ${name}`;
-    if (seen.has(step)) continue;
-    seen.add(step);
+    const step = isHp ? "点英雄技能" : isQuest ? `挂任务：${name}` : `打出 ${name}`;
     out.push(step);
   }
 
   // 交换目标只有本地战术步骤里有，推演只记策略（trade/face），补回来才算「具体交换」。
+  const tradeSeen = new Set();
   for (const raw of localSteps) {
-    const step = cleanStep(raw);
-    if (!TRADE_RE.test(step) || seen.has(step)) continue;
-    seen.add(step);
+    const step = stripPlayNote(raw);
+    if (!step || PLAY_PREFIX_RE.test(step)) continue;
+    if (!TRADE_RE.test(step) || tradeSeen.has(step)) continue;
+    tradeSeen.add(step);
     out.push(step);
   }
   return out.slice(0, MAX_FALLBACK_STEPS);

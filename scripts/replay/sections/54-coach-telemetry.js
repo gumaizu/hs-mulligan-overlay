@@ -320,8 +320,8 @@ module.exports = async function testCoachTelemetry() {
     // 8) D92：兹伊实时计数透出 + 兆示衍生物补注
     {
       const hpRaw = { cardId: "JAIL_800hp2", name: "兹伊的力量", cost: 0 };
-      tagApplierMethods._applyEntityCombatTag.call({}, hpRaw, "TAG_SCRIPT_DATA_NUM_1", "4");
-      assert(hpRaw.scriptDataNum1 === 4, "TAG_SCRIPT_DATA_NUM_1 必须落为 scriptDataNum1");
+      tagApplierMethods._applyEntityCombatTag.call({}, hpRaw, "TAG_SCRIPT_DATA_NUM_1", "5");
+      assert(hpRaw.scriptDataNum1 === 5, "TAG_SCRIPT_DATA_NUM_1 必须落为 scriptDataNum1");
       const meta = new Map([
         ["JAIL_800hp2", { name: "兹伊的力量", cost: 0 }],
         ["CATA_565", { name: "天空之墙哨兵", cost: 2 }],
@@ -331,12 +331,12 @@ module.exports = async function testCoachTelemetry() {
         friendlyHeroPower: hpRaw,
         friendlyHand: [{ id: 22, cardId: "CATA_565", name: "天空之墙哨兵", cost: 2, cardType: "MINION", health: 2, taunt: true }],
       }, { cardIdIndex: meta });
-      assert(coreSnap.me.heroPower.scriptDataNum1 === 4, "boardSnapshot 必须透出有效非零进度");
+      assert(coreSnap.me.heroPower.scriptDataNum1 === 5, "boardSnapshot 必须透出有效非零进度");
       const p = buildFreePlanPrompt({
         boardSnapshot: coreSnap,
         cardTextIndex: new Map([["CATA_565", "嘲讽。战吼：兆示。"]]),
       });
-      assert(p.includes("进度4/5，下张随从双倍战吼；无强战吼且不危及生存时，允许空费留给下回合，勿用杂毛浪费"), "进度4必须提示留强战吼且允许空费");
+      assert(p.includes("进度5/5，下张随从双倍战吼；无强战吼且不危及生存时，允许空费留给下回合，勿用杂毛"), "进度5必须提示留强战吼且允许空费");
       assert(p.includes("天空之墙哨兵(id=22,2费,M") && p.includes("兆示：召奥拉基尔的士兵，相邻+1攻，兆示2次升级"), "兆示牌必须补注衍生物说明");
       assert(p.length <= MAX_FREE_PROMPT_CHARS, `补注后 Prompt 超预算：${p.length}`);
       const zero = buildBoardSnapshot({ active: true, friendlyHeroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 0 } }, { cardIdIndex: meta });

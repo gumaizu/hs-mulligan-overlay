@@ -15,6 +15,7 @@
 
 const { getCardMetaName, getRemainingAttacks } = require("./boardSnapshot");
 const { buildActions } = require("./lethalActions");
+const { findRightmostMinion, pickHeraldMinionTarget, formatHeraldStep } = require("./heraldCombat");
 
 const MAX_NODES = 3000;
 const MAX_MS = 15;
@@ -29,9 +30,10 @@ function effHp(hero) {
   return Math.max(0, toNum(hero.health) - toNum(hero.damage) + toNum(hero.armor));
 }
 
-function buildContext(boardState, cardIdIndex) {
+function buildContext(boardState, cardIdIndex, cardTextIndex = null) {
   const bs = boardState || {};
   const spellPower = Math.max(0, toNum(bs.spellPower));
+  const rightMinion = findRightmostMinion(bs.friendlyMinions, bs.friendlyLocations);
 
   const attackers = [];
   for (const m of bs.friendlyMinions || []) {
@@ -47,6 +49,7 @@ function buildContext(boardState, cardIdIndex) {
       poisonous: Boolean(m.poisonous),
       rem: cap.attacks,
       canHitFace: cap.canHitFace,
+      isRightmost: Boolean(rightMinion && m.id === rightMinion.id),
     });
   }
   const hero = bs.friendlyHero;
@@ -87,7 +90,7 @@ function buildContext(boardState, cardIdIndex) {
     oppHp: effHp(bs.opponentHero),
     attackers,
     taunts,
-    actions: buildActions(bs, cardIdIndex, spellPower),
+    actions: buildActions(bs, cardIdIndex, spellPower, cardTextIndex),
     mana: Math.max(0, toNum(bs.availableMana)),
     slots: Math.max(0, 7 - (bs.friendlyMinions || []).length - (bs.friendlyLocations || []).length),
     spellPower,
@@ -113,7 +116,10 @@ function upperBound(state) {
     } else if (act.kind === "charge") other += act.baseDamage;
     else if (act.kind === "heroBuff") other += act.baseDamage * 2;
     else if (act.kind === "buff") other += act.atk;
-    else if (act.kind === "spellPower") spellPower += act.sp;
+    else if (act.kind === "herald" && state.slots >= act.slotCost) {
+      const maxRem = state.attackers.reduce((mx, a) => (!a.isHero && a.rem > mx ? a.rem : mx), 0);
+      other += act.atk * maxRem;
+    } else if (act.kind === "spellPower") spellPower += act.sp;
   }
   return board + spellBase + spellPower * spellCount + other;
 }
@@ -124,6 +130,7 @@ function cloneState(state) {
     mana: state.mana,
     slots: state.slots,
     spellPower: state.spellPower,
+    rightmostCovered: Boolean(state.rightmostCovered),
     attackers: state.attackers.map((a) => ({ ...a })),
     taunts: state.taunts.map((t) => ({ ...t })),
     actions: state.actions.map((a) => ({ ...a })),
@@ -180,8 +187,8 @@ function describeAttack(attacker, taunt, killed, hadShield) {
  * 主入口。返回 `{ found, steps, nodes, aborted }`。
  * `aborted` 为 "nodes" / "time" 时表示预算耗尽、结论是「没找到」而不是「不可能」。
  */
-function searchLethal(boardState, { cardIdIndex = null, oppEffectiveHp = null, maxNodes = MAX_NODES, maxMs = MAX_MS } = {}) {
-  const ctx = buildContext(boardState, cardIdIndex);
+function searchLethal(boardState, { cardIdIndex = null, cardTextIndex = null, oppEffectiveHp = null, maxNodes = MAX_NODES, maxMs = MAX_MS } = {}) {
+  const ctx = buildContext(boardState, cardIdIndex, cardTextIndex);
   const oppHp = oppEffectiveHp == null ? ctx.oppHp : toNum(oppEffectiveHp);
   if (!(oppHp > 0) || !boardState || !boardState.isMyTurn) {
     return { found: false, steps: [], nodes: 0, aborted: null };
@@ -192,6 +199,7 @@ function searchLethal(boardState, { cardIdIndex = null, oppEffectiveHp = null, m
     mana: ctx.mana,
     slots: ctx.slots,
     spellPower: ctx.spellPower,
+    rightmostCovered: false,
     attackers: ctx.attackers,
     taunts: ctx.taunts,
     actions: ctx.actions,
@@ -266,7 +274,12 @@ function searchLethal(boardState, { cardIdIndex = null, oppEffectiveHp = null, m
       if (act.kind === "aoe" && !taunts.length) continue;
       if (act.kind === "buff" && !state.attackers.some((a) => a.rem > 0)) continue;
       if (act.kind === "heroBuff" && !state.attackers.some((a) => a.isHero)) continue;
-      moves.push({ score: act.kind === "removal" ? 90 : act.kind === "damage" ? 80 : 40, apply: () => playAction(state, act.id) });
+      if (act.kind === "herald") {
+        if (state.slots < act.slotCost) continue;
+        if (act.heraldKind === "minion" && !state.attackers.some((a) => !a.isHero && a.rem > 0)) continue;
+        if (act.heraldKind === "spell" && (state.rightmostCovered || !state.attackers.some((a) => !a.isHero && a.isRightmost && a.rem > 0))) continue;
+      }
+      moves.push({ score: act.kind === "removal" ? 90 : act.kind === "damage" ? 80 : act.kind === "herald" ? 65 : 40, apply: () => playAction(state, act.id) });
     }
 
     moves.sort((a, b) => b.score - a.score);
@@ -363,6 +376,24 @@ function searchLethal(boardState, { cardIdIndex = null, oppEffectiveHp = null, m
         if (!target) return null;
         target.atk += act.atk;
         desc = `${act.name} 贴 ${target.name} (+${act.atk}攻)`;
+        break;
+      }
+      case "herald": {
+        if (next.slots < act.slotCost) return null;
+        if (act.heraldKind === "spell") {
+          const target = next.attackers.find((a) => !a.isHero && a.isRightmost && a.rem > 0);
+          if (!target) return null;
+          target.atk += act.atk;
+          next.slots -= 1;
+          next.rightmostCovered = true;
+          desc = formatHeraldStep(act.name, "spell", target.name, act.atk);
+        } else {
+          const target = pickHeraldMinionTarget(next.attackers, { includeNonFace: true });
+          if (!target) return null;
+          target.atk += act.atk;
+          next.slots -= 2;
+          desc = formatHeraldStep(act.name, "minion", target.name, act.atk);
+        }
         break;
       }
       case "heroBuff": {

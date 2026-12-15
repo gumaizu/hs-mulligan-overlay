@@ -16,6 +16,7 @@ const { isCoinCardId, classifyQuestCard } = require("./constants");
 const { stripCorePrefix, getCardMetaName, getCardCost, calcDurability } = require("./boardSnapshot");
 const { suggestBoardTrades } = require("./boardTrades");
 const { HERO_POWER_EFFECTS, HERO_POWER_BY_ID, DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
+const { isPassiveHeroPower } = require("./heroPowerBrief");
 
 // 0 费临时加费牌（D41）：幸运币 / 激活。它们本身不产出场面，
 // 只有「差这 1 费才能打出关键牌」时才有价值，水晶够用时打出去纯属浪费手牌。
@@ -183,22 +184,25 @@ function buildPlanInputs(boardState, { cardIdIndex = null, attackers = [], oppon
       HERO_POWER_BY_ID[rawId] ||
       HERO_POWER_BY_ID[baseId] ||
       "英雄技能";
-    const hpCost = getCardCost(hp, 2, cardIdIndex);
-    hpCandidate = {
-      id: hp.id || "hero_power",
-      cardId: rawId,
-      name: hpName,
-      shortName: "技能",
-      cost: hpCost,
-      type: "HP",
-      isQuest: false,
-      isMainQuest: false,
-      isSideQuest: false,
-      isQuestLike: false,
-      isDamage: Boolean(HERO_POWER_EFFECTS[hpName] && HERO_POWER_EFFECTS[hpName].kind === "spell_hp"),
-      isHeroPower: true,
-      needsBoardSlot: false,
-    };
+    const resolvedCost = getCardCost(hp, null, cardIdIndex);
+    if (!isPassiveHeroPower(hp, { hpName, cardText: hp.text || "", cost: resolvedCost })) {
+      const hpCost = resolvedCost != null ? resolvedCost : 2;
+      hpCandidate = {
+        id: hp.id || "hero_power",
+        cardId: rawId,
+        name: hpName,
+        shortName: "技能",
+        cost: hpCost,
+        type: "HP",
+        isQuest: false,
+        isMainQuest: false,
+        isSideQuest: false,
+        isQuestLike: false,
+        isDamage: Boolean(HERO_POWER_EFFECTS[hpName] && HERO_POWER_EFFECTS[hpName].kind === "spell_hp"),
+        isHeroPower: true,
+        needsBoardSlot: false,
+      };
+    }
   }
 
   const allItems = hpCandidate ? [...handCandidates, hpCandidate] : [...handCandidates];

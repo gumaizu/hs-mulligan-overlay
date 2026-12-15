@@ -186,6 +186,8 @@ class PowerLogParser extends EventEmitter {
         hasDarkGift: false,
         isNightmareBonus: false,
         enchantmentInvisible: false,
+        cantPlay: false,
+        isPassive: false,
         questProgress: 0,
         questProgressTotal: 0,
       };

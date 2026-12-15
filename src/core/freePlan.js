@@ -50,16 +50,23 @@ const DEFENSE_RULE =
 // D91 牌序铁律：与本地 sortPlayActions（D60/D64）同口径，云端只出主意也要守序。
 // 满手（>=10）时过牌取消前置，先打别的腾位——这一条是 D64 爆牌闸。
 const ORDER_RULE =
-  "【牌序】手牌未满10张时先过牌/发现再定后续；先随机效果后定向补刀；先Buff/法强/光环再攻击或用直伤；先算7格上限（随从+地标≤7）再决定拍不拍；同档费用从低到高用，跳费/硬币先补费。满手时先腾位，不要为过牌而爆牌。";
+  "【牌序】手牌未满10张时先过牌/发现再定后续；先随机效果后定向补刀；先Buff/法强/光环再攻击或用直伤；先算7格上限（随从+地标≤7）再决定拍不拍；同档费用从低到高用，跳费/硬币先补费。满手时先腾位，不要为过牌而爆牌。兹伊5/5双倍战吼优先给纯己方收益战吼，勿白送让对手抽牌的战吼(除非敌手牌≥8可爆牌)。";
 
 // D91：卡表没有英雄技能 text，常见技能用极短简表补效果；未收录的标「效果未知」而非凭空猜。
 // D95：简表与兹伊进度文案抽到 `heroPowerBrief.js`，与 `lookahead` 共用一份。
 const { heroPowerBrief } = require("./heroPowerBrief");
-const OMEN_BRIEF = "兆示：召奥拉基尔的士兵，相邻+1攻，兆示2次升级";
+const {
+  HERALD_SOLDIER_ID,
+  HERALD_SOLDIER_NAME,
+  resolveHeraldState,
+  formatOmenBrief,
+  computeBestHeraldFaceGain,
+} = require("./heraldCombat");
+const { normalizeCardId } = require("./constants");
 
-function withOmenBrief(effect) {
+function withOmenBrief(effect, heraldBonus = 1) {
   if (!effect || !effect.includes("兆示") || effect.includes("奥拉基尔的士兵")) return effect;
-  return `${effect}（${OMEN_BRIEF}）`;
+  return `${effect}（${formatOmenBrief(heraldBonus)}）`;
 }
 
 const FREE_PLAN_JSON_SCHEMA = {
@@ -100,14 +107,16 @@ function num(value) {
 }
 
 /** 本地算术喂饭：复用 lethalSearchContext 的现成口径，缺 tactical 就整行不出现。 */
-function arithmeticLine(boardSnapshot, tactical) {
+function arithmeticLine(boardSnapshot, tactical, cardTextIndex = null) {
   if (!tactical || typeof tactical !== "object") return "";
   const ctx = lethalSearchContext(boardSnapshot, tactical);
   const hp = Math.max(0, num(ctx.oppHp));
   if (!hp) return "";
   const face = Math.max(0, num(tactical.boardFaceDamage));
   const hand = Math.max(0, num(tactical.handAndPowerDamage));
-  const total = Math.max(num(tactical.maxTotalDamage), face + hand);
+  const heraldGain = computeBestHeraldFaceGain(boardSnapshot, cardTextIndex);
+  const extraHerald = Math.max(0, heraldGain - Math.max(0, num(tactical.heraldFaceGain)));
+  const total = Math.max(num(tactical.maxTotalDamage), face + hand) + extraHerald;
   const gap = Math.max(0, hp - total);
   // D93 双向算术：上面是我方斩杀，这里补敌方下回合反打。
   // 致死判定用「明面」boardAtk（incoming 含手牌爆发缓冲，不能当明面用）。
@@ -125,9 +134,10 @@ function arithmeticLine(boardSnapshot, tactical) {
   const def = threat.lethal
     ? ` · 敌方明面${threat.boardAtk}≥我血甲${myHp}${threat.wallHolds ? "" : "，墙挡不住多频率"}`
     : ` · 敌方明面${threat.boardAtk}伤(潜在${threat.incoming})/我血甲${myHp}`;
+  const heraldTag = heraldGain > 0 ? `(含兆示+${heraldGain}攻)` : "";
   const text =
     `我方场攻${Math.max(0, num(ctx.boardAtk))}(可打脸${face})` +
-    ` · 明面总伤${total}/敌${hp}血${gap > 0 ? `，差${gap}` : "，已够看能否过墙"}` +
+    ` · 明面总伤${total}${heraldTag}/敌${hp}血${gap > 0 ? `，差${gap}` : "，已够看能否过墙"}` +
     ` · 嘲讽${Math.max(0, num(ctx.taunts))}${def}`;
   return clip(text, MAX_ARITH_CHARS);
 }
@@ -152,7 +162,7 @@ function cardEffect(card, cardTextIndex) {
   return formatCardFullEffect(String((card && card.cardId) || ""), cardTextIndex, "", MAX_EFFECT_CHARS);
 }
 
-function handText(snap, cardTextIndex) {
+function handText(snap, cardTextIndex, heraldBonus = 1) {
   const hand = (snap.me && snap.me.hand) || [];
   return (
     hand
@@ -165,7 +175,7 @@ function handText(snap, cardTextIndex) {
             ? `${cost}费(原${baseCost}费)`
             : `${cost}费`;
         const type = String((c && c.type) || "S").toUpperCase();
-        const effect = withOmenBrief(cardEffect(c, cardTextIndex));
+        const effect = withOmenBrief(cardEffect(c, cardTextIndex), heraldBonus);
         const flags = [c && c.charge ? "冲锋" : "", c && c.rush ? "突袭" : "", c && c.isCoin ? "硬币" : ""]
           .filter(Boolean)
           .join("/");
@@ -175,7 +185,7 @@ function handText(snap, cardTextIndex) {
   );
 }
 
-function minionText(list, includeRem, cardTextIndex = null) {
+function minionText(list, includeRem, cardTextIndex = null, heraldBonus = 1) {
   if (!Array.isArray(list) || !list.length) return "空(无随从)";
   return list
     .slice(0, 7)
@@ -194,7 +204,14 @@ function minionText(list, includeRem, cardTextIndex = null) {
         .filter(Boolean)
         .join("/");
       const rem = includeRem && m && m.rem != null ? `,可攻${m.rem}` : "";
-      const eff = withOmenBrief(formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS));
+      const isSoldier =
+        (m && normalizeCardId(m.cardId).toUpperCase() === HERALD_SOLDIER_ID) ||
+        (m && m.name === HERALD_SOLDIER_NAME);
+      const liveBonus = Math.max(1, num(m && m.scriptDataNum1) || heraldBonus || 1);
+      const rawEff = withOmenBrief(formatCardFullEffect(m && m.cardId, cardTextIndex, "", MAX_EFFECT_CHARS), heraldBonus);
+      const eff = isSoldier
+        ? `相邻随从+${liveBonus}攻`
+        : rawEff;
       return `${m && m.name ? m.name : "随从"}(id=${m && m.id},${m && m.atk || 0}/${m && m.hp || 0}${rem}${tags ? `,${tags}` : ""}${eff ? `,${eff}` : ""})`;
     })
     .join("; ");
@@ -258,7 +275,8 @@ function buildFreePlanPrompt({
   const questRule = buildQuestRuleLine(snap);
   const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
   const discountHint = buildDiscountHint(snap, cardTextIndex);
-  const arith = arithmeticLine(snap, tactical);
+  const heraldBonus = resolveHeraldState(snap).atkBonus;
+  const arith = arithmeticLine(snap, tactical, cardTextIndex);
   const tradeHint = tradeHintLine(snap);
   const metaLine = formatMetaPromptLine(metaMatch, opp.classZh);
   const lines = [
@@ -274,8 +292,8 @@ function buildFreePlanPrompt({
     ...(String(climb || "").trim() ? [String(climb).trim()] : []),
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
     ...(ledger ? [ledger] : []),
-    `【手牌】${handText(snap, cardTextIndex)}`,
-    `【我方场】${minionText(me.minions, true, cardTextIndex)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
+    `【手牌】${handText(snap, cardTextIndex, heraldBonus)}`,
+    `【我方场】${minionText(me.minions, true, cardTextIndex, heraldBonus)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
     `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}`,
     ...(arith ? [`【算术】${arith}`] : []),
     ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),

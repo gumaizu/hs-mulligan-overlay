@@ -6,6 +6,13 @@ const {
   getCardCost,
   unitDisplayName,
 } = require("./boardSnapshot");
+const {
+  resolveHeraldState,
+  classifyHeraldCard,
+  pickHeraldMinionTarget,
+  findRightmostMinion,
+  formatHeraldStep,
+} = require("./heraldCombat");
 
 const MAX_TAUNT_NODES = 4000;
 
@@ -292,8 +299,17 @@ function resolveHeroPowerAction(hp, friendlyHero, cardIdIndex) {
   };
 }
 
-function collectHandActions(friendlyHand, cardIdIndex, spellPower) {
+function collectHandActions(friendlyHand, cardIdIndex, spellPower, opts = {}) {
   const actions = [];
+  const bs = opts && opts.boardState ? opts.boardState : null;
+  const remAttackers = Array.isArray(opts && opts.remainingAttackers) ? opts.remainingAttackers : [];
+  const heraldState = bs ? resolveHeraldState(bs) : null;
+  const minionTarget = bs ? pickHeraldMinionTarget(remAttackers) : null;
+  const rightMinion = bs ? findRightmostMinion(bs.friendlyMinions, bs.friendlyLocations) : null;
+  const spellTarget = rightMinion
+    ? remAttackers.find((a) => !a.isHero && a.id === rightMinion.id && a.canHitFace && a.rem > 0)
+    : null;
+
   for (const card of friendlyHand || []) {
     const rawId = String(card.cardId || "").trim();
     const baseId = stripCorePrefix(rawId);
@@ -302,7 +318,34 @@ function collectHandActions(friendlyHand, cardIdIndex, spellPower) {
       DIRECT_DAMAGE_BY_CARDID[rawId] ||
       DIRECT_DAMAGE_BY_CARDID[baseId] ||
       (DIRECT_DAMAGE_BY_NAME[metaName] ? metaName : null);
-    if (!keyName) continue;
+    if (!keyName) {
+      if (bs && heraldState && heraldState.isShamanContext) {
+        const hInfo = classifyHeraldCard(card, cardIdIndex, opts.cardTextIndex || null, bs);
+        const hCost = getCardCost(card, null, cardIdIndex);
+        if (hInfo && hCost != null && Number.isFinite(hCost)) {
+          const target = hInfo.kind === "spell" ? spellTarget : minionTarget;
+          if (target) {
+            const cardName = metaName || card.name || rawId || "兆示牌";
+            const swings = Math.max(1, Number(target.rem) || 1);
+            actions.push({
+              id: card.id,
+              kind: "herald_buff",
+              heraldKind: hInfo.kind,
+              name: cardName,
+              cost: hCost,
+              damage: heraldState.atkBonus * swings,
+              bypassTaunt: false,
+              needsBoardSlot: true,
+              slotCost: hInfo.kind === "minion" ? 2 : 1,
+              atkBonus: heraldState.atkBonus,
+              targetName: target.name,
+              stepText: formatHeraldStep(cardName, hInfo.kind, target.name, heraldState.atkBonus),
+            });
+          }
+        }
+      }
+      continue;
+    }
 
     const spec = DIRECT_DAMAGE_BY_NAME[keyName];
     if (!spec) continue;
@@ -323,10 +366,11 @@ function collectHandActions(friendlyHand, cardIdIndex, spellPower) {
 }
 
 function optimizeSpendableDamage(actions, { manaBudget, freeBoardSlots, heroFaceSwings }) {
+  const slotOf = (a) => (a.slotCost != null ? a.slotCost : a.needsBoardSlot ? 1 : 0);
   const usable = actions.filter((a) => {
     if (a.cost > manaBudget) return false;
     if (a.kind === "hero_buff" && heroFaceSwings <= 0) return false;
-    if (a.needsBoardSlot && freeBoardSlots <= 0) return false;
+    if (slotOf(a) > freeBoardSlots) return false;
     return true;
   });
 
@@ -335,7 +379,7 @@ function optimizeSpendableDamage(actions, { manaBudget, freeBoardSlots, heroFace
   let bestSpent = 0;
   let bestChosen = [];
 
-  function dfs(idx, remMana, remSlots, curDmg, curSpent, chosen) {
+  function dfs(idx, remMana, remSlots, spellHeraldUsed, curDmg, curSpent, chosen) {
     if (
       curDmg > bestDmg ||
       (curDmg === bestDmg &&
@@ -358,20 +402,29 @@ function optimizeSpendableDamage(actions, { manaBudget, freeBoardSlots, heroFace
     if (remMax < bestDmg) return;
 
     const item = items[idx];
-    const slotCost = item.needsBoardSlot ? 1 : 0;
-    if (item.cost <= remMana && slotCost <= remSlots) {
+    const slotCost = slotOf(item);
+    const blockedSpellHerald = item.kind === "herald_buff" && item.heraldKind === "spell" && spellHeraldUsed;
+    if (!blockedSpellHerald && item.cost <= remMana && slotCost <= remSlots) {
       const gain =
         item.kind === "hero_buff"
           ? item.damage * Math.max(1, heroFaceSwings)
           : item.damage;
       chosen.push({ ...item, effectiveDamage: gain });
-      dfs(idx + 1, remMana - item.cost, remSlots - slotCost, curDmg + gain, curSpent + item.cost, chosen);
+      dfs(
+        idx + 1,
+        remMana - item.cost,
+        remSlots - slotCost,
+        spellHeraldUsed || (item.kind === "herald_buff" && item.heraldKind === "spell"),
+        curDmg + gain,
+        curSpent + item.cost,
+        chosen
+      );
       chosen.pop();
     }
-    dfs(idx + 1, remMana, remSlots, curDmg, curSpent, chosen);
+    dfs(idx + 1, remMana, remSlots, spellHeraldUsed, curDmg, curSpent, chosen);
   }
 
-  dfs(0, manaBudget, freeBoardSlots, 0, 0, []);
+  dfs(0, manaBudget, freeBoardSlots, false, 0, 0, []);
   return { damage: bestDmg, spentMana: bestSpent, chosen: bestChosen };
 }
 

@@ -12,6 +12,7 @@ const {
   CLASS_ENUM_TO_EN,
   classifyQuestCard,
   resolveClassEnumFromCardId,
+  normalizeCardId,
 } = require("./constants");
 
 const parserViewMethods = {
@@ -138,9 +139,18 @@ const parserViewMethods = {
     const activeQuestCardIdSet = new Set();
     const activeQuestDetails = [];
 
-    // 手牌附魔索引（D38）：过滤不可见与已离场附魔；黑暗之赐置顶，最多留 3 条。
+    // 手牌/场上附魔索引（D38）：过滤不可见与已离场附魔；黑暗之赐置顶，最多留 3 条。
+    // 同时追踪萨满兆示计数（CATA_565t）与相邻加攻附魔值（CATA_153e.scriptDataNum1）。
     const enchantsByTarget = new Map();
+    let heraldCount = 0;
+    let heraldAtkBonus = 0;
     for (const e of this.entities.values()) {
+      const nid = normalizeCardId(e.cardId).toUpperCase();
+      const isMine = e.controller === localId || (e.controller == null && e.initialController === localId);
+      if (isMine && nid === "CATA_565T" && (e.zone === "PLAY" || e.zone === "GRAVEYARD")) {
+        heraldCount += 1;
+        heraldAtkBonus = Math.max(heraldAtkBonus, Number(e.scriptDataNum1) || 0);
+      }
       if (
         e.cardType !== "ENCHANTMENT" ||
         !e.attachedTo ||
@@ -150,12 +160,18 @@ const parserViewMethods = {
       ) {
         continue;
       }
+      const sNum1 = Number(e.scriptDataNum1) || 0;
+      if (isMine && nid === "CATA_153E" && sNum1 > 0) {
+        heraldAtkBonus = Math.max(heraldAtkBonus, sNum1);
+      }
       const list = enchantsByTarget.get(e.attachedTo) || [];
-      list.push({
+      const item = {
         cardId: String(e.cardId || "").trim(),
         name: String(e.entityName || "").trim(),
         isDarkGift: Boolean(e.isNightmareBonus),
-      });
+      };
+      if (sNum1 > 0) item.scriptDataNum1 = sNum1;
+      list.push(item);
       enchantsByTarget.set(e.attachedTo, list);
     }
     for (const [tid, list] of enchantsByTarget.entries()) {
@@ -183,6 +199,9 @@ const parserViewMethods = {
           const minion = { ...e };
           const asm = resolveAssembled(e);
           if (asm) minion.assembled = asm;
+          const mEnch = enchantsByTarget.get(e.id);
+          const heraldEnch = mEnch && mEnch.filter((x) => normalizeCardId(x.cardId).toUpperCase() === "CATA_153E");
+          if (heraldEnch && heraldEnch.length > 0) minion.enchantments = heraldEnch.map((x) => ({ ...x }));
           friendlyMinions.push(minion);
         } else if (e.cardType === "LOCATION") {
           friendlyLocations.push({ ...e });
@@ -293,6 +312,8 @@ const parserViewMethods = {
       hasActiveQuest,
       activeQuestCardIds: [...activeQuestCardIdSet],
       activeQuestDetails,
+      ...(heraldCount > 0 ? { heraldCount } : {}),
+      ...(heraldAtkBonus > 0 ? { heraldAtkBonus } : {}),
     };
   },
 

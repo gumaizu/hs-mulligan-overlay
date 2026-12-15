@@ -219,7 +219,7 @@ function boardBrief(boardSnapshot) {
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const myMinions = (me.minions || []).length;
   const oppMinions = (opp.minions || []).length;
-  // D95：兹伊 4/5 是跨回合资源，前瞻必须看见进度，否则会安排「下回合随便拍个怪」。
+  // D95：兹伊 5/5 是跨回合资源，前瞻必须看见进度，否则会安排「下回合随便拍个怪」。
   const hp = me.heroPower || null;
   const hpText = hp
     ? `技能「${hp.name || "英雄技能"}」${hp.cost != null ? hp.cost : 2}费(${

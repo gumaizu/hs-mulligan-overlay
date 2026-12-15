@@ -29,6 +29,9 @@ const PREVIEW_FILENAME = "cards.latest.json";
 const ALL_FILENAME = "cards.all.json";
 const CARD_TEXT_CACHE_FILE = "card-text-index.v1.json";
 const CARD_TEXT_CACHE_VERSION = 3;
+const LOCAL_CARD_TEXT_FALLBACK = {
+  CATA_565T: "相邻的随从获得+1攻击力（随兆示升级为+2/+4）。",
+};
 
 function resolveCardTextsFile(candidateDirs) {
   const dirs = Array.isArray(candidateDirs) && candidateDirs.length
@@ -399,10 +402,15 @@ async function loadCardTextIndexAsync({
   };
 }
 
-/** 取一张牌的精简效果；无索引或无该牌时返回 ""。 */
+/** 取一张牌的精简效果；无索引或无该牌时走本地衍生物兜底，仍无则返回 ""。 */
 function getCardEffectText(cardId, cardTextIndex) {
-  if (!cardId || !cardTextIndex || typeof cardTextIndex.get !== "function") return "";
-  return cardTextIndex.get(normalizeCardId(cardId)) || "";
+  if (!cardId) return "";
+  const norm = normalizeCardId(cardId);
+  if (cardTextIndex && typeof cardTextIndex.get === "function") {
+    const hit = cardTextIndex.get(norm) || cardTextIndex.get(norm.toUpperCase());
+    if (hit) return hit;
+  }
+  return LOCAL_CARD_TEXT_FALLBACK[norm.toUpperCase()] || "";
 }
 
 /**

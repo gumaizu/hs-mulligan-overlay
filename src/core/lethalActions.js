@@ -17,6 +17,7 @@ const {
   HERO_POWER_EFFECTS,
   HERO_POWER_BY_ID,
 } = require("./lethalSolver");
+const { resolveHeraldState, classifyHeraldCard } = require("./heraldCombat");
 
 // 硬解 / 沉默 / 变形 / 回手：唯一作用就是把墙拿掉。
 // 名字匹配为主（`cardIdIndex` 给的中文名），cardId 只补最常见的几张。
@@ -65,9 +66,10 @@ const TEMP_MANA_IDS = new Set(["EX1_169"]);
 const TEMP_MANA_NAMES = new Set(["激活"]);
 
 /** 手牌 → 动作池。伤害法术复用 `lethalSolver` 的表，避免两处维护同一份数据。 */
-function buildActions(boardState, cardIdIndex, spellPower) {
+function buildActions(boardState, cardIdIndex, spellPower, cardTextIndex = null) {
   const bs = boardState || {};
   const actions = [];
+  const heraldState = resolveHeraldState(bs);
   let seq = 0;
   for (const card of bs.friendlyHand || []) {
     const rawId = String(card.cardId || "").trim();
@@ -119,7 +121,24 @@ function buildActions(boardState, cardIdIndex, spellPower) {
     }
 
     const dmgKey = DIRECT_DAMAGE_BY_CARDID[rawId] || DIRECT_DAMAGE_BY_CARDID[baseId] || (DIRECT_DAMAGE_BY_NAME[name] ? name : null);
-    if (!dmgKey) continue;
+    if (!dmgKey) {
+      if (heraldState.isShamanContext) {
+        const heraldInfo = classifyHeraldCard(card, cardIdIndex, cardTextIndex, bs);
+        const hCost = costOf(null);
+        if (heraldInfo && hCost != null && Number.isFinite(hCost)) {
+          actions.push({
+            id,
+            kind: "herald",
+            heraldKind: heraldInfo.kind,
+            name,
+            cost: hCost,
+            atk: heraldState.atkBonus,
+            slotCost: heraldInfo.kind === "minion" ? 2 : 1,
+          });
+        }
+      }
+      continue;
+    }
     const spec = DIRECT_DAMAGE_BY_NAME[dmgKey];
     const baseDamage =
       spec.type === "spell" ? Math.max(0, spec.damage) : Math.max(0, spec.damage);

@@ -144,6 +144,13 @@ const tagApplierMethods = {
       case "SILENCED":
         e.silenced = isOne;
         break;
+      case "CANT_PLAY":
+      case "HERO_POWER_DISABLED":
+        e.cantPlay = isOne;
+        break;
+      case "PASSIVE":
+        e.isPassive = isOne;
+        break;
       case "LOCATION_ACTION_COOLDOWN":
         e.locationCooldown = Number(value) || 0;
         break;
@@ -344,6 +351,8 @@ const tagApplierMethods = {
       reborn: false,
       elusive: false,
       silenced: false,
+      cantPlay: false,
+      isPassive: false,
       locationCooldown: 0,
       attachedTo: 0,
       darkGiftEntityId: 0,

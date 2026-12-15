@@ -28,7 +28,16 @@ function createBlunderLoop({
   cloudFetch = null,
   resolveMetaMatch = null,
   flushTrackerPush = () => {},
+  log = null,
 } = {}) {
+  const emitLog = (msg) => {
+    try {
+      if (typeof log === "function") log(msg);
+      else console.log(msg);
+    } catch {
+      // 诊断日志绝不阻塞主流程
+    }
+  };
   const cfg = state && state.configStore ? state.configStore.getAll() : {};
   const syncClient = new BlunderSyncClient({
     storageDir: path.join(userDataDir || ".", "blunder-store"),
@@ -142,33 +151,45 @@ function createBlunderLoop({
 
   function onGameEnd(payload) {
     const isCatchup = Boolean(state && state.watcher && state.watcher.isCatchup);
-    const valid =
-      !smokeTest &&
-      !isCatchup &&
-      payload &&
-      !payload.ignoredMode &&
-      (payload.result === "win" || payload.result === "loss" || payload.result === "tie");
+    const result = payload && payload.result ? String(payload.result) : "unknown";
+    const turns = Number(payload && payload.turns) || 0;
+    const mySlug = resolveMySlug();
+    const oppSlug = (state && state.lastOppRadarSlug) || lastOppSlug || "unknown";
+    let status = "";
+    if (smokeTest) status = "skip:smoke_test";
+    else if (isCatchup) status = "skip:catchup";
+    else if (!payload || payload.ignoredMode) status = "skip:ignored_mode";
+    else if (result !== "win" && result !== "loss" && result !== "tie") status = "skip:invalid_result";
+    else if (turnRecords.size === 0) status = "skip:no_turn_records";
 
-    if (valid && turnRecords.size > 0) {
+    if (!status) {
       try {
         const blunder = detectGameBlunder(
           {
             matchKey: payload.fingerprint || "",
-            mySlug: resolveMySlug(),
-            oppSlug: (state && state.lastOppRadarSlug) || lastOppSlug || "unknown",
+            mySlug,
+            oppSlug,
             oppCls: payload.oppClassZh || "",
-            result: payload.result,
-            finalTurn: Number(payload.turns) || 0,
+            result,
+            finalTurn: turns,
             turns: [...turnRecords.values()],
             createdAt: new Date(payload.gameEndTs || Date.now()).toISOString(),
           },
           { cardTextIndex: (state && state.cardTextIndex) || null }
         );
-        if (blunder) syncClient.recordAndSync(blunder).catch(() => {});
+        if (blunder) {
+          status = `hit:${blunder.kind}@T${blunder.turn}`;
+          syncClient.recordAndSync(blunder).catch(() => {});
+        } else {
+          status = result === "win" ? "skip:win_no_blunder" : "skip:no_strict_blunder";
+        }
       } catch {
-        // 抓捕异常绝不阻断结算
+        status = "skip:error";
       }
     }
+    emitLog(
+      `[blunder] end result=${result} turns=${turns} buf=${turnRecords.size} matchup=${mySlug}->${oppSlug} status=${status}`
+    );
     resetGame();
   }
 

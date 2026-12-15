@@ -9,6 +9,15 @@
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { getAoeSpec } = require("./aoeSpec");
 const { isTempManaPlay } = require("./tempoDiscipline");
+const {
+  HERALD_SOLDIER_ID,
+  HERALD_SOLDIER_NAME,
+  heraldBonusFromCount,
+  classifyHeraldCard,
+  pickHeraldMinionTarget,
+  findRightmostMinion,
+  formatHeraldStep,
+} = require("./heraldCombat");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -57,12 +66,16 @@ function applyPlay(state, play) {
     return { text: `${name} 跳费+1`, tempMana: true };
   }
 
+  const hInfo = classifyHeraldCard(play, null, state._cardTextIndex || null, state);
   const type = String(play.type || "").toUpperCase();
   if (type === "M" || type === "MINION") {
+    const aliveBefore = state.me.minions.filter((m) => m && m.hp > 0);
+    const boardUsed = aliveBefore.length + num(state.locationsCount);
     const atk = num(play.atk, 1);
     const hp = num(play.hp, 1);
     const unit = {
       id: play.cardId || `new-${name}`,
+      cardId: play.cardId || "",
       name,
       atk,
       hp,
@@ -74,11 +87,48 @@ function applyPlay(state, play) {
       rem: play.charge ? Math.max(0, num(play.rem, 1)) : 0,
       canHitFace: true,
     };
+    if (hInfo && hInfo.kind === "minion" && boardUsed <= 5) {
+      const bonus = num(state.herald && state.herald.atkBonus, 1);
+      const target = pickHeraldMinionTarget(aliveBefore, { includeNonFace: true });
+      const soldier = {
+        id: HERALD_SOLDIER_ID,
+        cardId: HERALD_SOLDIER_ID,
+        name: HERALD_SOLDIER_NAME,
+        atk: bonus,
+        hp: bonus * 2,
+        taunt: false,
+        shield: false,
+        poisonous: false,
+        charge: false,
+        spellPower: 0,
+        rem: 0,
+        canHitFace: false,
+        pos: 0,
+      };
+      if (target) {
+        target.atk += bonus;
+        const idx = state.me.minions.indexOf(target);
+        state.me.minions.splice(idx >= 0 ? idx : state.me.minions.length, 0, unit, soldier);
+      } else {
+        state.me.minions.push(unit, soldier);
+      }
+      if (unit.spellPower > 0) state.spellPower += unit.spellPower;
+      if (state.herald) {
+        state.herald.count = num(state.herald.count) + 1;
+        state.herald.atkBonus = Math.max(bonus, heraldBonusFromCount(state.herald.count));
+      }
+      return {
+        text: target ? formatHeraldStep(name, "minion", target.name, bonus) : `出场 ${name}`,
+        unit,
+        heraldBuff: target ? bonus : 0,
+      };
+    }
     state.me.minions.push(unit);
     if (unit.spellPower > 0) state.spellPower += unit.spellPower;
     return { text: `出场 ${name}`, unit };
   }
 
+  let spellRes = null;
   // AOE：按 aoeSpec 结算打全场（本回合在场随从才吃），法强对 damage 类加成。
   const aoe = getAoeSpec(play.cardId);
   if (aoe && (aoe.kind === "damage" || aoe.kind === "destroy")) {
@@ -94,11 +144,11 @@ function applyPlay(state, play) {
       killed += e.hp <= 0 ? 1 : 0;
     }
     state.opp.minions = state.opp.minions.filter((e) => e && e.hp > 0);
-    return { text: `${name} 清场${killed ? `×${killed}` : ""}`, aoe: true };
+    spellRes = { text: `${name} 清场${killed ? `×${killed}` : ""}`, aoe: true };
   }
 
   // 直伤：优先打脸（走脸路线）；若指定 target 则打该敌方随从。
-  const spec = damageSpec(name, play.cardId, play.damage);
+  const spec = spellRes ? null : damageSpec(name, play.cardId, play.damage);
   if (spec) {
     const dmg = spec.damage + state.spellPower;
     if (play.targetId != null) {
@@ -107,26 +157,64 @@ function applyPlay(state, play) {
         if (target.shield) target.shield = false;
         else target.hp -= dmg;
         if (target.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== target);
-        return { text: `${name} 解 ${target.name}`, damageToBoard: dmg };
+        spellRes = { text: `${name} 解 ${target.name}`, damageToBoard: dmg };
       }
     }
-    let left = dmg;
-    const taunt = state.opp.minions.find((e) => e && e.taunt && e.hp > 0);
-    if (taunt && !spec.bypassTaunt) {
-      if (taunt.shield) taunt.shield = false;
-      else taunt.hp -= left;
-      if (taunt.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== taunt);
-      return { text: `${name} 破墙`, damageToBoard: dmg };
+    if (!spellRes) {
+      let left = dmg;
+      const taunt = state.opp.minions.find((e) => e && e.taunt && e.hp > 0);
+      if (taunt && !spec.bypassTaunt) {
+        if (taunt.shield) taunt.shield = false;
+        else taunt.hp -= left;
+        if (taunt.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== taunt);
+        spellRes = { text: `${name} 破墙`, damageToBoard: dmg };
+      } else {
+        if (state.opp.armor > 0) {
+          const absorbed = Math.min(state.opp.armor, left);
+          state.opp.armor -= absorbed;
+          left -= absorbed;
+        }
+        state.opp.hp -= left;
+        spellRes = { text: `${name} 打脸 ${dmg}`, damageToFace: dmg };
+      }
     }
-    if (state.opp.armor > 0) {
-      const absorbed = Math.min(state.opp.armor, left);
-      state.opp.armor -= absorbed;
-      left -= absorbed;
-    }
-    state.opp.hp -= left;
-    return { text: `${name} 打脸 ${dmg}`, damageToFace: dmg };
   }
-  return null;
+
+  if (hInfo && hInfo.kind === "spell") {
+    const aliveNow = state.me.minions.filter((m) => m && m.hp > 0);
+    const boardUsed = aliveNow.length + num(state.locationsCount);
+    if (boardUsed <= 6) {
+      const locs = num(state.rightmostLocationPos) > 0 ? [{ pos: num(state.rightmostLocationPos) }] : [];
+      const rightmost = findRightmostMinion(aliveNow, locs);
+      const bonus = num(state.herald && state.herald.atkBonus, 1);
+      const maxPos = aliveNow.reduce((mx, m) => Math.max(mx, num(m.pos)), 0);
+      state.me.minions.push({
+        id: HERALD_SOLDIER_ID,
+        cardId: HERALD_SOLDIER_ID,
+        name: HERALD_SOLDIER_NAME,
+        atk: bonus,
+        hp: bonus * 2,
+        taunt: false,
+        shield: false,
+        poisonous: false,
+        charge: false,
+        spellPower: 0,
+        rem: 0,
+        canHitFace: false,
+        pos: maxPos > 0 ? maxPos + 1 : 0,
+      });
+      const canBuff = Boolean(rightmost && num(rightmost.rem) > 0);
+      if (canBuff) rightmost.atk += bonus;
+      if (state.herald) {
+        state.herald.count = num(state.herald.count) + 1;
+        state.herald.atkBonus = Math.max(bonus, heraldBonusFromCount(state.herald.count));
+      }
+      const step = canBuff ? formatHeraldStep(name, "spell", rightmost.name, bonus) : `打出 ${name}（兆示召士兵）`;
+      return spellRes ? { ...spellRes, text: step, heraldBuff: canBuff ? bonus : 0 } : { text: step, heraldBuff: canBuff ? bonus : 0 };
+    }
+    return spellRes || { text: `打出 ${name}` };
+  }
+  return spellRes;
 }
 
 /**

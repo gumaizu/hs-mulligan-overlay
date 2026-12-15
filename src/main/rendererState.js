@@ -64,6 +64,7 @@ function createRendererState(ctx) {
     return evaluateBoard(board, {
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
       cardStats: currentCardStats(),
+      cardTextIndex: state.cardTextIndex || null,
     });
   }
 

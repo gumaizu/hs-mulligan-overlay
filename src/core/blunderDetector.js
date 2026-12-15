@@ -58,7 +58,7 @@ function isFrozenAllPlay(p) {
 }
 
 function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}) {
-  const state = cloneState(boardSnapshot);
+  const state = cloneState(boardSnapshot, opts);
   state._manaStart = state.mana;
   const applied = [];
   for (const raw of Array.isArray(plays) ? plays : []) {

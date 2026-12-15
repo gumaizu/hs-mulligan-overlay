@@ -28,6 +28,8 @@ const {
   isPointlessCoinLine,
 } = require("./tempoDiscipline");
 const COUNTER_TOP_K = 5;
+const { resolveHeraldState } = require("./heraldCombat");
+const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 
 const MAX_SUMMARY_CHARS = 55;
 const MAX_LINES = 5;
@@ -59,6 +61,8 @@ function simUnit(u, mine) {
   if (!u) return null;
   return {
     id: u.id,
+    pos: num(u.pos || u.zonePos),
+    cardId: String(u.cardId || ""),
     name: u.name || u.entityName || "随从",
     atk: num(u.atk),
     hp: effHp(u),
@@ -67,23 +71,29 @@ function simUnit(u, mine) {
     poisonous: Boolean(u.poisonous),
     charge: Boolean(u.charge),
     spellPower: num(u.sp) != null ? num(u.sp) : num(u.spellPower),
+    scriptDataNum1: num(u.scriptDataNum1),
     rem: mine ? Math.max(0, num(u.rem, num(u.atk) > 0 ? 1 : 0)) : 0,
     canHitFace: mine ? u.canHitFace !== false : false,
   };
 }
 
 /** boardSnapshot -> 可结算的内存副本（深拷贝，绝不改调用方的快照）。 */
-function cloneState(snap) {
+function cloneState(snap, opts = {}) {
   const s = snap || {};
   const me = s.me || {};
   const opp = s.opp || {};
   const hand = Array.isArray(me.hand) ? me.hand : [];
+  const locs = Array.isArray(me.locations) ? me.locations : [];
   const mineUnits = (Array.isArray(me.minions) ? me.minions : []).map((m) => simUnit(m, true));
   // 在场法强随从的 sp 要计入本回合法强（快照 me.spellPower 只含英雄/光环，不含随从自带）。
   const fieldSpellPower = mineUnits.reduce((sum, u) => sum + (u && u.hp > 0 ? num(u.spellPower) : 0), 0);
   return {
     mana: Math.max(0, num(s.mana && s.mana.avail)),
     spellPower: num(me.spellPower) + fieldSpellPower,
+    locationsCount: locs.length,
+    rightmostLocationPos: locs.reduce((mx, l) => Math.max(mx, num(l && (l.pos || l.zonePos))), 0),
+    herald: resolveHeraldState(s),
+    _cardTextIndex: (opts && opts.cardTextIndex) || null,
     me: {
       hp: Math.max(0, num(me.hp, 30) - num(me.damage)),
       armor: num(me.armor),
@@ -104,6 +114,7 @@ function cloneState(snap) {
       damage: c.damage != null ? num(c.damage) : null,
       aoe: Boolean(c.aoe),
       spellPower: num(c.spellPower),
+      text: c.text || "",
     })),
   };
 }
@@ -191,7 +202,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           truncated = true;
           break simLoop;
         }
-        const state = cloneState(boardSnapshot);
+        const state = cloneState(boardSnapshot, opts);
         state._manaStart = state.mana;
         const oppMinionsBefore = state.opp.minions.filter((m) => m && m.hp > 0).length;
         const applied = [];
@@ -346,7 +357,7 @@ function simulateFromTactical(snap, tactical, opts = {}) {
   const hpNow = (snap && snap.me && snap.me.heroPower) || {};
   const zeeWaste =
     hpNow.cardId === "JAIL_800hp2" &&
-    num(hpNow.scriptDataNum1) === 4 &&
+    num(hpNow.scriptDataNum1) === ZEE_READY_PROGRESS &&
     plays.some((p) => /^(M|MINION|L)$/i.test(String(p.type || "")) && num(p.cost, 99) <= 2);
   if (plays.some((p) => p.isTempMana) || zeeWaste) {
     candidates.push({ id: "hold", label: "保留手牌", hold: true, plays: [], attack: "trade" });

@@ -50,7 +50,7 @@ function formatBoardContext(bs, cardIdIndex) {
  * Evaluate current board state for lethal, optimal taunt clears, mana-tempo
  * turn planning, and mill/board-context cues.
  */
-function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null } = {}) {
+function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null, cardTextIndex = null } = {}) {
   const bs = boardState || {};
   const handCount = Number(bs.handCount != null ? bs.handCount : (bs.friendlyHand || []).length) || 0;
   const warnings = [];
@@ -182,7 +182,13 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null } = {}
   const spendable = [];
   const hpAction = resolveHeroPowerAction(bs.friendlyHeroPower, friendlyHero, cardIdIndex);
   if (hpAction) spendable.push(hpAction);
-  spendable.push(...collectHandActions(bs.friendlyHand, cardIdIndex, spellPower));
+  spendable.push(
+    ...collectHandActions(bs.friendlyHand, cardIdIndex, spellPower, {
+      boardState: bs,
+      cardTextIndex,
+      remainingAttackers: clearRes.remainingAttackers,
+    })
+  );
 
   const heroEntryInRem = clearRes.remainingAttackers.find((a) => a.isHero);
   const heroFaceSwings = clearRes.cleared
@@ -221,21 +227,26 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null } = {}
   let maxTotalDamage = boardFaceDamage + chosenPlan.damage;
   let hasLethal = oppEffectiveHp > 0 && maxTotalDamage >= oppEffectiveHp;
 
+  const heraldActs = useBoard ? chosenPlan.chosen.filter((act) => act.kind === "herald_buff") : [];
+  const otherActs = chosenPlan.chosen.filter((act) => act.kind !== "herald_buff");
+  const heraldFaceGain = heraldActs.reduce((s, act) => s + (Number(act.effectiveDamage) || 0), 0);
   let lethalSteps = [];
   if (useBoard) {
+    for (const act of heraldActs) lethalSteps.push(act.stepText);
     for (const ts of clearRes.tradeSteps) lethalSteps.push(ts);
-    if (boardFaceDamage > 0) {
+    const totalBoardFace = boardFaceDamage + heraldFaceGain;
+    if (totalBoardFace > 0) {
       const remFaceUnits = clearRes.remainingAttackers.filter((a) => a.canHitFace && a.rem > 0);
       if (remFaceUnits.length === 1 && remFaceUnits[0].rem === 1) {
-        lethalSteps.push(`${remFaceUnits[0].name} 打脸 (${boardFaceDamage}伤)`);
+        lethalSteps.push(`${remFaceUnits[0].name} 打脸 (${totalBoardFace}伤)`);
       } else {
         lethalSteps.push(
-          `${clearRes.tradeSteps.length ? "其余单位" : "场上全员"}打脸 (${boardFaceDamage}伤)`
+          `${clearRes.tradeSteps.length ? "其余单位" : "场上全员"}打脸 (${totalBoardFace}伤)`
         );
       }
     }
   }
-  for (const act of chosenPlan.chosen) {
+  for (const act of otherActs) {
     if (act.kind === "hero_buff") {
       lethalSteps.push(`${act.name} + 英雄打脸 (+${act.effectiveDamage}伤)`);
     } else if (act.kind === "charge") {
@@ -250,7 +261,7 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null } = {}
   // 预算（3000 节点 / 15ms）耗尽时按「没找到」处理，不阻塞 100ms 推送。
   if (bs.isMyTurn && !hasLethal && oppEffectiveHp > 0) {
     try {
-      const found = searchLethal(bs, { cardIdIndex, oppEffectiveHp });
+      const found = searchLethal(bs, { cardIdIndex, cardTextIndex, oppEffectiveHp });
       if (found && found.found && found.steps.length) {
         hasLethal = true;
         lethalSteps = found.steps;
@@ -280,6 +291,7 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null } = {}
     oppEffectiveHp,
     boardFaceDamage,
     handAndPowerDamage: chosenPlan.damage,
+    heraldFaceGain,
     maxTotalDamage,
     hasLethal,
     tauntsCleared: useBoard,

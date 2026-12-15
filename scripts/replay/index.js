@@ -91,6 +91,7 @@ const testCombatInsights = require("./sections/64-combat-insights");
 const testCombatInsightsGuide = require("./sections/64b-combat-insights-guide");
 const testOpponentRadar = require("./sections/65-opponent-radar");
 const testBlunderLoop = require("./sections/66-blunder-loop");
+const testHeraldLethalAndZee = require("./sections/67-herald-lethal-and-zee");
 
 async function runTests() {
   const ctx = {};
@@ -225,6 +226,8 @@ async function runTests() {
   await testOpponentRadar();
   // 66: 二期闭环（严苛档错斩/伏笔抓捕 + 离线补传队列 + 同对局回流提醒）
   await testBlunderLoop();
+  // 67: 萨满兆示加攻斩杀 + 兹伊5/5修正 + 避让对手抽牌战吼 + 被动技能过滤 + 抓捕日志
+  await testHeraldLethalAndZee();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -329,38 +329,38 @@ function testDefenseHintFallback() {
   assert(walled === "", `有够硬的单墙且只1次攻击不应误报：${walled}`);
 }
 
-/** D95：兹伊 4/5 时低费随从吃掉双倍战吼要重罚，且要给出「空过」候选。 */
+/** D95：兹伊 5/5 时低费随从吃掉双倍战吼要重罚，且要给出「空过」候选。 */
 function testZeeWastePenalty() {
-  const atFour = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 4 } } };
+  const atFive = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 5 } } };
   const cheapMinion = [{ type: "M", cost: 2 }];
-  assert(zeeDoubleBattlecryPenalty(cheapMinion, atFour) === ZEE_WASTE_PENALTY, "4/5 打 2 费随从应重罚");
+  assert(zeeDoubleBattlecryPenalty(cheapMinion, atFive) === ZEE_WASTE_PENALTY, "5/5 打 2 费随从应重罚");
   // D96：低费兆示核心怪豁免——双倍战吼正是它的收益，罚它会把正解压成空过。
   assert(
-    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_565" }], atFour) === 0,
-    "4/5 打 CATA_565 天空之墙哨兵不罚"
+    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_565" }], atFive) === 0,
+    "5/5 打 CATA_565 天空之墙哨兵不罚"
   );
   const omenIdx = new Map([["CATA_900", "战吼：兆示，召唤一个奥拉基尔的士兵。"]]);
   assert(
-    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_900" }], atFour, { cardTextIndex: omenIdx }) === 0,
+    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_900" }], atFive, { cardTextIndex: omenIdx }) === 0,
     "卡牌文本含兆示的低费随从不罚"
   );
   assert(
-    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_999", text: "普通战吼" }], atFour) === ZEE_WASTE_PENALTY,
+    zeeDoubleBattlecryPenalty([{ type: "M", cost: 2, cardId: "CATA_999", text: "普通战吼" }], atFive) === ZEE_WASTE_PENALTY,
     "普通 1~2 费杂毛仍罚 24 分"
   );
-  assert(zeeDoubleBattlecryPenalty([{ type: "M", cost: 5 }], atFour) === 0, "4/5 打 5 费随从不罚");
-  assert(zeeDoubleBattlecryPenalty([{ type: "S", cost: 2 }], atFour) === 0, "法术不占随从位，不罚");
+  assert(zeeDoubleBattlecryPenalty([{ type: "M", cost: 5 }], atFive) === 0, "5/5 打 5 费随从不罚");
+  assert(zeeDoubleBattlecryPenalty([{ type: "S", cost: 2 }], atFive) === 0, "法术不占随从位，不罚");
 
-  const dying = { me: { hp: 8, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 4 } } };
+  const dying = { me: { hp: 8, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 5 } } };
   assert(zeeDoubleBattlecryPenalty(cheapMinion, dying) === 0, "濒死时活下来优先，不罚");
 
-  const atThree = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 3 } } };
-  assert(zeeDoubleBattlecryPenalty(cheapMinion, atThree) === 0, "非 4/5 不罚");
+  const atFour = { me: { hp: 25, armor: 0, heroPower: { cardId: "JAIL_800hp2", scriptDataNum1: 4 } } };
+  assert(zeeDoubleBattlecryPenalty(cheapMinion, atFour) === 0, "4/5 非就绪不罚");
 
-  const otherHp = { me: { hp: 25, armor: 0, heroPower: { cardId: "HERO_02bp", scriptDataNum1: 4 } } };
+  const otherHp = { me: { hp: 25, armor: 0, heroPower: { cardId: "HERO_02bp", scriptDataNum1: 5 } } };
   assert(zeeDoubleBattlecryPenalty(cheapMinion, otherHp) === 0, "非兹伊技能不罚");
 
-  // 空过候选：4/5 且最优线含低费随从时必须补一条 hold，否则重罚后无处可去。
+  // 空过候选：5/5 且最优线含低费随从时必须补一条 hold，否则重罚后无处可去。
   // 用 1/1 杂毛（场面收益 31 分 < 24 惩罚 + 空过基线 15）验证会被压成「空过」。
   const mkZeeSnap = (progress) => ({
     displayTurn: 6,
@@ -385,18 +385,18 @@ function testZeeWastePenalty() {
     },
   });
 
-  const atFourSim = simulateFromTactical(mkZeeSnap(4), mkZeeSnap(4).tactical, {});
-  assert(Boolean(atFourSim), "4/5 模拟应返回结果");
+  const atFiveSim = simulateFromTactical(mkZeeSnap(5), mkZeeSnap(5).tactical, {});
+  assert(Boolean(atFiveSim), "5/5 模拟应返回结果");
   assert(
-    atFourSim.bestLine.plays.length === 0,
-    `4/5 打 1/1 杂毛应被压成空过，实际：${JSON.stringify(atFourSim.bestLine.plays)}`
+    atFiveSim.bestLine.plays.length === 0,
+    `5/5 打 1/1 杂毛应被压成空过，实际：${JSON.stringify(atFiveSim.bestLine.plays)}`
   );
-  assert(atFourSim.summary.includes("空过"), `摘要应写空过，实际：${atFourSim.summary}`);
+  assert(atFiveSim.summary.includes("空过"), `摘要应写空过，实际：${atFiveSim.summary}`);
 
-  const atThreeSim = simulateFromTactical(mkZeeSnap(3), mkZeeSnap(3).tactical, {});
+  const atFourSim = simulateFromTactical(mkZeeSnap(4), mkZeeSnap(4).tactical, {});
   assert(
-    atThreeSim.bestLine.plays.length === 1,
-    `3/5 同一杂毛应正常打出，实际：${JSON.stringify(atThreeSim.bestLine.plays)}`
+    atFourSim.bestLine.plays.length === 1,
+    `4/5 同一杂毛应正常打出，实际：${JSON.stringify(atFourSim.bestLine.plays)}`
   );
 }
 

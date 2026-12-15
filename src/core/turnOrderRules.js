@@ -26,6 +26,7 @@ const {
 } = require("./cardRoleTagger");
 const { sortPlayActions } = require("./playAdvisor");
 const { getCardEffectText } = require("./cardTextIndex");
+const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 
 /** 0 费「先打再付」的牌：硬币 / 激活 / 伺机待发（名字兜底，文本是主判据）。 */
 const RAMP_NAMES = new Set(["幸运币", "硬币", "thecoin", "激活", "伺机待发", "伪造的硬币"]);
@@ -38,11 +39,18 @@ const MAX_PENALTY = 24;
 const HERO_ONLY_PENALTY = 12;
 const DANGER_HP = CRITICAL_HP;
 const CORE_MIN_COST = 6;
-/** D95：兹伊 4/5 时用低费随从吃掉双倍战吼，等于白送一次资源。 */
+/** D95：兹伊 5/5 时用低费随从吃掉双倍战吼，等于白送一次资源。 */
 const ZEE_WASTE_PENALTY = 24;
+const ZEE_OPP_DRAW_PENALTY = 32;
 const ZEE_CHEAP_COST = 2;
+const OPP_DRAW_MILL_HAND = 8;
 /** D96：低费兆示核心怪——双倍战吼正是它要的收益，不能当杂毛罚。 */
 const ZEE_OMEN_CORE_IDS = new Set(["CATA_565"]);
+const OPP_DRAW_BATTLECRY_IDS = new Set(["DMF_067"]);
+const OPP_DRAW_BATTLECRY_NAMES = new Set(["奖品商贩"]);
+const OPP_DRAW_TEXT_RE = /每个玩家抽|双方[^。；]{0,6}抽|对手抽/;
+const PURE_SELF_BATTLECRY_IDS = new Set(["DINO_411", "CATA_565", "CATA_497"]);
+const PURE_SELF_BATTLECRY_NAMES = new Set(["神圣布蛋者", "天空之墙哨兵", "奥卓克希昂"]);
 
 function num(v, d = 0) {
   const n = Number(v);
@@ -70,12 +78,45 @@ function textOf(play, index) {
 
 function tagsOf(play, ctx) {
   if (!play) return [];
+  const idxText = textOf(play, ctx && ctx.cardTextIndex);
   return tagCard({
     cardId: play.cardId || "",
     cost: play.cost,
     type: play.type || "",
-    text: textOf(play, ctx && ctx.cardTextIndex),
+    text: String(play.text || "") || idxText,
   }).tags;
+}
+
+function playText(play, cardTextIndex) {
+  if (!play) return "";
+  return String(play.text || "") || getCardEffectText(play.cardId || "", cardTextIndex) || textOf(play, cardTextIndex);
+}
+
+function isMinionPlay(play) {
+  return /^(M|MINION)$/i.test(String((play && play.type) || ""));
+}
+
+/** 识别让对手抽牌的战吼随从（如奖品商贩 CORE_DMF_067）。 */
+function isOppDrawBattlecry(play, cardTextIndex = null) {
+  if (!play) return false;
+  const id = play.cardId ? normId(play.cardId) : "";
+  if (id && OPP_DRAW_BATTLECRY_IDS.has(id)) return true;
+  if (OPP_DRAW_BATTLECRY_NAMES.has(normName(play.name))) return true;
+  if (!isMinionPlay(play)) return false;
+  const txt = playText(play, cardTextIndex);
+  return /战吼/.test(txt) && OPP_DRAW_TEXT_RE.test(txt);
+}
+
+/** 识别纯己方高价值战吼随从（如神圣布蛋者 DINO_411、兆示随从）。 */
+function isPureSelfBattlecry(play, cardTextIndex = null) {
+  if (!play || !isMinionPlay(play) || isOppDrawBattlecry(play, cardTextIndex)) return false;
+  const id = play.cardId ? normId(play.cardId) : "";
+  if (PURE_SELF_BATTLECRY_IDS.has(id) || ZEE_OMEN_CORE_IDS.has(id)) return true;
+  if (PURE_SELF_BATTLECRY_NAMES.has(normName(play.name))) return true;
+  const txt = playText(play, cardTextIndex);
+  if (!/战吼/.test(txt)) return false;
+  if (/兆示/.test(txt)) return true;
+  return tagCard({ cardId: play.cardId || "", cost: play.cost, type: play.type || "", text: txt }).tags.includes(TAG_VALUE_CHAIN);
 }
 
 /** 0 费跳费 / 减费：必须真的是 0 费，否则野性成长这类正常跳费会被误提前。 */
@@ -143,8 +184,13 @@ function buildOrderContext(boardSnapshot, opts = {}) {
     (sum, m) => sum + (m && num(m.hp, 1) > 0 ? num(m.atk) : 0),
     0
   );
+  const hp = me.heroPower || {};
+  const oppHandCount =
+    opp.handCount != null && Number.isFinite(Number(opp.handCount)) ? Number(opp.handCount) : null;
   return {
     handSize: hand.length,
+    oppHandCount,
+    zeeReady: hp.cardId === "JAIL_800hp2" && num(hp.scriptDataNum1) === ZEE_READY_PROGRESS,
     cardTextIndex: opts.cardTextIndex || null,
     rules: buildRetentionRules(opts.deckProfile || null),
     urgent: myHp <= DANGER_HP || (oppAtk > 0 && oppAtk >= myHp),
@@ -164,17 +210,20 @@ function orderPlays(plays, ctx = {}) {
   const handSize = num(ctx.handSize, 0);
   const knownHand = ctx.handSize != null && Number.isFinite(Number(ctx.handSize));
   const burnCount = handSize >= HAND_ROOM ? 10 : handSize;
+  const canMillOpp = ctx.oppHandCount != null && Number(ctx.oppHandCount) >= OPP_DRAW_MILL_HAND;
   // 把七标签翻成排序器认识的 D60/D64 标记，只做映射，不改判据。
   // 手牌数未知时**不声明** isDrawOrDiscover —— 否则排序器把「未知」当「未满」照样前置。
+  // 让对手抽牌的战吼在对手手牌<8时不按信息牌强制前置，避免白送双倍战吼。
   const flagged = list.map((p, i) => {
     const tags = tagsOf(p, ctx);
     const rawCost = Number(p && p.cost);
+    const oppDraw = isOppDrawBattlecry(p, ctx.cardTextIndex);
     return {
       ...p,
       _i: i,
       // 费用未知的牌给一个大数：只影响「同档费用升序」这一层，避免把无费用的随从顶到最前。
       cost: Number.isFinite(rawCost) ? rawCost : 99,
-      isDrawOrDiscover: knownHand && tags.includes(TAG_VALUE_CHAIN),
+      isDrawOrDiscover: knownHand && tags.includes(TAG_VALUE_CHAIN) && !(oppDraw && !canMillOpp),
       isSpellPowerOrDiscount: isZeroCostEnabler(p, ctx),
       isDamage: tags.includes(TAG_FACE_DMG),
       isHeroPower: String(p && p.type).toUpperCase() === "HP",
@@ -185,7 +234,30 @@ function orderPlays(plays, ctx = {}) {
   const front = [];
   const rest = [];
   for (const p of sorted) (isZeroCostEnabler(p, ctx) ? front : rest).push(p);
-  return front.concat(rest).map((p) => list[p._i]);
+  const ordered = front.concat(rest).map((p) => list[p._i]);
+  if (ctx.zeeReady) {
+    const firstMinionIdx = ordered.findIndex((p) => isMinionPlay(p));
+    if (firstMinionIdx >= 0) {
+      if (!canMillOpp && isOppDrawBattlecry(ordered[firstMinionIdx], ctx.cardTextIndex)) {
+        const betterIdx = ordered.findIndex(
+          (p, idx) => idx > firstMinionIdx && isPureSelfBattlecry(p, ctx.cardTextIndex)
+        );
+        if (betterIdx >= 0) {
+          const [picked] = ordered.splice(betterIdx, 1);
+          ordered.splice(firstMinionIdx, 0, picked);
+        }
+      } else if (canMillOpp && !isOppDrawBattlecry(ordered[firstMinionIdx], ctx.cardTextIndex)) {
+        const millIdx = ordered.findIndex(
+          (p, idx) => idx > firstMinionIdx && isOppDrawBattlecry(p, ctx.cardTextIndex)
+        );
+        if (millIdx >= 0) {
+          const [picked] = ordered.splice(millIdx, 1);
+          ordered.splice(firstMinionIdx, 0, picked);
+        }
+      }
+    }
+  }
+  return ordered;
 }
 
 /**
@@ -256,31 +328,36 @@ function heroOnlyPenalty(plays, boardSnapshot) {
 }
 
 /**
- * D95：兹伊的力量 4/5 时，用低费随从（≤2 费）吃掉「下张随从双倍战吼」要重罚。
+ * D95：兹伊的力量 5/5 时，用低费杂毛或送对手抽牌的战吼吃掉「下张随从双倍战吼」要重罚。
  *
- * D96 豁免低费兆示核心怪：双倍战吼正是它的主要收益（天空之墙哨兵 → 双铺 + 双升级），
- * 罚它会把正解压成空过。按已知 ID + 卡牌文本含「兆示」判定；其余 1~2 费杂毛照罚。
+ * D96 豁免低费兆示核心怪与纯己方收益战吼（神圣布蛋者等）；对手手牌≥8可爆牌时豁免奖品商贩。
  * 濒死时不罚——活下来比留双倍战吼重要。
  */
 function zeeDoubleBattlecryPenalty(plays, boardSnapshot, opts = {}) {
   const list = Array.isArray(plays) ? plays : [];
   if (!list.length) return 0;
   const me = (boardSnapshot && boardSnapshot.me) || {};
+  const opp = (boardSnapshot && boardSnapshot.opp) || {};
   const hp = me.heroPower || {};
-  if (hp.cardId !== "JAIL_800hp2" || num(hp.scriptDataNum1) !== 4) return 0;
+  if (hp.cardId !== "JAIL_800hp2" || num(hp.scriptDataNum1) !== ZEE_READY_PROGRESS) return 0;
   if (num(me.hp) + num(me.armor) <= DANGER_HP) return 0;
   const cardTextIndex = opts && opts.cardTextIndex;
-  const wasted = list.some((p) => {
-    if (!p) return false;
-    const t = String(p.type || "").toUpperCase();
-    if (!/^(M|MINION|L)$/.test(t)) return false;
-    if (num(p.cost, 99) > ZEE_CHEAP_COST) return false;
-    const cardId = normalizeCardId(String(p.cardId || ""));
-    if (ZEE_OMEN_CORE_IDS.has(cardId)) return false;
-    const text = String(p.text || "") || getCardEffectText(cardId, cardTextIndex);
-    return !/兆示/.test(text);
-  });
-  return wasted ? ZEE_WASTE_PENALTY : 0;
+  const firstMinion = list.find((p) => p && isMinionPlay(p));
+  if (!firstMinion) return 0;
+
+  const oppHandCount =
+    opp.handCount != null && Number.isFinite(Number(opp.handCount)) ? Number(opp.handCount) : null;
+  const canMillOpp = oppHandCount != null && oppHandCount >= OPP_DRAW_MILL_HAND;
+  if (isOppDrawBattlecry(firstMinion, cardTextIndex)) {
+    return canMillOpp ? 0 : ZEE_OPP_DRAW_PENALTY;
+  }
+
+  if (num(firstMinion.cost, 99) > ZEE_CHEAP_COST) return 0;
+  const cardId = normalizeCardId(String(firstMinion.cardId || ""));
+  if (ZEE_OMEN_CORE_IDS.has(cardId)) return 0;
+  if (/兆示/.test(playText(firstMinion, cardTextIndex))) return 0;
+  if (isPureSelfBattlecry(firstMinion, cardTextIndex)) return 0;
+  return ZEE_WASTE_PENALTY;
 }
 
 module.exports = {
@@ -292,7 +369,9 @@ module.exports = {
   MAX_PENALTY,
   HERO_ONLY_PENALTY,
   ZEE_WASTE_PENALTY,
+  ZEE_OPP_DRAW_PENALTY,
   ZEE_CHEAP_COST,
+  OPP_DRAW_MILL_HAND,
   zeeDoubleBattlecryPenalty,
   heroOnlyPenalty,
   buildRetentionRules,
@@ -301,4 +380,6 @@ module.exports = {
   retentionPenalty,
   isZeroCostEnabler,
   isInfoPlay,
+  isOppDrawBattlecry,
+  isPureSelfBattlecry,
 };

@@ -165,6 +165,8 @@ function compactHeroPower(hp, cardIdIndex) {
   };
   const progress = Number(hp.scriptDataNum1);
   if (Number.isFinite(progress) && progress > 0) out.scriptDataNum1 = progress;
+  if (hp.cantPlay) out.cantPlay = true;
+  if (hp.isPassive || hp.passive) out.passive = true;
   return out;
 }
 
@@ -214,6 +216,14 @@ function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
   if (m.megaWindfury || m.windfury >= 3) out.megaWindfury = true;
   else if (m.windfury >= 1) out.windfury = true;
   if (m.spellPower) out.sp = Number(m.spellPower) || 0;
+  const sNum1 = Number(m.scriptDataNum1);
+  if (Number.isFinite(sNum1) && sNum1 > 0) out.scriptDataNum1 = sNum1;
+  if (Array.isArray(m.enchantments)) {
+    const heraldEnch = m.enchantments.filter(
+      (en) => en && normalizeCardId(en.cardId).toUpperCase() === "CATA_153E"
+    );
+    if (heraldEnch.length > 0) out.enchantments = heraldEnch.map((en) => ({ ...en }));
+  }
   for (const [src, dst] of MINION_BOOL_FLAGS) {
     if (m[src]) out[dst] = true;
   }
@@ -403,6 +413,8 @@ function buildBoardSnapshot(
       locations: friendlyLocations,
       minions: friendlyMinions,
       hand: friendlyHand,
+      ...(Number(bs.heraldCount) > 0 ? { heraldCount: Number(bs.heraldCount) } : {}),
+      ...(Number(bs.heraldAtkBonus) > 0 ? { heraldAtkBonus: Number(bs.heraldAtkBonus) } : {}),
       activeQuests: Array.isArray(bs.activeQuestCardIds) ? [...bs.activeQuestCardIds] : [],
       activeQuestDetails: Array.isArray(bs.activeQuestDetails)
         ? bs.activeQuestDetails.slice(0, 3).map((q) => {

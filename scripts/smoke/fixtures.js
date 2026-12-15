@@ -203,6 +203,34 @@ function seedSmokeFixtureData(ctx) {
     },
   });
   state.selectedDeckFull = sampleDeck;
+  if (state.metaFeedClient && typeof state.metaFeedClient.seedOfflineData === "function") {
+    state.metaFeedClient.seedOfflineData({
+      updatedAt: "2026-12-15T05:59:55.000Z",
+      decks: {
+        "yogg-warrior": {
+          name: "尤格战",
+          hero: "战士",
+          winRate: 56.54,
+          games: 62016,
+          mullKeep: [
+            { name: "石头护手", gain: 4.94 },
+            { name: "起源熔炉", gain: 4.19 },
+            { name: "火炮长", gain: 3.59 },
+            { name: "钩手拖曳", gain: 2.74 },
+          ],
+          mullDrop: [
+            { name: "突牙", gain: -11.3 },
+            { name: "破链灾星霍格", gain: -10.7 },
+          ],
+          favored: [
+            { hero: "猎人", winRate: 71.52 },
+            { hero: "术士", winRate: 67.86 },
+          ],
+          unfavored: { hero: "法师", winRate: 45.2 },
+        },
+      },
+    });
+  }
   state.dataStatus = {
     loading: false,
     error: null,

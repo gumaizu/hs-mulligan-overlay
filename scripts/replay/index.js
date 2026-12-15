@@ -86,6 +86,7 @@ const testQuestAndOppChoice = require("./sections/59-quest-and-opp-choice");
 const testFullTextAndCoinGuard = require("./sections/60-full-text-and-coin-guard");
 const testSecretDefenseMulligan = require("./sections/61-secret-defense-mulligan");
 const testTokenUsage = require("./sections/62-token-usage");
+const testMetaFeed = require("./sections/63-meta-feed");
 
 async function runTests() {
   const ctx = {};
@@ -210,6 +211,8 @@ async function runTests() {
   await testSecretDefenseMulligan();
   // 62: D96 Token 被动计量（双键名 / 缺省归零 / 四通道行形状 / 云端透出）
   await testTokenUsage();
+  // 63: meta-feed.json 拉取缓存 / 原型匹配 / 起手提示卡与云端 Prompt 注入
+  await testMetaFeed();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

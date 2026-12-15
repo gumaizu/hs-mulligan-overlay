@@ -16,6 +16,7 @@ const { MAX_TRIGGER_CHARS } = require("./gamePlan");
 const { MAX_ACTIONS } = require("./planValidator");
 const { oppIncomingThreat } = require("./oppCounterSim");
 const { oppSecretBrief } = require("./oppEffect");
+const { formatMetaPromptLine } = require("./metaFeedClient");
 const {
   buildActiveQuestLine,
   buildQuestRuleLine,
@@ -213,6 +214,7 @@ function buildFreePlanPrompt({
   cardTextIndex = null,
   correction = "",
   tactical = null,
+  metaMatch = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -258,11 +260,13 @@ function buildFreePlanPrompt({
   const discountHint = buildDiscountHint(snap, cardTextIndex);
   const arith = arithmeticLine(snap, tactical);
   const tradeHint = tradeHintLine(snap);
+  const metaLine = formatMetaPromptLine(metaMatch, opp.classZh);
   const lines = [
     `你是${COACH_PERSONA}。这是关键回合：本地候选已不够用，请直接规划本回合完整出牌序列。`,
     GROUNDING_RULE,
     COIN_DISCIPLINE_RULE,
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 对手下回合约${oppNextMana}费`,
+    ...(metaLine ? [metaLine] : []),
     ...(questLine ? [questLine] : []),
     ...(questRule ? [questRule] : []),
     ...(millWarning ? [millWarning] : []),

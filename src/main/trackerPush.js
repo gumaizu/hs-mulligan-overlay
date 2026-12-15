@@ -28,6 +28,8 @@ function createTrackerPush(ctx) {
     buildTacticalState,
     withPosture,
     resolvePlaybookHint,
+    resolveMetaMatch = null,
+    buildMulliganMetaHint = null,
   } = ctx;
 
   function buildTrackerState(precomputedTactical = null) {
@@ -65,8 +67,21 @@ function createTrackerPush(ctx) {
       state.lastOppArchetype = snapshot.opponent.prediction.best.archetype;
     }
 
+    let mulliganMeta = null;
+    if (
+      parserState.phase === "MULLIGAN" &&
+      typeof resolveMetaMatch === "function" &&
+      typeof buildMulliganMetaHint === "function"
+    ) {
+      const metaMatch = resolveMetaMatch();
+      if (metaMatch) {
+        mulliganMeta = buildMulliganMetaHint(metaMatch, parserState.opponentClassZh);
+      }
+    }
+
     return {
       ...snapshot,
+      mulliganMeta,
       classColors: CLASS_COLORS,
       locked: Boolean(cfg.trackerLocked),
       trackerHotkey: cfg.trackerHotkey || "Alt+D",
@@ -94,6 +109,7 @@ function createTrackerPush(ctx) {
       trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
     const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
     const oppKeyCards = (oppPred && oppPred.keyCards) || [];
+    const metaMatch = typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
     withPosture(tactical, {
       boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
       deckName,
@@ -111,6 +127,7 @@ function createTrackerPush(ctx) {
           cardTextIndex: state.cardTextIndex || null,
           // D75：零手写卡组画像（速度标签 / 核心牌）随盘面一起进教练，攻防定位要用
           deckProfile: state.deckProfile || null,
+          metaMatch,
           // D76：读牌要读对手手牌留存（`opponent.hand[*].turnsInHand`），整份快照一起给
           trackerSnapshot,
           // D85：剩余牌库 + 双方已交牌（空串时 Prompt 一个字都不加）

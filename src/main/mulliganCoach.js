@@ -157,6 +157,7 @@ function maybeLookahead(ctrl, ctx) {
     plan: ctrl.gamePlan.snapshot(),
     deckName: ctx.deckName,
     oppArchetype: ctx.oppArchetype,
+    metaMatch: ctx.metaMatch || null,
   });
 
   const task = Promise.resolve(client.generateLookahead(prompt))

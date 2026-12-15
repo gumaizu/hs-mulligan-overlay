@@ -52,7 +52,12 @@ function registerIpcHandlers(ctx) {
   });
 
   ipcMain.handle("panel:refresh-data", async () => {
-    await loadOnlineData({ force: true });
+    await Promise.all([
+      loadOnlineData({ force: true }),
+      state.metaFeedClient && typeof state.metaFeedClient.load === "function"
+        ? state.metaFeedClient.load().catch(() => {})
+        : Promise.resolve(),
+    ]);
     return buildPanelState();
   });
 

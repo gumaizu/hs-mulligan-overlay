@@ -209,5 +209,76 @@
     return lastFlashKey || "";
   }
 
-  window.renderTrackerCoachCard = renderTrackerCoachCard;
+  function renderMulliganMetaCard(cardEl, meta) {
+    if (!cardEl) return;
+    if (!meta || !meta.name) {
+      cardEl.hidden = true;
+      cardEl.className = "mulligan-meta-card no-drag";
+      cardEl.innerHTML = "";
+      return;
+    }
+
+    const headHtml =
+      `<div class="meta-head">` +
+      `<span class="meta-title">起手参考 · ${esc(meta.name)}</span>` +
+      (meta.winRateText ? `<span class="meta-wr">${esc(meta.winRateText)}</span>` : "") +
+      `</div>`;
+
+    const m = meta.matchup;
+    let alertHtml = "";
+    if (m && (m.status === "favored" || m.status === "unfavored")) {
+      const label = m.status === "favored" ? "本局优势" : "本局劣势";
+      const wr = m.winRateText ? ` ${esc(m.winRateText)}` : "";
+      alertHtml = `<div class="meta-alert ${esc(m.status)}">${label} · 对${esc(m.hero)}${wr}</div>`;
+    }
+
+    const favText = (meta.favored || [])
+      .map((x) => `${esc(x.hero)}${x.winRateText ? ` ${esc(x.winRateText)}` : ""}`)
+      .join(" / ");
+    const unfavText = (meta.unfavored || [])
+      .map((x) => `${esc(x.hero)}${x.winRateText ? ` ${esc(x.winRateText)}` : ""}`)
+      .join(" / ");
+    const ovBits = [];
+    if (favText) ovBits.push(`<span>优：${favText}</span>`);
+    if (unfavText) ovBits.push(`<span>劣：${unfavText}</span>`);
+    const overviewHtml = ovBits.length ? `<div class="meta-overview">${ovBits.join(" · ")}</div>` : "";
+
+    const keepChips = (meta.keep || [])
+      .slice(0, 4)
+      .map(
+        (c) =>
+          `<span class="meta-chip keep">${esc(c.name)}${
+            c.gainText ? `<span class="meta-gain">${esc(c.gainText)}</span>` : ""
+          }</span>`
+      )
+      .join("");
+    const keepHtml = keepChips
+      ? `<div class="meta-row"><span class="meta-label">必留</span><div class="meta-chips">${keepChips}</div></div>`
+      : "";
+
+    const dropChips = (meta.drop || [])
+      .slice(0, 2)
+      .map(
+        (c) =>
+          `<span class="meta-chip drop">${esc(c.name)}${
+            c.gainText ? `<span class="meta-gain">${esc(c.gainText)}</span>` : ""
+          }</span>`
+      )
+      .join("");
+    const dropHtml = dropChips
+      ? `<div class="meta-row"><span class="meta-label">慎留</span><div class="meta-chips">${dropChips}</div></div>`
+      : "";
+
+    cardEl.hidden = false;
+    cardEl.className = "mulligan-meta-card no-drag";
+    cardEl.innerHTML = headHtml + alertHtml + overviewHtml + keepHtml + dropHtml;
+  }
+
+  if (typeof globalThis !== "undefined" && globalThis.window) {
+    globalThis.window.renderTrackerCoachCard = renderTrackerCoachCard;
+    globalThis.window.renderMulliganMetaCard = renderMulliganMetaCard;
+  }
+  if (typeof module === "object" && module.exports) {
+    module.exports = { renderTrackerCoachCard, renderMulliganMetaCard };
+  }
 })();

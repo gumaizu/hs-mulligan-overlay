@@ -17,6 +17,7 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { oppIncomingThreat } = require("./oppCounterSim");
 const { oppSecretBrief } = require("./oppEffect");
 const { heroPowerBrief } = require("./heroPowerBrief");
+const { formatMetaPromptLine } = require("./metaFeedClient");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
@@ -129,6 +130,7 @@ function buildMulliganPrompt({
   cardIdIndex = null,
   cardTextIndex = null,
   stats = null,
+  metaMatch = null,
 } = {}) {
   const list = Array.isArray(cards) ? cards.slice(0, 5) : [];
   const statMap = new Map();
@@ -144,9 +146,12 @@ function buildMulliganPrompt({
     .map((card, idx) => formatHandLine(card, idx, { cardIdIndex, cardTextIndex, statMap }))
     .join("\n");
 
+  const metaLine = formatMetaPromptLine(metaMatch, opponentClassZh);
+
   const header = [
     `你是${COACH_PERSONA}。现在是起手换牌，逐张告诉我留还是换。`,
     `【开局】${sideLabel(isCoin)} | 我方 ${trimEllipsis(myDesc, 16)} | 对手 ${trimEllipsis(oppDesc, 16)}`,
+    ...(metaLine ? [metaLine] : []),
     "【手牌】",
     handLines || "（无手牌数据）",
     "留牌规矩：1~2 费能站住或能解的优先留；高费且前三回合打不出的换掉；同名牌只留用得上的张数；对快攻多留低费解，对控制留资源与关键组件。",
@@ -243,6 +248,7 @@ function buildLookaheadPrompt({
   plan = null,
   deckName = "",
   oppArchetype = "",
+  metaMatch = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const opp = snap.opp || {};
@@ -268,9 +274,15 @@ function buildLookaheadPrompt({
         }`
       : "";
 
+  const metaLine = formatMetaPromptLine(metaMatch, opp.classZh, {
+    maxKeep: 2,
+    includeGain: false,
+  });
+
   const lines = [
     `你是${COACH_PERSONA}。这回合本地已经直接给出最优线，你只做两件事：① 推演对手下回合最可能的动作；② 给我方下回合的节奏安排。`,
     `【局面】${boardBrief(snap)} | ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 14)}`,
+    ...(metaLine ? [metaLine] : []),
     ...(threatLine ? [threatLine] : []),
     ...(ledger ? [ledger] : []),
     ...(anchor ? [`【当前锚点】${anchor}`] : []),

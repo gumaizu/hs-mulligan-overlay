@@ -38,6 +38,7 @@ function setupParserEvents(ctx) {
     maybeApplyPowerFallback,
     buildTrackerState,
     buildTacticalState,
+    resolveMetaMatch = null,
   } = ctx;
 
   state.decksParser.on("deck:selected", (payload) => {
@@ -88,6 +89,7 @@ function setupParserEvents(ctx) {
           cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
           cardTextIndex: state.cardTextIndex || null,
           stats: state.mulliganAdvice,
+          metaMatch: typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null,
         });
       } catch {
         // 留牌请求失败绝不能挡住贴牌条与记牌窗

@@ -17,6 +17,7 @@
     hideBtn: $("hideBtn"),
     summary: $("trackerSummary"),
     coachCard: $("trackerCoachCard"),
+    mulliganMetaCard: $("mulliganMetaCard"),
     oppHandBar: $("oppHandBar"),
     oppPredictBar: $("oppPredictBar"),
     oppSecretBar: $("oppSecretBar"),
@@ -60,6 +61,12 @@
         coach: latestAiCoach,
         lastFlashKey: lastCoachFlashKey,
       });
+    }
+  }
+
+  function renderMetaCard(meta) {
+    if (typeof window.renderMulliganMetaCard === "function") {
+      window.renderMulliganMetaCard(els.mulliganMetaCard, meta || null);
     }
   }
 
@@ -179,13 +186,14 @@
   function measureDeckBody() {
     const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
     const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
+    const metaH = els.mulliganMetaCard && !els.mulliganMetaCard.hidden ? els.mulliganMetaCard.offsetHeight || 0 : 0;
     const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
     const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
     const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
     const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
     const playedBarH = els.oppPlayedBar.hidden ? 0 : els.oppPlayedBar.offsetHeight || 0;
     const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
-    return sumH + coachH + handH + predictH + secretH + threatsH + playedBarH + Math.min(listScrollH + 8, 900);
+    return sumH + coachH + metaH + handH + predictH + secretH + threatsH + playedBarH + Math.min(listScrollH + 8, 900);
   }
 
   function syncHeight() {
@@ -240,8 +248,10 @@
       if (st.tactical !== undefined) latestTactical = st.tactical;
       if (st.aiCoach !== undefined) latestAiCoach = st.aiCoach;
       renderCoachCard();
+      renderMetaCard(st.mulliganMeta);
     } else {
       renderCoachCard();
+      renderMetaCard(null);
       const o = st.opponent || {};
       const clsZh = o.classZh || st.opponentClassZh || "";
       const dotColor = (colors[clsZh] && colors[clsZh].border) || "#ef4444";

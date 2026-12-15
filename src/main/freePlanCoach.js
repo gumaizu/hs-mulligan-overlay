@@ -133,6 +133,7 @@ async function maybeRunFreePlan({
     oppArchetype: ctx.oppArchetype || "",
     cardTextIndex: ctx.cardTextIndex || null,
     tactical: ctx.tactical || null,
+    metaMatch: ctx.metaMatch || null,
   };
   emitLoading(ctrl, { signature, cfg, silent });
   // D96：每轮重置，避免上一局的 Token 数串到本轮的失败行里。

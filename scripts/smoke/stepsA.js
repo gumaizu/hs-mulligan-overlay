@@ -100,6 +100,25 @@ module.exports = async function stepsA(ctx) {
     throw new Error(`起手贴牌条 DOM mismatch: ${JSON.stringify(mulliganStripDom)}`);
   }
 
+  const mulliganMetaDom = await pWin.webContents.executeJavaScript(`(() => {
+    const el = document.getElementById('mulliganMetaCard');
+    return {
+      exists: Boolean(el),
+      hidden: el ? el.hidden : true,
+      text: el ? el.textContent.trim() : '',
+    };
+  })()`);
+  if (
+    !mulliganMetaDom.exists ||
+    mulliganMetaDom.hidden ||
+    !mulliganMetaDom.text.includes("尤格战") ||
+    !mulliganMetaDom.text.includes("必留") ||
+    !mulliganMetaDom.text.includes("慎留") ||
+    /\bpp\b|\bSE\b|Δ/i.test(mulliganMetaDom.text)
+  ) {
+    throw new Error(`起手环境参考卡 DOM mismatch: ${JSON.stringify(mulliganMetaDom)}`);
+  }
+
   // 4. Feed SendChoices line：留牌阶段收尾，贴牌条必须收起
   for (let i = sendIdx; i < lines.length; i++) {
     state.parser.feedLine(lines[i]);
@@ -107,6 +126,12 @@ module.exports = async function stepsA(ctx) {
   await new Promise((r) => setTimeout(r, 150));
   if (mulliganStripWin.isVisible()) {
     throw new Error("留牌结束后贴牌条应收起");
+  }
+  const mulliganMetaAfterHidden = await pWin.webContents.executeJavaScript(
+    `Boolean(document.getElementById('mulliganMetaCard')?.hidden)`
+  );
+  if (!mulliganMetaAfterHidden) {
+    throw new Error("留牌结束后起手环境参考卡应隐藏");
   }
 
   // 5. Verify side tracker windows (player + opponent) with sample_tracker_game.log

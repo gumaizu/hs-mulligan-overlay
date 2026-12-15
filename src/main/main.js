@@ -22,6 +22,11 @@ const { locateLogsDir } = require("../core/logLocator");
 const { PowerLogWatcher } = require("../core/logWatcher");
 const { PowerLogParser } = require("../core/powerParser");
 const { DataClient } = require("../core/dataClient");
+const {
+  MetaFeedClient,
+  resolveStateMetaMatch,
+  buildMulliganMetaHint,
+} = require("../core/metaFeedClient");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
 const { loadCardTextIndexAsync } = require("../core/cardTextIndex");
 const { loadPlaybooks, resolvePlaybookHints, findPlaybook } = require("../core/deckPlaybook");
@@ -108,6 +113,7 @@ const state = {
   configStore: null,
   windowManager: null,
   dataClient: null,
+  metaFeedClient: null,
   parser: new PowerLogParser(),
   decksParser: new DecksLogParser(),
   trackerEngine: new TrackerEngine({ origin: SITE_ORIGIN }),
@@ -180,6 +186,8 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   buildTacticalState,
   withPosture,
   resolvePlaybookHint: state.resolvePlaybookHint,
+  resolveMetaMatch: () => resolveStateMetaMatch(state),
+  buildMulliganMetaHint,
 });
 
 // D74：冒烟不碰真实机器（不查注册表/进程、不扫真实日志）。
@@ -259,6 +267,7 @@ function setupParserEvents() {
     maybeApplyPowerFallback,
     buildTrackerState,
     buildTacticalState,
+    resolveMetaMatch: () => resolveStateMetaMatch(state),
   });
 }
 
@@ -346,6 +355,10 @@ app.whenReady().then(async () => {
     // smoke 下 `cloudFetch` 为 null，DataClient 回退 `globalThis.fetch`，单测仍可 mock。
     fetchImpl: cloudFetch || undefined,
   });
+  state.metaFeedClient = new MetaFeedClient({
+    cacheFile: path.join(userDataDir, "meta-feed-cache.json"),
+    fetchImpl: cloudFetch || undefined,
+  });
   state.cardTextIndex = new Map();
   state.cardBaseStats = new Map();
 
@@ -403,6 +416,14 @@ app.whenReady().then(async () => {
   // 本地/磁盘缓存先行渲染 UI，远端静默后台同步，不卡主启动链路。
   hydrateInitialData()
     .then((hydrated) => loadOnlineData({ force: false, silent: hydrated }))
+    .catch(() => {});
+  state.metaFeedClient.hydrateFromCache();
+  state.metaFeedClient
+    .load()
+    .then(() => {
+      pushPanelState();
+      flushTrackerPush();
+    })
     .catch(() => {});
   // 云端已配好时跳过启动期本地 Ollama 7B 预热，避免无谓拉起 5GB 权重导致显存/内存卡顿。
   if (shouldWarmupOllama({ ollamaClient: state.ollamaClient, cloudClient: state.cloudClient })) {

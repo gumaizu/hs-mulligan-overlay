@@ -247,6 +247,7 @@ const parserViewMethods = {
         if (e.cardType === "ENCHANTMENT") continue;
         const card = { ...e };
         if (e.hasDarkGift) card.hasDarkGift = true;
+        if (Number(e.extraBattlecries) > 0) card.extraBattlecries = Number(e.extraBattlecries);
         const ench = enchantsByTarget.get(e.id);
         if (ench) card.enchantments = ench.map((x) => ({ ...x }));
         if (

@@ -12,6 +12,9 @@
  * 拆出来彼此都轻松。本文件**零依赖**（不 require 任何东西），所以谁都能安全引用。
  */
 
+const { lookupTokenFallback } = require("./tokenCardFallback");
+const { lookupDarkGift, shortDarkGiftTag } = require("./darkGiftMeta");
+
 // 展示词条：只有真的挂上了才出现，顺序即展示顺序。
 const HAND_TAG_LABELS = [
   ["taunt", "嘲讽"],
@@ -91,8 +94,9 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
   const enchants = Array.isArray(card.enchantments) ? card.enchantments : [];
   if (enchants.length > 0) {
     const first = enchants[0] || {};
-    const rawName = String(first.name || "").trim();
     const rawId = String(first.cardId || "").trim();
+    const fb = rawId ? lookupTokenFallback(rawId) || lookupDarkGift(rawId) : null;
+    const rawName = String(first.name || (fb && fb.name) || "").trim();
     // 附魔 cardId（END_007e1 这类）解析不出中文名时不要塞进 Prompt，只留「强化」二字：
     // 模型看不懂牌号，但「这牌被强化过」本身就是决策信息。
     const named = hasZhName(rawName, rawId);
@@ -101,6 +105,7 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
     if (typeof effectOf === "function" && rawId) {
       enText = clipLine(effectOf(rawId) || "", 22);
     }
+    if (!enText && fb && fb.text) enText = clipLine(fb.text, 22);
     const prefix = isDarkGift ? "黑暗之赐" : "强化";
     const label = named && (!isDarkGift || rawName !== "黑暗之赐")
       ? `${prefix}:${clipLine(rawName, 8)}`
@@ -108,6 +113,9 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
     parts.push(`[${label}${enText ? `/${enText}` : ""}]`);
   } else if (card.hasDarkGift) {
     parts.push("[黑暗之赐]");
+  }
+  if (Number(card.extraBattlecries) > 0 && !parts.some((p) => /战吼/.test(p))) {
+    parts.push("[双倍战吼]");
   }
 
   if (parts.length === 0) return "";
@@ -149,14 +157,17 @@ function resolveDiscoverCandidateEnhancements(
   const bonuses = [];
   const lookupName = (cid, fallbackName) => {
     const m = cid && cardIdIndex && typeof cardIdIndex.get === "function" ? cardIdIndex.get(cid) : null;
-    const candidate = (m && m.name) || fallbackName || "";
+    const fb = cid ? lookupTokenFallback(cid) || lookupDarkGift(cid) : null;
+    const candidate = (m && m.name) || fallbackName || (fb && fb.name) || "";
     return hasZhName(candidate, cid) ? String(candidate).trim() : "";
   };
   const pushBonus = (cid, rawName, isDarkGift) => {
     if (bonuses.length >= 2) return;
     const cardId = String(cid || "").trim();
     const name = lookupName(cardId, rawName);
-    const text = cardId && typeof effectOf === "function" ? clipLine(effectOf(cardId) || "", 28) : "";
+    const fb = cardId ? lookupTokenFallback(cardId) || lookupDarkGift(cardId) : null;
+    const idxText = cardId && typeof effectOf === "function" ? clipLine(effectOf(cardId) || "", 28) : "";
+    const text = idxText || (fb && fb.text ? clipLine(fb.text, 28) : "");
     if (!name && !text && !isDarkGift) return;
     const baseId = cardId.replace(/e\d*$/i, "");
     const dup = bonuses.some(
@@ -190,10 +201,14 @@ function resolveDiscoverCandidateEnhancements(
     }
   }
 
+  const dgFirst = bonuses.find((b) => b && b.isDarkGift) || bonuses[0] || null;
+  const shortBonusTag = dgFirst ? shortDarkGiftTag(dgFirst) : "";
+
   return {
     statsLabel,
     bonuses,
     bonusLabel: bonuses.map(formatBonusTag).join(""),
+    shortBonusTag,
   };
 }
 
@@ -211,9 +226,11 @@ function formatHandCardBrief(card, effectOf = null) {
 
   const first = enchants[0] || {};
   const rawId = String(first.cardId || "").trim();
-  const rawName = String(first.name || "").trim();
+  const fb = rawId ? lookupTokenFallback(rawId) || lookupDarkGift(rawId) : null;
+  const rawName = String(first.name || (fb && fb.name) || "").trim();
   const isDg = Boolean(first.isDarkGift || hasDarkGift);
-  const enText = rawId && typeof effectOf === "function" ? clipLine(effectOf(rawId) || "", 16) : "";
+  const idxText = rawId && typeof effectOf === "function" ? clipLine(effectOf(rawId) || "", 16) : "";
+  const enText = idxText || (fb && fb.text ? clipLine(fb.text, 16) : "");
   const prefix = isDg ? "黑暗之赐" : "强化";
   const enHead =
     hasZhName(rawName, rawId) && (!isDg || rawName !== "黑暗之赐")

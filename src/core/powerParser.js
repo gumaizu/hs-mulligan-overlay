@@ -184,6 +184,7 @@ class PowerLogParser extends EventEmitter {
         attachedTo: 0,
         darkGiftEntityId: 0,
         hasDarkGift: false,
+        extraBattlecries: 0,
         isNightmareBonus: false,
         enchantmentInvisible: false,
         cantPlay: false,

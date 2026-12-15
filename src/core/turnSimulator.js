@@ -27,12 +27,18 @@ const {
   isCoinPlay,
   isPointlessCoinLine,
 } = require("./tempoDiscipline");
-const COUNTER_TOP_K = 5;
+const COUNTER_TOP_K = 8;
 const { resolveHeraldState } = require("./heraldCombat");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
+const {
+  enrichPlayFromHand,
+  isHighPressureNoHold,
+  buildExtraSimCandidates,
+  extraPlayValueBonus,
+} = require("./turnSimCandidates");
 
 const MAX_SUMMARY_CHARS = 55;
-const MAX_LINES = 5;
+const MAX_LINES = 8;
 // D90：复杂场面（手牌多 + 双方随从多）时同步推演的硬预算，超时截断返回当前最优，
 // 防止主线程被一次性算满几十条路线卡死（表现为「发现/复杂场面拖牌粘手」）。
 const SIM_TIME_BUDGET_MS = 35;
@@ -236,7 +242,15 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           },
           opts.cardTextIndex || null
         );
-        const score = scoreEndOfTurn(state, simWeights) - penalty - heroPenalty - coinCost - auraCost - zeeCost;
+        const extraVal = extraPlayValueBonus(line.plays, boardSnapshot, opts);
+        const score =
+          scoreEndOfTurn(state, simWeights) +
+          extraVal -
+          penalty -
+          heroPenalty -
+          coinCost -
+          auraCost -
+          zeeCost;
         scoredList.push({ line, strategy, score, baseScore: score, state, applied, attacks });
       }
     }
@@ -269,7 +283,11 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
     }
     scoredList.sort((a, b) => b.score - a.score);
   }
-  const best = scoredList[0];
+  const hasNonHold = scoredList.some((item) => !item.line.hold);
+  const blockHold = isHighPressureNoHold(boardSnapshot, hasNonHold);
+  const best = blockHold
+    ? scoredList.find((item) => !item.line.hold) || scoredList[0]
+    : scoredList[0];
 
   const outLine = { ...best.line, attack: best.strategy };
   outLine._applied = best.applied;
@@ -322,21 +340,28 @@ function simulateFromTactical(snap, tactical, opts = {}) {
   const base = sug.plan && Array.isArray(sug.plan.plays) ? sug.plan.plays : [];
   if (!base.length) return null;
 
-  const plays = base.map((p) => ({
-    name: p.name || p.shortName || "",
-    cardId: p.cardId || "",
-    entityId: p.id || p.entityId || "",
-    isTempMana: Boolean(p.isTempMana),
-    cost: p.cost,
-    type: p.type || (p.isHeroPower ? "HP" : ""),
-    damage: p.damage != null ? p.damage : null,
-    aoe: Boolean(p.aoe),
-    atk: p.atk,
-    hp: p.hp,
-    spellPower: p.spellPower,
-    taunt: p.taunt,
-    charge: p.charge,
-  }));
+  const handList = (snap && snap.me && snap.me.hand) || [];
+  const plays = base.map((p) =>
+    enrichPlayFromHand(
+      {
+        name: p.name || p.shortName || "",
+        cardId: p.cardId || "",
+        entityId: p.id || p.entityId || "",
+        isTempMana: Boolean(p.isTempMana),
+        cost: p.cost,
+        type: p.type || (p.isHeroPower ? "HP" : ""),
+        damage: p.damage != null ? p.damage : null,
+        aoe: Boolean(p.aoe),
+        atk: p.atk,
+        hp: p.hp,
+        spellPower: p.spellPower,
+        taunt: p.taunt,
+        charge: p.charge,
+      },
+      handList,
+      opts.cardTextIndex || null
+    )
+  );
   const candidates = [];
   const availMana = num(snap && snap.mana && snap.mana.avail);
   const pushWithCoinFree = (labelPrefix, srcPlays, attack) => {
@@ -350,16 +375,15 @@ function simulateFromTactical(snap, tactical, opts = {}) {
   };
   pushWithCoinFree("trade", plays, "trade");
   pushWithCoinFree("face", plays, "face");
-  // D82：计划里用了跳费牌时，额外给一条「保留手牌空过」基线，
-  // 让「交激活只点技能」被 -35 重罚后必然输给它。
-  // D95：兹伊 4/5 且最优线含低费随从时也补一条——只重罚不给空过选项，
-  // 本地只会换另一条同样浪费的线，等于白罚。
+  for (const ex of buildExtraSimCandidates(snap, plays, opts)) {
+    candidates.push(ex);
+  }
   const hpNow = (snap && snap.me && snap.me.heroPower) || {};
   const zeeWaste =
     hpNow.cardId === "JAIL_800hp2" &&
     num(hpNow.scriptDataNum1) === ZEE_READY_PROGRESS &&
     plays.some((p) => /^(M|MINION|L)$/i.test(String(p.type || "")) && num(p.cost, 99) <= 2);
-  if (plays.some((p) => p.isTempMana) || zeeWaste) {
+  if ((plays.some((p) => p.isTempMana) || zeeWaste) && !isHighPressureNoHold(snap, plays.length > 0)) {
     candidates.push({ id: "hold", label: "保留手牌", hold: true, plays: [], attack: "trade" });
   }
   const alts = Array.isArray(sug.alternatives) ? sug.alternatives : [];

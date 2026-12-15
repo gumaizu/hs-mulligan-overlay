@@ -97,6 +97,7 @@ async function maybeRunFreePlan({
     tactical: ctx.tactical || null,
     handRead,
     lineCompare,
+    cardTextIndex: ctx.cardTextIndex || null,
   });
   if (!reasons.length) return false;
 

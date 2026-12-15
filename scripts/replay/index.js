@@ -94,6 +94,8 @@ const testBlunderLoop = require("./sections/66-blunder-loop");
 const testHeraldLethalAndZee = require("./sections/67-herald-lethal-and-zee");
 const testRouteBSpeedAndAbort = require("./sections/68-route-b-speed-and-abort");
 const testP0OppManaFallbackTokens = require("./sections/69-p0-oppmana-fallback-tokens");
+const testDarkGiftAoeAndDecision = require("./sections/70-dark-gift-aoe-and-decision");
+const testRoutingAndThrottle = require("./sections/70b-routing-and-throttle");
 
 async function runTests() {
   const ctx = {};
@@ -234,6 +236,10 @@ async function runTests() {
   await testRouteBSpeedAndAbort();
   // 69: P0 对手满费绑定 / 保底步骤去重与防误判 / 衍生牌与0费兜底 / D83幻觉拦截与假改判 / 抓捕落盘
   await testP0OppManaFallbackTokens();
+  // 70: 黑暗之赐全链路 / 对称AOE自伤与牌序 / 高压禁空过与兹伊5/5
+  await testDarkGiftAoeAndDecision();
+  // 70b: 路由纠偏 / freePlan微操与体积 / 纯攻击云端节流
+  await testRoutingAndThrottle();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

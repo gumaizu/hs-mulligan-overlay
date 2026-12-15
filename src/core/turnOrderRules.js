@@ -27,6 +27,7 @@ const {
 const { sortPlayActions } = require("./playAdvisor");
 const { getCardEffectText } = require("./cardTextIndex");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
+const { getAoeSpec } = require("./aoeSpec");
 
 /** 0 费「先打再付」的牌：硬币 / 激活 / 伺机待发（名字兜底，文本是主判据）。 */
 const RAMP_NAMES = new Set(["幸运币", "硬币", "thecoin", "激活", "伺机待发", "伪造的硬币"]);
@@ -117,6 +118,26 @@ function isPureSelfBattlecry(play, cardTextIndex = null) {
   if (!/战吼/.test(txt)) return false;
   if (/兆示/.test(txt)) return true;
   return tagCard({ cardId: play.cardId || "", cost: play.cost, type: play.type || "", text: txt }).tags.includes(TAG_VALUE_CHAIN);
+}
+
+function isSymmetricAoePlay(play, cardTextIndex = null) {
+  if (!play || isMinionPlay(play)) return false;
+  const spec = play.cardId ? getAoeSpec(play.cardId) : null;
+  if (spec && (spec.kind === "damage" || spec.kind === "destroy")) {
+    return (
+      spec.scope === "all_minions" ||
+      spec.scope === "all_characters" ||
+      spec.scope === "all_other_minions"
+    );
+  }
+  const txt = playText(play, cardTextIndex);
+  return /(?:对所有随从|所有角色|消灭所有随从)/.test(txt) && !/敌方随从/.test(txt);
+}
+
+function providesSpellPower(play, cardTextIndex = null) {
+  if (!play) return false;
+  if (num(play.spellPower) > 0) return true;
+  return /法术伤害\+\d+/.test(playText(play, cardTextIndex));
 }
 
 /** 0 费跳费 / 减费：必须真的是 0 费，否则野性成长这类正常跳费会被误提前。 */
@@ -254,8 +275,50 @@ function orderPlays(plays, ctx = {}) {
           const [picked] = ordered.splice(millIdx, 1);
           ordered.splice(firstMinionIdx, 0, picked);
         }
+      } else if (
+        num(ordered[firstMinionIdx].cost, 99) <= ZEE_CHEAP_COST &&
+        !ZEE_OMEN_CORE_IDS.has(normId(ordered[firstMinionIdx].cardId || "")) &&
+        !isPureSelfBattlecry(ordered[firstMinionIdx], ctx.cardTextIndex) &&
+        !/兆示/.test(playText(ordered[firstMinionIdx], ctx.cardTextIndex))
+      ) {
+        const bigBcIdx = ordered.findIndex(
+          (p, idx) =>
+            idx > firstMinionIdx &&
+            isMinionPlay(p) &&
+            !isOppDrawBattlecry(p, ctx.cardTextIndex) &&
+            (isPureSelfBattlecry(p, ctx.cardTextIndex) ||
+              (num(p.cost) >= 4 && /战吼/.test(playText(p, ctx.cardTextIndex))))
+        );
+        if (bigBcIdx >= 0) {
+          const [picked] = ordered.splice(bigBcIdx, 1);
+          ordered.splice(firstMinionIdx, 0, picked);
+        }
       }
     }
+  }
+  // 对称 AOE 先清后下：法强随从可先下增伤，其余新随从排在对称 AOE 之后避免自伤友军。
+  const seenAoe = new Set();
+  for (let i = 0; i < ordered.length; i++) {
+    const cur = ordered[i];
+    if (seenAoe.has(cur) || !isSymmetricAoePlay(cur, ctx.cardTextIndex)) continue;
+    seenAoe.add(cur);
+    let aoeIdx = i;
+    const firstNonSpMinion = ordered.findIndex(
+      (m, idx) => idx < aoeIdx && isMinionPlay(m) && !providesSpellPower(m, ctx.cardTextIndex)
+    );
+    if (firstNonSpMinion >= 0) {
+      const [aoeCard] = ordered.splice(aoeIdx, 1);
+      ordered.splice(firstNonSpMinion, 0, aoeCard);
+      aoeIdx = firstNonSpMinion;
+    }
+    for (let j = aoeIdx + 1; j < ordered.length; j++) {
+      const m = ordered[j];
+      if (!isMinionPlay(m) || !providesSpellPower(m, ctx.cardTextIndex)) continue;
+      const [spCard] = ordered.splice(j, 1);
+      ordered.splice(aoeIdx, 0, spCard);
+      aoeIdx += 1;
+    }
+    i = aoeIdx;
   }
   return ordered;
 }
@@ -382,4 +445,5 @@ module.exports = {
   isInfoPlay,
   isOppDrawBattlecry,
   isPureSelfBattlecry,
+  isSymmetricAoePlay,
 };

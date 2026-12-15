@@ -18,6 +18,7 @@ const { effectiveHp, boardAttack, nextMana } = require("./tacticalPosture");
 const { normalizeCardId } = require("./constants");
 // D80：四档标签权重与任务协同加分可学习（按原型分桶），默认值与旧版逐项相同。
 const { DEFAULT_BUCKET, getWeights } = require("./weightStore");
+const { scoreDarkGiftBonus } = require("./darkGiftMeta");
 
 /**
  * 跨职业发现情境打分（D75）。
@@ -385,16 +386,33 @@ function scoreDiscoverOptions({
       const result = scoreVariant({ variant: item.variant, text: item.text, cost, ctx });
       if (!best || result.score > best.score) best = result;
     }
-    const reason = buildReason(best, cost, situation.code);
+    const dg = scoreDarkGiftBonus({
+      bonuses: card.bonuses,
+      cardText: text,
+      atk: card.atk,
+      cost,
+      situation: situation.code,
+      handCount: ctx.handCount,
+    });
+    const finalScore = Math.round((best.score + dg.scoreDelta) * 10) / 10;
+    let reason = buildReason(best, cost, situation.code);
+    if (dg.scoreDelta >= 12 && dg.reasonHint) {
+      reason = reason
+        ? reason.includes(dg.reasonHint)
+          ? reason
+          : `${reason}·${dg.reasonHint}`
+        : `${cost === null ? "" : `${cost}费`}${dg.reasonHint}`;
+    }
     return {
       index: index + 1,
       cardId: String(card.cardId || ""),
       name: String(card.name || card.cardId || ""),
       cost,
-      score: best.score,
+      score: finalScore,
       tags: best.tags,
       bestTag: best.bestTag,
       reason,
+      darkGiftTag: dg.shortTag,
       lethal: best.lethal,
       chooseOne: base.chooseOne,
     };

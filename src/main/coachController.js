@@ -29,6 +29,10 @@ const {
   buildMidturnSignature,
   hasPlayableAction,
 } = require("../core/midturnReplan");
+const {
+  buildCombatStateDigest,
+  isPureAttackTransition,
+} = require("../core/combatThrottle");
 
 class CoachController {
   constructor({
@@ -67,6 +71,7 @@ class CoachController {
     this.midturnDelayMs = midturnDelayMs == null ? handDelayMs : midturnDelayMs;
     this._lastTurnKey = null;
     this._lastMidturnSig = null;
+    this._lastCombatDigest = null;
     this._pendingReplan = false;
     this._cache = new Map();
     this._debounceTimer = null;
@@ -220,6 +225,7 @@ class CoachController {
     this._cancelInFlight();
     this._lastTurnKey = null;
     this._lastMidturnSig = null;
+    this._lastCombatDigest = null;
     this._pendingReplan = false;
     this._cache.clear();
     this._latestCtx = null;
@@ -331,6 +337,7 @@ class CoachController {
       this._cancelInFlight();
       this._runToken += 1;
       this._localBaseline = null;
+      this._lastCombatDigest = null;
       if (!boardSnapshot || !boardSnapshot.active) {
         this._lastTurnKey = null;
         this._lastMidturnSig = null;
@@ -347,6 +354,7 @@ class CoachController {
       this._cancelInFlight();
       this._runToken += 1;
       this._localBaseline = null;
+      this._lastCombatDigest = null;
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._emitState({ status: "skipped", reason: "no_action", signature: "" });
       return;
@@ -356,6 +364,7 @@ class CoachController {
       this._clearDebounce();
       this._cancelInFlight();
       this._runToken += 1;
+      this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
       this._emitState({ ...this._cache.get(signature) });
       return;
     }
@@ -363,13 +372,32 @@ class CoachController {
     if (!cfg.autoTrigger) return;
     const turnKey = String(boardSnapshot.turn || 0);
     const turnChanged = turnKey !== this._lastTurnKey;
-    if (turnChanged) this._lastTurnKey = turnKey;
+    if (turnChanged) {
+      this._lastTurnKey = turnKey;
+      this._lastCombatDigest = null;
+    }
 
     // D61：解除整回合锁。局面签名改变（打牌 / 偏离计划 / 随从交换死亡召唤 / 新牌进手）
     // 就排一次防抖；同签名连续事件被合并。
     const midSig = buildMidturnSignature(boardSnapshot);
     if (!turnChanged && midSig === this._lastMidturnSig) return;
     this._lastMidturnSig = midSig;
+
+    const curDigest = buildCombatStateDigest(boardSnapshot, tactical);
+    if (
+      !turnChanged &&
+      this._lastCombatDigest &&
+      this._state &&
+      this._state.status === "ready" &&
+      isPureAttackTransition(this._lastCombatDigest, curDigest)
+    ) {
+      this._lastCombatDigest = curDigest;
+      if (!this._state.refreshing) {
+        this._emitLocalBaseline(ctx, cfg, signature, { refreshing: false });
+      }
+      return;
+    }
+    this._lastCombatDigest = curDigest;
 
     this._clearDebounce();
     // 竞态修复1：有效动作/手牌变化时立即中止旧请求并推进令牌，不等防抖窗口。

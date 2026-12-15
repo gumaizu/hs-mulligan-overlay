@@ -1,0 +1,183 @@
+"use strict";
+
+/**
+ * 推演候选扩展与高价值规则加成（从 `turnSimulator.js` 拆出，纯 Node，零 Electron）。
+ *   1. 禁止高费高压局 `hold` 空过反超；
+ *   2. 为兹伊 5/5 兆示/高价值战吼、巨型随从与英雄清场牌补充候选线并补齐手牌属性；
+ *   3. 给出对应的局面价值加成。
+ */
+
+const { getCardEffectText } = require("./cardTextIndex");
+const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
+const { isOppDrawBattlecry, isSymmetricAoePlay } = require("./turnOrderRules");
+
+function num(v, d = 0) {
+  if (v == null || v === "") return d;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : d;
+}
+
+function isMinionType(p) {
+  return /^(M|MINION)$/i.test(String((p && (p.type || p.cardType)) || ""));
+}
+
+function cardTextOf(c, cardTextIndex) {
+  if (!c) return "";
+  return String(c.text || "") || getCardEffectText(String(c.cardId || ""), cardTextIndex);
+}
+
+function enrichPlayFromHand(play, hand, cardTextIndex = null) {
+  if (!play) return play;
+  const list = Array.isArray(hand) ? hand : [];
+  const match = list.find(
+    (c) =>
+      c &&
+      ((play.entityId && String(c.id || c.entityId || "") === String(play.entityId)) ||
+        (play.cardId && c.cardId === play.cardId) ||
+        (play.name && c.name === play.name))
+  );
+  if (!match) return play;
+  const txt = cardTextOf(match, cardTextIndex);
+  return {
+    ...play,
+    atk: play.atk != null ? play.atk : match.atk,
+    hp: play.hp != null ? play.hp : match.hp,
+    taunt: Boolean(play.taunt || match.taunt || /嘲讽/.test(txt)),
+    shield: Boolean(play.shield || match.divineShield || /圣盾/.test(txt)),
+    rush: Boolean(play.rush || match.rush || /突袭/.test(txt)),
+    windfury: Boolean(play.windfury || match.windfury || /风怒/.test(txt)),
+    charge: Boolean(play.charge || match.charge || /冲锋/.test(txt)),
+    spellPower: play.spellPower != null ? play.spellPower : num(match.spellPower),
+    text: play.text || txt,
+  };
+}
+
+/** 可用费用>=5且敌方场面压力大（总场攻>=6或高血嘲讽墙），有可打线时禁选 hold 空过。 */
+function isHighPressureNoHold(boardSnapshot, hasPlayableLine) {
+  if (!hasPlayableLine || !boardSnapshot) return false;
+  const avail = num(boardSnapshot.mana && boardSnapshot.mana.avail);
+  if (avail < 5) return false;
+  const oppMinions = (boardSnapshot.opp && Array.isArray(boardSnapshot.opp.minions)
+    ? boardSnapshot.opp.minions
+    : []
+  ).filter((m) => m && (m.hp == null || num(m.hp) > 0));
+  const oppAtk = oppMinions.reduce((sum, m) => sum + num(m.atk), 0);
+  const bigTaunt = oppMinions.some((m) => m.taunt && num(m.hp, num(m.health)) >= 5);
+  return oppAtk >= 6 || bigTaunt;
+}
+
+function toPlayObj(c, cardTextIndex) {
+  const txt = cardTextOf(c, cardTextIndex);
+  const t = String(c.type || (c.cardType === "MINION" ? "M" : c.cardType === "HERO" ? "H" : "S")).toUpperCase();
+  return {
+    name: c.name || c.entityName || "",
+    cardId: c.cardId || "",
+    entityId: String(c.id || c.entityId || ""),
+    isTempMana: false,
+    cost: num(c.cost, 99),
+    type: t,
+    atk: c.atk,
+    hp: c.hp != null ? c.hp : c.health,
+    taunt: Boolean(c.taunt || /嘲讽/.test(txt)),
+    shield: Boolean(c.divineShield || /圣盾/.test(txt)),
+    rush: Boolean(c.rush || /突袭/.test(txt)),
+    windfury: Boolean(c.windfury || /风怒/.test(txt)),
+    charge: Boolean(c.charge || /冲锋/.test(txt)),
+    spellPower: num(c.spellPower),
+    text: txt,
+  };
+}
+
+function lineSig(plays) {
+  return (Array.isArray(plays) ? plays : []).map((p) => `${p.cardId || p.name}:${p.cost}`).sort().join("|");
+}
+
+function buildExtraSimCandidates(snap, existingPlays = [], { cardTextIndex = null } = {}) {
+  if (!snap || !snap.me || !Array.isArray(snap.me.hand)) return [];
+  const avail = num(snap.mana && snap.mana.avail);
+  const hand = snap.me.hand.filter((c) => c && !c.isCoin && c.cost != null && num(c.cost, 99) <= avail);
+  if (!hand.length) return [];
+
+  const hp = snap.me.heroPower || {};
+  const zeeReady = hp.cardId === "JAIL_800hp2" && num(hp.scriptDataNum1) === ZEE_READY_PROGRESS;
+  const oppCount = ((snap.opp && snap.opp.minions) || []).length;
+  const usedSigs = new Set([lineSig(existingPlays)]);
+  const extra = [];
+
+  const addWithFillers = (id, anchor) => {
+    const basePlay = toPlayObj(anchor, cardTextIndex);
+    const chosen = [basePlay];
+    let rem = avail - num(basePlay.cost);
+    const fillers = hand
+      .filter((c) => c !== anchor && num(c.cost, 99) > 0 && num(c.cost, 99) <= rem)
+      .sort((a, b) => num(b.cost) - num(a.cost));
+    for (const f of fillers) {
+      const p = toPlayObj(f, cardTextIndex);
+      if (num(p.cost) <= rem && !isSymmetricAoePlay(p, cardTextIndex)) {
+        chosen.push(p);
+        rem -= num(p.cost);
+        if (chosen.length >= 3) break;
+      }
+    }
+    const sig = lineSig(chosen);
+    if (usedSigs.has(sig)) return;
+    usedSigs.add(sig);
+    extra.push({ id, label: basePlay.name || id, plays: chosen, attack: "trade" });
+  };
+
+  if (zeeReady) {
+    const omenMinions = hand
+      .filter((c) => isMinionType(c) && /战吼/.test(cardTextOf(c, cardTextIndex)) && /兆示/.test(cardTextOf(c, cardTextIndex)))
+      .sort((a, b) => num(b.cost) - num(a.cost));
+    if (omenMinions[0]) addWithFillers("zee-omen", omenMinions[0]);
+  }
+
+  const anchorCards = hand
+    .filter((c) => {
+      const txt = cardTextOf(c, cardTextIndex);
+      const t = String(c.type || c.cardType || "").toUpperCase();
+      const isHero = (t === "H" || t === "HERO") && oppCount >= 2;
+      const isColossal = isMinionType(c) && /巨型\+/.test(txt);
+      return isHero || isColossal;
+    })
+    .sort((a, b) => num(b.cost) - num(a.cost));
+  if (anchorCards[0]) addWithFillers("anchor-power", anchorCards[0]);
+
+  return extra.slice(0, 2);
+}
+
+/** 高价值机制加分：兹伊5/5兆示战吼、巨型+、英雄牌清场。 */
+function extraPlayValueBonus(plays, boardSnapshot, opts = {}) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (!list.length || !boardSnapshot) return 0;
+  const cardTextIndex = (opts && opts.cardTextIndex) || null;
+  const me = boardSnapshot.me || {};
+  const hp = me.heroPower || {};
+  const oppCount = ((boardSnapshot.opp && boardSnapshot.opp.minions) || []).length;
+  let bonus = 0;
+
+  if (hp.cardId === "JAIL_800hp2" && num(hp.scriptDataNum1) === ZEE_READY_PROGRESS) {
+    const firstMinion = list.find((p) => isMinionType(p));
+    if (firstMinion && !isOppDrawBattlecry(firstMinion, cardTextIndex)) {
+      const txt = cardTextOf(firstMinion, cardTextIndex);
+      if (/战吼/.test(txt) && /兆示/.test(txt)) bonus += 55;
+      else if (/战吼/.test(txt) && num(firstMinion.cost) >= 3) bonus += 15;
+    }
+  }
+
+  for (const p of list) {
+    if (!p) continue;
+    const t = String(p.type || "").toUpperCase();
+    const txt = cardTextOf(p, cardTextIndex);
+    if ((t === "H" || t === "HERO") && oppCount >= 2) bonus += 35;
+    if (isMinionType(p) && /巨型\+/.test(txt)) bonus += 25;
+  }
+  return bonus;
+}
+
+module.exports = {
+  enrichPlayFromHand,
+  isHighPressureNoHold,
+  buildExtraSimCandidates,
+  extraPlayValueBonus,
+};

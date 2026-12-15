@@ -8,6 +8,7 @@
  */
 
 const { normalizeCardId } = require("./constants");
+const { DARK_GIFT_CARDS, lookupDarkGift } = require("./darkGiftMeta");
 
 const PLAYABLE_ZERO_COST_TYPES = new Set(["MINION", "SPELL", "WEAPON", "HERO", "LOCATION"]);
 
@@ -57,16 +58,18 @@ function lookupTokenFallback(rawId) {
   const upper = id.toUpperCase();
   if (TOKEN_CARD_FALLBACK[upper]) return TOKEN_CARD_FALLBACK[upper];
   const norm = String(normalizeCardId(id) || "").toUpperCase();
-  return (norm && TOKEN_CARD_FALLBACK[norm]) || null;
+  return (norm && TOKEN_CARD_FALLBACK[norm]) || lookupDarkGift(id) || null;
 }
 
 function mergeTokenFallbackNames(extraNames) {
   if (!extraNames || typeof extraNames.set !== "function") return extraNames;
-  for (const [id, entry] of Object.entries(TOKEN_CARD_FALLBACK)) {
-    if (!entry || !entry.name) continue;
-    if (!extraNames.has(id)) extraNames.set(id, entry.name);
-    const norm = normalizeCardId(id);
-    if (norm && !extraNames.has(norm)) extraNames.set(norm, entry.name);
+  for (const dict of [TOKEN_CARD_FALLBACK, DARK_GIFT_CARDS]) {
+    for (const [id, entry] of Object.entries(dict)) {
+      if (!entry || !entry.name) continue;
+      if (!extraNames.has(id)) extraNames.set(id, entry.name);
+      const norm = normalizeCardId(id);
+      if (norm && !extraNames.has(norm)) extraNames.set(norm, entry.name);
+    }
   }
   return extraNames;
 }

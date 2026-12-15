@@ -14,6 +14,7 @@ const { getAoeSpec, describeAoe } = require("./aoeSpec");
 const { isKeyThreatCard } = require("./opponentPredictor");
 const { normalizeCardId } = require("./constants");
 const { getCardEffectText } = require("./cardTextIndex");
+const { resolveDiscoverCandidateEnhancements } = require("./cardDynamicState");
 // D75：发现三选一的情境打分（跨职业牌也能算），与静态胜率互补。
 const { scoreDiscoverOptions } = require("./discoverScorer");
 const { deriveBeatdown } = require("./tacticalPosture");
@@ -267,11 +268,18 @@ function buildDiscoverSlots(
     const liveCost =
       entity && entity.cost != null && isNum(entity.cost) ? Number(entity.cost) : null;
     const baseCostNum = meta && isNum(meta.cost) ? Number(meta.cost) : null;
+    const enh = resolveDiscoverCandidateEnhancements(entity, {
+      meta,
+      entities,
+      cardIdIndex,
+      effectOf: (id) => getCardEffectText(id, cardTextIndex),
+    });
     return {
       card,
       cardId,
       meta,
       entity,
+      enh,
       name: (meta && meta.name) || (card && card.entityName) || cardId,
       costNum: liveCost != null ? liveCost : baseCostNum,
       baseCostNum,
@@ -303,6 +311,8 @@ function buildDiscoverSlots(
           cost: info.costNum,
           type: info.type,
           text: info.text,
+          atk: info.entity && info.entity.atk != null ? info.entity.atk : info.meta && info.meta.atk,
+          bonuses: info.enh ? info.enh.bonuses : [],
           flags: info.entity
             ? { taunt: Boolean(info.entity.taunt), rush: Boolean(info.entity.rush) }
             : null,
@@ -371,6 +381,7 @@ function buildDiscoverSlots(
       recommendReason: rec ? rec.reason : "",
       recommendScore: rec ? rec.score : 0,
       recommendTags: rec ? rec.tags : [],
+      darkGiftTag: info.enh ? info.enh.shortBonusTag : "",
       situation: scoring ? scoring.situation : "",
     };
   });

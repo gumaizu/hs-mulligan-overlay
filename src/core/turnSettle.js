@@ -9,6 +9,7 @@
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { getAoeSpec } = require("./aoeSpec");
 const { isTempManaPlay } = require("./tempoDiscipline");
+const { getCardEffectText } = require("./cardTextIndex");
 const {
   HERALD_SOLDIER_ID,
   HERALD_SOLDIER_NAME,
@@ -51,7 +52,33 @@ function damageSpec(name, cardId, explicitDamage) {
   return null;
 }
 
-/** 结算一张出牌：扣法力；随从进场（带法强）；直伤/AOE 打敌方。 */
+function applyHeroDamage(side, amount) {
+  let left = Math.max(0, num(amount));
+  if (!side || left <= 0) return;
+  if (num(side.armor) > 0) {
+    const a = Math.min(num(side.armor), left);
+    side.armor -= a;
+    left -= a;
+  }
+  side.hp -= left;
+}
+
+function applyAoeDamageToSide(minions, dmg, hits = 1) {
+  let killed = 0;
+  const totalDmg = dmg * Math.max(1, num(hits, 1));
+  for (const e of minions) {
+    if (!e || e.hp <= 0) continue;
+    if (e.shield) {
+      e.shield = false;
+      continue;
+    }
+    e.hp -= totalDmg;
+    if (e.hp <= 0) killed += 1;
+  }
+  return { alive: minions.filter((e) => e && e.hp > 0), killed };
+}
+
+/** 结算一张出牌：扣法力；随从进场（带法强/突袭/风怒/巨型近似）；直伤/AOE 结算。 */
 function applyPlay(state, play) {
   if (!play) return null;
   const name = play.name || "";
@@ -73,19 +100,25 @@ function applyPlay(state, play) {
     const boardUsed = aliveBefore.length + num(state.locationsCount);
     const atk = num(play.atk, 1);
     const hp = num(play.hp, 1);
+    const playTxt = String(play.text || "") || getCardEffectText(play.cardId || "", state._cardTextIndex || null);
+    const hasRush = Boolean(play.rush) || /突袭/.test(playTxt);
+    const hasCharge = Boolean(play.charge) || /冲锋/.test(playTxt);
+    const hasWindfury = Boolean(play.windfury) || /风怒/.test(playTxt);
+    const initRem = hasCharge || hasRush ? Math.max(1, num(play.rem, hasWindfury ? 2 : 1)) : 0;
     const unit = {
       id: play.cardId || `new-${name}`,
       cardId: play.cardId || "",
       name,
       atk,
       hp,
-      taunt: Boolean(play.taunt),
-      shield: Boolean(play.shield),
+      taunt: Boolean(play.taunt) || /嘲讽/.test(playTxt),
+      shield: Boolean(play.shield || play.divineShield) || /圣盾/.test(playTxt),
       poisonous: Boolean(play.poisonous),
-      charge: Boolean(play.charge),
+      charge: hasCharge,
+      rush: hasRush,
       spellPower: num(play.spellPower),
-      rem: play.charge ? Math.max(0, num(play.rem, 1)) : 0,
-      canHitFace: true,
+      rem: initRem,
+      canHitFace: hasCharge || !hasRush,
     };
     if (hInfo && hInfo.kind === "minion" && boardUsed <= 5) {
       const bonus = num(state.herald && state.herald.atkBonus, 1);
@@ -125,25 +158,51 @@ function applyPlay(state, play) {
     }
     state.me.minions.push(unit);
     if (unit.spellPower > 0) state.spellPower += unit.spellPower;
+    const colossalMatch = playTxt.match(/巨型\+(\d+)/);
+    if (colossalMatch) {
+      const arms = Math.min(2, Math.max(1, Number(colossalMatch[1]) || 0));
+      const freeAfter = Math.max(0, 7 - state.me.minions.filter((m) => m && m.hp > 0).length - num(state.locationsCount));
+      const summoned = Math.min(arms, freeAfter);
+      const isAlakir = String(unit.cardId || "").toUpperCase() === "CATA_153";
+      for (let a = 0; a < summoned; a++) {
+        state.me.minions.push({
+          id: `${unit.id}-arm-${a}`,
+          cardId: "",
+          name: `${name}部件`,
+          atk: isAlakir ? 4 : Math.max(2, Math.floor(atk / 3)),
+          hp: isAlakir ? 8 : Math.max(4, Math.floor(hp / 2)),
+          taunt: false,
+          shield: false,
+          poisonous: false,
+          charge: false,
+          spellPower: 0,
+          rem: 0,
+          canHitFace: false,
+        });
+      }
+      if (isAlakir && summoned > 0) unit.atk += summoned * 4;
+    }
     return { text: `出场 ${name}`, unit };
   }
 
   let spellRes = null;
-  // AOE：按 aoeSpec 结算打全场（本回合在场随从才吃），法强对 damage 类加成。
+  // AOE：按 aoeSpec 结算（支持对称范围自伤己方随从/英雄）。
   const aoe = getAoeSpec(play.cardId);
   if (aoe && (aoe.kind === "damage" || aoe.kind === "destroy")) {
     const dmg = aoe.kind === "destroy" ? 999 : num(aoe.damage) + state.spellPower;
-    let killed = 0;
-    for (const e of state.opp.minions) {
-      if (!e || e.hp <= 0) continue;
-      if (e.shield) {
-        e.shield = false;
-        continue;
+    const hits = num(aoe.hits, 1);
+    const oppRes = applyAoeDamageToSide(state.opp.minions, dmg, hits);
+    state.opp.minions = oppRes.alive;
+    let killed = oppRes.killed;
+    const scope = String(aoe.scope || "enemy_minions");
+    if (scope === "all_minions" || scope === "all_characters" || scope === "all_other_minions") {
+      const meRes = applyAoeDamageToSide(state.me.minions, dmg, hits);
+      state.me.minions = meRes.alive;
+      if (scope === "all_characters") {
+        applyHeroDamage(state.opp, dmg * hits);
+        applyHeroDamage(state.me, dmg * hits);
       }
-      e.hp -= dmg * num(aoe.hits, 1);
-      killed += e.hp <= 0 ? 1 : 0;
     }
-    state.opp.minions = state.opp.minions.filter((e) => e && e.hp > 0);
     spellRes = { text: `${name} 清场${killed ? `×${killed}` : ""}`, aoe: true };
   }
 
@@ -263,15 +322,24 @@ function applyAttack(state, strategy) {
           continue;
         }
       }
-      // 走脸：有墙按实际规则只能撞墙，不能越过；无墙才真正打脸
+      // 走脸：有墙按实际规则只能撞墙，不能越过；突袭新怪不能打脸
       if (taunts.length) {
         const target = taunts[0];
         if (target.shield) target.shield = false;
-        else target.hp -= m.atk;
+        else {
+          const targetAtk = num(target.atk);
+          target.hp -= m.atk;
+          if (!m.shield && targetAtk > 0) m.hp -= targetAtk;
+        }
         if (target.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== target);
         notes.push(`${m.name} 被迫撞墙`);
+        if (m.hp <= 0) {
+          notes.push(`${m.name} 阵亡`);
+          break;
+        }
         continue;
       }
+      if (m.canHitFace === false) break;
       let left = m.atk;
       if (state.opp.armor > 0) {
         const a = Math.min(state.opp.armor, left);

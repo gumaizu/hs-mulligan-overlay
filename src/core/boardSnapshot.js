@@ -319,6 +319,7 @@ function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
   if (isCoin) out.isCoin = true;
   if (isQuestLike) out.quest = true;
   if (c.hasDarkGift) out.hasDarkGift = true;
+  if (Number(c.extraBattlecries) > 0) out.extraBattlecries = Number(c.extraBattlecries);
 
   // 动态状态（D38）：手牌在手里也会被减费、加身材、贴词条、挂附魔，
   // 静态牌面完全看不出来。这里只搬原始事实，怎么显示由 formatCardDynamicState 决定。

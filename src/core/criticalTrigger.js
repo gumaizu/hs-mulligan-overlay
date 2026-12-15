@@ -1,6 +1,7 @@
 "use strict";
 
 const { CRITICAL_HP } = require("./constants");
+const { getCardEffectText } = require("./cardTextIndex");
 
 /**
  * D87：决胜档入口判定。
@@ -59,8 +60,8 @@ function matchCustomTrigger(trigger, facts) {
   if (!s) return false;
 
   const mana =
-    s.match(/(?:对手|敌方)[^0-9]{0,8}(\d+)费/) ||
-    s.match(/(\d+)费[^，。；]{0,6}(?:对手|敌方)/);
+    s.match(/(?:对手|敌方)[^0-9]{0,8}(\d+)(?:[-~～至到]\d+)?费/) ||
+    s.match(/(\d+)(?:[-~～至到]\d+)?费[^，。；]{0,6}(?:对手|敌方)/);
   if (mana && facts.oppNextMana >= n(mana[1], 99)) return true;
 
   const hp =
@@ -76,12 +77,24 @@ function matchCustomTrigger(trigger, facts) {
 /**
  * 返回命中原因数组；空数组 = 不进决胜档。测试直接读原因，生产只看 length。
  */
+function hasColossalOrHeroPlayable(snap, avail, cardTextIndex = null) {
+  const hand = (snap && snap.me && snap.me.hand) || [];
+  return hand.some((c) => {
+    if (!c || n(c.cost, 99) > avail) return false;
+    const t = String(c.type || c.cardType || "").toUpperCase();
+    if (t === "H" || t === "HERO") return true;
+    const txt = String(c.text || "") || getCardEffectText(String(c.cardId || ""), cardTextIndex);
+    return /巨型\+/.test(txt);
+  });
+}
+
 function criticalReasons({
   boardSnapshot = null,
   gamePlan = null,
   tactical = null,
   handRead = null,
   lineCompare = null,
+  cardTextIndex = null,
 } = {}) {
   const snap = boardSnapshot;
   if (!snap || !snap.active || !snap.isMyTurn) return [];
@@ -103,7 +116,10 @@ function criticalReasons({
     (handRead && handRead.expectAoeThreat) ||
       (oppNextMana >= CROWD_AOE_MANA && myBoardCount >= CROWD_BOARD_COUNT)
   );
-  const hasRealChoice = Boolean(lineCompare && lineCompare.alternative);
+  const hasRealChoice = Boolean(
+    (lineCompare && lineCompare.alternative) ||
+      (manaNow >= 6 && (playable >= 4 || hasColossalOrHeroPlayable(snap, manaNow, cardTextIndex)))
+  );
   const facts = { myHp, oppHp, oppNextMana, nearLethal, aoeThreat };
 
   const reasons = [];

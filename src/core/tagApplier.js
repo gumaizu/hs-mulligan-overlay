@@ -204,6 +204,9 @@ const tagApplierMethods = {
       case "HAS_DARK_GIFT":
         e.hasDarkGift = isOne;
         break;
+      case "EXTRA_MINION_BATTLECRIES_BASE":
+        e.extraBattlecries = Number(value) || 0;
+        break;
       case "IS_NIGHTMARE_BONUS":
         e.isNightmareBonus = isOne;
         break;
@@ -395,6 +398,7 @@ const tagApplierMethods = {
       attachedTo: 0,
       darkGiftEntityId: 0,
       hasDarkGift: false,
+      extraBattlecries: 0,
       isNightmareBonus: false,
       enchantmentInvisible: false,
       assembledMinion: false,

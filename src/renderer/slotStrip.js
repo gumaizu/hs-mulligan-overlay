@@ -46,9 +46,10 @@ function mulliganRows(slot) {
 function discoverRows(slot) {
   const rows = [];
   const label = slot.label ? `<span class="tag">${esc(slot.label)}</span>` : "";
+  const dg = slot.darkGiftTag ? `<span class="tag tag-dg">${esc(slot.darkGiftTag)}</span>` : "";
   // D75：情境推荐（当前局势最该拿的那张）。只标一张，理由一行小字。
   const rec = slot.recommend ? `<span class="rec">推荐</span>` : "";
-  rows.push(`<div class="row">${rec}<span class="cost">${esc(slot.cost)}</span>${label}</div>`);
+  rows.push(`<div class="row">${rec}<span class="cost">${esc(slot.cost)}</span>${label}${dg}</div>`);
 
   const stat = [];
   if (slot.discoverLabel) {

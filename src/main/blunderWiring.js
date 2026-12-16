@@ -12,6 +12,10 @@ const { detectGameBlunder } = require("../core/blunderDetector");
 const { BlunderSyncClient } = require("../core/blunderSyncClient");
 const { selectBlunderReminder } = require("../core/blunderAlert");
 const { createCoachTelemetry } = require("./coachTelemetry");
+const {
+  createHindsightCollector,
+  runPostGameHindsightReview,
+} = require("../core/postGameHindsightReview");
 
 function cloneSnap(snap) {
   if (!snap) return null;
@@ -65,6 +69,8 @@ function createBlunderLoop({
   const turnRecords = new Map();
   const matchupCache = new Map();
   const fetchedKeys = new Set();
+  const reviewedKeys = new Set();
+  const hindsight = createHindsightCollector();
   let lastOppSlug = "unknown";
 
   function resolveMySlug() {
@@ -82,9 +88,17 @@ function createBlunderLoop({
     turnRecords.clear();
     fetchedKeys.clear();
     lastOppSlug = "unknown";
+    hindsight.reset();
   }
 
   function onCardPlayed(play) {
+    if (play) {
+      try {
+        hindsight.recordPlay(play);
+      } catch {
+        // ignore
+      }
+    }
     if (!play || play.isCoinCard || !play.name) return;
     const turn = Math.max(1, Number(play.turn) || 1);
     let rec = turnRecords.get(turn);
@@ -101,6 +115,11 @@ function createBlunderLoop({
   }
 
   function onTrackerSnapshot(snapshot, tactical) {
+    try {
+      hindsight.recordSnapshot(snapshot);
+    } catch {
+      // ignore
+    }
     if (!snapshot || !snapshot.active || snapshot.phase !== "IN_GAME") return;
     const turn = Math.max(1, Number(snapshot.displayTurn) || 1);
     const radar = snapshot.opponent && snapshot.opponent.radar;
@@ -174,9 +193,10 @@ function createBlunderLoop({
     else if (result !== "win" && result !== "loss" && result !== "tie") status = "skip:invalid_result";
     else if (turnRecords.size === 0) status = "skip:no_turn_records";
 
+    let blunder = null;
     if (!status) {
       try {
-        const blunder = detectGameBlunder(
+        blunder = detectGameBlunder(
           {
             matchKey: payload.fingerprint || "",
             mySlug,
@@ -216,6 +236,47 @@ function createBlunderLoop({
       }
     } catch {
       // 遥测失败绝不阻塞主流程
+    }
+    // 赛后上帝视角复盘：每局最多 1 次云端请求；无 Key/异常由 core 静默降级本地硬失误清单。
+    if (
+      !smokeTest &&
+      !isCatchup &&
+      payload &&
+      !payload.ignoredMode &&
+      (result === "win" || result === "loss" || result === "tie")
+    ) {
+      try {
+        const game = hindsight.buildGame(payload, {
+          myDeckName:
+            (state && state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+            (state && state.autoMatch && state.autoMatch.userDeckName) ||
+            "",
+          oppArchetype: (state && state.lastOppArchetype) || "",
+          localIssues: blunder
+            ? [
+                {
+                  type: blunder.kind,
+                  turn: blunder.turn,
+                  detail: `${blunder.actualPlay || ""} → ${blunder.bestPlay || ""}${blunder.tip ? "；" + blunder.tip : ""}`,
+                },
+              ]
+            : [],
+        });
+        if (game.turns.length) {
+          if (state) state.lastHindsightGame = game;
+          const cloud = state && state.cloudClient;
+          runPostGameHindsightReview({ game, cloudClient: cloud || null, seenKeys: reviewedKeys })
+            .then((review) => {
+              if (state) state.lastPostGameReview = review;
+              emitLog(
+                `[hindsight] result=${review.result} source=${review.source} status=${review.status} points=${(review.turningPoints || []).length}`
+              );
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // 复盘失败绝不能影响局末收尾
+      }
     }
     resetGame();
   }

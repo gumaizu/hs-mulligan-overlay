@@ -83,7 +83,7 @@ function testMissedLethal() {
   assert(!killed.some((i) => i.type === "missed_lethal"), "真斩杀不该误报漏斩");
 }
 
-// ---------- ② 顺序可优化：后过牌 / 先伤害后法强 ----------
+// ---------- ② 确定性逆序：先伤害后法强 / 过滤节奏类软指责 ----------
 function testOrderIssue() {
   const tac = { hasLethal: false };
   const lateDraw = analyzeTurn(
@@ -95,8 +95,7 @@ function testOrderIssue() {
     },
     { tactical: tac }
   );
-  assert(lateDraw.some((i) => i.type === "order_issue"), "先打法术后过牌应检出顺序问题");
-  assert(lateDraw.find((i) => i.type === "order_issue").detail.includes("过牌"), "详情应点名过牌");
+  assert(!lateDraw.some((i) => i.type === "order_issue"), "先打牌后过牌属节奏偏好，硬门禁不该指责");
 
   const dmgBeforeSp = analyzeTurn(
     {
@@ -324,7 +323,7 @@ function testLocalCardIndexChain() {
       { cardId: "CS2_029", cardType: "SPELL", name: "火球术", cost: 4 },
     ],
     mine: [{ id: 1, cardId: "M", name: "3/3", atk: 3, health: 3, damage: 0 }],
-    enemy: [{ id: 2, cardId: "E", name: "2/3", atk: 2, health: 3, damage: 0 }],
+    enemy: [{ id: 2, cardId: "E", name: "4/3嘲讽", atk: 4, health: 3, damage: 0, taunt: true }],
   });
   // 用真实 evaluateBoard（带索引）产出 playSuggestion，确认它有结构化 plan.plays。
   const tac = evaluateBoard(raw, { cardIdIndex: idx });

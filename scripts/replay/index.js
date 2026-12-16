@@ -101,6 +101,7 @@ const testPromptProtocolEnrichment = require("./sections/72-prompt-protocol-enri
 const testPlanReuseAndLethal = require("./sections/73-plan-reuse-and-lethal");
 const testCoinRetentionAndSynergyOrder = require("./sections/74-coin-retention-and-synergy-order");
 const testOppDeckInference = require("./sections/75-opp-deck-inference");
+const testPostGameHindsightReview = require("./sections/76-post-game-hindsight-review");
 
 async function runTests() {
   const ctx = {};
@@ -255,6 +256,8 @@ async function runTests() {
   await testCoinRetentionAndSynergyOrder();
   // 75: 标准37.2.2对手卡组概率推演 / 剩余关键牌反推 / Prompt与推送接线
   await testOppDeckInference();
+  // 76: 赛后复盘重构（本地硬失误门禁 / 上帝视角转折点 / 单次 Gemini / 降级）
+  await testPostGameHindsightReview();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

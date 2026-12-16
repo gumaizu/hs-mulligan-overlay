@@ -6,22 +6,30 @@
  * 复用现有解析管线：PowerLogParser.feedLine 产出 card:played 事件与 getBoardState() 的 raw board；
  * 以 TURN tag 变化切回合、以首个 card:played 的 controller 认我方；回合初抓 raw board，
  * 回合末收集玩家实际动作序列。逐回合调用本地三件套（tacticalEngine / combatSolver /
- * turnSimulator）比对，抓三类高价值复盘点：
- *   missed_lethal  本地判可斩但玩家回合末对手未死
- *   order_issue    手牌未满却后过牌 / 先打伤害法术后拍法强
- *   line_divergence turnSimulator 最优首步 ≠ 玩家实打首张牌
+ * turnSimulator）比对，但只记录**客观硬失误**（避免对留币/留牌/微弱分差挑刺）：
+ *   missed_lethal  本地判可斩但玩家回合末对手未死（确定性错斩）
+ *   order_issue    相同核心牌组合顺序颠倒：伤害法术先于法强 / 随从先于对称 AOE 吃自伤
+ *   line_divergence 推演分差 >= 22，且推荐路线不是为 1–2 费杂毛提前交幸运币
  * 只产出结构化汇总 + 中文错题本，不改运行中的教练、不发请求。
  */
 const { PowerLogParser } = require("./powerParser");
 const { evaluateBoard } = require("./tacticalEngine");
 const { detectLethal } = require("./combatSolver");
 const { buildBoardSnapshot } = require("./boardSnapshot");
-const { simulateFromTactical } = require("./turnSimulator");
+const { simulateFromTactical, simulateTurnLines } = require("./turnSimulator");
+const { enrichPlayFromHand } = require("./turnSimCandidates");
+const { isCoinPlay } = require("./tempoDiscipline");
+const { isSymmetricAoePlay } = require("./turnOrderRules");
+const { normalizeCardId } = require("./constants");
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { SPELL_POWER_BY_NAME } = require("./lethalActions");
 
 const MAX_ISSUES = 20;
 const ISSUE_TYPES = ["missed_lethal", "order_issue", "line_divergence"];
+/** 路线分歧的硬分差门槛：低于此值一律视为「微弱静态分差」不报。 */
+const LINE_DIVERGENCE_MIN_DELTA = 22;
+/** 推荐路线里非币牌的最大费用：<= 2 费视为「杂毛」，为此提前交币不算硬失误。 */
+const CHEAP_FILLER_MAX_COST = 2;
 
 function num(v, d = 0) {
   const n = Number(v);
@@ -174,23 +182,131 @@ function extractTurns(logText) {
     .sort((a, b) => a.turn - b.turn);
 }
 
-/** 玩家顺序是否可优化：未满手却后过牌 / 先打伤害法术后拍法强。 */
-function detectOrderIssue(plays) {
-  const names = plays.map((p) => String(p.name || p.cardId || ""));
-  const findIdx = (set) => names.findIndex((n) => set.has(n));
-  const draw = findIdx(new Set(["奥术智慧", "愤怒", "滋养", "远古雕文"]));
-  const spellPowerIdx = findIdx(new Set(Object.keys(SPELL_POWER_BY_NAME)));
-  const damageIdx = names.findIndex((n) => {
+/** 推荐路线是否只是「为多铺 1–2 费杂毛提前交出幸运币」——是则不算硬失误。 */
+function isCheapFillerCoinLine(plays) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (!list.some((p) => p && isCoinPlay(p))) return false;
+  const others = list.filter((p) => p && !isCoinPlay(p));
+  if (!others.length) return false;
+  return others.every((p) => {
+    if (p.cost == null || p.cost === "" || p.cost === "-") return false;
+    const c = Number(p.cost);
+    return Number.isFinite(c) && c <= CHEAP_FILLER_MAX_COST;
+  });
+}
+
+function cardMetaOf(cardId, cardIdIndex) {
+  if (!cardId || !cardIdIndex || typeof cardIdIndex.get !== "function") return null;
+  const id = String(cardId).trim();
+  return cardIdIndex.get(id) || cardIdIndex.get(normalizeCardId(id)) || null;
+}
+
+function typeFromHandCard(c) {
+  if (!c) return "";
+  const t = String(c.type || "").toUpperCase();
+  if (t) return t;
+  const ct = String(c.cardType || "").toUpperCase();
+  if (ct === "MINION") return "M";
+  if (ct === "SPELL") return "S";
+  if (ct === "WEAPON") return "W";
+  if (ct === "LOCATION") return "L";
+  if (ct === "HERO") return "H";
+  return "";
+}
+
+/** 给日志里的出牌补上 type/cost/身材/卡文（供 AOE 顺序判定与实际路线推演复用）。 */
+function enrichPlayList(plays, raw, cardIdIndex) {
+  const hand = raw && Array.isArray(raw.friendlyHand) ? raw.friendlyHand : [];
+  return (Array.isArray(plays) ? plays : []).map((p) => {
+    if (!p) return p;
+    const cardId = String(p.cardId || "");
+    const name = String(p.name || "");
+    const handCard =
+      hand.find(
+        (c) =>
+          c &&
+          ((cardId && c.cardId === cardId) ||
+            (name && (c.name === name || c.entityName === name)))
+      ) || null;
+    const meta = cardMetaOf(cardId, cardIdIndex);
+    const type = typeFromHandCard(handCard) || String((meta && meta.type) || "").toUpperCase();
+    let cost = p.cost;
+    if ((cost == null || cost === "") && handCard && handCard.cost != null) cost = handCard.cost;
+    if ((cost == null || cost === "") && meta && meta.cost != null) cost = meta.cost;
+    const cnum = cost == null || cost === "" || cost === "-" ? null : Number(cost);
+    const base = {
+      ...p,
+      name: name || (handCard && (handCard.name || handCard.entityName)) || (meta && meta.name) || cardId,
+      cardId,
+      cost: Number.isFinite(cnum) ? cnum : null,
+      type: type || "S",
+      isCoinCard: Boolean(p.isCoinCard || isCoinPlay(p)),
+    };
+    return handCard ? enrichPlayFromHand(base, hand, null) : base;
+  });
+}
+
+/**
+ * 确定性逆序（只报「相同核心牌组合因先后颠倒导致多吃自伤 / 漏触发法强」）：
+ *   ① 先打伤害法术再拍法强随从 → 法强没吃到；
+ *   ② 先拍普通随从再放对称 AOE → 自己的随从被自己 AOE 多吃伤害。
+ * 不再指责「未满手却先打牌再过牌」这类节奏偏好。
+ */
+function detectOrderIssue(plays, raw, cardIdIndex) {
+  const list = Array.isArray(plays) ? plays : [];
+  const names = list.map((p) => String((p && (p.name || p.cardId)) || ""));
+  const spIdx = names.findIndex((n) => Boolean(SPELL_POWER_BY_NAME[n]));
+  const dmgIdx = names.findIndex((n) => {
     const s = DIRECT_DAMAGE_BY_NAME[n];
     return Boolean(s && s.type === "spell");
   });
-  if (draw > 0 && plays.length > 1) {
-    return `手牌未满却先打${names[0]}再过牌（${names[draw]}），应先找牌再花费用`;
+  if (spIdx >= 0 && dmgIdx >= 0 && dmgIdx < spIdx) {
+    return `先打伤害法术（${names[dmgIdx]}）再拍法强（${names[spIdx]}），伤害少算了`;
   }
-  if (spellPowerIdx >= 0 && damageIdx >= 0 && damageIdx < spellPowerIdx) {
-    return `先打伤害法术（${names[damageIdx]}）再拍法强（${names[spellPowerIdx]}），伤害少算了`;
+  const enriched = enrichPlayList(list, raw, cardIdIndex);
+  const aoeIdx = enriched.findIndex((p) => p && isSymmetricAoePlay(p));
+  if (aoeIdx > 0) {
+    const minionIdx = enriched.findIndex((p, i) => {
+      if (i >= aoeIdx || !p) return false;
+      if (!/^(M|MINION)$/i.test(String(p.type || ""))) return false;
+      return !SPELL_POWER_BY_NAME[String(p.name || "")];
+    });
+    if (minionIdx >= 0) {
+      return `先拍随从（${names[minionIdx]}）再放全场AOE（${names[aoeIdx]}），自己的随从多吃伤害；应先AOE再上随从`;
+    }
   }
   return "";
+}
+
+function cardKeyOf(p) {
+  return String((p && (p.cardId || p.name)) || "").trim().toLowerCase();
+}
+
+function lineMatchesPlays(line, plays) {
+  const a = (Array.isArray(line && line.plays) ? line.plays : []).map(cardKeyOf).sort();
+  const b = (Array.isArray(plays) ? plays : []).map(cardKeyOf).sort();
+  return a.length === b.length && a.length > 0 && a.every((k, i) => k && k === b[i]);
+}
+
+/** 玩家实际路线的推演分：优先命中已有候选线，否则按同一套评分器补算。 */
+function scoreActualLine(sim, snap, plays, raw, cardIdIndex) {
+  const lines = sim && Array.isArray(sim.lines) ? sim.lines : [];
+  const matched = lines.find((l) => lineMatchesPlays(l, plays));
+  if (matched && Number.isFinite(Number(matched.score))) return Number(matched.score);
+  const actualPlays = enrichPlayList(plays, raw, cardIdIndex);
+  if (!actualPlays.length || actualPlays.some((p) => !p || p.cost == null)) return null;
+  let res = null;
+  try {
+    res = simulateTurnLines(
+      snap,
+      [{ id: "actual", label: "玩家实际", plays: actualPlays, attack: "trade" }],
+      { cardIdIndex }
+    );
+  } catch {
+    res = null;
+  }
+  if (!res || !Number.isFinite(Number(res.score))) return null;
+  return Number(res.score);
 }
 
 /**
@@ -231,17 +347,18 @@ function analyzeTurn(turn, opts = {}) {
     });
   }
 
-  // ② 顺序可优化
-  const orderText = detectOrderIssue(plays);
+  // ② 确定性逆序：法强漏触发 / 对称 AOE 先上随从吃自伤
+  const orderText = detectOrderIssue(plays, raw, cardIdIndex);
   if (orderText) {
     issues.push({ type: "order_issue", turn: turn.turn, detail: orderText });
   }
 
-  // ③ 路线分歧：turnSimulator 最优首步 ≠ 玩家实打首张牌
+  // ③ 路线分歧（硬门禁）：仅当分差 >= 22，且推荐路线不是为 1–2 费杂毛提前交幸运币
   if (lethal && !lethal.isLethal && plays.length) {
+    let snap = null;
     let sim = null;
     try {
-      const snap = buildBoardSnapshot(raw, { cardIdIndex });
+      snap = buildBoardSnapshot(raw, { cardIdIndex });
       sim = simulateFromTactical(
         { ...snap, tactical: tac },
         { playSuggestion: tac && tac.playSuggestion },
@@ -267,12 +384,22 @@ function analyzeTurn(turn, opts = {}) {
         /^(无|空过|结束回合)$/.test(String(recommended).trim()) ||
         /空过/.test(String(sim.summary || ""));
       const actual = String(plays[0].name || plays[0].cardId || "");
-      if (!recIsEmpty && actual && !sameCard(recommended, actual, cardIdIndex)) {
-        issues.push({
-          type: "line_divergence",
-          turn: turn.turn,
-          detail: `引擎推荐先打「${recommended}」，玩家实际先打「${actual}」；引擎理由：${sim.summary}`,
-        });
+      if (
+        !recIsEmpty &&
+        actual &&
+        !sameCard(recommended, actual, cardIdIndex) &&
+        !isCheapFillerCoinLine(recPlays)
+      ) {
+        const actualScore = snap ? scoreActualLine(sim, snap, plays, raw, cardIdIndex) : null;
+        const delta = actualScore == null ? null : Math.round(Number(sim.score) - actualScore);
+        if (delta != null && delta >= LINE_DIVERGENCE_MIN_DELTA) {
+          issues.push({
+            type: "line_divergence",
+            turn: turn.turn,
+            detail: `引擎推荐先打「${recommended}」，玩家实际先打「${actual}」；分差 ${delta} 分；引擎理由：${sim.summary}`,
+            scoreDelta: delta,
+          });
+        }
       }
     }
   }

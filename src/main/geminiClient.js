@@ -35,6 +35,8 @@ const {
   FREE_PLAN_REASONING_EFFORT,
   parseFreePlanResponse,
 } = require("../core/freePlan");
+// 赛后上帝视角复盘：单次请求，失败静默由调用方降级本地硬失误清单。
+const { HINDSIGHT_TIMEOUT_MS, parseHindsightResponse } = require("../core/postGameHindsightReview");
 
 /** 换牌阶段独立超时：比出牌宽（要多想），但绝不能拖过换牌倒计时。 */
 // D93：8000→10000。实测留牌成功耗时就落在 6.2~7.6s，8s 只剩 0.4~1.8s 余量，
@@ -171,6 +173,20 @@ class GeminiClient {
       reasoningEffort,
       timeoutMs,
       parseFn: (raw) => parseFreePlanResponse(raw),
+    });
+  }
+
+  /** 赛后上帝视角复盘：每局只发 1 次，超时/报错由上层静默降级本地。 */
+  async generatePostGameReview(prompt, { timeoutMs = HINDSIGHT_TIMEOUT_MS } = {}) {
+    if (!this.configured) {
+      return { ok: false, status: "not_configured", latencyMs: 0, model: this.model, engine: "gemini" };
+    }
+    return this._requestJson({
+      prompt,
+      format: null,
+      reasoningEffort: "low",
+      timeoutMs,
+      parseFn: (raw) => parseHindsightResponse(raw),
     });
   }
 

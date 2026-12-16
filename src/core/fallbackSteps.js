@@ -8,6 +8,8 @@
  * 纯 Node、不读盘、不联网；没有具体牌时返回空数组，由调用方保留原错误态。
  */
 
+const { extractDirectSpellDamage } = require("./cardNormalize");
+
 const MAX_FALLBACK_STEPS = 6;
 const PLAY_PREFIX_RE = /^(?:打出|使用|挂任务[:：]?|点英雄技能|使用英雄技能)/;
 // 仅匹配明确的随从交换/攻击动作模式，严禁匹配卡名中间单字「解」（如「被破解的安保机器人」）。
@@ -39,7 +41,7 @@ function buildFallbackSteps(turnSim, tactical, lineId = "") {
     if (hit) best = hit;
   }
   const plays = best && Array.isArray(best.plays) ? best.plays : [];
-  const out = [];
+  const playSteps = [];
   let hpUsed = false;
 
   const sug = tactical && tactical.playSuggestion;
@@ -57,17 +59,51 @@ function buildFallbackSteps(turnSim, tactical, lineId = "") {
       Boolean(p && p.isQuest) ||
       localSteps.some((s) => typeof s === "string" && s.includes(`挂任务：${name}`));
     const step = isHp ? "点英雄技能" : isQuest ? `挂任务：${name}` : `打出 ${name}`;
-    out.push(step);
+    playSteps.push({ step, rand: Boolean(extractDirectSpellDamage(p, null).isRandomSplitDamage) });
   }
+
+  // AOE 已清掉目标且无存活嘲讽：原「白吃/解掉」纠偏为直接打脸。
+  let info = plays.map((p) => p && p._aoeOrder).find(Boolean) || null;
+  if (!info && turnSim && turnSim.bestLine && Array.isArray(turnSim.bestLine.plays)) {
+    const sigOf = (arr) => arr.map((p) => `${(p && (p.cardId || p.name)) || ""}`).sort().join("|");
+    if (sigOf(turnSim.bestLine.plays) === sigOf(plays)) {
+      info = turnSim.bestLine.plays.map((p) => p && p._aoeOrder).find(Boolean) || null;
+    }
+  }
+  const cleared = info && info.remainingTaunts === 0 && Array.isArray(info.cleared)
+    ? info.cleared.filter(Boolean)
+    : [];
 
   // 交换目标只有本地战术步骤里有，推演只记策略（trade/face），补回来才算「具体交换」。
   const tradeSeen = new Set();
+  const tradeSteps = [];
   for (const raw of localSteps) {
     const step = stripPlayNote(raw);
     if (!step || PLAY_PREFIX_RE.test(step)) continue;
     if (!TRADE_RE.test(step) || tradeSeen.has(step)) continue;
-    tradeSeen.add(step);
-    out.push(step);
+    let finalStep = step;
+    if (cleared.length && !/打脸|走脸/.test(step) && cleared.some((n) => step.includes(n))) {
+      const m = step.match(/^(\S+)\s*(?:剧毒吃掉|白吃|吃掉|撞|换掉|交换|过墙|解掉)/);
+      finalStep = `${(m && m[1]) || step.split(/\s+/)[0]} 打脸`;
+      if (tradeSeen.has(finalStep)) continue;
+    }
+    tradeSeen.add(finalStep);
+    tradeSteps.push({ step: finalStep, converted: finalStep !== step });
+  }
+
+  // 仅当 AOE 清不掉目标（或没有 AOE）时，白吃/补刀才排在随机分配伤害法术之前。
+  const randIdx = playSteps.findIndex((x) => x.rand);
+  const before = tradeSteps.filter((x) => !x.converted);
+  const after = tradeSteps.filter((x) => x.converted);
+  const out = [];
+  if (randIdx >= 0 && before.length) {
+    for (const x of playSteps.slice(0, randIdx)) out.push(x.step);
+    for (const x of before) out.push(x.step);
+    for (const x of playSteps.slice(randIdx)) out.push(x.step);
+    for (const x of after) out.push(x.step);
+  } else {
+    for (const x of playSteps) out.push(x.step);
+    for (const x of tradeSteps) out.push(x.step);
   }
   return out.slice(0, MAX_FALLBACK_STEPS);
 }

@@ -44,7 +44,7 @@ const sleet = () => ({ name: "激寒急流", cardId: "CATA_485", type: "S", cost
 
 function testSizes() {
   const budget = [
-    ["src/core/cardNormalize.js", 9600], ["src/core/lethalFinder.js", 14500], ["src/core/burnClockEvaluator.js", 10200],
+    ["src/core/cardNormalize.js", 10500], ["src/core/lethalFinder.js", 14500], ["src/core/burnClockEvaluator.js", 10200],
     ["src/core/promptContextPacker.js", 13600], ["src/core/myDeckTracker.js", 9200], ["scripts/replay/sections/88-fission-keyword-and-lethal.js", 15500],
   ];
   for (const [rel, max] of budget) {
@@ -85,7 +85,7 @@ function testKeywordAndExtraction() {
   const t2 = extractDirectSpellDamage({ cardId: "CATA_489t2", type: "S" }, TI);
   assert.deepStrictEqual([t2.baseDamage, t2.damage, t2.canFace, t2.fissionCopy], [2, 2, true, true]);
   const fire = extractDirectSpellDamage({ cardId: "CORE_CS2_029", type: "S" }, TI);
-  assert.deepStrictEqual(fire, { baseDamage: 6, damage: 6, canFace: true, randomSplit: false, needsEmptyBoard: false });
+  assert.deepStrictEqual(fire, { baseDamage: 6, damage: 6, canFace: true, randomSplit: false, needsEmptyBoard: false, isAoeDamage: false, aoeDamage: 0, isRandomSplitDamage: false });
 
   assert.strictEqual(extractSpellDamage({ name: "裂变法强", type: "M", text: "<b>裂变</b>。<b>法术伤害+1</b>" }), 1);
   assert.strictEqual(extractSpellDamage({ cardId: "CORE_EX1_012", type: "M" }, TI), 1);

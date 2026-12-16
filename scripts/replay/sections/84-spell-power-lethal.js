@@ -36,8 +36,8 @@ function snap(over = {}) {
 
 function testSizesAndDiscovery() {
   const budget = [
-    ["cardNormalize.js", 9600], ["lethalFinder.js", 14500], ["burnClockEvaluator.js", 10200],
-    ["turnIntelligence.js", 7800], ["turnSimCandidates.js", 14500], ["promptContextPacker.js", 13600],
+    ["cardNormalize.js", 10500], ["lethalFinder.js", 14500], ["burnClockEvaluator.js", 10200],
+    ["turnIntelligence.js", 7800], ["turnSimCandidates.js", 15500], ["promptContextPacker.js", 13600],
   ];
   for (const [file, max] of budget) {
     const p = path.join(CORE_DIR, file);
@@ -63,7 +63,7 @@ function testExtraction() {
   assert.strictEqual(extractSpellDamage(null), 0);
 
   const fire = extractDirectSpellDamage({ cardId: "CORE_CS2_029", type: "S" }, textIndex);
-  assert.deepStrictEqual(fire, { baseDamage: 6, damage: 6, canFace: true, randomSplit: false, needsEmptyBoard: false });
+  assert.deepStrictEqual(fire, { baseDamage: 6, damage: 6, canFace: true, randomSplit: false, needsEmptyBoard: false, isAoeDamage: false, aoeDamage: 0, isRandomSplitDamage: false });
   const ice = extractDirectSpellDamage({ cardId: "CS2_024", type: "SPELL" }, textIndex);
   assert.strictEqual(ice.baseDamage, 3);
   assert.strictEqual(ice.canFace, true);

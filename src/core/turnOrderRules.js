@@ -1,10 +1,6 @@
 "use strict";
 
-/**
- * D78：跨回合出牌顺序 + 核心组件保留惩罚。只给 turnSimulator 提供纯规则，不算分、不结算。
- * 静态卡单 / 阈值在 turnOrderRuleData.js；标签复用 cardRoleTagger，排序复用 playAdvisor。
- * 零 Electron、零网络；入参缺失一律降级成「不排序、不扣分」。
- */
+// D78：跨回合出牌顺序 + 核心组件保留惩罚（纯规则，零 Electron/网络）。
 const { normalizeCardId } = require("./constants");
 const {
   tagCard, TAG_VALUE_CHAIN, TAG_AOE, TAG_REMOVAL, TAG_FACE_DMG,
@@ -13,6 +9,7 @@ const { sortPlayActions } = require("./playAdvisor");
 const { getCardEffectText } = require("./cardTextIndex");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 const { getAoeSpec } = require("./aoeSpec");
+const { extractDirectSpellDamage } = require("./cardNormalize");
 const {
   RAMP_NAMES, RAMP_TEXT_RE, HAND_ROOM, PENALTY_CORE, PENALTY_COMBO, MAX_PENALTY,
   HERO_ONLY_PENALTY, DANGER_HP, CORE_MIN_COST, ZEE_ID, ZEE_WASTE_PENALTY,
@@ -139,16 +136,19 @@ function buildOrderContext(boardSnapshot, opts = {}) {
     cardTextIndex: opts.cardTextIndex || null,
     rules: buildRetentionRules(opts.deckProfile || null),
     urgent: myHp <= DANGER_HP || (oppAtk > 0 && oppAtk >= myHp),
+    snap: boardSnapshot || null,
   };
 }
 
 /**
  * 出牌排序：委托 sortPlayActions，另补 0 费跳费最前 + 手牌>=9 不前置信息牌。
- * 手牌数未知时不声明 isDrawOrDiscover，避免排序器把「未知」当未满。
  */
 function orderPlays(plays, ctx = {}) {
   const list = Array.isArray(plays) ? plays : [];
-  if (list.length < 2) return list;
+  if (list.length < 2) {
+    if (list.length === 1) Object.defineProperty(list, "_orderCtx", { value: ctx, configurable: true });
+    return list;
+  }
   const handSize = num(ctx.handSize, 0);
   const knownHand = ctx.handSize != null && Number.isFinite(Number(ctx.handSize));
   const burnCount = handSize >= HAND_ROOM ? 10 : handSize;
@@ -161,14 +161,14 @@ function orderPlays(plays, ctx = {}) {
       ...p, _i: i,
       cost: Number.isFinite(rawCost) ? rawCost : 99,
       isDrawOrDiscover: knownHand && tags.includes(TAG_VALUE_CHAIN) && !(oppDraw && !canMillOpp),
-      isSpellPowerOrDiscount: isZeroCostEnabler(p, ctx),
+      isSpellPowerOrDiscount: isZeroCostEnabler(p, ctx) || (isMinionPlay(p) && providesSpellPower(p, ctx.cardTextIndex)),
       isDamage: tags.includes(TAG_FACE_DMG),
       isHeroPower: String(p && p.type).toUpperCase() === "HP",
     };
   });
   const front = [], rest = [];
   for (const p of sortPlayActions(flagged, burnCount)) (isZeroCostEnabler(p, ctx) ? front : rest).push(p);
-  const ordered = front.concat(rest).map((p) => list[p._i]);
+  let ordered = front.concat(rest).map((p) => list[p._i]);
 
   if (ctx.zeeReady) {
     const firstIdx = ordered.findIndex((p) => isMinionPlay(p));
@@ -218,12 +218,33 @@ function orderPlays(plays, ctx = {}) {
     }
     i = aoeIdx;
   }
+
+  // 法强随从先于所有伤害法术；AOE 先于随机分配。
+  const idx = ctx.cardTextIndex || null;
+  const ddOf = (p) => (isMinionPlay(p) ? null : extractDirectSpellDamage(p, idx));
+  const firstDmg = ordered.findIndex((p) => { const d = ddOf(p); return d && (d.damage > 0 || d.isAoeDamage || d.isRandomSplitDamage); });
+  if (firstDmg >= 0) {
+    const laterSp = ordered.filter((p, k) => k > firstDmg && isMinionPlay(p) && providesSpellPower(p, idx));
+    if (laterSp.length) {
+      ordered = ordered.filter((p, k) => !(k > firstDmg && isMinionPlay(p) && providesSpellPower(p, idx)));
+      ordered.splice(firstDmg, 0, ...laterSp);
+    }
+  }
+  const firstRand = ordered.findIndex((p) => { const d = ddOf(p); return d && d.isRandomSplitDamage; });
+  if (firstRand >= 0) {
+    const isAoe = (p) => { const d = ddOf(p); return d && d.isAoeDamage; };
+    const laterAoe = ordered.filter((p, k) => k > firstRand && isAoe(p));
+    if (laterAoe.length) {
+      ordered = ordered.filter((p, k) => !(k > firstRand && isAoe(p)));
+      ordered.splice(firstRand, 0, ...laterAoe);
+    }
+  }
+  Object.defineProperty(ordered, "_orderCtx", { value: ctx, configurable: true });
   return ordered;
 }
 
 /**
- * 核心组件裸拍 / 拆配合锁扣分。lethal、urgent、解场刚需自动豁免；
- * 多张取最大值，上限 MAX_PENALTY。
+ * 核心组件裸拍 / 拆配合锁扣分。lethal、urgent 豁免；上限 MAX_PENALTY。
  */
 function retentionPenalty(plays, ctx = {}, info = {}) {
   const rules = ctx && ctx.rules, list = Array.isArray(plays) ? plays : [];

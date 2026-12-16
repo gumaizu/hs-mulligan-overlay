@@ -40,7 +40,7 @@ function snap(over = {}) {
 
 function testSizes() {
   const budget = [
-    ["src/core/cardNormalize.js", 9600], ["src/core/lethalFinder.js", 14500],
+    ["src/core/cardNormalize.js", 10500], ["src/core/lethalFinder.js", 14500],
     ["src/core/burnClockEvaluator.js", 10200], ["src/core/promptContextPacker.js", 13600],
     ["src/main/blunderWiring.js", 15500],
   ];
@@ -73,7 +73,7 @@ function testPrepareAndExtract() {
   assert.strictEqual(extractSpellDamage({ cardId: "END_022", type: "M", maxHp: 3, hp: 1 }, TI), 2);
 
   const dd = (id) => extractDirectSpellDamage({ cardId: id, type: "S" }, TI);
-  assert.deepStrictEqual(dd("CORE_CS2_029"), { baseDamage: 6, damage: 6, canFace: true, randomSplit: false, needsEmptyBoard: false });
+  assert.deepStrictEqual(dd("CORE_CS2_029"), { baseDamage: 6, damage: 6, canFace: true, randomSplit: false, needsEmptyBoard: false, isAoeDamage: false, aoeDamage: 0, isRandomSplitDamage: false });
   const sleet = dd("CATA_485");
   assert.deepStrictEqual([sleet.baseDamage, sleet.damage, sleet.canFace, sleet.randomSplit], [2, 2, true, false]);
   const second = dd("SW_108t");

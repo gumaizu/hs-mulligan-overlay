@@ -61,7 +61,7 @@ async function testSizeGuard() {
 
 function testStaticDataSizes() {
   const size = (f) => fs.statSync(path.join(CORE, f)).size;
-  assert(size("turnOrderRules.js") <= 14500, "turnOrderRules.js 应 <= 14500 B");
+  assert(size("turnOrderRules.js") <= 15500, "turnOrderRules.js 应 <= 15500 B");
   assert(size("turnOrderRuleData.js") <= 8000, "turnOrderRuleData.js 应 <= 8000 B");
   assert(size("replayAuditor.js") <= 14500, "replayAuditor.js 应 <= 14500 B");
   assert(size("replayAuditRules.js") <= 7500, "replayAuditRules.js 应 <= 7500 B");

@@ -1,11 +1,6 @@
 "use strict";
 
-/**
- * 推演候选扩展与高价值规则加成（从 `turnSimulator.js` 拆出，纯 Node，零 Electron）。
- *   1. 禁止高费高压局 `hold` 空过反超；
- *   2. 为兹伊 5/5 兆示/高价值战吼、巨型随从与英雄清场牌补充候选线并补齐手牌属性；
- *   3. 给出对应的局面价值加成。
- */
+/** 推演候选扩展与高价值规则加成（从 turnSimulator.js 拆出，纯 Node）。 */
 
 const { getCardEffectText } = require("./cardTextIndex");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
@@ -14,6 +9,7 @@ const { isCoinCardId } = require("./constants");
 const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
 const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
 const { applyBurnClockAdjustments } = require("./burnClockEvaluator");
+const { extractDirectSpellDamage, extractSpellDamage } = require("./cardNormalize");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -57,7 +53,6 @@ function enrichPlayFromHand(play, hand, cardTextIndex = null) {
   };
 }
 
-/** 硬币类（含皮肤币 / 牌名兜底），用于保留幸运币候选判定。 */
 function isCoinLike(c) {
   if (!c) return false;
   if (c.isCoin || c.isCoinCard) return true;
@@ -66,33 +61,76 @@ function isCoinLike(c) {
   return n === "幸运币" || n === "硬币";
 }
 
-/**
- * 种族联动牌序：仅当同回合既有「在你使用一张 X 牌后获得增益」的触发随从，
- * 又有真实种族/类型匹配（race / CARDRACE）的触发源时，把触发器移到触发源之前。
- * 跨种族（如 BEAST 与 ELEMENTAL）绝不误判；无匹配源时保持原顺序。
- */
+/** 种族联动：把「使用 X 牌后触发」随从移到匹配的触发源之前。 */
 function orderRaceSynergyPlays(plays, cardTextIndex = null) {
+  const ctx = plays && plays._orderCtx ? plays._orderCtx : null;
   const list = Array.isArray(plays) ? plays.slice() : [];
-  if (list.length < 2) return list;
-  for (let i = 0; i < list.length; i++) {
-    const spec = synergySpecOf(list[i], cardTextIndex);
-    if (!spec) continue;
-    let target = -1;
-    for (let j = 0; j < i; j++) {
-      if (list[j] && isSynergySource(list[j], spec.race)) {
-        target = j;
-        break;
+  if (list.length >= 2) {
+    for (let i = 0; i < list.length; i++) {
+      const spec = synergySpecOf(list[i], cardTextIndex);
+      if (!spec) continue;
+      let target = -1;
+      for (let j = 0; j < i; j++) {
+        if (list[j] && isSynergySource(list[j], spec.race)) {
+          target = j;
+          break;
+        }
+      }
+      if (target >= 0) {
+        const [trigger] = list.splice(i, 1);
+        list.splice(target, 0, trigger);
       }
     }
-    if (target >= 0) {
-      const [trigger] = list.splice(i, 1);
-      list.splice(target, 0, trigger);
-    }
   }
+  if (ctx) attachAoeInfo(list, ctx);
   return list;
 }
 
-/** 可用费用>=5且敌方场面压力大（总场攻>=6或高血嘲讽墙），有可打线时禁选 hold 空过。 */
+/** AOE 清场/随机顺序盘面元数据，挂到 play._aoeOrder 供评分与兜底步骤复用。 */
+function attachAoeInfo(list, ctx) {
+  const snap = ctx && ctx.snap, idx = (ctx && ctx.cardTextIndex) || null;
+  if (!snap || !list.length) return;
+  const me = snap.me || {}, opp = snap.opp || {};
+  const hpOf = (m) => num(m && (m.hp != null ? m.hp : num(m.health) - num(m.damage)));
+  const fieldSp = (Array.isArray(me.minions) ? me.minions : []).reduce(
+    (s, m) => s + (hpOf(m) > 0 ? num(m.sp != null ? m.sp : m.spellPower) : 0), 0);
+  let sp = num(me.spellPower) + fieldSp, hasAoe = false, hasRand = false, aoeIndex = -1, randIndex = -1;
+  const foes = (Array.isArray(opp.minions) ? opp.minions : []).filter((m) => hpOf(m) > 0).map((m) => ({
+    id: String(m.id != null ? m.id : m.entityId != null ? m.entityId : ""),
+    name: String(m.name || m.entityName || m.cardId || "").trim(),
+    hp: hpOf(m), shield: Boolean(m.shield || m.divineShield), taunt: Boolean(m.taunt),
+  }));
+  list.forEach((p, k) => {
+    if (!p) return;
+    if (isMinionType(p) && (num(p.spellPower) > 0 || /法术伤害\s*[+＋]\s*\d+/.test(cardTextOf(p, idx)))) {
+      sp += num(p.spellPower) || extractSpellDamage(p, idx);
+      return;
+    }
+    const dd = extractDirectSpellDamage(p, idx);
+    if (dd.isRandomSplitDamage) { hasRand = true; if (randIndex < 0) randIndex = k; }
+    if (!dd.isAoeDamage) return;
+    hasAoe = true;
+    if (aoeIndex < 0) aoeIndex = k;
+    const dmg = (num(dd.aoeDamage) || num(dd.baseDamage)) + sp;
+    if (dmg <= 0) return;
+    for (const f of foes) {
+      if (f.hp <= 0) continue;
+      if (f.shield) { f.shield = false; continue; }
+      f.hp -= dmg;
+    }
+  });
+  const dead = foes.filter((f) => f.hp <= 0);
+  const taunts = foes.filter((f) => f.hp > 0 && f.taunt);
+  const info = {
+    cleared: dead.map((f) => f.name).filter(Boolean),
+    clearedIds: dead.map((f) => f.id).filter(Boolean),
+    remainingTaunts: taunts.length,
+    tauntNames: taunts.map((f) => f.name),
+    hasAoe, hasRand, aoeIndex, randIndex,
+  };
+  for (const p of list) if (p && typeof p === "object") Object.defineProperty(p, "_aoeOrder", { value: info, configurable: true, writable: true });
+}
+
 function isHighPressureNoHold(boardSnapshot, hasPlayableLine) {
   if (!hasPlayableLine || !boardSnapshot) return false;
   const avail = num(boardSnapshot.mana && boardSnapshot.mana.avail);
@@ -184,8 +222,7 @@ function buildExtraSimCandidates(snap, existingPlays = [], { cardTextIndex = nul
     .sort((a, b) => num(b.cost) - num(a.cost));
   if (anchorCards[0]) addWithFillers("anchor-power", anchorCards[0]);
 
-  // 保留幸运币单下路线：手牌有币且当前路线要交币时，补「不交币单出一张」候选，
-  // 让手牌资产估值（留币 + 留牌）能真正和交币铺场同台比较。
+  // 保留幸运币单下路线。
   const rawHand = Array.isArray(snap.me.hand) ? snap.me.hand : [];
   const hasCoin = rawHand.some(isCoinLike);
   const usedCoin = (Array.isArray(existingPlays) ? existingPlays : []).some(
@@ -215,7 +252,6 @@ function buildExtraSimCandidates(snap, existingPlays = [], { cardTextIndex = nul
   return extra.slice(0, 2);
 }
 
-/** 高价值机制加分：兹伊5/5兆示战吼、巨型+、英雄牌清场。 */
 function extraPlayValueBonus(plays, boardSnapshot, opts = {}) {
   const list = Array.isArray(plays) ? plays : [];
   if (!list.length || !boardSnapshot) return 0;
@@ -241,10 +277,24 @@ function extraPlayValueBonus(plays, boardSnapshot, opts = {}) {
     if ((t === "H" || t === "HERO") && oppCount >= 2) bonus += 35;
     if (isMinionType(p) && /巨型\+/.test(txt)) bonus += 25;
   }
+
+  // 确定性 AOE 必须早于随机分配：旧序重罚，正确序加分并奖励清场后释放打脸。
+  const ddOf = (p) => extractDirectSpellDamage(p, cardTextIndex);
+  const aoeIdx = list.findIndex((p) => ddOf(p).isAoeDamage);
+  const randIdx = list.findIndex((p) => ddOf(p).isRandomSplitDamage);
+  if (aoeIdx >= 0 && randIdx >= 0) bonus += randIdx < aoeIdx ? -80 : 18;
+  const info = list.map((p) => p && p._aoeOrder).find(Boolean) || null;
+  if (aoeIdx >= 0 && info && info.remainingTaunts === 0 && info.cleared.length) {
+    const freed = (Array.isArray(me.minions) ? me.minions : []).reduce((s, m) => {
+      if (!m || num(m.atk) <= 0 || m.canHitFace === false) return s;
+      return s + num(m.atk) * Math.max(0, m.rem != null ? num(m.rem) : 1);
+    }, 0);
+    if (freed > 0) bonus += Math.min(36, freed * 4);
+  }
   return bonus;
 }
 
-/** 路线动作摘要：最多 3 张不同牌名用 `+` 连接（如 `癫狂元素+雷霆动地`）。 */
+/** 路线动作摘要：最多 3 张不同牌名用 `+` 连接。 */
 function summarizeCandidatePlays(plays, fallback = "") {
   const names = [];
   for (const p of Array.isArray(plays) ? plays : []) {
@@ -256,12 +306,7 @@ function summarizeCandidatePlays(plays, fallback = "") {
   return body.length > 24 ? `${body.slice(0, 23)}…` : body;
 }
 
-/**
- * 给已打分的推演路线补充 `scoreDelta`（相对最优解，最优 0、次优负数）与简明动作摘要，
- * 去重后取 Top-K。返回新数组，不改 `simResult` 原结构（旧调用方零影响）。
- * D99：传入 snapshot 时叠加 `evaluateCandidateHorizon` 的 horizonDelta（反打/亡语/复生/防清场）
- * 再排序并计算分差，使候选顺序与 `【候选分差】` 同步体现跨回合风险。
- */
+/** 补充 scoreDelta/摘要，去重取 Top-K；传入 snapshot 时叠加 horizonDelta 与 burnClock。 */
 function annotateSimCandidates(simResult, { limit = 3, snapshot = null, context = null } = {}) {
   if (!simResult) return [];
   const src = Array.isArray(simResult.lines) && simResult.lines.length

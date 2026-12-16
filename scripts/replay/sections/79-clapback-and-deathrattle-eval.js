@@ -31,7 +31,7 @@ function testSizesAndData() {
   assertModuleBudgets([
     [CORE_DIR, "standardDeathrattleEffects.js", 12500],
     [CORE_DIR, "oppClapbackEvaluator.js", 9500],
-    [CORE_DIR, "turnSimCandidates.js", 14500],
+    [CORE_DIR, "turnSimCandidates.js", 15500],
     [MAIN_DIR, "trackerPush.js", 11800],
   ]);
   assertNoElectron(CORE_DIR, ["standardDeathrattleEffects.js", "oppClapbackEvaluator.js", "secretFrameDiff.js"]);

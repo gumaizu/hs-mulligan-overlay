@@ -71,7 +71,7 @@ function isFissionCopyCard(card, ix = null) {
   return Boolean(m && hasFissionKeyword({ cardId: m[1] }, ix));
 }
 function extractDirectSpellDamage(card, ix = null) {
-  const empty = { baseDamage: 0, damage: 0, canFace: false, randomSplit: false, needsEmptyBoard: false };
+  const empty = { baseDamage: 0, damage: 0, canFace: false, randomSplit: false, needsEmptyBoard: false, isAoeDamage: false, aoeDamage: 0, isRandomSplitDamage: false };
   if (!card || typeof card !== "object") return empty;
   const id = stripCorePrefix(cid(card)), raw = cardEffectText(card, ix), clean = raw.split("@")[0].trim() || raw;
   const first = clean.split(/[。；;]/)[0] || clean;
@@ -80,14 +80,21 @@ function extractDirectSpellDamage(card, ix = null) {
   if (!baseDamage) return empty;
   const tp = String(card.type || "").toUpperCase();
   if (tp && !/^(S|SPELL)$/.test(tp)) return empty;
-  const randomSplit = /随机分配|randomly (?:split|divided)/i.test(clean) || /随机对/.test(first);
-  const minionOnly = !/所有(?:敌方)?(?:角色|敌人)|all enemies|all characters/i.test(clean) && /对所有(?:其他)?随从|所有随从|all minions/i.test(first);
+  const isRandomSplitDamage = /随机分配|randomly (?:split|divided)|随机对[^。；]*?(?:发射|飞弹)/i.test(clean);
+  const randomSplit = isRandomSplitDamage;
+  const minionOnly = !/所有(?:敌方)?(?:角色|敌人)|all enemies|all characters/i.test(clean) && /对所有(?:敌方|其他)?随从|所有随从|all minions/i.test(first);
   const singleMinion = /对一个(?:敌方)?随从造成|deal\s+\d+\s+damage\s+to\s+a\s+minion/i.test(first) && !/角色|英雄|enemy hero|any target/i.test(first);
   const canFace = !minionOnly && !singleMinion;
   const am = clean.match(/对所有敌人造成\s*\$?\s*(\d+)\s*点伤害/);
   const aoe = canFace && am && am.index > (m ? m.index : -1) ? positiveInt(am[1]) : 0;
+  const em = clean.match(/对所有敌方随从造成\s*\$?\s*(\d+)\s*点伤害/);
+  const cm = clean.match(/对所有角色造成\s*\$?\s*(\d+)\s*点伤害/);
+  const mm = clean.match(/对所有随从造成\s*\$?\s*(\d+)\s*点伤害/);
+  const multi = clean.match(/对一个敌人造成\s*\$?\s*\d+\s*点伤害[，,]\s*并随机对[^。；]*?敌人造成\s*\$?\s*(\d+)\s*点伤害/);
+  const aoeDamage = (am ? positiveInt(am[1]) : 0) || (em ? positiveInt(em[1]) : 0) || (cm ? positiveInt(cm[1]) : 0) || (mm ? positiveInt(mm[1]) : 0) || (multi ? positiveInt(multi[1]) : 0);
+  const isAoeDamage = aoeDamage > 0;
   const bm = clean.match(/(?:再|额外)造成\s*\$?\s*(\d+)\s*点/), bonus = bm ? positiveInt(bm[1]) : 0;
-  const out = { baseDamage, damage: baseDamage + aoe, canFace, randomSplit, needsEmptyBoard: randomSplit };
+  const out = { baseDamage, damage: baseDamage + aoe, canFace, randomSplit, needsEmptyBoard: randomSplit, isAoeDamage, aoeDamage, isRandomSplitDamage };
   if (bonus > 0) out.bonusDamage = bonus;
   if (isFissionCopyCard(card, ix)) { out.fission = out.fissionCopy = true; return out; }
   if (hasFissionKeyword(card, ix)) {

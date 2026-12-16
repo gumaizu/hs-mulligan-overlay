@@ -17,8 +17,34 @@
   const status = $("myDeckCodeStatus");
   if (!toggle || !box || !input || !apply || !clearBtn || !status) return;
 
+  // 两回合抢脸时钟提示条：挂在己方记牌面板顶部，随 tracker:state 自动显隐。
+  const burnBar = document.createElement("div");
+  burnBar.id = "burnClockBar";
+  burnBar.className = "burn-clock-bar no-drag";
+  burnBar.hidden = true;
+  const panel = $("trackerViewDeck");
+  const summary = $("trackerSummary");
+  if (panel && summary && summary.parentNode === panel) panel.insertBefore(burnBar, summary);
+  else if (panel) panel.insertBefore(burnBar, panel.firstChild || null);
+
   let open = false;
   let lastKey = "";
+
+  function renderBurn(st) {
+    const bc = st && st.burnClock;
+    const ti = st && st.turnIntelligence;
+    const lethalNow = Boolean(
+      (ti && ti.lethal && (ti.lethal.lethal === true || ti.lethal.canLethal === true)) ||
+        (st && st.tactical && st.tactical.hasLethal)
+    );
+    const show = Boolean(st && st.active && bc && bc.mode === "FACE_RACE" && !lethalNow);
+    burnBar.hidden = !show;
+    if (!show) return;
+    const dmg = Number(bc.twoTurnTotalDamage) || 0;
+    const ehp = Number(bc.enemyEffectiveHp) || 0;
+    const ttd = Number(bc.turnsToDie) || 0;
+    burnBar.textContent = `⚡ 两回合抢脸：可打 ${dmg} / 敌 ${ehp}（可抗 ${ttd} 轮）`;
+  }
 
   function setOpen(next) {
     open = Boolean(next);
@@ -73,6 +99,7 @@
   });
 
   function render(st) {
+    renderBurn(st);
     const d = st && st.myDeck;
     const text = label(d);
     const key = `${text}|${d && d.deckCode ? d.deckCode : ""}`;

@@ -727,3 +727,16 @@
   font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
+.burn-clock-bar {
+  margin: 4px 0 6px;
+  padding: 5px 8px;
+  border: 1px solid #f59e0b;
+  border-radius: var(--radius-inner);
+  background: linear-gradient(90deg, #b45309, #dc2626);
+  color: #fff7ed;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

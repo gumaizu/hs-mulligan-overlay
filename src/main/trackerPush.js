@@ -141,6 +141,7 @@ function createTrackerPush(ctx) {
       ...snapshot,
       mulliganMeta,
       myDeck,
+      burnClock: intelligence.burnClock || null,
       oppDeckInference: intelligence.oppDeck,
       secretState: intelligence.secrets,
       turnIntelligence: intelligence,

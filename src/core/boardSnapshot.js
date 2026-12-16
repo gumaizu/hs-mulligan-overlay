@@ -1,5 +1,6 @@
 const { isCoinCardId, classifyQuestCard, normalizeCardId } = require("./constants");
 const { lookupTokenFallback, inferRevealedZeroCost } = require("./tokenCardFallback");
+const { isHandCardLockedByOptions, canMinionHitFaceByOptions } = require("./debugOptionsParser");
 
 function lookupCardMetaById(rawId, cardIdIndex) {
   const id = String(rawId || "").trim();
@@ -211,7 +212,7 @@ const MINION_BOOL_FLAGS = [
   ["cantAttack", "cantAttack"],
 ];
 
-function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
+function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null, opts = null) {
   const cardId = String(m.cardId || "").trim();
   const hp = Math.max(0, (Number(m.health) || 0) - (Number(m.damage) || 0));
   const out = {
@@ -236,6 +237,10 @@ function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
   for (const [src, dst] of MINION_BOOL_FLAGS) {
     if (m[src]) out[dst] = true;
   }
+  if (Number(m.dormantTurns) > 0) {
+    out.dormant = true;
+    out.dormantTurns = Number(m.dormantTurns);
+  }
   const assembled = compactAssembled(rawAssembled(m), dbfIdIndex);
   if (assembled) out.assembled = assembled;
   if (includeRem) {
@@ -243,6 +248,11 @@ function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null) {
     out.rem = rem.attacks;
     out.canAttack = rem.attacks > 0;
     if (rem.attacks > 0) out.canHitFace = rem.canHitFace;
+    if (opts && canMinionHitFaceByOptions(opts.debugOptions, m.id, opts.oppHeroId)) {
+      out.rem = Math.max(out.rem, 1);
+      out.canAttack = true;
+      out.canHitFace = true;
+    }
   }
   return out;
 }
@@ -297,7 +307,7 @@ function compactAssembled(raw, dbfIdIndex) {
   return { dbId, cardId, name };
 }
 
-function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
+function compactHandCard(c, cardIdIndex, dbfIdIndex = null, debugOptions = null) {
   const cardId = String(c.cardId || "").trim();
   const meta = lookupCardMetaById(cardId, cardIdIndex);
   const name = getCardMetaName(c, cardIdIndex) || cardId || "手牌";
@@ -318,6 +328,7 @@ function compactHandCard(c, cardIdIndex, dbfIdIndex = null) {
   const out = { id: c.id, pos: Number(c.zonePos) || 0, cardId, name, cost, type };
   if (isCoin) out.isCoin = true;
   if (isQuestLike) out.quest = true;
+  if (c.cantPlay || isHandCardLockedByOptions(debugOptions, c.id)) out.cantPlay = true;
   if (c.hasDarkGift) out.hasDarkGift = true;
   if (Number(c.extraBattlecries) > 0) out.extraBattlecries = Number(c.extraBattlecries);
 
@@ -372,8 +383,12 @@ function buildBoardSnapshot(
     return { active: false, phase: bs.phase || "IDLE", turn: 0, displayTurn: 0, isMyTurn: false };
   }
 
+  const optCtx = {
+    debugOptions: bs.debugOptions || null,
+    oppHeroId: (bs.opponentHero && bs.opponentHero.id) || 0,
+  };
   const friendlyMinions = (bs.friendlyMinions || []).map((m) =>
-    compactMinion(m, cardIdIndex, true, dbfIdIndex)
+    compactMinion(m, cardIdIndex, true, dbfIdIndex, optCtx)
   );
   const opponentMinions = (bs.opponentMinions || []).map((m) =>
     compactMinion(m, cardIdIndex, false, dbfIdIndex)
@@ -385,7 +400,7 @@ function buildBoardSnapshot(
     compactLocation(l, cardIdIndex)
   );
   const friendlyHand = (bs.friendlyHand || []).map((c) =>
-    compactHandCard(c, cardIdIndex, dbfIdIndex)
+    compactHandCard(c, cardIdIndex, dbfIdIndex, bs.debugOptions || null)
   );
 
   const handCount = Number(

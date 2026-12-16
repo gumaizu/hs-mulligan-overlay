@@ -9,6 +9,7 @@
 
 const { normalizeCardId } = require("./constants");
 const { DARK_GIFT_CARDS, lookupDarkGift } = require("./darkGiftMeta");
+const { lookupStandardToken, mergeStandardTokenNames } = require("./standardTokenFallback");
 
 const PLAYABLE_ZERO_COST_TYPES = new Set(["MINION", "SPELL", "WEAPON", "HERO", "LOCATION"]);
 
@@ -58,7 +59,12 @@ function lookupTokenFallback(rawId) {
   const upper = id.toUpperCase();
   if (TOKEN_CARD_FALLBACK[upper]) return TOKEN_CARD_FALLBACK[upper];
   const norm = String(normalizeCardId(id) || "").toUpperCase();
-  return (norm && TOKEN_CARD_FALLBACK[norm]) || lookupDarkGift(id) || null;
+  return (
+    (norm && TOKEN_CARD_FALLBACK[norm]) ||
+    lookupDarkGift(id) ||
+    lookupStandardToken(id) ||
+    null
+  );
 }
 
 function mergeTokenFallbackNames(extraNames) {
@@ -71,7 +77,7 @@ function mergeTokenFallbackNames(extraNames) {
       if (norm && !extraNames.has(norm)) extraNames.set(norm, entry.name);
     }
   }
-  return extraNames;
+  return mergeStandardTokenNames(extraNames);
 }
 
 /** 仅对已明牌且无已知更高基础费用的可打牌，把日志省略的 COST 推导为 0 费。 */

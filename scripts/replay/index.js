@@ -96,6 +96,7 @@ const testRouteBSpeedAndAbort = require("./sections/68-route-b-speed-and-abort")
 const testP0OppManaFallbackTokens = require("./sections/69-p0-oppmana-fallback-tokens");
 const testDarkGiftAoeAndDecision = require("./sections/70-dark-gift-aoe-and-decision");
 const testRoutingAndThrottle = require("./sections/70b-routing-and-throttle");
+const testStandardTokensAndParserHardening = require("./sections/71-standard-tokens-and-parser-hardening");
 
 async function runTests() {
   const ctx = {};
@@ -240,6 +241,8 @@ async function runTests() {
   await testDarkGiftAoeAndDecision();
   // 70b: 路由纠偏 / freePlan微操与体积 / 纯攻击云端节流
   await testRoutingAndThrottle();
+  // 71: 标准37.2.2衍生牌字典 / CHANGE_ENTITY / DebugPrintOptions / 锁手与休眠附魔 / 发现布局防护
+  await testStandardTokensAndParserHardening();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

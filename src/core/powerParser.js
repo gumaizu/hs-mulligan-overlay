@@ -15,6 +15,7 @@ const { choiceMethods } = require("./choiceParser");
 const { tagApplierMethods } = require("./tagApplier");
 const { gameLifecycleMethods } = require("./gameLifecycle");
 const { parserViewMethods } = require("./parserViews");
+const { createDebugOptionsState, feedDebugOptionLine } = require("./debugOptionsParser");
 
 const RE_GAMESTATE = /^D\s+([\d:.]+)\s+GameState\.(\w+)\(\)\s*-\s*(.*)$/;
 const RE_PLAYER_NAME = /PlayerID=(\d+),\s*PlayerName=(.+)$/;
@@ -28,6 +29,8 @@ const RE_FULL_ENTITY_UPDATE =
   /^\s*FULL_ENTITY\s+-\s+Updating\s+(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
 const RE_SHOW_ENTITY =
   /^\s*SHOW_ENTITY\s+-\s+Updating\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
+const RE_CHANGE_ENTITY =
+  /^\s*CHANGE_ENTITY\s+-\s+Updating\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
 const RE_HIDE_ENTITY =
   /^\s*HIDE_ENTITY\s+-\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))\s+tag=(\w+)\s+value=(.+)$/;
 const RE_BRACKET_ENTITY =
@@ -96,6 +99,7 @@ class PowerLogParser extends EventEmitter {
     this._currentBlock = null;
     this._pendingChoice = null;
     this._pendingDiscover = null;
+    this._debugOptions = createDebugOptionsState();
   }
 
   _ensurePlayer(playerId) {
@@ -191,6 +195,9 @@ class PowerLogParser extends EventEmitter {
         isPassive: false,
         questProgress: 0,
         questProgressTotal: 0,
+        numTurnsInPlay: null,
+        scriptDataEnt1: 0,
+        dormantTurns: 0,
       };
       this.entities.set(id, e);
     }
@@ -358,6 +365,8 @@ class PowerLogParser extends EventEmitter {
       this._handleSendChoices(body);
     } else if (method === "DebugPrintEntitiesChosen") {
       this._handleEntitiesChosen(body);
+    } else if (method === "DebugPrintOptions") {
+      feedDebugOptionLine(this._debugOptions, body);
     }
   }
 
@@ -448,12 +457,22 @@ class PowerLogParser extends EventEmitter {
       const cardId = (m[3] || "").trim();
       const e = this._ensureEntity(entityId);
       if (e && cardId) {
+        if (e.cardId && e.cardId !== cardId) {
+          e.scriptDataNum1 = 0;
+          e.scriptDataEnt1 = 0;
+        }
         e.cardId = cardId;
         if (isCoinCardId(cardId)) e.isCoinCard = true;
         // 奥秘只在触发那一刻才被 SHOW_ENTITY 揭名（见 D20）。
         if (e.isSecret) e.secretRevealed = true;
       }
       this._currentBlock = { type: "ENTITY", entityId };
+      return;
+    }
+
+    m = body.match(RE_CHANGE_ENTITY);
+    if (m) {
+      this._handleChangeEntity(Number(m[1] || m[2]), (m[3] || "").trim());
       return;
     }
 

@@ -8,6 +8,9 @@
 // 分工：`_handleTagChange` 的三路分发留在 powerParser，本文件只负责「玩家」和「实体」两路；
 // 块内 tag（FULL_ENTITY 后的缩进 tag 行）走 `_applyBlockTag`，两条入口共用 `_applyEntityCombatTag`。
 
+const { isCoinCardId } = require("./constants");
+const { invalidateDebugOptions } = require("./debugOptionsParser");
+
 const PLAYER_LEVEL_TAGS = new Set([
   "RESOURCES",
   "RESOURCES_USED",
@@ -71,6 +74,7 @@ const tagApplierMethods = {
     }
     if (tag === "CURRENT_PLAYER") {
       p.isCurrentPlayer = value === "1";
+      invalidateDebugOptions(this._debugOptions);
       return true;
     }
     return false;
@@ -159,9 +163,12 @@ const tagApplierMethods = {
       case "IMMUNE":
         e.immune = isOne;
         break;
-      case "DORMANT":
-        e.dormant = isOne;
+      case "DORMANT": {
+        const dv = Number(value) || 0;
+        e.dormant = dv > 0;
+        e.dormantTurns = dv;
         break;
+      }
       case "DURABILITY":
         e.durability = Number(value) || 0;
         break;
@@ -183,11 +190,18 @@ const tagApplierMethods = {
         e.silenced = isOne;
         break;
       case "CANT_PLAY":
+      case "LITERALLY_UNPLAYABLE":
       case "HERO_POWER_DISABLED":
         e.cantPlay = isOne;
         break;
       case "PASSIVE":
         e.isPassive = isOne;
+        break;
+      case "NUM_TURNS_IN_PLAY":
+        e.numTurnsInPlay = Number(value) || 0;
+        break;
+      case "TAG_SCRIPT_DATA_ENT_1":
+        e.scriptDataEnt1 = Number(value) || 0;
         break;
       case "LOCATION_ACTION_COOLDOWN":
         e.locationCooldown = Number(value) || 0;
@@ -407,12 +421,34 @@ const tagApplierMethods = {
       questProgress: 0,
       questProgressTotal: 0,
       scriptDataNum1: 0,
+      scriptDataEnt1: 0,
+      dormantTurns: 0,
+      numTurnsInPlay: null,
     });
     for (const other of this.entities.values()) {
       if (other && other.cardType === "ENCHANTMENT" && other.attachedTo === e.id) {
         other.attachedTo = 0;
       }
     }
+  },
+
+  /** CHANGE_ENTITY 变形/变身：保留位置/控制权，清理旧瞬态战斗属性后按新牌加载。 */
+  _handleChangeEntity(entityId, cardId) {
+    const e = this._ensureEntity(entityId);
+    if (e) {
+      this._resetEntityOnFullUpdate(e);
+      if (e.zone === "PLAY" && (!e.cardType || e.cardType === "MINION")) {
+        e.numTurnsInPlay = 0;
+      }
+      if (cardId) {
+        if (e.cardId && e.cardId !== cardId) {
+          e.entityName = "";
+        }
+        e.cardId = cardId;
+        e.isCoinCard = isCoinCardId(cardId);
+      }
+    }
+    this._currentBlock = { type: "ENTITY", entityId, isFullEntity: false };
   },
 };
 

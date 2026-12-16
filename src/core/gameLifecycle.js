@@ -8,10 +8,13 @@
 // `STATE=COMPLETE` 是对局唯一可靠的结束信号：`game:end` 要在这里一次性带齐结算所需字段
 // （见 HANDOFF §3「节流推送 + 立刻结束 = 最后一帧丢失」），不能依赖上一次推送。
 
+const { invalidateDebugOptions } = require("./debugOptionsParser");
+
 const gameLifecycleMethods = {
   /** TAG_CHANGE 的「GameEntity」一路：阶段推进与对局结束。 */
   _handleGameEntityTagChange(tag, value) {
     if (tag === "STEP") {
+      invalidateDebugOptions(this._debugOptions);
       if (value === "BEGIN_MULLIGAN") {
         this.inBeginMulliganStep = true;
         this._initialSetupDone = true;
@@ -32,6 +35,7 @@ const gameLifecycleMethods = {
         }
       }
     } else if (tag === "TURN") {
+      invalidateDebugOptions(this._debugOptions);
       const t = Number(value) || 0;
       if (t !== this.turn && (this.discoverCards.length || this.generalChoiceCards.length)) {
         this._exitDiscover("TURN_CHANGE");

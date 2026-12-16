@@ -27,6 +27,7 @@ const RE_ENTITIES_CHOSEN = /^id=(\d+)\s+Player=(.+?)\s+EntitiesCount=(\d+)/;
  * 宁可不出条也不要贴错位。
  */
 const DISCOVER_OPTION_COUNT = 3;
+const NON_DISCOVER_BUTTON_IDS = new Set(["TIME_000TA", "TIME_000TB"]);
 
 const choiceMethods = {
   flush() {
@@ -111,6 +112,7 @@ const choiceMethods = {
           cards: [],
           seenEntities: 0,
           visibleInlineCount: 0,
+          discoverLayout: true,
         };
         return;
       }
@@ -198,6 +200,17 @@ const choiceMethods = {
 
       const tracked = this.entities.get(entityId);
       const resolvedCardId = (tracked && tracked.cardId) || inlineCardId || "";
+      if (pending === this._pendingDiscover) {
+        const upCid = String(resolvedCardId || "").toUpperCase();
+        if (
+          NON_DISCOVER_BUTTON_IDS.has(upCid) ||
+          zone === "PLAY" ||
+          (tracked && tracked.zone === "PLAY") ||
+          choiceIndex !== pending.seenEntities - 1
+        ) {
+          pending.discoverLayout = false;
+        }
+      }
       const resolvedZonePos =
         zonePos > 0
           ? zonePos
@@ -275,9 +288,11 @@ const choiceMethods = {
     const cards = pending.cards.filter((c) => c.cardId);
     if (cards.length < 2 || cards.length > 4) return;
 
+    const allowDiscoverStrip =
+      pending.discoverLayout !== false && cards.length === DISCOVER_OPTION_COUNT;
     this.generalChoiceCards = cards.slice(0, 4);
     this.generalChoiceId = pending.choiceId;
-    if (cards.length === DISCOVER_OPTION_COUNT) {
+    if (allowDiscoverStrip) {
       this.discoverCards = cards.slice(0, DISCOVER_OPTION_COUNT);
       this.discoverChoiceId = pending.choiceId;
     }
@@ -296,9 +311,10 @@ const choiceMethods = {
       choiceId: pending.choiceId,
       cards: this.generalChoiceCards.map((c) => ({ ...c })),
       source,
+      discoverLayout: pending.discoverLayout !== false,
       state,
     });
-    if (cards.length === DISCOVER_OPTION_COUNT) {
+    if (allowDiscoverStrip) {
       this.emit("discover:start", state);
       this.emit("state", state);
     }

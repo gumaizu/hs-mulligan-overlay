@@ -184,8 +184,9 @@ function testDerivedCardHit() {
     assert(line.includes("法术伤害+1"), `手牌行要带上真实效果，实际 ${line}`);
     assert(!line.includes(UNKNOWN_EFFECT_LABEL), `命中后不许再标未知，实际 ${line}`);
 
-    // 反向对照：空索引下同一张牌只能标未知 —— 这正是 D58 之前的真机表现
-    const blind = formatHandCard(card, new Map(), { effectMode: "all", budget: 10 });
+    // 反向对照：空索引下未收录兜底的牌只能标未知
+    const blindCard = { cardId: "SYNTHETIC_MISSING_999", name: "未知衍生物", cost: 0, type: "SPELL" };
+    const blind = formatHandCard(blindCard, new Map(), { effectMode: "all", budget: 10 });
     assert(
       blind.includes(UNKNOWN_EFFECT_LABEL),
       `索引缺失时才允许标未知，实际 ${blind}`

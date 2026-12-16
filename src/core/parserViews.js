@@ -14,6 +14,12 @@ const {
   resolveClassEnumFromCardId,
   normalizeCardId,
 } = require("./constants");
+const {
+  ARRIVAL_LOCKS,
+  HAND_LOCK_ENCHANTMENTS,
+  DORMANT_ENCHANTMENT_IDS,
+  exportDebugOptionsSnapshot,
+} = require("./debugOptionsParser");
 
 const parserViewMethods = {
   getTrackerInput() {
@@ -142,6 +148,9 @@ const parserViewMethods = {
     // 手牌/场上附魔索引（D38）：过滤不可见与已离场附魔；黑暗之赐置顶，最多留 3 条。
     // 同时追踪萨满兆示计数（CATA_565t）与相邻加攻附魔值（CATA_153e.scriptDataNum1）。
     const enchantsByTarget = new Map();
+    const lockedEntityIds = new Set();
+    const allowedHandCardTypes = new Set();
+    const dormantTurnsByTarget = new Map();
     let heraldCount = 0;
     let heraldAtkBonus = 0;
     for (const e of this.entities.values()) {
@@ -154,12 +163,20 @@ const parserViewMethods = {
       if (
         e.cardType !== "ENCHANTMENT" ||
         !e.attachedTo ||
-        e.enchantmentInvisible ||
         e.zone === "GRAVEYARD" ||
         e.zone === "REMOVEDFROMGAME"
       ) {
         continue;
       }
+      if (localPlayer && localPlayer.entityId && e.attachedTo === localPlayer.entityId && ARRIVAL_LOCKS[nid]) {
+        allowedHandCardTypes.add(ARRIVAL_LOCKS[nid]);
+      }
+      if (HAND_LOCK_ENCHANTMENTS.has(nid)) lockedEntityIds.add(e.attachedTo);
+      if (DORMANT_ENCHANTMENT_IDS.has(nid) || e.dormant || Number(e.dormantTurns) > 0) {
+        const dt = Math.max(Number(e.scriptDataNum1) || 0, Number(e.dormantTurns) || 0, e.dormant ? 1 : 0);
+        if (dt > 0) dormantTurnsByTarget.set(e.attachedTo, Math.max(dormantTurnsByTarget.get(e.attachedTo) || 0, dt));
+      }
+      if (e.enchantmentInvisible) continue;
       const sNum1 = Number(e.scriptDataNum1) || 0;
       if (isMine && nid === "CATA_153E" && sNum1 > 0) {
         heraldAtkBonus = Math.max(heraldAtkBonus, sNum1);
@@ -197,6 +214,11 @@ const parserViewMethods = {
       if (e.controller === localId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
           const minion = { ...e };
+          const dt = Math.max(Number(e.dormantTurns) || 0, dormantTurnsByTarget.get(e.id) || 0);
+          if (dt > 0) {
+            minion.dormant = true;
+            minion.dormantTurns = dt;
+          }
           const asm = resolveAssembled(e);
           if (asm) minion.assembled = asm;
           const mEnch = enchantsByTarget.get(e.id);
@@ -231,7 +253,13 @@ const parserViewMethods = {
         }
       } else if (e.controller === oppId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
-          opponentMinions.push({ ...e });
+          const oppMinion = { ...e };
+          const dt = Math.max(Number(e.dormantTurns) || 0, dormantTurnsByTarget.get(e.id) || 0);
+          if (dt > 0) {
+            oppMinion.dormant = true;
+            oppMinion.dormantTurns = dt;
+          }
+          opponentMinions.push(oppMinion);
         } else if (e.cardType === "LOCATION") {
           opponentLocations.push({ ...e });
         }
@@ -246,6 +274,12 @@ const parserViewMethods = {
         // 附魔不是手牌：跟着被附魔的牌一起躺在 HAND 区，混进来会凭空多出手牌数
         if (e.cardType === "ENCHANTMENT") continue;
         const card = { ...e };
+        if (
+          lockedEntityIds.has(e.id) ||
+          (allowedHandCardTypes.size > 0 && e.cardType && !allowedHandCardTypes.has(e.cardType))
+        ) {
+          card.cantPlay = true;
+        }
         if (e.hasDarkGift) card.hasDarkGift = true;
         if (Number(e.extraBattlecries) > 0) card.extraBattlecries = Number(e.extraBattlecries);
         const ench = enchantsByTarget.get(e.id);
@@ -313,6 +347,7 @@ const parserViewMethods = {
       hasActiveQuest,
       activeQuestCardIds: [...activeQuestCardIdSet],
       activeQuestDetails,
+      debugOptions: exportDebugOptionsSnapshot(this._debugOptions),
       ...(heraldCount > 0 ? { heraldCount } : {}),
       ...(heraldAtkBonus > 0 ? { heraldAtkBonus } : {}),
     };

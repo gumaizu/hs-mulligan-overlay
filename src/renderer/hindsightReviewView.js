@@ -81,6 +81,8 @@
     function hide() {
       if (els.card) els.card.hidden = true;
       currentKey = "";
+      // 复盘清空（新局开始）后重置关闭记忆，避免下一局同 key 被旧 dismissedKey 误隐藏。
+      dismissedKey = null;
     }
 
     function render(review) {

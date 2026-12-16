@@ -60,17 +60,26 @@ function setupParserEvents(ctx) {
         // ignore
       }
     }
-    if (state.blunderLoop && typeof state.blunderLoop.onGameCreate === "function") {
+    if (state.blunderLoop) {
       try {
-        state.blunderLoop.onGameCreate();
+        // 离开对局回大厅只清采集器，保留赛后复盘卡片；新对局 game:create 才清空收起。
+        if (typeof state.blunderLoop.onSceneLeave === "function") state.blunderLoop.onSceneLeave();
+        else if (typeof state.blunderLoop.onGameCreate === "function") state.blunderLoop.onGameCreate();
       } catch {
         // ignore
       }
     }
     recomputeMulliganAdvice();
-    if (state.windowManager && typeof state.windowManager.hideTrackers === "function") {
+    const keepReview = Boolean(state.lastPostGameReview);
+    if (state.windowManager && typeof state.windowManager.hideTrackers === "function" && !keepReview) {
       try {
         state.windowManager.hideTrackers();
+      } catch {
+        // ignore
+      }
+    } else if (keepReview && state.windowManager && typeof state.windowManager.setTrackerSideVisible === "function") {
+      try {
+        state.windowManager.setTrackerSideVisible("opponent", false);
       } catch {
         // ignore
       }
@@ -319,6 +328,12 @@ function setupParserEvents(ctx) {
       } catch {
         // ignore
       }
+      try {
+        // 先 reset 再启动赛后复盘：避免 reset 的 cancelInFlight() 掐断刚发出的云端复盘请求。
+        state.coachController.reset();
+      } catch {
+        // ignore
+      }
     }
     if (state.blunderLoop && payload) {
       try {
@@ -334,9 +349,6 @@ function setupParserEvents(ctx) {
     recomputeMulliganAdvice();
     if (state.windowManager) {
       state.windowManager.hideTrackers();
-    }
-    if (state.coachController) {
-      state.coachController.reset();
     }
     pushPanelState();
     flushTrackerPush();

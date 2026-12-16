@@ -186,6 +186,8 @@ class GeminiClient {
       format: null,
       reasoningEffort: "low",
       timeoutMs,
+      // 独立请求：不占用 _activeController / _seq，换局 reset() 的 cancelInFlight() 不会掐断复盘。
+      detached: true,
       parseFn: (raw) => parseHindsightResponse(raw),
     });
   }
@@ -196,9 +198,10 @@ class GeminiClient {
       : { ok: false, status: "offline", error: "missing_key", latencyMs: 0 };
   }
 
-  async _requestJson({ prompt, format, parseFn, timeoutMs = null, reasoningEffort = "low" }) {
-    this.cancelInFlight();
-    const seq = ++this._seq;
+  async _requestJson({ prompt, format, parseFn, timeoutMs = null, reasoningEffort = "low", detached = false }) {
+    // 赛后复盘走 detached：不取消别的请求、也不被 cancelInFlight() 取消，避免换局 reset 把它掐成 cancelled。
+    if (!detached) this.cancelInFlight();
+    const seq = detached ? this._seq : ++this._seq;
     const startedAt = Date.now();
     // D86：留牌 / 前瞻各自带独立超时，没传就沿用客户端默认（6s）。
     const limitMs =
@@ -218,7 +221,7 @@ class GeminiClient {
     void format;
 
     const controller = new AbortController();
-    this._activeController = controller;
+    if (!detached) this._activeController = controller;
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -237,7 +240,7 @@ class GeminiClient {
         body: JSON.stringify(req.body),
       });
       const latencyMs = Date.now() - startedAt;
-      if (seq !== this._seq) {
+      if (!detached && seq !== this._seq) {
         return { ok: false, status: "cancelled", latencyMs, model: this.model, engine: "gemini" };
       }
       if (!res || !res.ok) {
@@ -284,7 +287,7 @@ class GeminiClient {
           engine: "gemini",
         };
       }
-      if ((err && err.name === "AbortError") || seq !== this._seq) {
+      if ((err && err.name === "AbortError") || (!detached && seq !== this._seq)) {
         return { ok: false, status: "cancelled", latencyMs, model: this.model, engine: "gemini" };
       }
       return {

@@ -94,7 +94,19 @@ function createBlunderLoop({
 
   // 云端复盘异步返回（1–9s）晚于结算帧：写入 state 后主动补推一次面板与记牌态。
   // main.js 不可改，运行时拿不到它的 pushPanelState，改用 rendererState 挂在 state 上的同源投影。
-  function pushReviewState() {
+  function pushReviewState(showWindow = false) {
+    if (showWindow && state && state.windowManager) {
+      try {
+        if (typeof state.windowManager.showTrackers === "function") {
+          state.windowManager.showTrackers({ inactive: true });
+        }
+        if (typeof state.windowManager.setTrackerSideVisible === "function") {
+          state.windowManager.setTrackerSideVisible("player", true);
+        }
+      } catch {
+        // 窗口显隐失败绝不能影响复盘推送
+      }
+    }
     try {
       if (typeof pushPanelState === "function") pushPanelState();
       else if (state && typeof state.pushPanelState === "function") state.pushPanelState();
@@ -113,8 +125,38 @@ function createBlunderLoop({
     resetGame();
     if (state && state.lastPostGameReview) {
       state.lastPostGameReview = null;
-      pushReviewState();
+      pushReviewState(false);
     }
+  }
+
+  // 离开对局回到大厅/收藏：只清采集器，保留已生成的赛后复盘卡片直至玩家手动关闭或下一局开始。
+  function onSceneLeave() {
+    resetGame();
+  }
+
+  function emergencyReview(game, reason, err) {
+    const rz = game.result === "loss" ? "负" : game.result === "win" ? "胜" : game.result === "tie" ? "平" : "未知";
+    const msg = String((err && err.message) || err || "").slice(0, 40);
+    const ft = Number(game.finalTurn) || 0;
+    return {
+      ok: false,
+      source: "local",
+      status: "error",
+      gameKey: game.key,
+      result: game.result,
+      finalTurn: ft,
+      turningPoints: game.turns || [],
+      localIssues: game.localIssues || [],
+      review: null,
+      card:
+        `赛后复盘（${rz}·T${ft}·本地保底）\n` +
+        `本局定位：${rz} · T${ft}${game.oppArchetype ? " · 敌方 " + game.oppArchetype : ""}\n` +
+        `核心问题：${msg ? "复盘流程异常：" + msg : "本局未记录到可分析的回合数据"}\n` +
+        `改进建议：请结合回放复盘关键回合的出牌与留牌顺序`,
+      ts: Date.now(),
+      oppArchetype: game.oppArchetype || "",
+      reviewReason: reason || "",
+    };
   }
 
   function onCardPlayed(play) {
@@ -208,7 +250,9 @@ function createBlunderLoop({
 
   function onGameEnd(payload) {
     const isCatchup = Boolean(state && state.watcher && state.watcher.isCatchup);
-    const result = payload && payload.result ? String(payload.result) : "unknown";
+    const rawResult = payload && payload.result ? String(payload.result).toLowerCase() : "unknown";
+    // 主动投降（CONCEDE/CONCEDED）在解析层已归一为 loss，这里再兜一层别名，保证满 5 回合判负稳定触发。
+    const result = rawResult === "concede" || rawResult === "conceded" ? "loss" : rawResult;
     const turns = Number(payload && payload.turns) || 0;
     const mySlug = resolveMySlug();
     const oppSlug = (state && state.lastOppRadarSlug) || lastOppSlug || "unknown";
@@ -219,7 +263,7 @@ function createBlunderLoop({
     else if (isCatchup) status = "skip:catchup";
     else if (!payload || payload.ignoredMode) status = "skip:ignored_mode";
     else if (result !== "win" && result !== "loss" && result !== "tie") status = "skip:invalid_result";
-    else if (turnRecords.size === 0) status = "skip:no_turn_records";
+    else if (turnRecords.size === 0 && !lossReview) status = "skip:no_turn_records";
 
     let blunder = null;
     if (!status) {
@@ -295,6 +339,10 @@ function createBlunderLoop({
               ]
             : [],
         });
+        if (!game.turns.length && lossReview) {
+          // 没有盘面快照也要给满 5 回合败局一张保底复盘，不能静默跳过整张卡片。
+          game.turns = [{ turn: Math.max(1, turns), myHp: 0, oppHp: 0, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [] }];
+        }
         if (game.turns.length) {
           if (state) state.lastHindsightGame = game;
           const cloud = state && state.cloudClient;
@@ -305,16 +353,34 @@ function createBlunderLoop({
               if (review.status === "already_reviewed") return;
               // 云端返回前若已开新局（gameSeq 前进），旧局复盘直接作废，不写也不推。
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
-              review.ts = Date.now();
-              review.oppArchetype = (game && game.oppArchetype) || "";
-              review.reviewReason = reviewReason;
-              state.lastPostGameReview = review;
-              pushReviewState();
+              let finalReview = review;
+              const hasContent =
+                Boolean(finalReview.card) ||
+                Boolean(
+                  finalReview.review &&
+                    (finalReview.review.summary ||
+                      (Array.isArray(finalReview.review.points) && finalReview.review.points.length))
+                );
+              if (!hasContent) finalReview = emergencyReview(game, reviewReason, null);
+              finalReview.ts = Date.now();
+              finalReview.oppArchetype = (game && game.oppArchetype) || "";
+              finalReview.reviewReason = reviewReason;
+              state.lastPostGameReview = finalReview;
+              pushReviewState(true);
               emitLog(
-                `[hindsight] result=${review.result} source=${review.source} status=${review.status} reason=${reviewReason || "none"} points=${(review.turningPoints || []).length}`
+                `[hindsight] result=${finalReview.result} source=${finalReview.source} status=${finalReview.status} reason=${reviewReason || "none"} points=${(finalReview.turningPoints || []).length}`
               );
             })
-            .catch(() => {});
+            .catch((err) => {
+              if (!state) return;
+              if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
+              const fb = emergencyReview(game, reviewReason, err);
+              state.lastPostGameReview = fb;
+              pushReviewState(true);
+              emitLog(
+                `[hindsight] result=${fb.result} source=${fb.source} status=${fb.status} reason=${reviewReason || "none"} points=${(fb.turningPoints || []).length}`
+              );
+            });
         }
       } catch {
         // 复盘失败绝不能影响局末收尾
@@ -330,6 +396,7 @@ function createBlunderLoop({
     resolveBlunderReminder,
     onGameEnd,
     onGameCreate,
+    onSceneLeave,
   };
 }
 

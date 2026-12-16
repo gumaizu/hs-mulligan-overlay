@@ -98,6 +98,7 @@ const testDarkGiftAoeAndDecision = require("./sections/70-dark-gift-aoe-and-deci
 const testRoutingAndThrottle = require("./sections/70b-routing-and-throttle");
 const testStandardTokensAndParserHardening = require("./sections/71-standard-tokens-and-parser-hardening");
 const testPromptProtocolEnrichment = require("./sections/72-prompt-protocol-enrichment");
+const testPlanReuseAndLethal = require("./sections/73-plan-reuse-and-lethal");
 
 async function runTests() {
   const ctx = {};
@@ -246,6 +247,8 @@ async function runTests() {
   await testStandardTokensAndParserHardening();
   // 72: Prompt结构化协议块 / 权威状态标记 / 候选分差 / 端到端free_plan脱敏
   await testPromptProtocolEnrichment();
+  // 73: 回合内动作序列复用（planReused）/ 独立斩杀前置预检 / 发现 [可斩杀]
+  await testPlanReuseAndLethal();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

@@ -378,7 +378,7 @@ function buildDiscoverSlots(
       discoverTone: impactTone(discoverImpact ? stat.impact : null),
       discoverGames: games,
       recommend: Boolean(rec),
-      recommendReason: rec ? rec.reason : "",
+      recommendReason: rec ? (rec.lethalTag && !String(rec.reason || "").includes(rec.lethalTag) ? `${rec.lethalTag}${rec.reason || ""}` : rec.reason) : "",
       recommendScore: rec ? rec.score : 0,
       recommendTags: rec ? rec.tags : [],
       darkGiftTag: info.enh ? info.enh.shortBonusTag : "",

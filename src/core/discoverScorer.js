@@ -19,6 +19,7 @@ const { normalizeCardId } = require("./constants");
 // D80：四档标签权重与任务协同加分可学习（按原型分桶），默认值与旧版逐项相同。
 const { DEFAULT_BUCKET, getWeights } = require("./weightStore");
 const { scoreDarkGiftBonus } = require("./darkGiftMeta");
+const { checkDiscoverCardLethal } = require("./lethalFinder");
 
 /**
  * 跨职业发现情境打分（D75）。
@@ -394,7 +395,7 @@ function scoreDiscoverOptions({
       situation: situation.code,
       handCount: ctx.handCount,
     });
-    const finalScore = Math.round((best.score + dg.scoreDelta) * 10) / 10;
+    let finalScore = Math.round((best.score + dg.scoreDelta) * 10) / 10;
     let reason = buildReason(best, cost, situation.code);
     if (dg.scoreDelta >= 12 && dg.reasonHint) {
       reason = reason
@@ -402,6 +403,22 @@ function scoreDiscoverOptions({
           ? reason
           : `${reason}·${dg.reasonHint}`
         : `${cost === null ? "" : `${cost}费`}${dg.reasonHint}`;
+    }
+    let lethal = best.lethal;
+    let lethalTag = "";
+    const kill = checkDiscoverCardLethal(snap, {
+      cardId: card.cardId,
+      name: card.name || card.cardId,
+      cost,
+      type,
+      text,
+      atk: card.atk,
+    });
+    if (kill && kill.lethal) {
+      lethal = true;
+      lethalTag = "[可斩杀]";
+      finalScore = LETHAL_SCORE;
+      if (!best.lethal) reason = `[可斩杀]${kill.totalDamage}伤`;
     }
     return {
       index: index + 1,
@@ -412,8 +429,9 @@ function scoreDiscoverOptions({
       tags: best.tags,
       bestTag: best.bestTag,
       reason,
+      lethalTag,
       darkGiftTag: dg.shortTag,
-      lethal: best.lethal,
+      lethal,
       chooseOne: base.chooseOne,
     };
   });

@@ -11,6 +11,7 @@
 const { criticalReasons } = require("../core/criticalTrigger");
 const { validatePlan } = require("../core/planValidator");
 const { comparePlans } = require("../core/planDiff");
+const { rememberPlan } = require("../core/planStepReuser");
 const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_TOTAL_BUDGET_MS,
@@ -292,6 +293,7 @@ async function maybeRunFreePlan({
     latencyMs,
   });
 
+  rememberPlan(ctrl, ctx, check.steps, "free_plan", signature);
   commitState(ctrl, {
     signature,
     state: {

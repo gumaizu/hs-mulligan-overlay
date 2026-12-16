@@ -19,6 +19,8 @@ const { ENGINE_LOCAL, ENGINE_GEMINI, applyCoachResult } = require("./coachResult
 const { oppIncomingThreat } = require("../core/oppCounterSim");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
 const { comparePlans } = require("../core/planDiff");
+const { rememberPlan, checkPlanReuse } = require("../core/planStepReuser");
+const { findGuaranteedLethal } = require("../core/lethalFinder");
 
 function safeNum(v, d = 0) {
   const n = Number(v);
@@ -56,6 +58,55 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
   }
 
   const signature = buildBoardSignature(ctx.boardSnapshot, ctx.tactical);
+  if (!force) {
+    const reuse = checkPlanReuse(ctrl, ctx);
+    if (reuse.hit) {
+      ctrl._cancelInFlight();
+      const reusedState = {
+        status: "ready",
+        signature,
+        pick: "A",
+        steps: reuse.remainingSteps,
+        reason: "沿用回合计划",
+        tradeoff: "",
+        source: reuse.source || "local_baseline",
+        engine: ENGINE_LOCAL,
+        refreshing: false,
+        planReused: true,
+        latencyMs: 0,
+        model: cfg.model,
+      };
+      if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
+      ctrl._cache.set(signature, reusedState);
+      ctrl._emitState(reusedState);
+      return ctrl.getState();
+    }
+  }
+  const lethal = findGuaranteedLethal(ctx.boardSnapshot);
+  if (lethal && lethal.lethal) {
+    ctrl._cancelInFlight();
+    const lethalState = {
+      status: "ready",
+      signature,
+      pick: "A",
+      steps: lethal.steps,
+      reason: `确定性斩杀·${lethal.totalDamage}伤`,
+      tradeoff: "",
+      source: "lethal_precheck",
+      engine: ENGINE_LOCAL,
+      refreshing: false,
+      lethal: true,
+      totalDamage: lethal.totalDamage,
+      remainingMana: lethal.remainingMana,
+      latencyMs: 0,
+      model: cfg.model,
+    };
+    if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
+    ctrl._cache.set(signature, lethalState);
+    ctrl._emitState(lethalState);
+    rememberPlan(ctrl, ctx, lethal.steps, "lethal_precheck", signature);
+    return ctrl.getState();
+  }
   if (!force && ctrl._cache.has(signature)) {
     ctrl._emitState({ ...ctrl._cache.get(signature) });
     return ctrl.getState();
@@ -120,6 +171,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
         latencyMs: 0,
         model: cfg.model,
       });
+      rememberPlan(ctrl, ctx, localSteps, "local_baseline", signature);
     }
     const handled = await maybeRunFreePlan({
       ctrl,
@@ -163,6 +215,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
         if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
         ctrl._cache.set(signature, timeoutState);
         ctrl._emitState(timeoutState);
+        rememberPlan(ctrl, ctx, localSteps, "local_baseline", signature);
       } else {
         ctrl._emitState({
           status: "offline",
@@ -196,6 +249,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
     ctrl._cache.set(signature, shortState);
     ctrl._emitState(shortState);
+    rememberPlan(ctrl, ctx, plan.steps, "local_short", signature);
     // D86：简单回合是本局唯一的空闲窗口——后台想下一步，结果只进 gamePlan。
     // 不 await、不改状态、失败静默：当前建议已经发出去了，谁也不能动它。
     maybeLookahead(ctrl, ctx);
@@ -324,6 +378,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
     ctrl._cache.set(signature, resultState);
     ctrl._emitState(resultState);
+    rememberPlan(ctrl, ctx, resultState.steps, resultState.source || engine, signature);
     return ctrl.getState();
   }
 

@@ -33,6 +33,8 @@ const {
   buildCombatStateDigest,
   isPureAttackTransition,
 } = require("../core/combatThrottle");
+const { createPlanReuser, rememberPlan, checkPlanReuse } = require("../core/planStepReuser");
+const { findGuaranteedLethal } = require("../core/lethalFinder");
 
 class CoachController {
   constructor({
@@ -74,6 +76,7 @@ class CoachController {
     this._lastCombatDigest = null;
     this._pendingReplan = false;
     this._cache = new Map();
+    this._planReuser = createPlanReuser();
     this._debounceTimer = null;
     this._discoverDebounceTimer = null;
     this._latestCtx = null;
@@ -228,6 +231,7 @@ class CoachController {
     this._lastCombatDigest = null;
     this._pendingReplan = false;
     this._cache.clear();
+    this._planReuser.clear();
     this._latestCtx = null;
     this._activeDiscover = null;
     this._discoverState = null;
@@ -377,6 +381,64 @@ class CoachController {
       this._lastCombatDigest = null;
     }
 
+    // 回合内动作序列复用：命中则直接推送剩余队列，跳过本地重算与重复云端请求。
+    const reuse = checkPlanReuse(this, ctx);
+    if (reuse.hit) {
+      this._clearDebounce();
+      this._cancelInFlight();
+      this._runToken += 1;
+      this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
+      this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
+      const reusedState = {
+        status: "ready",
+        signature,
+        pick: "A",
+        steps: reuse.remainingSteps,
+        reason: "沿用回合计划",
+        tradeoff: "",
+        source: reuse.source || "local_baseline",
+        engine: ENGINE_LOCAL,
+        refreshing: false,
+        planReused: true,
+        latencyMs: 0,
+        model: cfg.model,
+      };
+      if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
+      this._cache.set(signature, reusedState);
+      this._emitState(reusedState);
+      return;
+    }
+    // 独立斩杀前置预检：确定性斩杀首帧锁死路线，跳过常规云端重算。
+    const lethal = findGuaranteedLethal(boardSnapshot);
+    if (lethal && lethal.lethal) {
+      this._clearDebounce();
+      this._cancelInFlight();
+      this._runToken += 1;
+      this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
+      this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
+      const lethalState = {
+        status: "ready",
+        signature,
+        pick: "A",
+        steps: lethal.steps,
+        reason: `确定性斩杀·${lethal.totalDamage}伤`,
+        tradeoff: "",
+        source: "lethal_precheck",
+        engine: ENGINE_LOCAL,
+        refreshing: false,
+        lethal: true,
+        totalDamage: lethal.totalDamage,
+        remainingMana: lethal.remainingMana,
+        latencyMs: 0,
+        model: cfg.model,
+      };
+      if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
+      this._cache.set(signature, lethalState);
+      this._emitState(lethalState);
+      rememberPlan(this, ctx, lethal.steps, "lethal_precheck", signature);
+      return;
+    }
+
     // D61：解除整回合锁。局面签名改变（打牌 / 偏离计划 / 随从交换死亡召唤 / 新牌进手）
     // 就排一次防抖；同签名连续事件被合并。
     const midSig = buildMidturnSignature(boardSnapshot);
@@ -437,6 +499,7 @@ class CoachController {
       return null;
     }
     this._localBaseline = { signature, steps };
+    rememberPlan(this, ctx, steps, "local_baseline", signature);
     this._emitState({
       status: "ready",
       signature,

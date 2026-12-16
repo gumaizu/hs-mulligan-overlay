@@ -1,30 +1,23 @@
 "use strict";
 
 /**
- * 记牌器推送（D51）。
- *
- * `Power.log` 每来一行都会触发 `tracker:update`，实测一局能到几百次；这里用 100ms 节流
- * 合并成「一帧」，再把同一份盘面同时分发给 AI 教练（Prompt）与双记牌窗。
- *
- * **教练与玩家记牌卡必须看到同一份 `tactical`**（姿态/防关键回合只算一次），否则两边说的会对不上。
- *
- * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 Electron 模块；
- * 仅 require 零依赖的 core 纯函数 `inferOpponentDeck` 做对手构筑推演）。
+ * 记牌器推送（D51）：Power.log 高频 update 经 100ms 节流合成一帧，
+ * 同一份盘面分发给 AI 教练与记牌窗；战术 / 情报都只算一次。
+ * 依赖由外层注入，不 require electron；情报统一走 core/turnIntelligence。
  */
 
-const { inferOpponentDeck } = require("../core/oppDeckInferencer");
+const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../core/turnIntelligence");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
 
 const PUSH_INTERVAL_MS = 100;
 
 /**
- * @param {object} ctx
- * @param {object} ctx.state            主进程共享状态（读 parser/dataClient/coachController…，写 `_trackerPushTimer` 与 `lastOppArchetype`）
- * @param {object} ctx.CLASS_COLORS     职业配色表
+ * @param {object} ctx.state 共享状态（读 parser/dataClient/coachController，写 _trackerPushTimer）
+ * @param {object} ctx.CLASS_COLORS 职业配色表
  * @param {Function} ctx.buildTacticalState 战术引擎评估
- * @param {Function} ctx.withPosture    D45 姿态挂载（与横幅共用同一实现）
- * @param {Function} [ctx.resolvePlaybookHint] D59 卡组攻略（命中才有一行，≤90 字）
+ * @param {Function} ctx.withPosture 姿态挂载（与横幅共用同一实现）
+ * @param {Function} [ctx.resolvePlaybookHint] 卡组攻略（命中才有一行）
  */
 function createTrackerPush(ctx) {
   const {
@@ -40,8 +33,10 @@ function createTrackerPush(ctx) {
     onTrackerSnapshot = null,
   } = ctx;
 
-  // D99：单局奥秘追踪 + 前后帧动作差分（新局由 gameSeq 变化 / active=false 重置）。
+  // 单局奥秘帧差分 + 情报总线缓存（换局重置）。
   const secretHost = createSecretFrameTracker();
+  const intelligenceCache = createTurnIntelligenceCache();
+  let intelligenceSeq;
 
   function buildTrackerState(precomputedTactical = null) {
     const cfg = state.configStore ? state.configStore.getAll() : {};
@@ -66,7 +61,7 @@ function createTrackerPush(ctx) {
       cardTextIndex: state.cardTextIndex || null,
     });
 
-    // 结算时要复用「这一局对手是什么」，所以顺手记在 state 上（不额外算一次）。
+    // 结算复用本局对手原型，不额外算。
     if (
       snapshot.active &&
       snapshot.opponent &&
@@ -99,30 +94,35 @@ function createTrackerPush(ctx) {
       }
     }
 
-    const oppDeckInference =
-      snapshot.opponent
-        ? inferOpponentDeck({
-            oppClass:
-              snapshot.opponent.classZh ||
-              snapshot.opponentClassZh ||
-              (parserState && parserState.opponentClassZh) ||
-              "",
-            oppPlayed: snapshot.opponent.playedCards || null,
-            oppMaxMana:
-              snapshot.boardSnapshot && snapshot.boardSnapshot.mana
-                ? snapshot.boardSnapshot.mana.oppMax
-                : undefined,
-            cardTextIndex: state.cardTextIndex || null,
-          })
-        : null;
-
     const secretState = syncSecretTracker(secretHost, snapshot, state.gameSeq);
+    if (snapshot.active && intelligenceSeq !== state.gameSeq) {
+      intelligenceSeq = state.gameSeq;
+      intelligenceCache.reset();
+    } else if (!snapshot.active) {
+      intelligenceSeq = undefined;
+      intelligenceCache.reset();
+    }
+    const board = snapshot.boardSnapshot || snapshot;
+    const intelligence = buildTurnIntelligence(board, {
+      trackerSnapshot: snapshot,
+      oppClass:
+        (snapshot.opponent && snapshot.opponent.classZh) ||
+        snapshot.opponentClassZh ||
+        (parserState && parserState.opponentClassZh) ||
+        "",
+      oppPlayed: snapshot.opponent ? snapshot.opponent.playedCards : null,
+      oppMaxMana: board.mana ? board.mana.oppMax : undefined,
+      cardTextIndex: state.cardTextIndex || null,
+      secretState,
+      cache: intelligenceCache,
+    });
 
     return {
       ...snapshot,
       mulliganMeta,
-      oppDeckInference,
-      secretState,
+      oppDeckInference: intelligence.oppDeck,
+      secretState: intelligence.secrets,
+      turnIntelligence: intelligence,
       classColors: CLASS_COLORS,
       locked: Boolean(cfg.trackerLocked),
       trackerHotkey: cfg.trackerHotkey || "Alt+D",
@@ -149,8 +149,7 @@ function createTrackerPush(ctx) {
         // never block push
       }
     }
-    // 姿态 / 防关键回合要在教练 Prompt 与玩家记牌卡看到同一份结果，
-    // 所以先挂到 tactical 上，再统一用这一份。
+    // 姿态只挂一次，教练与记牌卡共用同一份 tactical。
     const deckName =
       (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
       (state.autoMatch && state.autoMatch.userDeckName) ||
@@ -176,7 +175,8 @@ function createTrackerPush(ctx) {
           oppArchetype,
           oppKeyCards,
           oppDeckInference,
-          // D99：收敛后的敌方奥秘追踪状态（含动作差分排除结果），供 Prompt 与云端规划使用
+          // 阶段二：同帧情报总线结果，Prompt 与云端规划共用一份，杜绝重复推演
+          turnIntelligence: trackerSnapshot ? trackerSnapshot.turnIntelligence || null : null,
           secretState: trackerSnapshot ? trackerSnapshot.secretState || null : null,
           cardTextIndex: state.cardTextIndex || null,
           // D75：零手写卡组画像（速度标签 / 核心牌）随盘面一起进教练，攻防定位要用

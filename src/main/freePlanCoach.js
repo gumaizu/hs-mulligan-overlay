@@ -1,18 +1,15 @@
 "use strict";
 
 /**
- * D87：决胜档调度（从 `coachController` 拆出）。
- *
- * 控制器只调一个 `maybeRunFreePlan`：非关键回合原样返回 false，继续走 D83；
- * 命中决胜档时这里全权负责 Prompt、校验、纠错重试、缓存与状态推送。
- * 失败 / 超时 / 校验不过一律返回 false，让原 D83 路径接管兜底。
+ * D87：决胜档调度。非关键回合返回 false 交回 D83；命中时全权负责
+ * Prompt、校验、重试与状态推送；失败 / 超时 / 校验不过一律交回兜底。
  */
 
 const { criticalReasons } = require("../core/criticalTrigger");
 const { validatePlan } = require("../core/planValidator");
 const { comparePlans } = require("../core/planDiff");
 const { rememberPlan } = require("../core/planStepReuser");
-const { inferOpponentDeck } = require("../core/oppDeckInferencer");
+const { buildTurnIntelligence } = require("../core/turnIntelligence");
 const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_TOTAL_BUDGET_MS,
@@ -104,8 +101,7 @@ async function maybeRunFreePlan({
   });
   if (!reasons.length) return false;
 
-  // D91：同一 displayTurn 只允许一笔决胜档全价请求。此前 midturn 防抖会在
-  // 同回合连续排两次 _execute，两笔签名不同绕开 _cache，白烧双倍 API。
+  // D91：同一 displayTurn 只发一笔全价请求，避免防抖重排烧双倍 API。
   const planTurn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   if (planTurn && ctrl._freePlanTurn === planTurn) return false;
   if (planTurn) ctrl._freePlanTurn = planTurn;
@@ -126,15 +122,18 @@ async function maybeRunFreePlan({
     (ctx.trackerSnapshot && ctx.trackerSnapshot.opponent && ctx.trackerSnapshot.opponent.classZh) ||
     (boardSnapshot && boardSnapshot.opponentClassZh) ||
     "";
-  const oppDeckInference = inferOpponentDeck({
-    oppClass,
-    oppPlayed,
-    oppMaxMana:
-      boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.oppMax != null
-        ? boardSnapshot.mana.oppMax
-        : undefined,
-    cardTextIndex: ctx.cardTextIndex || null,
-  });
+  // 阶段二：优先复用 trackerPush 同帧算好的总线结果，缺失时才兜底重算。
+  const intelligence =
+    ctx.turnIntelligence ||
+    buildTurnIntelligence(boardSnapshot, {
+      trackerSnapshot: ctx.trackerSnapshot || null,
+      oppClass,
+      oppPlayed,
+      oppMaxMana: boardSnapshot && boardSnapshot.mana ? boardSnapshot.mana.oppMax : undefined,
+      cardTextIndex: ctx.cardTextIndex || null,
+      secretState: (ctx.trackerSnapshot && ctx.trackerSnapshot.secretState) || null,
+    });
+  const oppDeckInference = intelligence.oppDeck;
   const promptArgs = {
     boardSnapshot,
     ledgerLines: ctx.ledgerLines || "",
@@ -149,8 +148,8 @@ async function maybeRunFreePlan({
       simResult: turnSim || null,
       oppPlayed,
       oppDeckInference,
-      // D99：收敛后的敌方奥秘追踪状态（含动作差分排除结果）随 Prompt 一起进云端规划
-      secretState: (ctx.trackerSnapshot && ctx.trackerSnapshot.secretState) || null,
+      turnIntelligence: intelligence,
+      secretState: intelligence.secrets,
       myPlayed:
         ctx.trackerSnapshot && ctx.trackerSnapshot.ledger
           ? ctx.trackerSnapshot.ledger.myPlayed

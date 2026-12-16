@@ -13,18 +13,14 @@ const sanitizePromptText = sanitizeText;
 const num = (v, d = 0) => { if (v == null || v === "") return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
 const clip = (s, m) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length <= m ? t : `${t.slice(0, m - 1)}…`; };
 const clipName = (s, m = 7) => { const t = String(s || "").trim(); return t.length > m ? `${t.slice(0, m - 1)}…` : t; };
-const abilityName = (raw) => {
-	const s = String(raw || "").trim();
-	return BY_ID.get(s.toUpperCase()) || (ABS.some(([n]) => n === s) ? s : "");
-};
+const abilityName = (raw) => { const s = String(raw || "").trim(); return BY_ID.get(s.toUpperCase()) || (ABS.some(([n]) => n === s) ? s : ""); };
 const playedLine = (raw) => String(raw || "").split(/\r?\n/).find((l) => /^\s*【已交】/.test(l)) || "";
 const playedParts = (line) => line.replace(/^\s*【已交】\s*/, "").split(/\s*[｜|]\s*/);
 
 function cthunUsed(ctx) {
 	const used = new Set();
 	const add = (raw) => {
-		const u = String(raw || "").trim().toUpperCase();
-		if (u === CTHUN) ABS.forEach(([n]) => used.add(n));
+		if (String(raw || "").trim().toUpperCase() === CTHUN) ABS.forEach(([n]) => used.add(n));
 		else { const n = abilityName(raw); if (n) used.add(n); }
 	};
 	const lists = [ctx.cthunUsed, ctx.cthunUsedAbilities, ctx.cthun && ctx.cthun.used, ctx.playedCardIds];
@@ -43,9 +39,8 @@ function cthunUsed(ctx) {
 function mechanism(snap, ctx) {
 	const me = snap.me || {}, hp = me.heroPower || {}, out = [];
 	const isZee = normalizeCardId(hp.cardId).toUpperCase() === ZEE || hp.name === "兹伊的力量";
-	let zee = isZee ? num(hp.scriptDataNum1) : 0;
-	zee = zee || num(ctx.zeeProgress);
-	zee = Math.max(0, Math.min(5, Math.round(zee)));
+	const zz = isZee ? num(hp.scriptDataNum1) : 0;
+	let zee = Math.max(0, Math.min(5, Math.round(zz || num(ctx.zeeProgress))));
 	if (zee > 0) out.push(zee >= 5 ? "兆示进度:5/5(满层·双倍战吼)" : `兆示进度:${zee}/5`);
 	const hc = num(me.heraldCount), hb = num(me.heraldAtkBonus);
 	if (hc > 0 || hb > 1) out.push(`兆示加攻:+${Math.max(1, hb, hc >= 4 ? 4 : hc >= 2 ? 2 : 0)}攻${hc > 0 ? `(${hc}次)` : ""}`);
@@ -69,7 +64,9 @@ function mechanism(snap, ctx) {
 }
 
 function candidates(sim, ctx, snap) {
-	const list = Array.isArray(ctx.candidates) && ctx.candidates.length ? ctx.candidates : annotateSimCandidates(sim, { limit: 3, snapshot: snap || null, context: ctx });
+	const intel = ctx.turnIntelligence;
+	const pre = intel && Array.isArray(intel.candidates) ? intel.candidates : null;
+	const list = pre && pre.length ? pre : Array.isArray(ctx.candidates) && ctx.candidates.length ? ctx.candidates : annotateSimCandidates(sim, { limit: 3, snapshot: snap || null, context: ctx });
 	if (!list.length) return "";
 	const items = list.slice(0, 3).map((c, i) => {
 		const s = Math.round(num(c.score)), d = Math.round(num(c.scoreDelta));
@@ -94,8 +91,7 @@ function isKeyEnemy(card, ctx) {
 function enemyText(ctx) {
 	const picked = [];
 	for (const it of Array.isArray(ctx.oppPlayed) ? ctx.oppPlayed : []) {
-		if (!isKeyEnemy(it, ctx)) continue;
-		const name = clipName(it.name || "");
+		const name = isKeyEnemy(it, ctx) && clipName(it.name || "");
 		if (name) picked.push({ name, count: Math.max(1, num(it.count, 1)), cost: num(it.numericCost != null ? it.numericCost : it.cost) });
 	}
 	if (picked.length) {
@@ -126,7 +122,7 @@ function stripEnemyFromLedger(raw) {
 
 function actionNames(list) {
 	const out = [];
-	for (const item of Array.isArray(list) ? list : []) {
+	for (const item of list || []) {
 		const s = String((typeof item === "string" ? item : item && (item.name || item.cardId)) || "").trim();
 		if (!s) continue;
 		const n = item && typeof item === "object" ? Math.max(1, num(item.count, 1)) : 1;
@@ -146,9 +142,8 @@ function lastTurnText(snap, ctx) {
 	if (!list.length) return "";
 	const cur = num(snap.displayTurn || snap.turn);
 	let best = -1;
-	for (const it of list) { const t = num(it && it.turn); if (cur > 0 && t >= cur) continue; if (t > best) best = t; }
-	if (best < 0) return "";
-	return clip(actionNames(list.filter((i) => i && num(i.turn) === best && !i.isCoin)).join("、"), 40);
+	for (const it of list) { const t = num(it && it.turn); if ((cur <= 0 || t < cur) && t > best) best = t; }
+	return best < 0 ? "" : clip(actionNames(list.filter((i) => i && num(i.turn) === best && !i.isCoin)).join("、"), 40);
 }
 
 function warnings(snap) {
@@ -173,31 +168,28 @@ function warnings(snap) {
 }
 
 function memory(snap, ctx) {
-	const parts = [];
-	const enemy = enemyText(ctx);
+	const enemy = enemyText(ctx), last = lastTurnText(snap, ctx), warns = warnings(snap), parts = [];
 	if (enemy) parts.push(`敌已交:${enemy}`);
-	const last = lastTurnText(snap, ctx);
 	if (last) parts.push(`上回我方:${last}`);
-	const warns = warnings(snap);
 	if (warns.length) parts.push(`预警:${warns.join("；")}`);
 	const line = parts.length ? sanitizePromptText(clip(`【战局记忆】${parts.join(" | ")}`, 200)) : "";
 	return { line, warns, enemy: Boolean(enemy) };
 }
 
 function oppDeck(ctx) {
-	const inf = ctx.oppDeckInference;
+	const inf = (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || ctx.oppDeckInference;
 	if (!inf || typeof inf !== "object") return "";
 	const summary = String(inf.summary || "").trim();
 	const conf = num(inf.confidence);
 	if (!summary) return "";
-	// 只有高置信度（或前二近似形态）才喂给云端，低置信度不占 Prompt 预算
 	if (conf < 0.4 && inf.nearTwin !== true) return "";
 	return sanitizePromptText(clip(`【敌方构筑】${summary}`, 120));
 }
 
 function enemySecrets(snap, ctx) {
-	// 优先用奥秘追踪状态（含动作排除后的收敛结果），缺省回退快照里的数量 + 候选名
-	const raw = (ctx.secretState ? summarizeEnemySecrets(ctx.secretState) : "") || summarizeOppSecrets(snap && snap.opp);
+	// 总线优先，兼容旧字段
+	const state = (ctx.turnIntelligence && ctx.turnIntelligence.secrets) || ctx.secretState;
+	const raw = (state ? summarizeEnemySecrets(state) : "") || summarizeOppSecrets(snap && snap.opp);
 	return raw ? sanitizePromptText(clip(`【敌方奥秘】${raw}`, 120)) : "";
 }
 

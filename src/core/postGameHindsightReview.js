@@ -163,4 +163,38 @@ async function runPostGameHindsightReview({ game = null, cloudClient = null, see
   return finish({ ok: false, source: "local", status: String((res && res.status) || "error"), error: String((res && res.error) || ""), review: null });
 }
 
-module.exports = { HINDSIGHT_TIMEOUT_MS, createHindsightCollector, extractTurningPoints, buildHindsightPrompt, parseHindsightResponse, runPostGameHindsightReview };
+// 渲染层展示投影：只透出已脱敏的展示字段（原始 prompt / 转折点 / 本地错题明细一律不外传）。
+const RESULT_OK = new Set(["win", "loss", "tie"]);
+const clipMulti = (s, m) => { const t = String(s == null ? "" : s).replace(/\r/g, "").trim(); return t.length <= m ? t : t.slice(0, m - 1) + "…"; };
+function toPostGameReviewView(r) {
+  if (!r || typeof r !== "object") return null;
+  const hasStructured = r.source === "gemini" && r.review && typeof r.review === "object";
+  const points = hasStructured && Array.isArray(r.review.points)
+    ? r.review.points.slice(0, MAX_TURNING_POINTS).map((p) => ({
+        turn: num(p && p.turn),
+        verdict: clip(sanitizePromptText((p && p.verdict) || ""), 24),
+        reason: clip(sanitizePromptText((p && p.reason) || ""), 180),
+        lesson: clip(sanitizePromptText((p && p.lesson) || ""), 120),
+      })).filter((p) => p.verdict || p.reason || p.lesson)
+    : [];
+  const summary = hasStructured ? clip(sanitizePromptText(r.review.summary || ""), 160) : "";
+  const card = clipMulti(sanitizePromptText(r.card || ""), 600);
+  if (!card && !summary && !points.length) return null;
+  const ts = num(r.ts);
+  const key = clip(sanitizePromptText(r.gameKey || r.key || ""), 96) || (ts ? `ts:${ts}` : "");
+  const result = String(r.result || "unknown");
+  return {
+    key,
+    ts,
+    source: hasStructured ? "gemini" : "local_fallback",
+    result: RESULT_OK.has(result) ? result : "unknown",
+    finalTurn: num(r.finalTurn),
+    oppArchetype: clip(sanitizePromptText(r.oppArchetype || ""), 40),
+    summary,
+    points,
+    card,
+    hardMistakesCount: Array.isArray(r.localIssues) ? r.localIssues.length : 0,
+  };
+}
+
+module.exports = { HINDSIGHT_TIMEOUT_MS, createHindsightCollector, extractTurningPoints, buildHindsightPrompt, parseHindsightResponse, runPostGameHindsightReview, toPostGameReviewView };

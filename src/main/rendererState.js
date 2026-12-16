@@ -13,6 +13,7 @@
  */
 
 const { buildDeckCardStatsIndex } = require("../core/slotAdvisor");
+const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 
 /**
  * @param {object} ctx
@@ -132,8 +133,18 @@ function createRendererState(ctx) {
       game,
       matchStats: state.matchHistory ? state.matchHistory.getStats() : null,
       aiCoach: state.coachController ? state.coachController.getState() : null,
+      // 赛后上帝视角复盘：只透出脱敏后的轻量展示投影（原始 prompt / 路径绝不外传）
+      postGameReview: toPostGameReviewView(state.lastPostGameReview),
     };
   }
+
+  // main.js 已冻结（体积红线不可改）：把面板推送挂到 state 上，
+  // 供 blunderWiring 在云端复盘异步返回（1–9s）后复用同一份投影补推 panel:state。
+  state.pushPanelState = () => {
+    if (state.windowManager) {
+      state.windowManager.sendTrackerSide("player", "panel:state", buildPanelState());
+    }
+  };
 
   return { summarizeDeckList, buildTacticalState, withPosture, buildPanelState };
 }

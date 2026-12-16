@@ -40,6 +40,16 @@
       <button id="mismatchQuickSwitch" class="quick-btn" type="button">切同职业</button>
     </div>
 
+    <!-- 赛后上帝视角复盘：独立卡片，默认隐藏，仅玩家侧 panel:state 的 postGameReview 驱动 -->
+    <section id="hindsightReviewCard" class="hindsight-card no-drag" hidden>
+      <div class="hindsight-head">
+        <span id="hindsightTitle" class="hindsight-title">赛后复盘</span>
+        <span id="hindsightMeta" class="hindsight-meta"></span>
+        <button id="hindsightCloseBtn" class="hindsight-close" type="button" title="关闭本局复盘">×</button>
+      </div>
+      <div id="hindsightBody" class="hindsight-body"></div>
+    </section>
+
     <!-- ===================== 视图一：牌库（默认） ===================== -->
     <div id="trackerViewDeck" class="tracker-view">
       <div id="trackerSummary" class="tracker-summary">等待对局开始...</div>
@@ -173,6 +183,7 @@
   <script src="./trackerCoach.js"></script>
   <script src="./statsView.js"></script>
   <script src="./auditView.js"></script>
+  <script src="./hindsightReviewView.js"></script>
   <script src="./setupView.js"></script>
   <script src="./deckPicker.js"></script>
   <script src="./trackerPanels.js"></script>

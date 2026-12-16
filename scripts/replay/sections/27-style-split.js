@@ -21,8 +21,9 @@ const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 // D69 删局后复盘与偏差样式；D71 删战术横幅落到 17,903（该文件随主窗在 D73 删除）。
 // D73 新增 tracker-panels.css（战绩 / 设置 / 卡组三块，从主窗搬过来）+ tracker.css 原样保留 = 24,909；
 // D74 追加离线复盘的按钮 / 摘要 / 错题列表样式（+1,883）= 26,792。
+// D97 追加上帝视角赛后复盘卡片的标题栏 / 结构化 points / 兜底行样式（+1,905）= 28,697。
 // 有意加样式要在这里登记增量，否则说明体积是「没人打招呼自己长上去的」。
-const BASELINE_BYTES = 26792;
+const BASELINE_BYTES = 28697;
 // 新增文件头注释的预算，超出说明有人顺手加了规则而不是只搬家。
 const HEADER_BUDGET = 400;
 

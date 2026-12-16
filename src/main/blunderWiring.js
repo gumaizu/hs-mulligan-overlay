@@ -33,6 +33,7 @@ function createBlunderLoop({
   cloudFetch = null,
   resolveMetaMatch = null,
   flushTrackerPush = () => {},
+  pushPanelState = null,
   log = null,
   telemetry = null,
 } = {}) {
@@ -89,6 +90,31 @@ function createBlunderLoop({
     fetchedKeys.clear();
     lastOppSlug = "unknown";
     hindsight.reset();
+  }
+
+  // 云端复盘异步返回（1–9s）晚于结算帧：写入 state 后主动补推一次面板与记牌态。
+  // main.js 不可改，运行时拿不到它的 pushPanelState，改用 rendererState 挂在 state 上的同源投影。
+  function pushReviewState() {
+    try {
+      if (typeof pushPanelState === "function") pushPanelState();
+      else if (state && typeof state.pushPanelState === "function") state.pushPanelState();
+    } catch {
+      // 补推失败绝不能影响局末收尾
+    }
+    try {
+      if (typeof flushTrackerPush === "function") flushTrackerPush();
+    } catch {
+      // ignore
+    }
+  }
+
+  // 新对局开始：上一局的复盘卡片不得残留在起手留牌阶段，清空后同步推送。
+  function onGameCreate() {
+    resetGame();
+    if (state && state.lastPostGameReview) {
+      state.lastPostGameReview = null;
+      pushReviewState();
+    }
   }
 
   function onCardPlayed(play) {
@@ -265,9 +291,17 @@ function createBlunderLoop({
         if (game.turns.length) {
           if (state) state.lastHindsightGame = game;
           const cloud = state && state.cloudClient;
+          const seqAtEnd = state ? state.gameSeq : undefined;
           runPostGameHindsightReview({ game, cloudClient: cloud || null, seenKeys: reviewedKeys })
             .then((review) => {
-              if (state) state.lastPostGameReview = review;
+              if (!state) return;
+              if (review.status === "already_reviewed") return;
+              // 云端返回前若已开新局（gameSeq 前进），旧局复盘直接作废，不写也不推。
+              if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
+              review.ts = Date.now();
+              review.oppArchetype = (game && game.oppArchetype) || "";
+              state.lastPostGameReview = review;
+              pushReviewState();
               emitLog(
                 `[hindsight] result=${review.result} source=${review.source} status=${review.status} points=${(review.turningPoints || []).length}`
               );
@@ -287,7 +321,7 @@ function createBlunderLoop({
     onTrackerSnapshot,
     resolveBlunderReminder,
     onGameEnd,
-    onGameCreate: resetGame,
+    onGameCreate,
   };
 }
 

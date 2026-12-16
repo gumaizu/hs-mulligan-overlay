@@ -588,3 +588,92 @@
   color: #86efac;
   font-size: 12px;
 }
+
+/* ---------------------------------------------------------------------------
+ * 赛后上帝视角复盘（D97）：独立卡片，所有视图可见，默认隐藏
+ * 顶部标题栏（标题 + 胜负/形态摘要 + ×），正文结构化 points 或脱敏 card。
+ * ------------------------------------------------------------------------- */
+.hindsight-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.hindsight-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hindsight-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hindsight-card.local .hindsight-title {
+  color: var(--text-sub);
+}
+.hindsight-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hindsight-close {
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.hindsight-close:hover {
+  color: var(--text-main);
+}
+.hindsight-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 170px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-main);
+  user-select: text;
+}
+.hindsight-summary {
+  font-weight: 600;
+  color: var(--text-main);
+}
+.hindsight-point {
+  padding-top: 3px;
+  border-top: 1px solid var(--border-subtle);
+}
+.hindsight-point-head {
+  font-weight: 600;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+.hindsight-point-reason {
+  color: var(--text-main);
+}
+.hindsight-point-lesson {
+  color: #86efac;
+}
+.hindsight-card-line {
+  color: var(--text-main);
+}
+.hindsight-card-line.lead {
+  font-weight: 600;
+}

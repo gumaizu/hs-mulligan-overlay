@@ -13,6 +13,7 @@
  */
 
 const { inferOpponentDeck } = require("../core/oppDeckInferencer");
+const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 
 const PUSH_INTERVAL_MS = 100;
 
@@ -122,6 +123,8 @@ function createTrackerPush(ctx) {
       showOpponentTracker: Boolean(cfg.showOpponentTracker),
       tactical: precomputedTactical || buildTacticalState(),
       aiCoach: state.coachController ? state.coachController.getState() : null,
+      // 赛后上帝视角复盘：与 panel:state 同源同口径的脱敏展示投影
+      postGameReview: toPostGameReviewView(state.lastPostGameReview),
     };
   }
 

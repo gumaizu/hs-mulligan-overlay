@@ -40,6 +40,8 @@
       auditResult: $("auditResult"),
       auditSummary: $("auditSummary"),
       auditIssues: $("auditIssues"),
+      // 赛后上帝视角复盘（独立卡片，所有视图可见）
+      hindsightReviewCard: $("hindsightReviewCard"),
       // 设置
       deckPickerBtn: $("deckPickerBtn"),
       deckPickerClassDot: $("deckPickerClassDot"),
@@ -71,6 +73,7 @@
 
     const stats = window.HsStatsView.createStatsView({ els, format, syncHeight });
     const audit = window.HsAuditView.createAuditView({ els, format });
+    const hindsight = window.HsHindsightReviewView.createHindsightReviewView({ doc, syncHeight });
     const setup = window.HsSetupView.createSetupView({ els, doc });
     const deck = window.HsDeckPicker.createDeckPicker({
       els,
@@ -99,6 +102,7 @@
     function renderPanel(st) {
       if (!st) return;
       latestPanel = st;
+      hindsight.render(st.postGameReview || null);
       stats.renderMatchStats(st.matchStats);
       setup.renderSetup(st);
       deck.renderDeckPill(st);
@@ -245,7 +249,9 @@
     function measureChrome() {
       const navH = els.nav && !els.nav.hidden ? els.nav.offsetHeight || 0 : 0;
       const bannerH = els.mismatchBanner && !els.mismatchBanner.hidden ? els.mismatchBanner.offsetHeight || 0 : 0;
-      return navH + bannerH;
+      const reviewH =
+        els.hindsightReviewCard && !els.hindsightReviewCard.hidden ? els.hindsightReviewCard.offsetHeight || 0 : 0;
+      return navH + bannerH + reviewH;
     }
 
     /** 战绩 / 设置视图的内容高度（牌库视图走 tracker.js 自己的分项累加）。 */

@@ -102,6 +102,7 @@ const testPlanReuseAndLethal = require("./sections/73-plan-reuse-and-lethal");
 const testCoinRetentionAndSynergyOrder = require("./sections/74-coin-retention-and-synergy-order");
 const testOppDeckInference = require("./sections/75-opp-deck-inference");
 const testPostGameHindsightReview = require("./sections/76-post-game-hindsight-review");
+const testPostGameReviewUiWiring = require("./sections/77-post-game-review-ui-wiring");
 
 async function runTests() {
   const ctx = {};
@@ -258,6 +259,8 @@ async function runTests() {
   await testOppDeckInference();
   // 76: 赛后复盘重构（本地硬失误门禁 / 上帝视角转折点 / 单次 Gemini / 降级）
   await testPostGameHindsightReview();
+  // 77: 上帝视角赛后复盘接线（脱敏投影 / 异步补推与新局清理 / 独立卡片渲染与关闭去重）
+  await testPostGameReviewUiWiring();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

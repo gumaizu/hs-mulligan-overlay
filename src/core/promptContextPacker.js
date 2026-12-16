@@ -3,16 +3,13 @@ const { normalizeCardId, isCoinCardId } = require("./constants");
 const { isKeyCard } = require("./cardLedger");
 const { annotateSimCandidates } = require("./turnSimCandidates");
 const { summarizeEnemySecrets, summarizeOppSecrets } = require("./secretTracker");
+const { sanitizeText } = require("./cardNormalize");
 const CTHUN = "BE_013", ZEE = "JAIL_800HP2";
 const ABS = [["愤怒", ["BE_013T1"]], ["领域", ["BE_013T2", "BE_013T2E1", "BE_013T2E2"]], ["凝视", ["BE_013T3", "BE_013T6"]], ["仆从", ["BE_013T4"]]];
 const BY_ID = new Map();
 for (const [n, ids] of ABS) for (const id of ids) BY_ID.set(id, n);
 
-function sanitizePromptText(s) {
-	return String(s == null ? "" : s)
-		.replace(/[A-Za-z0-9\u4e00-\u9fff_.\-]{1,24}#\d{1,8}/g, "玩家")
-		.replace(/(?:[A-Za-z]:[\\/]|\\\\|\/(?:Users|home|root)\/)[^\s|｜,，;；)）]*/g, "[路径]");
-}
+const sanitizePromptText = sanitizeText;
 const num = (v, d = 0) => { if (v == null || v === "") return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
 const clip = (s, m) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length <= m ? t : `${t.slice(0, m - 1)}…`; };
 const clipName = (s, m = 7) => { const t = String(s || "").trim(); return t.length > m ? `${t.slice(0, m - 1)}…` : t; };

@@ -1,11 +1,12 @@
 "use strict";
 
-// 敌方奥秘候选排除与探测提示（D98）：按职业建池，动作未触发即排除，触发/离场移除追踪。
+// D98 奥秘排除：按职业建池，未触发动作即排除。
 const { CLASS_ENUM_TO_ZH } = require("./constants");
 const { listSecretCandidates } = require("./secretSpec");
+const { stripCorePrefix } = require("./cardNormalize");
 
-// 奥秘名 → 触发动作码（A=攻英雄 B=随从撞随从 M=打出随从 S=打出法术 E=回合结束）；键序=展示优先级。
-// 触发带额外前提的不收录（宁可不划，绝不误划）。
+// 奥秘名→动作码 A/B/M/S/E=攻脸/撞怪/出怪/出法术/回合末；键序=优先级。
+// 额外前提的不收录。
 const TRIGGER_CODES = {
   爆炸陷阱: "A", 冰冻陷阱: "AB", 游荡怪物: "A", 狙击: "M", 毒蛇陷阱: "B", 眼镜蛇陷阱: "B",
   法术反制: "S", 爆炸符文: "M", 镜像实体: "M", 寒冰护体: "A", 异议: "M", 复仇之像: "A",
@@ -72,8 +73,9 @@ function triggerEnemySecret(state, target) {
   const raw = target && typeof target === "object" ? target.entityId || target.name || target.cardId : target;
   const key = String(raw == null ? "" : raw).trim();
   if (!key) return false;
+  const idKey = stripCorePrefix(key);
   let i = list.findIndex((s) => s && String(s.entityId) === key);
-  if (i < 0) i = list.findIndex((s) => s && ((s.pool || []).some((c) => c.name === key) || (s.excluded || []).includes(key)));
+  if (i < 0) i = list.findIndex((s) => s && ((s.pool || []).some((c) => c.name === key || stripCorePrefix(c.cardId) === idKey) || (s.excluded || []).includes(key)));
   if (i < 0) return false;
   list.splice(i, 1);
   return true;

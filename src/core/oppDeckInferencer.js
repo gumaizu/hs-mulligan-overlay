@@ -9,7 +9,8 @@
  * 置信度 >= 0.40（或前二为近似形态）时，用主构筑关键牌减去已交张数反推剩余威胁。
  */
 
-const { CLASS_ENUM_TO_ZH, normalizeCardId, isCoinCardId } = require("./constants");
+const { CLASS_ENUM_TO_ZH, isCoinCardId } = require("./constants");
+const { stripCorePrefix, resolveCardBasic } = require("./cardNormalize");
 const { VERSION, archetypes } = require("./standardDeckArchetypes");
 
 const SIG_MULT = 4.5;
@@ -29,10 +30,6 @@ const CLASS_ALIAS = {
 };
 const ZH_CLASSES = new Set(Object.values(CLASS_ENUM_TO_ZH));
 
-function normId(raw) {
-  return normalizeCardId(raw).toUpperCase();
-}
-
 function normalizeClass(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
@@ -44,12 +41,12 @@ function normalizeClass(raw) {
   return "";
 }
 
-// 启动时一次性解码：每套卡组的 normId -> 满编张数
+// 启动时一次性解码：每套卡组的归一化 cardId -> 满编张数
 const DECK_MAPS = new Map();
 for (const a of archetypes) {
   const m = new Map();
   for (const [cardId, count] of a.cards) {
-    const k = normId(cardId);
+    const k = stripCorePrefix(cardId);
     m.set(k, (m.get(k) || 0) + (Number(count) || 0));
   }
   DECK_MAPS.set(a.id, m);
@@ -65,7 +62,7 @@ function collectPlayed(oppPlayed) {
     if (!rawId || isCoinCardId(rawId) || /幸运币|硬币/.test(String(it.name || ""))) continue;
     // 发现/衍生牌不来自对手构筑，整条跳过（既不加分也不惩罚）
     if (it.created === true || it.isCreated === true) continue;
-    const id = normId(rawId);
+    const id = stripCorePrefix(rawId);
     if (!id) continue;
     const n = Math.max(1, Math.floor(Number(it.count) || 1));
     counts.set(id, (counts.get(id) || 0) + n);
@@ -83,15 +80,7 @@ function buildFreq(candidates) {
 
 function textOf(cardId, cardTextIndex) {
   if (!cardTextIndex || !cardId) return "";
-  const get = (id) => {
-    if (typeof cardTextIndex.get === "function") return cardTextIndex.get(id);
-    return cardTextIndex[id];
-  };
-  const raw = get(cardId) || get(normalizeCardId(cardId)) || get(String(cardId).toUpperCase());
-  if (!raw) return "";
-  if (typeof raw === "string") return raw;
-  if (Array.isArray(raw)) return String(raw[raw.length - 1] || "");
-  return String(raw.text || raw[1] || "");
+  return resolveCardBasic(cardId, cardTextIndex).text;
 }
 
 function inferOpponentDeck(context = {}) {
@@ -169,7 +158,7 @@ function inferOpponentDeck(context = {}) {
     const limitMana = oppMaxMana + 1;
     const items = [];
     for (const kc of topDef.keyCards) {
-      const key = normId(kc.cardId);
+      const key = stripCorePrefix(kc.cardId);
       const total = deckMap.get(key) || 0;
       if (total <= 0) continue;
       const remain = Math.max(0, total - (counts.get(key) || 0));

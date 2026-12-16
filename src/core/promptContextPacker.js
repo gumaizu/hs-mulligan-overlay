@@ -186,14 +186,26 @@ function memory(snap, ctx) {
 	return { line, warns, enemy: Boolean(enemy) };
 }
 
+function oppDeck(ctx) {
+	const inf = ctx.oppDeckInference;
+	if (!inf || typeof inf !== "object") return "";
+	const summary = String(inf.summary || "").trim();
+	const conf = num(inf.confidence);
+	if (!summary) return "";
+	// 只有高置信度（或前二近似形态）才喂给云端，低置信度不占 Prompt 预算
+	if (conf < 0.4 && inf.nearTwin !== true) return "";
+	return sanitizePromptText(clip(`【敌方构筑】${summary}`, 120));
+}
+
 function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = null) {
 	const snap = snapshot || {};
 	const ctx = extraContext && typeof extraContext === "object" ? extraContext : {};
 	const mech = mechanism(snap, ctx), cand = candidates(simResult, ctx), mem = memory(snap, ctx);
-	const lines = [mech, cand, mem.line].filter(Boolean);
+	const deck = oppDeck(ctx);
+	const lines = [mech, cand, mem.line, deck].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";
 	return {
-		mechanism: mech, candidates: cand, memory: mem.line, warnings: mem.warns, lines, text: lines.join("\n"),
+		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, warnings: mem.warns, lines, text: lines.join("\n"),
 		ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw),
 	};
 }

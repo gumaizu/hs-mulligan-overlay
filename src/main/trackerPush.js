@@ -8,8 +8,11 @@
  *
  * **教练与玩家记牌卡必须看到同一份 `tactical`**（姿态/防关键回合只算一次），否则两边说的会对不上。
  *
- * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块）。
+ * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 Electron 模块；
+ * 仅 require 零依赖的 core 纯函数 `inferOpponentDeck` 做对手构筑推演）。
  */
+
+const { inferOpponentDeck } = require("../core/oppDeckInferencer");
 
 const PUSH_INTERVAL_MS = 100;
 
@@ -91,9 +94,27 @@ function createTrackerPush(ctx) {
       }
     }
 
+    const oppDeckInference =
+      snapshot.opponent
+        ? inferOpponentDeck({
+            oppClass:
+              snapshot.opponent.classZh ||
+              snapshot.opponentClassZh ||
+              (parserState && parserState.opponentClassZh) ||
+              "",
+            oppPlayed: snapshot.opponent.playedCards || null,
+            oppMaxMana:
+              snapshot.boardSnapshot && snapshot.boardSnapshot.mana
+                ? snapshot.boardSnapshot.mana.oppMax
+                : undefined,
+            cardTextIndex: state.cardTextIndex || null,
+          })
+        : null;
+
     return {
       ...snapshot,
       mulliganMeta,
+      oppDeckInference,
       classColors: CLASS_COLORS,
       locked: Boolean(cfg.trackerLocked),
       trackerHotkey: cfg.trackerHotkey || "Alt+D",
@@ -128,6 +149,7 @@ function createTrackerPush(ctx) {
       trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
     const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
     const oppKeyCards = (oppPred && oppPred.keyCards) || [];
+    const oppDeckInference = trackerSnapshot ? trackerSnapshot.oppDeckInference || null : null;
     const metaMatch = typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
     withPosture(tactical, {
       boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
@@ -143,6 +165,7 @@ function createTrackerPush(ctx) {
           deckName,
           oppArchetype,
           oppKeyCards,
+          oppDeckInference,
           cardTextIndex: state.cardTextIndex || null,
           // D75：零手写卡组画像（速度标签 / 核心牌）随盘面一起进教练，攻防定位要用
           deckProfile: state.deckProfile || null,

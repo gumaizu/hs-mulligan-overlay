@@ -12,6 +12,7 @@ const { criticalReasons } = require("../core/criticalTrigger");
 const { validatePlan } = require("../core/planValidator");
 const { comparePlans } = require("../core/planDiff");
 const { rememberPlan } = require("../core/planStepReuser");
+const { inferOpponentDeck } = require("../core/oppDeckInferencer");
 const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_TOTAL_BUDGET_MS,
@@ -115,6 +116,25 @@ async function maybeRunFreePlan({
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
   const turn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   const client = ctrl.cloudClient;
+  const oppPlayed =
+    ctx.trackerSnapshot && ctx.trackerSnapshot.opponent
+      ? ctx.trackerSnapshot.opponent.playedCards
+      : null;
+  const oppSnap = boardSnapshot && boardSnapshot.opp ? boardSnapshot.opp : null;
+  const oppClass =
+    (oppSnap && (oppSnap.classZh || oppSnap.heroClass)) ||
+    (ctx.trackerSnapshot && ctx.trackerSnapshot.opponent && ctx.trackerSnapshot.opponent.classZh) ||
+    (boardSnapshot && boardSnapshot.opponentClassZh) ||
+    "";
+  const oppDeckInference = inferOpponentDeck({
+    oppClass,
+    oppPlayed,
+    oppMaxMana:
+      boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.oppMax != null
+        ? boardSnapshot.mana.oppMax
+        : undefined,
+    cardTextIndex: ctx.cardTextIndex || null,
+  });
   const promptArgs = {
     boardSnapshot,
     ledgerLines: ctx.ledgerLines || "",
@@ -127,10 +147,8 @@ async function maybeRunFreePlan({
     metaMatch: ctx.metaMatch || null,
     extraContext: {
       simResult: turnSim || null,
-      oppPlayed:
-        ctx.trackerSnapshot && ctx.trackerSnapshot.opponent
-          ? ctx.trackerSnapshot.opponent.playedCards
-          : null,
+      oppPlayed,
+      oppDeckInference,
       myPlayed:
         ctx.trackerSnapshot && ctx.trackerSnapshot.ledger
           ? ctx.trackerSnapshot.ledger.myPlayed

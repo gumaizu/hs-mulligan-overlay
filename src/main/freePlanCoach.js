@@ -86,6 +86,7 @@ async function maybeRunFreePlan({
   anchorLines = "",
   silent = false,
   localSteps = [],
+  turnSim = null,
 } = {}) {
   if (!ctrl || !plan || plan.mode === "short") return false;
   if (!cloudReady(cfg, ctrl.cloudClient)) return false;
@@ -123,6 +124,20 @@ async function maybeRunFreePlan({
     cardTextIndex: ctx.cardTextIndex || null,
     tactical: ctx.tactical || null,
     metaMatch: ctx.metaMatch || null,
+    extraContext: {
+      simResult: turnSim || null,
+      oppPlayed:
+        ctx.trackerSnapshot && ctx.trackerSnapshot.opponent
+          ? ctx.trackerSnapshot.opponent.playedCards
+          : null,
+      myPlayed:
+        ctx.trackerSnapshot && ctx.trackerSnapshot.ledger
+          ? ctx.trackerSnapshot.ledger.myPlayed
+          : null,
+      entities: ctx.entities || null,
+      localPlayerId: ctx.localPlayerId != null ? ctx.localPlayerId : null,
+      cardTextIndex: ctx.cardTextIndex || null,
+    },
   };
   emitLoading(ctrl, { signature, cfg, silent });
   // D96：每轮重置，避免上一局的 Token 数串到本轮的失败行里。

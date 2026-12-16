@@ -97,6 +97,7 @@ const testP0OppManaFallbackTokens = require("./sections/69-p0-oppmana-fallback-t
 const testDarkGiftAoeAndDecision = require("./sections/70-dark-gift-aoe-and-decision");
 const testRoutingAndThrottle = require("./sections/70b-routing-and-throttle");
 const testStandardTokensAndParserHardening = require("./sections/71-standard-tokens-and-parser-hardening");
+const testPromptProtocolEnrichment = require("./sections/72-prompt-protocol-enrichment");
 
 async function runTests() {
   const ctx = {};
@@ -243,6 +244,8 @@ async function runTests() {
   await testRoutingAndThrottle();
   // 71: 标准37.2.2衍生牌字典 / CHANGE_ENTITY / DebugPrintOptions / 锁手与休眠附魔 / 发现布局防护
   await testStandardTokensAndParserHardening();
+  // 72: Prompt结构化协议块 / 权威状态标记 / 候选分差 / 端到端free_plan脱敏
+  await testPromptProtocolEnrichment();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

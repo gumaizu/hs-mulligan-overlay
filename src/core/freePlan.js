@@ -17,6 +17,7 @@ const { MAX_ACTIONS } = require("./planValidator");
 const { oppIncomingThreat } = require("./oppCounterSim");
 const { oppSecretBrief } = require("./oppEffect");
 const { formatMetaPromptLine } = require("./metaFeedClient");
+const { packEnrichedPromptBlocks } = require("./promptContextPacker");
 const {
   buildActiveQuestLine,
   buildQuestRuleLine,
@@ -280,6 +281,7 @@ function buildFreePlanPrompt({
   correction = "",
   tactical = null,
   metaMatch = null,
+  extraContext = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -287,6 +289,7 @@ function buildFreePlanPrompt({
   const mana = snap.mana || {};
   const climb = anchorLines || (plan && typeof plan.promptText === "function" ? plan.promptText() : "");
   const ledger = String(ledgerLines || "").trim();
+  const enriched = packEnrichedPromptBlocks(snap, extraContext && extraContext.simResult, { ...extraContext, ledgerLines: ledger, cardTextIndex });
   const triggers = plan && Array.isArray(plan.triggers) ? plan.triggers.slice(0, 4) : [];
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
   const hpPart = (u) => `${u && u.hp != null ? u.hp : 30}+${(u && u.armor) || 0}`;
@@ -340,11 +343,12 @@ function buildFreePlanPrompt({
     ...(discountHint ? [discountHint] : []),
     ...(String(climb || "").trim() ? [String(climb).trim()] : []),
     ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
-    ...(ledger ? [ledger] : []),
+    ...(enriched.ledger ? [enriched.ledger] : []),
     ...(omen ? [`【兆示】${omen}`] : []),
     `【手牌】${handText(snap, cardTextIndex)}`,
     `【我方场】${minionText(me.minions, true, cardTextIndex, heraldBonus)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
     `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}`,
+    ...enriched.lines,
     ...(arith ? [`【算术】${arith}`] : []),
     ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
     `【协议】steps≤${MAX_ACTIONS}；play填id/name(币useCoin:true)；attack填id/name+target(id/name|"face")；hero_power填name:"英雄技能"。标注不可攻时禁止安排英雄攻击；嘲讽禁打脸/非嘲讽；禁指潜行；新怪无冲锋/突袭禁攻。`,

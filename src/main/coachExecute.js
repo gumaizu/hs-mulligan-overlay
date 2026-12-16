@@ -133,6 +133,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
       anchorLines,
       silent,
       localSteps,
+      turnSim,
     });
     if (handled) return ctrl.getState();
     const snap = ctx.boardSnapshot || {};

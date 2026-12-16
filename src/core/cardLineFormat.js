@@ -2,7 +2,7 @@
 
 const { getCardEffectText } = require("./cardTextIndex");
 const { trimEllipsis, stripCardText } = require("./coachContext");
-const { formatCardDynamicState } = require("./cardDynamicState");
+const { formatCardDynamicState, formatAuthorityState } = require("./cardDynamicState");
 
 /**
  * 「一张牌一行」的格式化（D57 从 `aiCoach.js` 拆出）。
@@ -66,7 +66,7 @@ function handManaBudget(mana, hand) {
  * D57：补效果文本。此前场上随从只有身材 + 词条，模型看得见「3/3 树人」却不知道它有战吼，
  * 光环/亡语/回合结束触发这类「不在身材上的信息」全部丢失 —— 这是它按名字硬套模板的直接原因。
  */
-function formatMinionTags(m, includeRem, cardTextIndex = null) {
+function formatMinionTags(m, includeRem, cardTextIndex = null, options = {}) {
   const tags = [];
   if (m.taunt) tags.push("嘲讽");
   if (m.shield) tags.push("圣盾");
@@ -74,13 +74,14 @@ function formatMinionTags(m, includeRem, cardTextIndex = null) {
   if (m.lifesteal) tags.push("吸血");
   if (m.reborn) tags.push("复生");
   if (m.stealth) tags.push("潜行");
-  if (m.dormant) tags.push("休眠");
+  if (m.dormant && !(Number(m.dormantTurns) > 0)) tags.push("休眠");
   if (m.sp) tags.push(`法强+${m.sp}`);
   if (includeRem && m.rem > 0) tags.push(m.canHitFace ? "可打脸" : "仅解场");
   const tagTxt = tags.length ? `(${tags.slice(0, 3).join(",")})` : "";
+  const auth = formatAuthorityState(m, options);
   const effect = formatCardFullEffect(m && m.cardId, cardTextIndex, "", MINION_EFFECT_CHARS);
   const effTxt = effect ? `：${effect}` : "";
-  return `${m.atk}/${m.hp} ${trimEllipsis(m.name || "随从", 8)}${tagTxt}${effTxt}`;
+  return `${m.atk}/${m.hp} ${trimEllipsis(m.name || "随从", 8)}${tagTxt}${auth ? ` ${auth}` : ""}${effTxt}`;
 }
 
 /**

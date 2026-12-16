@@ -14,6 +14,17 @@
 
 const { lookupTokenFallback } = require("./tokenCardFallback");
 const { lookupDarkGift, shortDarkGiftTag } = require("./darkGiftMeta");
+const { HAND_LOCK_ENCHANTMENTS, DORMANT_ENCHANTMENT_IDS } = require("./debugOptionsParser");
+
+// 锁手附魔的短原因（仅用于 `[不可打出][锁法术]` 这类附注，不改变主标记）。
+const LOCK_REASON_BY_ID = {
+  BE_EVENT_100E: "锁法术",
+  BE_EVENT_101E: "锁随从",
+  CATA_215E: "锁手附魔",
+  EDR_526E: "锁手附魔",
+  EDR_234E2: "锁手附魔",
+  JAIL_987E: "锁手附魔",
+};
 
 // 展示词条：只有真的挂上了才出现，顺序即展示顺序。
 const HAND_TAG_LABELS = [
@@ -33,6 +44,74 @@ const HAND_TAG_LABELS = [
 // 一张手牌的动态状态整体上限。超过这个长度会挤掉后面的效果文本，得不偿失。
 // 48 字可完整容纳「身材差量 + 黑暗之赐名称与核心效果」。
 const MAX_DYNAMIC_STATE_CHARS = 48;
+// 随从行要同时容纳站位 / 休眠倒计时 / 突袭权限 / 锁手标记，单独放宽。
+const MAX_MINION_STATE_CHARS = 80;
+
+/** 休眠剩余回合：兼容随从自身字段与附魔型休眠（JAIL_850E / JAIL_997E3）。 */
+function dormantTurnsOf(card) {
+  if (!card) return 0;
+  let turns = Math.max(Number(card.dormantTurns) || 0, Number(card.dormantEnchantTurns) || 0);
+  for (const en of Array.isArray(card.enchantments) ? card.enchantments : []) {
+    if (!en) continue;
+    const id = String(en.cardId || "").trim().toUpperCase();
+    if (DORMANT_ENCHANTMENT_IDS.has(id)) {
+      turns = Math.max(turns, Number(en.scriptDataNum1) || 0, Number(en.dormantTurns) || 0);
+    }
+  }
+  return turns;
+}
+
+/** 锁手原因：显式字段优先，其次从附魔表反查（BE_EVENT_100E 锁法术等）。 */
+function lockReasonOf(card) {
+  if (!card) return "";
+  const explicit = String(card.cantPlayReason || card.lockReason || "").trim();
+  if (explicit) return clipLine(explicit, 8);
+  for (const en of Array.isArray(card.enchantments) ? card.enchantments : []) {
+    if (!en) continue;
+    const id = String(en.cardId || "").trim().toUpperCase();
+    if (HAND_LOCK_ENCHANTMENTS.has(id)) return LOCK_REASON_BY_ID[id] || "锁手附魔";
+  }
+  return "";
+}
+
+/** 当回合刚入场的突袭随从：按权威 canHitFace 区分「可打脸 / 仅解随从」。 */
+function rushAuthorityLabel(card, options) {
+  if (!card || !card.rush || card.charge) return "";
+  const opts = options || {};
+  const justArrived =
+    Boolean(opts.justPlayed) ||
+    Boolean(card.justPlayed) ||
+    (card.numTurnsInPlay != null && Number(card.numTurnsInPlay) === 0) ||
+    Boolean(card.exhausted && card.canAttack !== false);
+  if (!justArrived) return "";
+  return card.canHitFace === true ? "[突袭·可打脸]" : "[突袭·仅解随从]";
+}
+
+/**
+ * 权威状态标记（随从 / 手牌通用，字段缺失自动跳过）：
+ * `[站位:2/4]` `[休眠1回合]` `[突袭·仅解随从]` `[不可打出][锁法术]`。
+ * 站位只在 `options.total > 1` 或对象自带 total 时输出，单随从无噪声。
+ */
+function formatAuthorityState(card, options = {}) {
+  if (!card) return "";
+  const opts = options || {};
+  const parts = [];
+  const pos = Number(opts.pos != null ? opts.pos : card.pos != null ? card.pos : card.zonePos);
+  const total = Number(opts.total != null ? opts.total : card.total != null ? card.total : card.boardTotal);
+  if (Number.isFinite(pos) && Number.isFinite(total) && pos >= 1 && total > 1 && pos <= total) {
+    parts.push(`[站位:${pos}/${total}]`);
+  }
+  const turns = dormantTurnsOf(card);
+  if (turns > 0) parts.push(`[休眠${Math.min(turns, 9)}回合]`);
+  else if (card.dormant) parts.push("[休眠]");
+  const rush = rushAuthorityLabel(card, opts);
+  if (rush) parts.push(rush);
+  if (card.cantPlay === true) {
+    const reason = lockReasonOf(card);
+    parts.push(reason ? `[不可打出][${reason}]` : "[不可打出]");
+  }
+  return parts.join(" ");
+}
 
 function hasZhName(rawName, rawId) {
   const s = String(rawName || "").trim();
@@ -51,9 +130,10 @@ function clipLine(str, maxLen) {
  * `effectOf` 可选，`(cardId) => 效果文本`，用来给附魔 / 拼装组件补一句效果摘要；
  * 不传就只显示名字。效果文本刻意不在这里解析：核心层不该知道文本库长什么样。
  */
-function formatCardDynamicState(card, baseMeta, effectOf = null) {
+function formatCardDynamicState(card, baseMeta, effectOf = null, options = {}) {
   if (!card) return "";
   const base = baseMeta || {};
+  const opts = options && typeof options === "object" ? options : {};
   const parts = [];
 
   const costNum = Number(card.cost);
@@ -76,8 +156,15 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
     parts.push(`${atkNum}/${hpNum}(原${baseAtk}/${baseHp})`);
   }
 
-  const tags = HAND_TAG_LABELS.filter(([key]) => card[key]).map(([, label]) => label);
+  const rushAuthority = rushAuthorityLabel(card, opts);
+  const tags = HAND_TAG_LABELS.filter(([key]) => {
+    if (key === "rush" && rushAuthority) return false;
+    if (key === "divineShield") return Boolean(card.divineShield || card.shield);
+    return Boolean(card[key]);
+  }).map(([, label]) => label);
   if (tags.length > 0) parts.push(`[${tags.slice(0, 3).join("/")}]`);
+  const authority = formatAuthorityState(card, opts);
+  if (authority) parts.push(authority);
 
   // 拼装产物（D39）：`[拼装:暮光神锤/亡语：召唤一个4…]`。名字查不到就只留 `[拼装]`，
   // 组件牌号（CORE_OG_031 这类）对模型没意义，塞进去只是噪声。
@@ -119,8 +206,13 @@ function formatCardDynamicState(card, baseMeta, effectOf = null) {
   }
 
   if (parts.length === 0) return "";
+  const limit = Number(opts.maxChars) > 0
+    ? Number(opts.maxChars)
+    : opts.minion
+      ? MAX_MINION_STATE_CHARS
+      : MAX_DYNAMIC_STATE_CHARS;
   // 不加前导空格：拼接方自己决定要不要隔开，纯函数只管内容
-  return clipLine(parts.join(" "), MAX_DYNAMIC_STATE_CHARS);
+  return clipLine(parts.join(" "), limit);
 }
 
 function formatBonusTag({ name = "", text = "", isDarkGift = false } = {}) {
@@ -249,7 +341,13 @@ function formatHandCardBrief(card, effectOf = null) {
 module.exports = {
   HAND_TAG_LABELS,
   MAX_DYNAMIC_STATE_CHARS,
+  MAX_MINION_STATE_CHARS,
+  LOCK_REASON_BY_ID,
   clipLine,
+  dormantTurnsOf,
+  lockReasonOf,
+  rushAuthorityLabel,
+  formatAuthorityState,
   formatCardDynamicState,
   resolveDiscoverCandidateEnhancements,
   formatHandCardBrief,

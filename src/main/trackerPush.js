@@ -149,6 +149,9 @@ function createTrackerPush(ctx) {
           metaMatch,
           // D76：读牌要读对手手牌留存（`opponent.hand[*].turnsInHand`），整份快照一起给
           trackerSnapshot,
+          // 结构化 Prompt：克苏恩组件进度从实体表只读扫描，不额外写状态
+          entities: state.parser ? state.parser.entities : null,
+          localPlayerId: state.parser ? state.parser.localPlayerId : null,
           // D85：剩余牌库 + 双方已交牌（空串时 Prompt 一个字都不加）
           ledgerLines:
             (trackerSnapshot &&

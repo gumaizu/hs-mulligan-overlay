@@ -175,9 +175,67 @@ function extraPlayValueBonus(plays, boardSnapshot, opts = {}) {
   return bonus;
 }
 
+/** 路线动作摘要：最多 3 张不同牌名用 `+` 连接（如 `癫狂元素+雷霆动地`）。 */
+function summarizeCandidatePlays(plays, fallback = "") {
+  const names = [];
+  for (const p of Array.isArray(plays) ? plays : []) {
+    const n = String((p && (p.name || p.cardId)) || "").trim();
+    if (n && !names.includes(n)) names.push(n);
+    if (names.length >= 3) break;
+  }
+  const body = names.length ? names.join("+") : String(fallback || "").trim() || "空过";
+  return body.length > 24 ? `${body.slice(0, 23)}…` : body;
+}
+
+/**
+ * 给已打分的推演路线补充 `scoreDelta`（相对最优解，最优 0、次优负数）与简明动作摘要，
+ * 去重后取 Top-K。返回新数组，不改 `simResult` 原结构（旧调用方零影响）。
+ */
+function annotateSimCandidates(simResult, { limit = 3 } = {}) {
+  if (!simResult) return [];
+  const src = Array.isArray(simResult.lines) && simResult.lines.length
+    ? simResult.lines
+    : simResult.bestLine
+      ? [{ ...simResult.bestLine, score: simResult.score }]
+      : [];
+  const scored = src
+    .filter((l) => l && Number.isFinite(Number(l.score)))
+    .map((l) => ({ ...l, score: Number(l.score) }))
+    .sort((a, b) => b.score - a.score);
+  if (!scored.length) return [];
+  const best = scored[0].score;
+  const seen = new Set();
+  const out = [];
+  const cap = Math.max(1, Number(limit) || 3);
+  for (const l of scored) {
+    const plays = Array.isArray(l.plays) ? l.plays : [];
+    const sig = plays.length
+      ? plays
+          .map((p) => `${(p && (p.cardId || p.name)) || ""}:${Number(p && p.cost) || 0}`)
+          .sort()
+          .join("|")
+      : `label:${l.label || l.id || ""}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    const delta = Math.round(l.score - best);
+    out.push({
+      id: l.id || `L${out.length + 1}`,
+      label: l.label || "",
+      attack: l.attack || "trade",
+      score: Math.round(l.score),
+      scoreDelta: delta === 0 ? 0 : delta,
+      summary: summarizeCandidatePlays(plays, l.label || ""),
+    });
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
 module.exports = {
   enrichPlayFromHand,
   isHighPressureNoHold,
   buildExtraSimCandidates,
   extraPlayValueBonus,
+  summarizeCandidatePlays,
+  annotateSimCandidates,
 };

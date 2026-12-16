@@ -98,7 +98,7 @@
 			title,
 			turnsText: `T${pad2(turns)}`,
 			timeText: formatTime(e.endedAt || rev.ts),
-			sourceTag: rev.source === "gemini" ? "Gemini" : "本地摘要",
+			sourceTag: rev.source === "gemini" ? "Gemini" : rev.source === "history_telemetry" ? "历史遥测" : "本地摘要",
 			sections: { position, issues, advice },
 			rows,
 		};
@@ -131,14 +131,14 @@
 		function setFilter(n) { filter = TABS.includes(n) ? n : "all"; setTabs(); }
 		function setStatus(s) {
 			st = s && typeof s === "object" ? s : {};
-			const li = Boolean(st.logs && st.logs.listening);
-			const api = Boolean(st.api && st.api.configured);
+			const li = Boolean((st.logs && (st.logs.listening || st.logs.watching)) || st.logWatching);
+			const api = Boolean((st.api && (st.api.configured || st.api.ready)) || st.apiReady);
 			tog(E.statusLogsDot, "on", li);
 			tog(E.statusApiDot, "on", api);
 			if (E.statusLogsText) E.statusLogsText.textContent = "日志监听";
 			if (E.statusApiText) E.statusApiText.textContent = "云端模型";
-			if (E.apiKeyMasked) E.apiKeyMasked.textContent = api && st.api.masked ? `当前密钥：${st.api.masked}` : "尚未配置密钥";
-			if (E.apiStatus) E.apiStatus.textContent = api ? `云端已就绪${st.api.model ? ` · ${st.api.model}` : ""}` : "云端未启用，复盘将回退本地摘要";
+			if (E.apiKeyMasked) E.apiKeyMasked.textContent = api && st.api && st.api.masked ? `当前密钥：${st.api.masked}` : "尚未配置密钥";
+			if (E.apiStatus) E.apiStatus.textContent = api ? `云端已就绪${st.api && st.api.model ? ` · ${st.api.model}` : ""}` : "云端未启用，复盘将回退本地摘要";
 		}
 		function renderList() {
 			if (!E.historyList) return;
@@ -286,9 +286,19 @@
 		if (bridge && typeof bridge.onFocusMatch === "function") {
 			bridge.onFocusMatch((p) => { const id = p && p.id; if (id) select(id); else refresh(""); });
 		}
+		if (bridge && typeof bridge.onStatusUpdated === "function") bridge.onStatusUpdated((p) => { if (p && typeof p === "object") setStatus(p); else refreshStatus(); });
+		if (bridge && typeof bridge.onRefresh === "function") bridge.onRefresh(() => { refreshStatus(); refresh(sel); });
 		refreshStatus();
 		refresh("");
 		return { refresh, select, refreshStatus, getState: () => ({ entries: ents.slice(), filter, selectedId: sel, status: st }) };
+	}
+	if (typeof document !== "undefined" && typeof window !== "undefined") {
+		const boot = () => {
+			if (window.__hsLightCompassApp) return;
+			try { window.__hsLightCompassApp = createHubApp({ doc: document, bridge: window.lightCompass || null }); } catch { /* ignore */ }
+		};
+		if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+		else boot();
 	}
 	return { EMPTY_TEXT, TABS, formatTime, parseCardSections, buildHistoryRow, filterHistory, buildReviewView, createHubApp };
 });

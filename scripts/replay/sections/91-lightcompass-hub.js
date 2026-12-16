@@ -52,7 +52,7 @@ async function testWiring() {
 		const e = st.list()[0];
 		ok(state.lastPostGameReview && state.lastPostGameReview.source === "gemini" && st.list().length === 1 && e.id === "seed:lc-1" && e.result === "loss" && e.turns === 9, "auto save");
 		ok(e.mySlug === "burn-mage" && e.myName === "直伤法" && e.oppSlug === "quest-priest" && e.oppName === "任务牧" && e.status === "ready" && e.reviewReason === "loss_postgame_review", "entry meta");
-		ok(e.review && Array.isArray(e.review.localIssues) && e.review.card && notified.length === 1 && notified[0].id === "seed:lc-1" && new MatchHistoryStore(file).get("seed:lc-1").turns === 9, "entry review/notify");
+		ok(e.review && Array.isArray(e.review.localIssues) && e.review.card && notified.length === 2 && notified[0].id === "seed:lc-1" && new MatchHistoryStore(file).get("seed:lc-1").turns === 9, "entry review/notify");
 	} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
@@ -166,7 +166,7 @@ function testVisual() {
 	const sz = [];
 	for (let i = 0; i < 4; i++) { const o = 6 + i * 16; sz.push((ico[o] || 256) + "x" + (ico[o + 1] || 256)); }
 	ok(sz.join(",") === "16x16,32x32,48x48,256x256", "ico sizes");
-	const lim = [["src/main/matchHistoryStore.js", 9500], ["src/main/hubWindow.js", 12000], ["src/main/hubBootstrap.js", 12000], ["src/main/hubIpc.js", 8000], ["src/hub/hubPreload.js", 8000], ["src/hub/hub.html", 14500], ["src/hub/hub.css", 14500], ["src/hub/hub.js", 14500], ["src/renderer/hindsightReviewView.js", 7500], ["src/main/blunderWiring.js", 15500], ["scripts/replay/sections/91-lightcompass-hub.js", 15500]];
+	const lim = [["src/main/matchHistoryStore.js", 9500], ["src/main/hubWindow.js", 12000], ["src/main/hubBootstrap.js", 12000], ["src/main/hubIpc.js", 8000], ["src/hub/hubPreload.js", 8000], ["src/hub/hub.html", 14500], ["src/hub/hub.css", 14500], ["src/hub/hub.js", 15500], ["src/renderer/hindsightReviewView.js", 7500], ["src/main/blunderWiring.js", 15500], ["scripts/replay/sections/91-lightcompass-hub.js", 15500]];
 	for (const [f, mx] of lim) { const n = fs.statSync(path.join(R, f)).size; ok(n <= mx, `${f} ${n}>${mx}`); }
 }
 

@@ -131,6 +131,29 @@ class MatchHistoryStore {
     return entry;
   }
 
+  /** 按 id 原位 upsert：同 id 合并字段并保持原位置；新 id 按时间倒序插入。 */
+  upsert(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || "").trim();
+    if (!id) return null;
+    const idx = this.entries.findIndex((e) => e.id === id);
+    if (idx < 0) return this.add(raw);
+    const prev = this.entries[idx];
+    const merged = { ...prev };
+    for (const k of Object.keys(raw)) {
+      const v = raw[k];
+      if (v === undefined || v === null) continue;
+      if (typeof v === "string" && v === "" && typeof prev[k] === "string" && prev[k]) continue;
+      merged[k] = v;
+    }
+    merged.id = id;
+    const entry = normalizeEntry(merged);
+    if (!entry) return null;
+    this.entries[idx] = entry;
+    this._write();
+    return entry;
+  }
+
   delete(id) {
     const key = String(id == null ? "" : id);
     if (!key) return false;

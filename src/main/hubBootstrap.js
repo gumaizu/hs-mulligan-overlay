@@ -10,7 +10,8 @@
 
 const path = require("path");
 const { MatchHistoryStore } = require("./matchHistoryStore");
-const { registerHubIpc } = require("./hubIpc");
+const { registerHubIpc, buildHubStatus } = require("./hubIpc");
+const { backfillHistory } = require("./historyBackfill");
 const { loadEnvFile } = require("../core/envLocal");
 
 function setupHub({
@@ -30,6 +31,12 @@ function setupHub({
   const envFilePath = path.join(dir, ".env.local");
   const store = new MatchHistoryStore(historyFile);
   if (state) state.reviewHistory = store;
+  let backfill = { scanned: 0, imported: 0, skipped: true, reason: "no_telemetry" };
+  try {
+    backfill = backfillHistory({ store, userDataDir: dir, fsImpl: fsImpl || undefined });
+  } catch {
+    // 回填失败不影响启动
+  }
 
   // 读取 userData/.env.local（不覆盖已有环境变量）；有新增键时同步云端客户端配置。
   let envApplied = [];
@@ -44,6 +51,63 @@ function setupHub({
   }
 
   let hubWindow = null;
+  const statusOpts = { envFilePath };
+  const pushStatus = (payload) => {
+    if (!hubWindow || typeof hubWindow.send !== "function") return false;
+    try {
+      const st = payload && payload.logs ? payload : buildHubStatus(state, statusOpts);
+      return Boolean(hubWindow.send("hub:status-updated", st));
+    } catch {
+      return false;
+    }
+  };
+  const bindWatcher = (w) => {
+    if (!w || typeof w.on !== "function" || w.__hubStatusBound) return;
+    try {
+      w.__hubStatusBound = true;
+      w.on("status", () => pushStatus());
+      w.on("file-change", () => pushStatus());
+      if (typeof w.stop === "function" && !w.__hubStopBound) {
+        const origStop = w.stop;
+        w.__hubStopBound = true;
+        w.stop = function (...args) {
+          const r = origStop.apply(this, args);
+          pushStatus();
+          return r;
+        };
+      }
+    } catch {
+      // ignore
+    }
+  };
+  const hookProp = (obj, key) => {
+    if (!obj || typeof obj !== "object") return;
+    try {
+      const d = Object.getOwnPropertyDescriptor(obj, key);
+      if (d && d.get && d.get.__hubHook) return;
+      let val = obj[key];
+      const get = () => val;
+      get.__hubHook = true;
+      Object.defineProperty(obj, key, {
+        configurable: true,
+        enumerable: true,
+        get,
+        set(next) {
+          val = next;
+          if (key === "watcher") bindWatcher(next);
+          pushStatus();
+        },
+      });
+      if (key === "watcher") bindWatcher(val);
+    } catch {
+      // ignore
+    }
+  };
+  if (state) {
+    hookProp(state, "watcher");
+    hookProp(state, "watcherStatus");
+    hookProp(state, "decksWatcherStatus");
+  }
   if (!smokeTest) {
     const opts = {
       state,
@@ -85,6 +149,8 @@ function setupHub({
     store,
     window: hubWindow,
     envApplied,
+    backfill,
+    pushStatus,
     notifyHistory(entry) {
       if (!hubWindow || typeof hubWindow.notifyHistory !== "function") return false;
       try {
@@ -127,6 +193,7 @@ function setupHub({
     fsImpl: fsImpl || undefined,
     selectDeckByCode,
     flushTrackerPush,
+    notifyStatus: pushStatus,
   });
 
   // 暴露给外部（main.js 仅需 setupHub / disposeHub 两处委托）。

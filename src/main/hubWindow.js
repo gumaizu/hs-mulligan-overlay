@@ -83,7 +83,10 @@ class HubWindow {
       if (!this.smokeTest) win.show();
     });
     if (win.webContents && typeof win.webContents.on === "function") {
-      win.webContents.on("did-finish-load", () => this._flushPendingFocus());
+      win.webContents.on("did-finish-load", () => {
+        this.send("hub:refresh", {});
+        this._flushPendingFocus();
+      });
     }
     win.loadFile(this.htmlPath);
     this.win = win;

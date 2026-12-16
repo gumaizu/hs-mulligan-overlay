@@ -23,4 +23,6 @@ contextBridge.exposeInMainWorld("lightCompass", {
   focusMatch: (id) => invoke("hub:focus-match", id),
   onHistoryUpdated: (listener) => on("hub:history:updated", listener),
   onFocusMatch: (listener) => on("hub:focus-match", listener),
+  onStatusUpdated: (listener) => on("hub:status-updated", listener),
+  onRefresh: (listener) => on("hub:refresh", listener),
 });

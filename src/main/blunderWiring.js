@@ -7,6 +7,7 @@ const { detectGameBlunder } = require("../core/blunderDetector");
 const { BlunderSyncClient } = require("../core/blunderSyncClient");
 const { selectBlunderReminder } = require("../core/blunderAlert");
 const { createCoachTelemetry } = require("./coachTelemetry");
+const { recordGameStart, recordGameReview } = require("./historyRecorder");
 const {
   createHindsightCollector,
   runPostGameHindsightReview,
@@ -126,27 +127,6 @@ function createBlunderLoop({
   // 离开对局回到大厅/收藏：只清采集器，保留已生成的赛后复盘卡片直至玩家手动关闭或下一局开始。
   function onSceneLeave() {
     resetGame();
-  }
-
-  // 圣光罗盘：复盘写入后同步落盘并通知主客户端刷新列表、自动选中最新一局。
-  function saveReview(rv, game, payload) {
-    try {
-      const st = state && state.reviewHistory;
-      if (!st || typeof st.add !== "function") return;
-      const s = state || {}, mySlug = resolveMySlug(), oppSlug = s.lastOppRadarSlug || lastOppSlug || "unknown", deck = s.selectedDeckFull;
-      const entry = st.add({
-        id: String(rv.gameKey || (game && game.key) || (rv.ts ? `ts:${rv.ts}` : "")).trim(),
-        endedAt: new Date(Number(payload && payload.gameEndTs) || rv.ts || Date.now()).toISOString(),
-        result: rv.result || (game && game.result) || "unknown",
-        turns: Number((game && game.finalTurn) || rv.finalTurn) || 0,
-        mySlug, myName: (deck && (deck["卡组原型"] || deck["卡组名称"])) || (s.autoMatch && (s.autoMatch.userDeckName || s.autoMatch.archetype)) || mySlug,
-        oppSlug, oppName: s.lastOppArchetype || rv.oppArchetype || (game && game.oppArchetype) || oppSlug,
-        status: rv.status || "", reviewReason: rv.reviewReason || "", review: rv,
-      });
-      if (entry && s.hub && typeof s.hub.onReviewSaved === "function") s.hub.onReviewSaved(entry);
-    } catch {
-      // ignore
-    }
   }
 
   function emergencyReview(game, reason, err) {
@@ -325,6 +305,14 @@ function createBlunderLoop({
     } catch {
       // 遥测失败绝不阻塞主流程
     }
+    if (!smokeTest && !isCatchup && payload && !payload.ignoredMode && (result === "win" || result === "loss" || result === "tie")) {
+      try {
+        const lastTurn = turnRecords.size ? Math.max(...turnRecords.keys()) : 0;
+        recordGameStart({ state, payload, result, turns, mySlug, oppSlug, status, lastTurn });
+      } catch {
+        // 入库失败不影响局末收尾
+      }
+    }
     // 赛后复盘：每局最多 1 次云端请求，失败降级本地。
     const reviewReason = blunder ? "strict_blunder" : lossReview ? "loss_postgame_review" : "";
     if (
@@ -379,7 +367,7 @@ function createBlunderLoop({
               finalReview.oppArchetype = (game && game.oppArchetype) || "";
               finalReview.reviewReason = reviewReason;
               state.lastPostGameReview = finalReview;
-              saveReview(finalReview, game, payload);
+              recordGameReview({ state, rv: finalReview, game, payload, mySlug, oppSlug });
               pushReviewState(true);
               emitLog(
                 `[hindsight] result=${finalReview.result} source=${finalReview.source} status=${finalReview.status} reason=${reviewReason || "none"} points=${(finalReview.turningPoints || []).length}`
@@ -390,7 +378,7 @@ function createBlunderLoop({
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
               const fb = emergencyReview(game, reviewReason, err);
               state.lastPostGameReview = fb;
-              saveReview(fb, game, payload);
+              recordGameReview({ state, rv: fb, game, payload, mySlug, oppSlug });
               pushReviewState(true);
               emitLog(
                 `[hindsight] result=${fb.result} source=${fb.source} status=${fb.status} reason=${reviewReason || "none"} points=${(fb.turningPoints || []).length}`

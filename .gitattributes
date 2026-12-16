@@ -1,0 +1,5 @@
+# 全仓锁定 LF：物理字节数必须与 Git 归一化后的字节数一致（体积门禁按字节计）。
+* text=auto eol=lf
+
+# Windows 批处理仍需 CRLF 才能被 cmd.exe 正确执行。
+*.bat text eol=crlf

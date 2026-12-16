@@ -114,6 +114,8 @@ module.exports = async function testMainIpc() {
       "tracker:set-height",
       "tracker:toggle-lock",
       "tracker:hide-side",
+      "tracker:set-my-deck-code",
+      "tracker:clear-my-deck-code",
     ];
     for (const ch of expect) assert(typeof handlers[ch] === "function", `缺少通道 ${ch}`);
     assert(Object.keys(handlers).length === expect.length, "通道数量应与清单一致（无多余注册）");
@@ -302,5 +304,5 @@ module.exports = async function testMainIpc() {
     assert(!main.includes("hotkeyRegistered"), "主窗热键状态位已删除");
   }
 
-  console.log("  [PASS] 零 Electron 依赖 + 18 条通道清单一致 + 配置白名单/目录切换校验 + 托盘精简 + 主窗下线 + 离线复盘三态");
+  console.log("  [PASS] 零 Electron 依赖 + 20 条通道清单一致 + 配置白名单/目录切换校验 + 托盘精简 + 主窗下线 + 离线复盘三态");
 };

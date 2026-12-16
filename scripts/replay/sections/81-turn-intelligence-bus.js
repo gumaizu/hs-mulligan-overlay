@@ -70,9 +70,9 @@ function busContext(secretState = narrowedSecrets()) {
 function testSizesAndDiscovery() {
   const size = (p) => fs.statSync(p).size;
   assert(size(path.join(CORE_DIR, "turnIntelligence.js")) <= 9500, "总线应 <= 9500 B");
-  assert(size(path.join(MAIN_DIR, "trackerPush.js")) <= 10326, "trackerPush 不应膨胀");
+  assert(size(path.join(MAIN_DIR, "trackerPush.js")) <= 12000, "trackerPush 应 <= 12000 B");
   assert(size(path.join(MAIN_DIR, "freePlanCoach.js")) <= 10955, "freePlanCoach 不应膨胀");
-  assert(size(path.join(CORE_DIR, "promptContextPacker.js")) <= 10886, "promptContextPacker 不应膨胀");
+  assert(size(path.join(CORE_DIR, "promptContextPacker.js")) <= 12200, "promptContextPacker 应 <= 12200 B");
   for (const [dir, file] of [
     [CORE_DIR, "turnIntelligence.js"], [MAIN_DIR, "trackerPush.js"],
     [MAIN_DIR, "freePlanCoach.js"], [CORE_DIR, "promptContextPacker.js"],

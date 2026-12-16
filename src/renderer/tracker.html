@@ -54,6 +54,17 @@
     <div id="trackerViewDeck" class="tracker-view">
       <div id="trackerSummary" class="tracker-summary">等待对局开始...</div>
 
+      <!-- 我方牌库：折叠式卡组代码导入（概率随牌库行一起推送） -->
+      <div id="myDeckCodeBar" class="my-deck-code-bar no-drag">
+        <button id="myDeckCodeToggle" class="my-deck-code-toggle" type="button" aria-expanded="false">卡组代码 ▾</button>
+        <span id="myDeckCodeStatus" class="my-deck-code-status">待识别｜可粘贴卡组代码</span>
+        <div id="myDeckCodeBox" class="my-deck-code-box" hidden>
+          <input id="myDeckCodeInput" type="text" class="my-deck-code-input" placeholder="粘贴 AAEBA... 卡组代码" autocomplete="off" spellcheck="false" />
+          <button id="myDeckCodeApply" class="mini-action-btn" type="button">导入</button>
+          <button id="myDeckCodeClear" class="mini-action-btn danger" type="button">清除</button>
+        </div>
+      </div>
+
       <section id="trackerCoachCard" class="tracker-coach-card no-drag" hidden></section>
       <section id="mulliganMetaCard" class="mulligan-meta-card no-drag" hidden></section>
 
@@ -187,6 +198,7 @@
   <script src="./setupView.js"></script>
   <script src="./deckPicker.js"></script>
   <script src="./trackerPanels.js"></script>
+  <script src="./myDeckOddsView.js"></script>
   <script src="./tracker.js"></script>
 </body>
 </html>

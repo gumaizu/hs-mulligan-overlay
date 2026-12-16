@@ -22,8 +22,9 @@ const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 // D73 新增 tracker-panels.css（战绩 / 设置 / 卡组三块，从主窗搬过来）+ tracker.css 原样保留 = 24,909；
 // D74 追加离线复盘的按钮 / 摘要 / 错题列表样式（+1,883）= 26,792。
 // D97 追加上帝视角赛后复盘卡片的标题栏 / 结构化 points / 兜底行样式（+1,905）= 28,697。
+// D99 追加我方牌库卡组代码折叠条 / 下一张抽牌概率列样式（+1,021）= 29,718。
 // 有意加样式要在这里登记增量，否则说明体积是「没人打招呼自己长上去的」。
-const BASELINE_BYTES = 28697;
+const BASELINE_BYTES = 29718;
 // 新增文件头注释的预算，超出说明有人顺手加了规则而不是只搬家。
 const HEADER_BUDGET = 400;
 

@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld("hsOverlay", {
   setTrackerHeight: (side, height) => ipcRenderer.invoke("tracker:set-height", { side, height }),
   toggleTrackerLock: () => ipcRenderer.invoke("tracker:toggle-lock"),
   hideTrackerSide: (side) => ipcRenderer.invoke("tracker:hide-side", side),
+  setMyDeckCode: (code) => ipcRenderer.invoke("tracker:set-my-deck-code", code),
+  clearMyDeckCode: () => ipcRenderer.invoke("tracker:clear-my-deck-code"),
   onTrackerState: (listener) => {
     if (typeof listener !== "function") return () => {};
     const wrapped = (_event, payload) => listener(payload);

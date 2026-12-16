@@ -186,6 +186,18 @@ function oppDeck(ctx) {
 	return sanitizePromptText(clip(`【敌方构筑】${summary}`, 120));
 }
 
+/** 我方牌库关键抽牌：无有效卡表（未匹配构筑且未导代码）时整行省略。 */
+function myDeck(ctx) {
+	const info = (ctx.turnIntelligence && ctx.turnIntelligence.myDeck) || ctx.myDeck;
+	if (!info || !Array.isArray(info.keyOuts) || !info.keyOuts.length) return "";
+	const items = info.keyOuts.slice(0, 3).map((c) => {
+		const per = num(c.nextDrawPct), two = num(c.draw2Pct);
+		const name = clipName(c.name || c.cardId, 7);
+		return `${name}×${num(c.remainCopies, 1)}(${per}%${two > 0 ? `/过2牌${two}%` : ""})`;
+	});
+	return sanitizePromptText(clip(`【我方牌库】余${num(info.remainingTotal)}张｜关键抽牌: ${items.join("、")}`, 120));
+}
+
 function enemySecrets(snap, ctx) {
 	// 总线优先，兼容旧字段
 	const state = (ctx.turnIntelligence && ctx.turnIntelligence.secrets) || ctx.secretState;
@@ -198,11 +210,12 @@ function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = nul
 	const ctx = extraContext && typeof extraContext === "object" ? extraContext : {};
 	const mech = mechanism(snap, ctx), cand = candidates(simResult, ctx, snap), mem = memory(snap, ctx);
 	const deck = oppDeck(ctx);
+	const mine = myDeck(ctx);
 	const secret = enemySecrets(snap, ctx);
-	const lines = [mech, cand, mem.line, deck, secret].filter(Boolean);
+	const lines = [mech, cand, mem.line, deck, mine, secret].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";
 	return {
-		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
+		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
 		ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw),
 	};
 }

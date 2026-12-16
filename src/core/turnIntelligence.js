@@ -6,6 +6,7 @@
  * 纯 Node、零 Electron。同帧按「回合+法力+双方场面/手牌/奥秘+已交牌+候选」指纹命中缓存。
  */
 const { inferOpponentDeck } = require("./oppDeckInferencer");
+const { createMyDeckTracker } = require("./myDeckTracker");
 const { findGuaranteedLethal } = require("./lethalFinder");
 const { annotateSimCandidates } = require("./turnSimCandidates");
 const {
@@ -20,6 +21,8 @@ const PROBE_TIP = {
   attack_hero: "小怪先撞再打脸", end_turn: "回合末留解牌",
 };
 const MAX_CACHE = 4;
+// 无宿主注入时的兜底实例；正常路径由 trackerPush 持有单局实例。
+const defaultMyDeckTracker = createMyDeckTracker();
 
 function rawCandidates(c) {
   const raw = c.rawCandidates || c.candidates || c.simResult;
@@ -42,6 +45,8 @@ function fingerprint(s, c) {
     num(opp.secretCount), list(opp.secretHints),
     String(c.oppClass || so.classZh || ""),
     list(c.oppPlayed || so.playedCards).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
+    String(c.myDeckCode || ""),
+    list(c.myPlayed).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
     list(ss.secrets).map((x) => [String(x && x.entityId), list(x && x.pool).length, list(x && x.excluded).length]),
     rawCandidates(c).map((x) => [String((x && (x.id || x.label)) || ""), num(x && x.score)]),
   ]);
@@ -90,7 +95,10 @@ function compute(snapshot, c, key) {
   const candidates = annotateSimCandidates(Array.isArray(raw) ? { lines: raw } : raw, {
     limit: 3, snapshot: s, context: { ...c, oppDeckInference: oppDeck, secretState: secrets },
   });
-  return { oppDeck, secrets, lethal, candidates, meta: { fingerprint: key, cacheHit: false, computeMs: 0 } };
+  // 我方牌库与敌方情报同帧算一次：实例由宿主持有，或退回模块内共享实例。
+  const myDeckTracker = c.myDeckTracker || defaultMyDeckTracker;
+  const myDeck = myDeckTracker.sync(s, c);
+  return { oppDeck, secrets, lethal, candidates, myDeck, meta: { fingerprint: key, cacheHit: false, computeMs: 0 } };
 }
 
 function createStore() {

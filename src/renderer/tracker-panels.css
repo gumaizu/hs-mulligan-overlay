@@ -677,3 +677,53 @@
 .hindsight-card-line.lead {
   font-weight: 600;
 }
+
+/* 我方牌库：卡组代码折叠条 + 下一张抽牌概率 */
+.my-deck-code-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: var(--bg-surface);
+  font-size: 11px;
+}
+.my-deck-code-toggle {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.my-deck-code-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.my-deck-code-box {
+  display: flex;
+  width: 100%;
+  gap: 4px;
+}
+.my-deck-code-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-inner);
+  background: var(--bg-card);
+  color: var(--text-main);
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.row-odds {
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}

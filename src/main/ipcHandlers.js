@@ -182,6 +182,19 @@ function registerIpcHandlers(ctx) {
     return state.matchHistory.getStats();
   });
 
+  // 我方牌库：最近一次手动粘贴的卡组代码存于共享 state，跨局保留，解码交给 core 引擎。
+  ipcMain.handle("tracker:set-my-deck-code", (_ev, code) => {
+    state.myDeckCode = String(code == null ? "" : code).trim().slice(0, 500);
+    flushTrackerPush();
+    return { code: state.myDeckCode, ok: Boolean(state.myDeckCode) };
+  });
+
+  ipcMain.handle("tracker:clear-my-deck-code", () => {
+    state.myDeckCode = "";
+    flushTrackerPush();
+    return { ok: true };
+  });
+
   ipcMain.handle("tracker:get-state", () => buildTrackerState());
 
   ipcMain.handle("tracker:set-height", (_ev, payload) => {

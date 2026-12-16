@@ -7,6 +7,7 @@
  */
 
 const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../core/turnIntelligence");
+const { createMyDeckTracker } = require("../core/myDeckTracker");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
 
@@ -36,6 +37,7 @@ function createTrackerPush(ctx) {
   // 单局奥秘帧差分 + 情报总线缓存（换局重置）。
   const secretHost = createSecretFrameTracker();
   const intelligenceCache = createTurnIntelligenceCache();
+  const myDeckTracker = createMyDeckTracker();
   let intelligenceSeq;
 
   function buildTrackerState(precomputedTactical = null) {
@@ -98,9 +100,11 @@ function createTrackerPush(ctx) {
     if (snapshot.active && intelligenceSeq !== state.gameSeq) {
       intelligenceSeq = state.gameSeq;
       intelligenceCache.reset();
+      myDeckTracker.reset();
     } else if (!snapshot.active) {
       intelligenceSeq = undefined;
       intelligenceCache.reset();
+      myDeckTracker.reset();
     }
     const board = snapshot.boardSnapshot || snapshot;
     const intelligence = buildTurnIntelligence(board, {
@@ -114,12 +118,29 @@ function createTrackerPush(ctx) {
       oppMaxMana: board.mana ? board.mana.oppMax : undefined,
       cardTextIndex: state.cardTextIndex || null,
       secretState,
+      myClass: snapshot.friendlyClassZh || "",
+      myDeckCode: state.myDeckCode || "",
+      myDeckTracker,
       cache: intelligenceCache,
     });
+
+    // 抽牌概率直接并进我方剩余牌库行，渲染层无需另算一遍（renderer 保持轻）。
+    const myDeck = intelligence.myDeck || null;
+    if (myDeck && snapshot.player && Array.isArray(myDeck.cards) && Array.isArray(snapshot.player.cards)) {
+      const odds = new Map(myDeck.cards.map((c) => [String(c.cardId).toUpperCase(), c]));
+      for (const row of snapshot.player.cards) {
+        const hit = odds.get(String(row.cardId || "").toUpperCase());
+        if (hit) {
+          row.nextDrawPct = hit.nextDrawPct;
+          row.draw2Pct = hit.draw2Pct;
+        }
+      }
+    }
 
     return {
       ...snapshot,
       mulliganMeta,
+      myDeck,
       oppDeckInference: intelligence.oppDeck,
       secretState: intelligence.secrets,
       turnIntelligence: intelligence,

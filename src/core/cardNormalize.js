@@ -106,4 +106,60 @@ function resolveCardBasic(cardId, cardTextIndex = null) {
   };
 }
 
-module.exports = { sanitizeText, stripCorePrefix, extractCardRace, resolveCardBasic };
+const SP_BY_ID = new Set(["EX1_012", "CS2_142", "EX1_284"]);
+const SP_BY_NAME = new Set(["血法师萨尔诺斯", "狗头人地卜师", "碧蓝幼龙"]);
+const BURN_FALLBACK = { CS2_029: 6, CS2_024: 3, EX1_277: 3, 火球术: 6, 寒冰箭: 3, 奥术弹幕: 3 };
+
+function positiveInt(raw) {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** 牌面文本：牌对象自带优先，其次 cardTextIndex/token 兜底；剥 HTML 标签。 */
+function cardEffectText(card, cardTextIndex) {
+  if (!card || typeof card !== "object") return "";
+  const own = String(card.text || card.effectText || "").replace(/<[^>]+>/g, " ").trim();
+  if (own) return own;
+  return String(resolveCardBasic(card.cardId || card.id || "", cardTextIndex).text || "")
+    .replace(/<[^>]+>/g, " ").trim();
+}
+
+/** 法术伤害加成：显式字段 > 效果文本「法术伤害+N / Spell Damage +N」> 已核实牌兜底。 */
+function extractSpellDamage(card, cardTextIndex = null) {
+  if (!card || typeof card !== "object") return 0;
+  const tags = card.tags && typeof card.tags === "object" ? card.tags : {};
+  for (const raw of [card.spellDamage, card.spellPower, card.sp, tags.SPELLPOWER, tags.spellPower, tags.spellDamage]) {
+    const n = positiveInt(raw);
+    if (n > 0) return n;
+  }
+  const text = cardEffectText(card, cardTextIndex);
+  const m = text.match(/法术伤害\s*[+＋]\s*\$?\s*(\d+)/) || text.match(/Spell Damage\s*\+\s*(\d+)/i);
+  if (m) return positiveInt(m[1]);
+  const id = stripCorePrefix(card.cardId || card.id || "");
+  return SP_BY_ID.has(id) || SP_BY_NAME.has(String(card.name || "").trim()) ? 1 : 0;
+}
+
+/** 直伤法术：{ baseDamage, damage, canFace, randomSplit, needsEmptyBoard }。 */
+function extractDirectSpellDamage(card, cardTextIndex = null) {
+  const empty = { baseDamage: 0, damage: 0, canFace: false, randomSplit: false, needsEmptyBoard: false };
+  if (!card || typeof card !== "object") return empty;
+  const id = stripCorePrefix(card.cardId || card.id || "");
+  const name = String(card.name || "").trim();
+  const text = cardEffectText(card, cardTextIndex);
+  const m = text.match(/造成\s*\$?\s*(\d+)\s*点伤害/) || text.match(/Deal\s+\$?(\d+)\s+damage/i);
+  const baseDamage = positiveInt(m && m[1]) || BURN_FALLBACK[id] || BURN_FALLBACK[name] || 0;
+  if (!baseDamage) return empty;
+  const type = String(card.type || "").toUpperCase();
+  if (type && !/^(S|SPELL)$/.test(type)) return empty;
+  const randomSplit = /随机分配|随机对|randomly (?:split|divided)/i.test(text);
+  const aoeAll = /所有(?:敌方)?(?:角色|敌人)|all enemies|all characters/i.test(text);
+  const minionOnly = /对所有(?:其他)?随从|所有随从|all minions/i.test(text) && !aoeAll;
+  const singleMinion = /对一个(?:敌方)?随从造成|deal\s+\d+\s+damage\s+to\s+a\s+minion/i.test(text) &&
+    !/角色|英雄|enemy hero|any target/i.test(text);
+  return { baseDamage, damage: baseDamage, canFace: !minionOnly && !singleMinion, randomSplit, needsEmptyBoard: randomSplit };
+}
+
+module.exports = {
+  sanitizeText, stripCorePrefix, extractCardRace, resolveCardBasic,
+  extractSpellDamage, extractDirectSpellDamage,
+};

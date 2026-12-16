@@ -13,6 +13,7 @@ const { isOppDrawBattlecry, isSymmetricAoePlay } = require("./turnOrderRules");
 const { isCoinCardId } = require("./constants");
 const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
 const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
+const { applyBurnClockAdjustments } = require("./burnClockEvaluator");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -268,7 +269,7 @@ function annotateSimCandidates(simResult, { limit = 3, snapshot = null, context 
     : simResult.bestLine
       ? [{ ...simResult.bestLine, score: simResult.score }]
       : [];
-  const scored = src
+  const rawScored = src
     .filter((l) => l && Number.isFinite(Number(l.score)))
     .map((l) => {
       const base = Number(l.score);
@@ -288,8 +289,9 @@ function annotateSimCandidates(simResult, { limit = 3, snapshot = null, context 
         horizonDelta: hd,
         horizonRisk: (horizon && horizon.riskTag) || "",
       };
-    })
-    .sort((a, b) => b.score - a.score);
+    });
+  const scored = context && context.burnClock ? applyBurnClockAdjustments(rawScored, snapshot, context.burnClock) : rawScored;
+  scored.sort((a, b) => b.score - a.score);
   if (!scored.length) return [];
   const best = scored[0].score;
   const seen = new Set();
@@ -315,6 +317,8 @@ function annotateSimCandidates(simResult, { limit = 3, snapshot = null, context 
       scoreDelta: delta === 0 ? 0 : delta,
       horizonDelta: l.horizonDelta || 0,
       horizonRisk: l.horizonRisk || "",
+      burnDelta: l.burnDelta || 0,
+      burnTag: l.burnTag || "",
       summary: l.horizonRisk ? `${baseSummary}·${l.horizonRisk}` : baseSummary,
     });
     if (out.length >= cap) break;

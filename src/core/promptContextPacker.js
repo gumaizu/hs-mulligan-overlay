@@ -198,6 +198,12 @@ function myDeck(ctx) {
 	return sanitizePromptText(clip(`【我方牌库】余${num(info.remainingTotal)}张｜关键抽牌: ${items.join("、")}`, 120));
 }
 
+function burnClock(ctx) {
+	const bc = (ctx.turnIntelligence && ctx.turnIntelligence.burnClock) || ctx.burnClock;
+	if (!bc || !bc.active) return "";
+	return sanitizePromptText(clip(`【抢脸时钟】两回合${num(bc.twoTurnTotalDamage)}/敌${num(bc.enemyEffectiveHp)}｜本回合可打${num(bc.thisTurnMaxFace)}｜敌场攻${num(bc.oppBoardAttack)}·${num(bc.turnsToDie)}回合后阵亡`, 120));
+}
+
 function enemySecrets(snap, ctx) {
 	// 总线优先，兼容旧字段
 	const state = (ctx.turnIntelligence && ctx.turnIntelligence.secrets) || ctx.secretState;
@@ -211,11 +217,12 @@ function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = nul
 	const mech = mechanism(snap, ctx), cand = candidates(simResult, ctx, snap), mem = memory(snap, ctx);
 	const deck = oppDeck(ctx);
 	const mine = myDeck(ctx);
+	const clock = burnClock(ctx);
 	const secret = enemySecrets(snap, ctx);
-	const lines = [mech, cand, mem.line, deck, mine, secret].filter(Boolean);
+	const lines = [mech, cand, mem.line, deck, mine, clock, secret].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";
 	return {
-		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
+		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, burnClock: clock, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
 		ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw),
 	};
 }

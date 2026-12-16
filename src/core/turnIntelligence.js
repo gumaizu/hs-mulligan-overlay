@@ -8,6 +8,7 @@
 const { inferOpponentDeck } = require("./oppDeckInferencer");
 const { createMyDeckTracker } = require("./myDeckTracker");
 const { findGuaranteedLethal } = require("./lethalFinder");
+const { evaluateBurnClock } = require("./burnClockEvaluator");
 const { annotateSimCandidates } = require("./turnSimCandidates");
 const {
   SECRET_TRIGGERS, summarizeEnemySecrets, summarizeOppSecrets, secretProbeHint,
@@ -42,6 +43,8 @@ function fingerprint(s, c) {
     num(m.avail), num(m.max), num(m.oppMax), num(me.hp) + num(me.armor), num(me.rem),
     list(me.minions).map(unit), list(me.hand).map(hand),
     num(opp.hp) + num(opp.armor), list(opp.minions).map(unit),
+    me.weapon ? [num(me.weapon.atk), num(me.weapon.durability)] : 0, opp.weapon ? [num(opp.weapon.atk), num(opp.weapon.durability)] : 0,
+    me.heroPower ? [String(me.heroPower.cardId || ""), num(me.heroPower.cost, 2), me.heroPower.ready === false ? 0 : 1] : 0,
     num(opp.secretCount), list(opp.secretHints),
     String(c.oppClass || so.classZh || ""),
     list(c.oppPlayed || so.playedCards).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
@@ -87,18 +90,20 @@ function compute(snapshot, c, key) {
     cardTextIndex: c.cardTextIndex || null,
   });
   const secrets = normalizeSecrets(s, c.secretState || so.secretState || null);
-  let lethal = findGuaranteedLethal(s);
+  const cardTextIndex = c.cardTextIndex || null;
+  let lethal = findGuaranteedLethal(s, { cardTextIndex });
   if (lethal && secrets.count > 0 && !lethal.hasEnemySecret) {
     lethal = { ...lethal, hasEnemySecret: true, secretProbeHint: secrets.hint };
   }
+  const burnClock = evaluateBurnClock(s, { cardTextIndex, lethal });
   const raw = rawCandidates(c);
   const candidates = annotateSimCandidates(Array.isArray(raw) ? { lines: raw } : raw, {
-    limit: 3, snapshot: s, context: { ...c, oppDeckInference: oppDeck, secretState: secrets },
+    limit: 3, snapshot: s, context: { ...c, oppDeckInference: oppDeck, secretState: secrets, burnClock },
   });
   // 我方牌库与敌方情报同帧算一次：实例由宿主持有，或退回模块内共享实例。
   const myDeckTracker = c.myDeckTracker || defaultMyDeckTracker;
   const myDeck = myDeckTracker.sync(s, c);
-  return { oppDeck, secrets, lethal, candidates, myDeck, meta: { fingerprint: key, cacheHit: false, computeMs: 0 } };
+  return { oppDeck, secrets, lethal, burnClock, candidates, myDeck, meta: { fingerprint: key, cacheHit: false, computeMs: 0 } };
 }
 
 function createStore() {

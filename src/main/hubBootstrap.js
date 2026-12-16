@@ -56,7 +56,10 @@ function setupHub({
     if (!hubWindow || typeof hubWindow.send !== "function") return false;
     try {
       const st = payload && payload.logs ? payload : buildHubStatus(state, statusOpts);
-      return Boolean(hubWindow.send("hub:status-updated", st));
+      if (state) state._hubStatus = st;
+      const sent = hubWindow.send("hub:status-updated", st);
+      if (typeof hubWindow.refreshTrayMenu === "function") hubWindow.refreshTrayMenu();
+      return Boolean(sent);
     } catch {
       return false;
     }
@@ -130,6 +133,8 @@ function setupHub({
       onQuit: () => {
         if (app && typeof app.quit === "function") app.quit();
       },
+      flushTrackerPush,
+      loadOnlineData,
     };
     try {
       if (typeof windowFactory === "function") {
@@ -196,6 +201,7 @@ function setupHub({
     notifyStatus: pushStatus,
   });
 
+  if (hubWindow) pushStatus();
   // 暴露给外部（main.js 仅需 setupHub / disposeHub 两处委托）。
   if (state) state.hub = hub;
   return hub;

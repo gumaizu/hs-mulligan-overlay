@@ -75,7 +75,7 @@ async function testIpc() {
 			selectDeckByCode: async () => ({ "卡组原型": "任务牧" }), flushTrackerPush: () => { c.f += 1; },
 		});
 		const chs = ["hub:status", "hub:history:list", "hub:history:get", "hub:history:delete", "hub:import-deck", "hub:toggle-overlay", "hub:focus-match", "hub:save-api-key"];
-		ok(Object.keys(h).length === 8 && chs.every((k) => typeof h[k] === "function"), "8 channels");
+		ok(Object.keys(h).length === 13 && chs.every((k) => typeof h[k] === "function"), "8 channels");
 		const s = h["hub:status"]();
 		ok(s.logs.listening && s.api.configured && s.api.masked === "AIza...5678" && s.overlay.visible && s.deck.name === "直伤法", "status");
 		ok(h["hub:history:list"]().entries[0].review === undefined && h["hub:history:get"](null, "m1").entry.review.card.includes("本局定位"), "list/get");
@@ -94,7 +94,7 @@ function testBoot() {
 	try {
 		const h = {}, state = { selectedDeckFull: null, coachController: { syncConfig() {} } };
 		const hb = setupHub({ app: null, ipcMain: { handle: (ch, fn) => { h[ch] = fn; } }, state, userDataDir: tmp, smokeTest: true });
-		ok(hb.window === null && state.hub === hb && state.reviewHistory === hb.store && Object.keys(h).length === 8, "smoke boot");
+		ok(hb.window === null && state.hub === hb && state.reviewHistory === hb.store && Object.keys(h).length === 13, "smoke boot");
 		disposeHub(state); disposeHub(state); hb.dispose();
 		const cr = { w: 0, t: 0, d: 0, n: [] };
 		const fw = { createWindow() { cr.w += 1; }, createTray() { cr.t += 1; }, notifyHistory(e) { cr.n.push(e.id); return true; }, refreshTrayMenu() {}, focusMatch() {}, show() {}, destroy() { cr.d += 1; } };
@@ -107,7 +107,7 @@ function testBoot() {
 		ok(cr.d === 1 && hb2.window === null, "destroy");
 		const src = rd("src/main/hubWindow.js"), w = require("../../../src/main/hubWindow");
 		ok(w.HUB_TITLE === "圣光罗盘" && w.HUB_WIDTH === 1160 && w.HUB_HEIGHT === 740 && w.HUB_MIN_WIDTH === 920 && w.HUB_MIN_HEIGHT === 600 && w.HUB_BG === "#111316", "window consts");
-		for (const s of ["打开主窗口", "显示/隐藏悬浮窗", "退出", "setMenuBarVisibility(false)", "win.hide()", "setToolTip(TITLE)"]) ok(src.includes(s), s);
+		for (const s of ["buildHubTrayTemplate", "legacyTrayItems", "彻底退出", "setMenuBarVisibility(false)", "win.hide()", "setToolTip(TITLE)"]) ok(src.includes(s), s);
 	} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
@@ -166,7 +166,7 @@ function testVisual() {
 	const sz = [];
 	for (let i = 0; i < 4; i++) { const o = 6 + i * 16; sz.push((ico[o] || 256) + "x" + (ico[o + 1] || 256)); }
 	ok(sz.join(",") === "16x16,32x32,48x48,256x256", "ico sizes");
-	const lim = [["src/main/matchHistoryStore.js", 9500], ["src/main/hubWindow.js", 12000], ["src/main/hubBootstrap.js", 12000], ["src/main/hubIpc.js", 8000], ["src/hub/hubPreload.js", 8000], ["src/hub/hub.html", 14500], ["src/hub/hub.css", 14500], ["src/hub/hub.js", 15500], ["src/renderer/hindsightReviewView.js", 7500], ["src/main/blunderWiring.js", 15500], ["scripts/replay/sections/91-lightcompass-hub.js", 15500]];
+	const lim = [["src/main/matchHistoryStore.js", 9500], ["src/main/hubWindow.js", 12000], ["src/main/hubBootstrap.js", 12000], ["src/main/hubIpc.js", 9500], ["src/hub/hubPreload.js", 8000], ["src/hub/hub.html", 14500], ["src/hub/hub.css", 14500], ["src/hub/hub.js", 15500], ["src/renderer/hindsightReviewView.js", 7500], ["src/main/blunderWiring.js", 15500], ["scripts/replay/sections/91-lightcompass-hub.js", 15500]];
 	for (const [f, mx] of lim) { const n = fs.statSync(path.join(R, f)).size; ok(n <= mx, `${f} ${n}>${mx}`); }
 }
 
@@ -178,5 +178,5 @@ module.exports = async function testLightCompassHub() {
 	testBoot();
 	await testView();
 	testVisual();
-	console.log("  [PASS] 历史落盘/裁剪/删除 + 自动入库 + 8 通道 IPC + 窗口托盘 + 主界面空态/复盘视图 + 视觉守卫");
+	console.log("  [PASS] 历史落盘/裁剪/删除 + 自动入库 + 13 通道 IPC + 窗口托盘 + 主界面空态/复盘视图 + 视觉守卫");
 };

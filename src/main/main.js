@@ -446,7 +446,7 @@ app.whenReady().then(async () => {
   setupParserEvents();
   state.windowManager.createTrackers(path.join(__dirname, "../renderer/tracker.html"));
   registerHotkey();
-  state.hub = setupHub({ app, ipcMain, state, userDataDir, smokeTest: CLI.smokeTest, flushTrackerPush, selectDeckByCode });
+  state.hub = setupHub({ app, ipcMain, state, userDataDir, smokeTest: CLI.smokeTest, flushTrackerPush, loadOnlineData, selectDeckByCode });
 
   if (CLI.smokeTest) {
     await runSmokeTest({
@@ -469,16 +469,8 @@ app.whenReady().then(async () => {
     return;
   }
 
-  // D72：托盘不再需要 shell / SITE_ORIGIN（「打开站点」已删），只传它真正用到的依赖。
-  setupTray(state, {
-    app,
-    Menu,
-    Tray,
-    nativeImage,
-    ICON_PATH,
-    flushTrackerPush,
-    loadOnlineData,
-  });
+  // D94：唯一托盘由 setupHub 创建；这里只把旧悬浮窗控制项并入同一右键菜单。
+  setupTray(state, { app, flushTrackerPush, loadOnlineData });
   setupLogWatcher();
   setupLocalDataWatcher();
   // 全量卡表延后到建窗与托盘就绪之后再异步读取（带磁盘签名缓存），绝不阻塞首屏。

@@ -129,8 +129,24 @@ function registerHubIpc({
 		}
 	};
 
+	const winState = () => (hubWindow && typeof hubWindow.getHubWindowState === "function" ? hubWindow.getHubWindowState() : { maximized: false, fullScreen: false });
+	const winCall = (method) => {
+		if (!hubWindow || typeof hubWindow[method] !== "function") return { ok: false };
+		try {
+			const st = hubWindow[method]();
+			return { ok: true, ...(st && typeof st === "object" ? st : {}) };
+		} catch {
+			return { ok: false };
+		}
+	};
 	const handlers = {
 		"hub:status": () => ({ ok: true, ...getStatus() }),
+
+		"hub:win-minimize": () => winCall("minimizeHub"),
+		"hub:win-toggle-maximize": () => winCall("toggleMaximizeHub"),
+		"hub:win-toggle-fullscreen": () => winCall("toggleFullscreenHub"),
+		"hub:win-close": () => winCall("closeHubToTray"),
+		"hub:win-state": () => ({ ok: true, ...winState() }),
 
 		"hub:history:list": () => ({ ok: true, entries: history ? history.summaries() : [] }),
 

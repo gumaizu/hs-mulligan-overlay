@@ -1,17 +1,10 @@
 "use strict";
 
-/**
- * 圣光罗盘主窗口与系统托盘（Electron 主进程模块）。
- *
- * 视觉与窗口契约：
- *   · 标题「圣光罗盘」、默认 1160×740（最小 920×600）、底色 #111316 防启动白屏；
- *   · 加载 assets/lightcompass.ico，隐藏默认菜单栏；
- *   · 点击右上角 × 仅隐藏到托盘，不销毁窗口，不中断记牌与 Power.log 监听；
- *   · 托盘悬停「圣光罗盘」、单击切显主窗口，右键菜单：打开主窗口 / 显示/隐藏悬浮窗 / 退出。
- */
+/** 无边框主窗口与全进程唯一托盘：frame:false + F11 全屏；托盘只用 lightcompass.ico，合并旧悬浮窗控制项；关闭仅隐藏到托盘；smoke 不建窗口/托盘。 */
 
 const path = require("path");
 const { app, BrowserWindow, Tray, Menu, nativeImage } = require("electron");
+const { legacyTrayItems } = require("./tray");
 
 const TITLE = "圣光罗盘";
 const WIDTH = 1160;
@@ -19,6 +12,39 @@ const HEIGHT = 740;
 const MIN_WIDTH = 920;
 const MIN_HEIGHT = 600;
 const BG = "#111316";
+
+function statusTextOf(state) {
+  const st = (state && state._hubStatus) || {};
+  const l = st.logs || {};
+  const logs = st.logWatching === true || l.watching || l.listening ? "已连接" : "未连接";
+  const a = st.api || {};
+  const api = st.apiReady === true || a.configured ? "已就绪" : "未配置";
+  return { logs, api };
+}
+
+function buildHubTrayTemplate(state = null, deps = {}) {
+  const { logs, api } = statusTextOf(state);
+  const items = [
+    { label: `日志监听：${logs} · 云端模型：${api}`, enabled: false },
+    { label: `打开${TITLE}`, click: deps.onOpen },
+    { type: "separator" },
+  ];
+  const legacy = state && typeof state._legacyTrayItems === "function" ? state._legacyTrayItems() : legacyTrayItems(state, deps);
+  for (const item of Array.isArray(legacy) ? legacy : []) {
+    if (item && item.label !== "退出悬浮窗") items.push(item); // 退出统一由末项「彻底退出」承载
+  }
+  items.push(
+    { type: "separator" },
+    {
+      label: "彻底退出",
+      click: () => {
+        if (typeof deps.onQuit === "function") deps.onQuit();
+        else if (app && typeof app.quit === "function") app.quit();
+      },
+    },
+  );
+  return items;
+}
 
 class HubWindow {
   constructor({
@@ -30,6 +56,8 @@ class HubWindow {
     smokeTest = false,
     onToggleOverlay = null,
     onQuit = null,
+    flushTrackerPush = null,
+    loadOnlineData = null,
   } = {}) {
     this.state = state;
     this.smokeTest = Boolean(smokeTest);
@@ -43,6 +71,8 @@ class HubWindow {
     this._pendingFocus = "";
     this._onToggleOverlay = onToggleOverlay;
     this._onQuit = onQuit;
+    this._flushTrackerPush = flushTrackerPush;
+    this._loadOnlineData = loadOnlineData;
     this._buildTrayMenu = null;
     this._onBeforeQuit = () => {
       this.quitting = true;
@@ -57,6 +87,10 @@ class HubWindow {
       height: HEIGHT,
       minWidth: MIN_WIDTH,
       minHeight: MIN_HEIGHT,
+      frame: false,
+      resizable: true,
+      maximizable: true,
+      fullscreenable: true,
       title: TITLE,
       backgroundColor: BG,
       icon: this.iconIcoPath,
@@ -79,18 +113,88 @@ class HubWindow {
     win.on("closed", () => {
       this.win = null;
     });
+    for (const evt of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) {
+      win.on(evt, () => this.pushWindowState());
+    }
     win.once("ready-to-show", () => {
       if (!this.smokeTest) win.show();
     });
     if (win.webContents && typeof win.webContents.on === "function") {
       win.webContents.on("did-finish-load", () => {
         this.send("hub:refresh", {});
+        this.pushWindowState();
         this._flushPendingFocus();
       });
     }
     win.loadFile(this.htmlPath);
     this.win = win;
     return win;
+  }
+
+  getHubWindowState() {
+    const w = this.win;
+    const live = w && typeof w.isDestroyed === "function" && !w.isDestroyed();
+    return {
+      maximized: Boolean(live && typeof w.isMaximized === "function" && w.isMaximized()),
+      fullScreen: Boolean(live && typeof w.isFullScreen === "function" && w.isFullScreen()),
+    };
+  }
+
+  pushWindowState() {
+    const st = this.getHubWindowState();
+    this.send("hub:window-state", st);
+    return st;
+  }
+
+  minimizeHub() {
+    const w = this.win;
+    if (!w || (typeof w.isDestroyed === "function" && w.isDestroyed())) return false;
+    try {
+      w.minimize();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  toggleMaximizeHub() {
+    const w = this.win;
+    if (!w || (typeof w.isDestroyed === "function" && w.isDestroyed())) return this.getHubWindowState();
+    try {
+      if (typeof w.isFullScreen === "function" && w.isFullScreen()) w.setFullScreen(false);
+      if (typeof w.isMaximized === "function" && w.isMaximized()) w.unmaximize();
+      else w.maximize();
+    } catch {
+      // 控制失败不影响窗口本体
+    }
+    return this.pushWindowState();
+  }
+
+  toggleFullscreenHub() {
+    const w = this.win;
+    if (!w || w.isDestroyed()) return this.getHubWindowState();
+    try {
+      w.setFullScreen(!(typeof w.isFullScreen === "function" && w.isFullScreen()));
+    } catch {
+      // 控制失败不影响窗口
+    }
+    return this.pushWindowState();
+  }
+
+  closeHubToTray() {
+    const w = this.win;
+    if (!w || (typeof w.isDestroyed === "function" && w.isDestroyed())) return false;
+    try {
+      w.hide();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  trayTooltip() {
+    const { logs, api } = statusTextOf(this.state);
+    return `${TITLE} · 日志监听${logs} · 云端模型${api}`;
   }
 
   createTray() {
@@ -100,32 +204,28 @@ class HubWindow {
     const tray = new Tray(img);
     tray.setToolTip(TITLE);
     this._buildTrayMenu = () =>
-      Menu.buildFromTemplate([
-        { label: "打开主窗口", click: () => this.show() },
-        {
-          label: "显示/隐藏悬浮窗",
-          click: () => {
-            if (typeof this._onToggleOverlay === "function") this._onToggleOverlay();
-          },
-        },
-        { type: "separator" },
-        {
-          label: "退出",
-          click: () => {
-            if (typeof this._onQuit === "function") this._onQuit();
-            else if (app && typeof app.quit === "function") app.quit();
-          },
-        },
-      ]);
+      Menu.buildFromTemplate(
+        buildHubTrayTemplate(this.state, {
+          app,
+          onOpen: () => this.show(),
+          onQuit: this._onQuit,
+          flushTrackerPush: this._flushTrackerPush,
+          loadOnlineData: this._loadOnlineData,
+        }),
+      );
     tray.setContextMenu(this._buildTrayMenu());
-    tray.on("click", () => this.toggle());
+    tray.on("click", () => this.show());
     this.tray = tray;
     return tray;
   }
 
   refreshTrayMenu() {
-    if (this.tray && typeof this._buildTrayMenu === "function") {
+    if (!this.tray || typeof this._buildTrayMenu !== "function") return;
+    try {
       this.tray.setContextMenu(this._buildTrayMenu());
+      if (typeof this.tray.setToolTip === "function") this.tray.setToolTip(this.trayTooltip());
+    } catch {
+      // 托盘失效不影响主窗口
     }
   }
 
@@ -213,4 +313,14 @@ class HubWindow {
   }
 }
 
-module.exports = { HubWindow, HUB_TITLE: TITLE, HUB_WIDTH: WIDTH, HUB_HEIGHT: HEIGHT, HUB_MIN_WIDTH: MIN_WIDTH, HUB_MIN_HEIGHT: MIN_HEIGHT, HUB_BG: BG };
+module.exports = {
+  HubWindow,
+  statusTextOf,
+  buildHubTrayTemplate,
+  HUB_TITLE: TITLE,
+  HUB_WIDTH: WIDTH,
+  HUB_HEIGHT: HEIGHT,
+  HUB_MIN_WIDTH: MIN_WIDTH,
+  HUB_MIN_HEIGHT: MIN_HEIGHT,
+  HUB_BG: BG,
+};

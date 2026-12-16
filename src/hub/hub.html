@@ -33,6 +33,21 @@
         <button id="deckBtn" class="tool-btn" type="button">导入卡组</button>
         <button id="overlayBtn" class="tool-btn" type="button">悬浮窗</button>
         <button id="settingsBtn" class="tool-btn" type="button">设置</button>
+        <div class="window-controls" aria-label="窗口控制">
+          <button id="winFullscreenBtn" class="window-btn" type="button" title="无边框全屏 (F11)" aria-label="无边框全屏 (F11)">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8" fill="none" stroke="currentColor" stroke-width="1" /></svg>
+          </button>
+          <button id="winMinimizeBtn" class="window-btn" type="button" title="最小化" aria-label="最小化">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1" /></svg>
+          </button>
+          <button id="winMaximizeBtn" class="window-btn win-maximize" type="button" title="最大化/还原" aria-label="最大化或还原">
+            <svg class="ico-max" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1" /></svg>
+            <svg class="ico-restore" viewBox="0 0 12 12" aria-hidden="true"><rect x="3" y="1" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1" /><rect x="1" y="4" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1" /></svg>
+          </button>
+          <button id="winCloseBtn" class="window-btn win-close" type="button" title="关闭（最小化到托盘）" aria-label="关闭到托盘">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><line x1="2" y1="2" x2="10" y2="10" stroke="currentColor" stroke-width="1" /><line x1="10" y1="2" x2="2" y2="10" stroke="currentColor" stroke-width="1" /></svg>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -85,5 +100,6 @@
   </div>
 
   <script src="./hub.js"></script>
+  <script src="./hubWindowControls.js"></script>
 </body>
 </html>

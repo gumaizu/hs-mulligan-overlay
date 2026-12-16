@@ -53,6 +53,10 @@ button {
   background: var(--bg);
 }
 
+.app.win-bordered {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .topbar {
   height: 44px;
   flex-shrink: 0;
@@ -63,6 +67,12 @@ button {
   padding: 0 14px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag;
+}
+
+.topbar .toolbar,
+.topbar button {
+  -webkit-app-region: no-drag;
 }
 
 .brand {
@@ -135,6 +145,58 @@ button {
 .tool-btn:hover {
   background: var(--bg-hover);
   border-color: rgba(255, 255, 255, 0.22);
+}
+
+.window-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+  -webkit-app-region: no-drag;
+}
+
+.window-btn {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: var(--muted);
+  -webkit-app-region: no-drag;
+}
+
+.window-btn svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.window-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.window-btn.win-close:hover {
+  color: #b06a6a;
+  border-color: rgba(176, 106, 106, 0.5);
+}
+
+.win-maximize .ico-restore {
+  display: none;
+}
+
+.win-maximize.is-maximized .ico-restore {
+  display: block;
+}
+
+.win-maximize.is-maximized .ico-max {
+  display: none;
 }
 
 .tool-btn:focus-visible,

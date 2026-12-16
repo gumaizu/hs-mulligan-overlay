@@ -3,7 +3,7 @@ const { normalizeCardId, isCoinCardId } = require("./constants");
 const { isKeyCard } = require("./cardLedger");
 const { annotateSimCandidates } = require("./turnSimCandidates");
 const { summarizeEnemySecrets, summarizeOppSecrets } = require("./secretTracker");
-const { sanitizeText } = require("./cardNormalize");
+const { sanitizeText, summarizePrepareCards } = require("./cardNormalize");
 const CTHUN = "BE_013", ZEE = "JAIL_800HP2";
 const ABS = [["愤怒", ["BE_013T1"]], ["领域", ["BE_013T2", "BE_013T2E1", "BE_013T2E2"]], ["凝视", ["BE_013T3", "BE_013T6"]], ["仆从", ["BE_013T4"]]];
 const BY_ID = new Map();
@@ -204,6 +204,13 @@ function burnClock(ctx) {
 	return sanitizePromptText(clip(`【抢脸时钟】两回合${num(bc.twoTurnTotalDamage)}/敌${num(bc.enemyEffectiveHp)}｜本回合可打${num(bc.thisTurnMaxFace)}｜敌场攻${num(bc.oppBoardAttack)}·${num(bc.turnsToDie)}回合后阵亡`, 120));
 }
 
+function prepareLine(snap, ctx) {
+	const info = summarizePrepareCards(snap, ctx.cardTextIndex || null);
+	if (!info || !info.count) return "";
+	const items = info.hand.concat(info.board).slice(0, 3).map((c) => `${clipName(c.name, 7)}${c.ready ? "(已就绪)" : "(未就绪)"}`);
+	return sanitizePromptText(clip(`【新词条】预备：将带预备的牌拖向牌库可消耗剩余法力并减费(等量+1)；当前${info.count}张：${items.join("、")}`, 140));
+}
+
 function enemySecrets(snap, ctx) {
 	// 总线优先，兼容旧字段
 	const state = (ctx.turnIntelligence && ctx.turnIntelligence.secrets) || ctx.secretState;
@@ -218,11 +225,12 @@ function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = nul
 	const deck = oppDeck(ctx);
 	const mine = myDeck(ctx);
 	const clock = burnClock(ctx);
+	const prep = prepareLine(snap, ctx);
 	const secret = enemySecrets(snap, ctx);
-	const lines = [mech, cand, mem.line, deck, mine, clock, secret].filter(Boolean);
+	const lines = [mech, cand, mem.line, deck, mine, clock, prep, secret].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";
 	return {
-		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, burnClock: clock, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
+		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, burnClock: clock, prepare: prep, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
 		ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw),
 	};
 }

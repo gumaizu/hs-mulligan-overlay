@@ -70,7 +70,7 @@ function testSizesAndDiscovery() {
     ["src/core/deckstringDecoder.js", 4500],
     ["src/core/myDeckTracker.js", 9500],
     ["src/core/turnIntelligence.js", 7800],
-    ["src/core/promptContextPacker.js", 12200],
+    ["src/core/promptContextPacker.js", 13400],
     ["src/renderer/myDeckOddsView.js", 15500],
     ["src/renderer/tracker.html", 15500],
     ["src/renderer/tracker-panels.css", 15500],

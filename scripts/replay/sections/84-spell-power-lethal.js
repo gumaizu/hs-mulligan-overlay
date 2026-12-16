@@ -36,8 +36,8 @@ function snap(over = {}) {
 
 function testSizesAndDiscovery() {
   const budget = [
-    ["cardNormalize.js", 7500], ["lethalFinder.js", 14500], ["burnClockEvaluator.js", 8500],
-    ["turnIntelligence.js", 7800], ["turnSimCandidates.js", 14500], ["promptContextPacker.js", 12200],
+    ["cardNormalize.js", 8800], ["lethalFinder.js", 14500], ["burnClockEvaluator.js", 9600],
+    ["turnIntelligence.js", 7800], ["turnSimCandidates.js", 14500], ["promptContextPacker.js", 13400],
   ];
   for (const [file, max] of budget) {
     const p = path.join(CORE_DIR, file);

@@ -11,7 +11,7 @@ const minionsOf = (me) => (Array.isArray(me.minions) && me.minions.length ? me.m
 /** 场上基础法强：快照汇总值与场上存活随从法强之和取最大，避免未汇总时漏算/重复算。 */
 function spOf(s, cardTextIndex = null) {
 	const me = s.me || s.self || {};
-	const snapSp = Math.max(num(me.spellPower), num(me.spellDamage), num(s.self && s.self.spellDamage));
+	const snapSp = Math.max(num(me.spellPower), num(me.spellDamage), num(me.sp), num(s.self && s.self.spellDamage));
 	let boardSp = 0;
 	for (const m of minionsOf(me)) {
 		if (!m || m.dormant || hpOf(m) <= 0) continue;
@@ -79,6 +79,15 @@ function mkAction(sp, name, cost, power) {
 	return act;
 }
 
+/** 直伤法术：基础/保证伤害；预备已就绪时把追加伤害计入（未就绪只算基础，避免虚报）。 */
+function faceDamageOf(c, cardTextIndex = null) {
+	const dd = extractDirectSpellDamage(c, cardTextIndex);
+	if (!dd || !(dd.damage > 0)) return dd;
+	const ready = c && (c.prepareReady === true || c.ready === true || c.prepared === true || /已经就绪/.test(String(c.text || "")));
+	if (dd.bonusDamage > 0 && ready) return { ...dd, damage: dd.damage + dd.bonusDamage };
+	return dd;
+}
+
 function handActions(s, power, cardTextIndex = null) {
 	const out = [];
 	const oppHasMinions = ((s.opp || s.enemy || {}).minions || []).some((m) => m && hpOf(m) > 0);
@@ -93,12 +102,12 @@ function handActions(s, power, cardTextIndex = null) {
 			continue;
 		}
 		if (!isSpellType(c)) continue;
-		const dd = extractDirectSpellDamage(c, cardTextIndex);
-		if (!(dd.baseDamage > 0) || !dd.canFace) continue;
+		const dd = faceDamageOf(c, cardTextIndex);
+		if (!(dd.damage > 0) || !dd.canFace) continue;
 		if (dd.randomSplit && oppHasMinions) continue;
 		const cost = c.cost != null && Number.isFinite(Number(c.cost)) && Number(c.cost) >= 0 ? Number(c.cost) : null;
 		if (cost == null) continue;
-		out.push({ kind: "spell", name, cost, damage: dd.baseDamage + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}` });
+		out.push({ kind: "spell", name, cost, damage: dd.damage + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}` });
 	}
 	return out;
 }
@@ -257,11 +266,11 @@ function candidateAction(s, card, cardTextIndex = null) {
 		return { kind: "charge", name, cost, damage: atk, bypassTaunt: false, needsBoardSlot: true, step: `打出 ${name}`, attack: `${name} 打脸` };
 	}
 	if (cost == null) return null;
-	const dd = extractDirectSpellDamage(card, cardTextIndex);
-	if (!(dd.baseDamage > 0) || !dd.canFace || !isSpellType(card)) return null;
+	const dd = faceDamageOf(card, cardTextIndex);
+	if (!(dd.damage > 0) || !dd.canFace || !isSpellType(card)) return null;
 	if (dd.randomSplit && ((s.opp || s.enemy || {}).minions || []).some((m) => m && hpOf(m) > 0)) return null;
 	const name = card.name || "发现牌";
-	return { kind: "spell", name, cost, damage: dd.baseDamage + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}` };
+	return { kind: "spell", name, cost, damage: dd.damage + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}` };
 }
 
 function checkDiscoverCardLethal(snap, candidateCard, context = {}) {

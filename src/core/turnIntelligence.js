@@ -95,14 +95,14 @@ function compute(snapshot, c, key) {
   if (lethal && secrets.count > 0 && !lethal.hasEnemySecret) {
     lethal = { ...lethal, hasEnemySecret: true, secretProbeHint: secrets.hint };
   }
-  const burnClock = evaluateBurnClock(s, { cardTextIndex, lethal });
+  // 我方牌库与敌方情报同帧算一次：实例由宿主持有，或退回模块内共享实例。
+  const myDeckTracker = c.myDeckTracker || defaultMyDeckTracker;
+  const myDeck = myDeckTracker.sync(s, c);
+  const burnClock = evaluateBurnClock(s, { cardTextIndex, lethal, myDeck });
   const raw = rawCandidates(c);
   const candidates = annotateSimCandidates(Array.isArray(raw) ? { lines: raw } : raw, {
     limit: 3, snapshot: s, context: { ...c, oppDeckInference: oppDeck, secretState: secrets, burnClock },
   });
-  // 我方牌库与敌方情报同帧算一次：实例由宿主持有，或退回模块内共享实例。
-  const myDeckTracker = c.myDeckTracker || defaultMyDeckTracker;
-  const myDeck = myDeckTracker.sync(s, c);
   return { oppDeck, secrets, lethal, burnClock, candidates, myDeck, meta: { fingerprint: key, cacheHit: false, computeMs: 0 } };
 }
 

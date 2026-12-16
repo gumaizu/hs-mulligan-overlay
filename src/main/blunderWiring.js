@@ -212,6 +212,8 @@ function createBlunderLoop({
     const turns = Number(payload && payload.turns) || 0;
     const mySlug = resolveMySlug();
     const oppSlug = (state && state.lastOppRadarSlug) || lastOppSlug || "unknown";
+    // 败局保底复盘：loss 且总回合 >=5，即使无 strict_blunder 也放行云端赛后复盘。
+    const lossReview = result === "loss" && turns >= 5;
     let status = "";
     if (smokeTest) status = "skip:smoke_test";
     else if (isCatchup) status = "skip:catchup";
@@ -238,6 +240,8 @@ function createBlunderLoop({
         if (blunder) {
           status = `hit:${blunder.kind}@T${blunder.turn}`;
           syncClient.recordAndSync(blunder).catch(() => {});
+        } else if (lossReview) {
+          status = "review:loss_postgame_review";
         } else {
           status = result === "win" ? "skip:win_no_blunder" : "skip:no_strict_blunder";
         }
@@ -264,12 +268,15 @@ function createBlunderLoop({
       // 遥测失败绝不阻塞主流程
     }
     // 赛后上帝视角复盘：每局最多 1 次云端请求；无 Key/异常由 core 静默降级本地硬失误清单。
+    // 败局无 strict_blunder 时按 lossReview 保底放行（loss 且 turns>=5）；过短败局不耗云端。
+    const reviewReason = blunder ? "strict_blunder" : lossReview ? "loss_postgame_review" : "";
     if (
       !smokeTest &&
       !isCatchup &&
       payload &&
       !payload.ignoredMode &&
-      (result === "win" || result === "loss" || result === "tie")
+      (result === "win" || result === "loss" || result === "tie") &&
+      (result !== "loss" || Boolean(blunder) || lossReview)
     ) {
       try {
         const game = hindsight.buildGame(payload, {
@@ -300,10 +307,11 @@ function createBlunderLoop({
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
               review.ts = Date.now();
               review.oppArchetype = (game && game.oppArchetype) || "";
+              review.reviewReason = reviewReason;
               state.lastPostGameReview = review;
               pushReviewState();
               emitLog(
-                `[hindsight] result=${review.result} source=${review.source} status=${review.status} points=${(review.turningPoints || []).length}`
+                `[hindsight] result=${review.result} source=${review.source} status=${review.status} reason=${reviewReason || "none"} points=${(review.turningPoints || []).length}`
               );
             })
             .catch(() => {});

@@ -6,7 +6,7 @@ const hpOf = (m) => (m && m.hp != null ? num(m.hp) : num(m && m.health) - num(m 
 const alive = (m) => Boolean(m && !m.dormant && hpOf(m) > 0);
 const minionsOf = (me) => (Array.isArray(me.minions) && me.minions.length ? me.minions : Array.isArray(me.board) ? me.board : []);
 const isSpell = (c) => { const t = String((c && c.type) || "").toUpperCase(); return !t || /^(S|SPELL)$/.test(t); };
-const FW = 3, FC = 30, NF = -18, LB = 40;
+const FW = 3, FC = 30, NF = -18, LB = 40, PG = -16;
 function boardFaceDamage(me, mine, foes) {
   const atk = [];
   for (const m of mine) {
@@ -34,9 +34,11 @@ function analyzeHand(me, idx, foeHas) {
     if (sp > 0 && !/^(S|SPELL)$/.test(String(c.type || "").toUpperCase())) { spMinions.push({ cost: Math.max(0, num(c.cost, 99)), sp }); spSum += sp; }
     if (!isSpell(c)) continue;
     const dd = extractDirectSpellDamage(c, idx);
-    if (!(dd.baseDamage > 0) || !dd.canFace || (dd.randomSplit && foeHas)) continue;
-    spells.push({ cost: Math.max(0, num(c.cost, 99)), base: dd.baseDamage });
-    burnBase += dd.baseDamage;
+    if (!(dd.damage > 0) || !dd.canFace || (dd.randomSplit && foeHas)) continue;
+    const ready = c.prepareReady === true || c.ready === true || c.prepared === true || /已经就绪/.test(String(c.text || ""));
+    const dmg = dd.damage + (dd.bonusDamage > 0 && ready ? dd.bonusDamage : 0);
+    spells.push({ cost: Math.max(0, num(c.cost, 99)), base: dmg });
+    burnBase += dmg;
   }
   return { burnCount: spells.length, burnBase, spSum, spells, spMinions };
 }
@@ -92,6 +94,8 @@ function evaluateBurnClock(snapshot, context = {}) {
   const lethalNow = Boolean(ctx.lethal && (ctx.lethal.canLethal || ctx.lethal.lethal === true));
   const hasBurn = hand.burnBase >= 6 || hand.burnCount >= 2;
   const active = Boolean(s.active && s.isMyTurn !== false && eHp > 0 && !lethalNow && ttd >= 2 && hasBurn && twoTurnTotalDamage >= eHp);
+  const arche = String((ctx.myDeck && ctx.myDeck.archetypeName) || ctx.myDeckName || ctx.archetypeName || "");
+  const protectMode = Boolean(s.active && s.isMyTurn !== false && !lethalNow && ttd >= 3 && (/直伤|法师/.test(arche) || hand.burnCount >= 2));
   let reason = "";
   if (!active) {
     if (lethalNow) reason = "本回合已可斩杀";
@@ -105,7 +109,7 @@ function evaluateBurnClock(snapshot, context = {}) {
     enemyEffectiveHp: eHp, selfEffectiveHp: sHp, oppBoardAttack: oAtk, turnsToDie: ttd, thisTurnMaxFace, twoTurnTotalDamage,
     burnHandCount: hand.burnCount, burnHandBase: hand.burnBase,
     boardSpellPower: bsp, handSpellPower: hand.spSum, heroPowerDamage: hp ? hp.damage : 0,
-    reason,
+    protectMode, reason,
     summary: active ? `两回合可打${twoTurnTotalDamage}/敌${eHp}，${ttd}回合后阵亡` : reason,
   };
   Object.defineProperty(out, "_cardTextIndex", { value: idx, enumerable: false });
@@ -115,15 +119,12 @@ function candidateFace(cand, bc) {
   if (!cand) return 0;
   if (Number.isFinite(Number(cand.faceDmg))) return Math.max(0, Number(cand.faceDmg));
   if (cand.metrics && Number.isFinite(Number(cand.metrics.faceDmg))) return Math.max(0, Number(cand.metrics.faceDmg));
-  if (cand.metrics && Number.isFinite(Number(cand.metrics.oppHp))) {
-    const dealt = num(bc.enemyEffectiveHp) - num(cand.metrics.oppHp);
-    if (dealt > 0) return dealt;
-  }
+  if (cand.metrics && Number.isFinite(Number(cand.metrics.oppHp))) return Math.max(0, num(bc.enemyEffectiveHp) - num(cand.metrics.oppHp));
   let dmg = 0;
   const idx = bc._cardTextIndex || null;
   for (const p of Array.isArray(cand.plays) ? cand.plays : []) {
     const dd = extractDirectSpellDamage(p, idx);
-    if (dd.baseDamage > 0 && dd.canFace) dmg += dd.baseDamage + num(bc.handSpellPower) + num(bc.boardSpellPower);
+    if (dd.damage > 0 && dd.canFace) dmg += dd.damage + num(bc.handSpellPower) + num(bc.boardSpellPower);
     const atk = num(p && p.atk);
     if (p && (p.charge || /冲锋/.test(String(p.text || ""))) && atk > 0) dmg += atk;
   }
@@ -132,18 +133,26 @@ function candidateFace(cand, bc) {
 function applyBurnClockAdjustments(candidates, snapshot, burnClock) {
   const list = Array.isArray(candidates) ? candidates : [];
   const bc = burnClock || evaluateBurnClock(snapshot, {});
-  if (!bc || !bc.active) return list.map((c) => ({ ...c, burnDelta: 0, burnTag: "" }));
+  if (!bc || (!bc.active && !bc.protectMode)) return list.map((c) => ({ ...c, burnDelta: 0, burnTag: "" }));
+  const opp = (snapshot && (snapshot.opp || snapshot.enemy)) || {};
+  const lowThreat = (Array.isArray(opp.minions) ? opp.minions : []).some((m) => alive(m) && !m.taunt && num(m.atk) <= 3);
+  const idx = bc._cardTextIndex || null;
   return list.map((c) => {
     const face = candidateFace(c, bc);
     const lethal = Boolean(c && c.metrics && c.metrics.lethal);
-    let delta = lethal ? LB : Math.min(FC, Math.round(face * FW));
-    if (!lethal && face <= 0) delta = NF;
-    return {
-      ...c,
-      score: num(c && c.score) + delta,
-      burnDelta: delta,
-      burnTag: delta > 0 ? "抢脸时钟" : delta < 0 ? "拖节奏" : "",
-    };
+    let delta = 0, tag = "";
+    if (!bc.active) {
+      const waste = lowThreat && face <= 0 && !lethal && (Array.isArray(c && c.plays) ? c.plays : []).some((p) => {
+        const dd = extractDirectSpellDamage(p, idx);
+        return isSpell(p) && dd.damage > 0 && dd.canFace;
+      });
+      if (waste) { delta = PG; tag = "直伤护脸"; }
+    } else {
+      delta = lethal ? LB : Math.min(FC, Math.round(face * FW));
+      if (!lethal && face <= 0) delta = NF;
+      tag = delta > 0 ? "抢脸时钟" : delta < 0 ? "拖节奏" : "";
+    }
+    return { ...c, score: num(c && c.score) + delta, burnDelta: delta, burnTag: tag };
   }).sort((a, b) => num(b.score) - num(a.score));
 }
 module.exports = { evaluateBurnClock, applyBurnClockAdjustments };

@@ -10,6 +10,8 @@
 const { getCardEffectText } = require("./cardTextIndex");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 const { isOppDrawBattlecry, isSymmetricAoePlay } = require("./turnOrderRules");
+const { isCoinCardId } = require("./constants");
+const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -49,7 +51,43 @@ function enrichPlayFromHand(play, hand, cardTextIndex = null) {
     charge: Boolean(play.charge || match.charge || /冲锋/.test(txt)),
     spellPower: play.spellPower != null ? play.spellPower : num(match.spellPower),
     text: play.text || txt,
+    race: play.race || raceOf(match),
   };
+}
+
+/** 硬币类（含皮肤币 / 牌名兜底），用于保留幸运币候选判定。 */
+function isCoinLike(c) {
+  if (!c) return false;
+  if (c.isCoin || c.isCoinCard) return true;
+  if (c.cardId && isCoinCardId(c.cardId)) return true;
+  const n = String(c.name || c.entityName || "").replace(/\s+/g, "");
+  return n === "幸运币" || n === "硬币";
+}
+
+/**
+ * 种族联动牌序：仅当同回合既有「在你使用一张 X 牌后获得增益」的触发随从，
+ * 又有真实种族/类型匹配（race / CARDRACE）的触发源时，把触发器移到触发源之前。
+ * 跨种族（如 BEAST 与 ELEMENTAL）绝不误判；无匹配源时保持原顺序。
+ */
+function orderRaceSynergyPlays(plays, cardTextIndex = null) {
+  const list = Array.isArray(plays) ? plays.slice() : [];
+  if (list.length < 2) return list;
+  for (let i = 0; i < list.length; i++) {
+    const spec = synergySpecOf(list[i], cardTextIndex);
+    if (!spec) continue;
+    let target = -1;
+    for (let j = 0; j < i; j++) {
+      if (list[j] && isSynergySource(list[j], spec.race)) {
+        target = j;
+        break;
+      }
+    }
+    if (target >= 0) {
+      const [trigger] = list.splice(i, 1);
+      list.splice(target, 0, trigger);
+    }
+  }
+  return list;
 }
 
 /** 可用费用>=5且敌方场面压力大（总场攻>=6或高血嘲讽墙），有可打线时禁选 hold 空过。 */
@@ -85,6 +123,7 @@ function toPlayObj(c, cardTextIndex) {
     charge: Boolean(c.charge || /冲锋/.test(txt)),
     spellPower: num(c.spellPower),
     text: txt,
+    race: raceOf(c),
   };
 }
 
@@ -95,7 +134,7 @@ function lineSig(plays) {
 function buildExtraSimCandidates(snap, existingPlays = [], { cardTextIndex = null } = {}) {
   if (!snap || !snap.me || !Array.isArray(snap.me.hand)) return [];
   const avail = num(snap.mana && snap.mana.avail);
-  const hand = snap.me.hand.filter((c) => c && !c.isCoin && c.cost != null && num(c.cost, 99) <= avail);
+  const hand = snap.me.hand.filter((c) => c && !isCoinLike(c) && c.cost != null && num(c.cost, 99) <= avail);
   if (!hand.length) return [];
 
   const hp = snap.me.heroPower || {};
@@ -142,6 +181,34 @@ function buildExtraSimCandidates(snap, existingPlays = [], { cardTextIndex = nul
     })
     .sort((a, b) => num(b.cost) - num(a.cost));
   if (anchorCards[0]) addWithFillers("anchor-power", anchorCards[0]);
+
+  // 保留幸运币单下路线：手牌有币且当前路线要交币时，补「不交币单出一张」候选，
+  // 让手牌资产估值（留币 + 留牌）能真正和交币铺场同台比较。
+  const rawHand = Array.isArray(snap.me.hand) ? snap.me.hand : [];
+  const hasCoin = rawHand.some(isCoinLike);
+  const usedCoin = (Array.isArray(existingPlays) ? existingPlays : []).some(
+    (p) => p && (p.isTempMana || isCoinLike(p) || /^(激活|伺机待发)$/.test(String(p.name || "")))
+  );
+  if (hasCoin && usedCoin) {
+    const singles = hand
+      .filter((c) => isMinionType(c) || /^S$/i.test(String(c.type || "")))
+      .slice()
+      .sort(
+        (a, b) =>
+          num(b.atk) * 2 + num(b.hp) - (num(a.atk) * 2 + num(a.hp)) || num(b.cost) - num(a.cost)
+      );
+    let added = 0;
+    for (const c of singles) {
+      const p = toPlayObj(c, cardTextIndex);
+      if (isSymmetricAoePlay(p, cardTextIndex)) continue;
+      const sig = lineSig([p]);
+      if (usedSigs.has(sig)) continue;
+      usedSigs.add(sig);
+      extra.push({ id: "hold-coin", label: p.name || "保留幸运币", plays: [p], attack: "trade" });
+      added += 1;
+      if (added >= 2) break;
+    }
+  }
 
   return extra.slice(0, 2);
 }
@@ -233,6 +300,8 @@ function annotateSimCandidates(simResult, { limit = 3 } = {}) {
 
 module.exports = {
   enrichPlayFromHand,
+  isCoinLike,
+  orderRaceSynergyPlays,
   isHighPressureNoHold,
   buildExtraSimCandidates,
   extraPlayValueBonus,

@@ -99,6 +99,7 @@ const testRoutingAndThrottle = require("./sections/70b-routing-and-throttle");
 const testStandardTokensAndParserHardening = require("./sections/71-standard-tokens-and-parser-hardening");
 const testPromptProtocolEnrichment = require("./sections/72-prompt-protocol-enrichment");
 const testPlanReuseAndLethal = require("./sections/73-plan-reuse-and-lethal");
+const testCoinRetentionAndSynergyOrder = require("./sections/74-coin-retention-and-synergy-order");
 
 async function runTests() {
   const ctx = {};
@@ -249,6 +250,8 @@ async function runTests() {
   await testPromptProtocolEnrichment();
   // 73: 回合内动作序列复用（planReused）/ 独立斩杀前置预检 / 发现 [可斩杀]
   await testPlanReuseAndLethal();
+  // 74: 手牌/幸运币留存资产估值 / 真实 CARDRACE 种族联动牌序
+  await testCoinRetentionAndSynergyOrder();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

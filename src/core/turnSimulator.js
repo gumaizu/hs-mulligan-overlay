@@ -13,7 +13,7 @@
  *     aiCoach 注入时若已有 D63【必杀线】，本行让位不重复。
  * 本模块只做「轻量顺序结算 + 打分」，不做全新搜路，避免与 D63 战斗行 / D64 排序打架。
  */
-const { applyPlay, applyAttack } = require("./turnSettle");
+const { applyPlay, applyAttack, handAssetValue } = require("./turnSettle");
 const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty, zeeDoubleBattlecryPenalty } = require("./turnOrderRules");
 const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn } = require("./turnScoring");
 const { getWeights } = require("./weightStore");
@@ -35,6 +35,7 @@ const {
   isHighPressureNoHold,
   buildExtraSimCandidates,
   extraPlayValueBonus,
+  orderRaceSynergyPlays,
 } = require("./turnSimCandidates");
 
 const MAX_SUMMARY_CHARS = 55;
@@ -80,6 +81,8 @@ function simUnit(u, mine) {
     scriptDataNum1: num(u.scriptDataNum1),
     rem: mine ? Math.max(0, num(u.rem, num(u.atk) > 0 ? 1 : 0)) : 0,
     canHitFace: mine ? u.canHitFace !== false : false,
+    race: u.race || (Array.isArray(u.races) ? u.races[0] : "") || u.cardRace || "",
+    text: u.text || "",
   };
 }
 
@@ -93,8 +96,22 @@ function cloneState(snap, opts = {}) {
   const mineUnits = (Array.isArray(me.minions) ? me.minions : []).map((m) => simUnit(m, true));
   // 在场法强随从的 sp 要计入本回合法强（快照 me.spellPower 只含英雄/光环，不含随从自带）。
   const fieldSpellPower = mineUnits.reduce((sum, u) => sum + (u && u.hp > 0 ? num(u.spellPower) : 0), 0);
+  const handCopy = hand.map((c) => ({
+    // D79：实体 ID 是逐张扣牌的唯一锚点；同名牌靠它区分，绝不按牌名合并。
+    entityId: String(c.id || c.entityId || ""),
+    name: c.name || c.entityName || "",
+    cardId: c.cardId || "",
+    cost: c.cost != null ? num(c.cost, null) : null,
+    type: c.type || (c.cardType === "MINION" ? "M" : c.cardType === "SPELL" ? "S" : ""),
+    damage: c.damage != null ? num(c.damage) : null,
+    aoe: Boolean(c.aoe),
+    spellPower: num(c.spellPower),
+    text: c.text || "",
+    race: c.race || (Array.isArray(c.races) ? c.races[0] : "") || c.cardRace || "",
+  }));
   return {
     mana: Math.max(0, num(s.mana && s.mana.avail)),
+    turn: Math.max(1, num(s.displayTurn || s.turn, 1)),
     spellPower: num(me.spellPower) + fieldSpellPower,
     locationsCount: locs.length,
     rightmostLocationPos: locs.reduce((mx, l) => Math.max(mx, num(l && (l.pos || l.zonePos))), 0),
@@ -110,18 +127,8 @@ function cloneState(snap, opts = {}) {
       armor: num(opp.armor),
       minions: (Array.isArray(opp.minions) ? opp.minions : []).map((m) => simUnit(m, false)),
     },
-    hand: hand.map((c) => ({
-      // D79：实体 ID 是逐张扣牌的唯一锚点；同名牌靠它区分，绝不按牌名合并。
-      entityId: String(c.id || c.entityId || ""),
-      name: c.name || c.entityName || "",
-      cardId: c.cardId || "",
-      cost: c.cost != null ? num(c.cost, null) : null,
-      type: c.type || (c.cardType === "MINION" ? "M" : c.cardType === "SPELL" ? "S" : ""),
-      damage: c.damage != null ? num(c.damage) : null,
-      aoe: Boolean(c.aoe),
-      spellPower: num(c.spellPower),
-      text: c.text || "",
-    })),
+    hand: handCopy,
+    _initialHand: handCopy.map((c) => ({ ...c })),
   };
 }
 
@@ -190,7 +197,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         break simLoop;
       }
       // 出牌顺序在结算前统一整理（0 费跳费 / 信息牌前置），后续 summary 与输出都用这份。
-      line.plays = orderPlays(line.plays, orderCtx);
+      line.plays = orderRaceSynergyPlays(orderPlays(line.plays, orderCtx), opts.cardTextIndex || null);
       // D82：逐步行费硬校验——超费或费用未知的线直接判非法，不靠 applyPlay 静默跳过。
       const check = validateManaSequence(line.plays, manaStart, opts.cardTextIndex || null);
       if (!check.ok) continue;
@@ -243,9 +250,11 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           opts.cardTextIndex || null
         );
         const extraVal = extraPlayValueBonus(line.plays, boardSnapshot, opts);
+        const handAsset = handAssetValue(state, simWeights);
         const score =
           scoreEndOfTurn(state, simWeights) +
-          extraVal -
+          extraVal +
+          handAsset -
           penalty -
           heroPenalty -
           coinCost -

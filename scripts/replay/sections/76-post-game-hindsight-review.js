@@ -4,9 +4,15 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { assert } = require("../helpers");
+const { rawBoard, play } = require("../helpers/boardFixtures");
+const {
+  mkHindsightSnap,
+  fullHindsightGame,
+  coinRetentionCase,
+  aoeOrderCase,
+} = require("../helpers/hindsightFixtures");
 const { analyzeTurn, ISSUE_TYPES } = require("../../../src/core/replayAuditor");
 const {
-  createHindsightCollector,
   extractTurningPoints,
   buildHindsightPrompt,
   parseHindsightResponse,
@@ -20,59 +26,11 @@ const { GeminiClient } = require("../../../src/main/geminiClient");
  * 覆盖：保留幸运币不再误报 / 确定性错斩与逆序捕获 / 端到端转折点提取与脱敏请求 / 降级与去重。
  */
 
-function board({ oppHp = 30, mine = [], enemy = [], hand = [], mana = 1, turn = 3 } = {}) {
-  return {
-    active: true,
-    isMyTurn: true,
-    turn,
-    displayTurn: turn,
-    availableMana: mana,
-    spellPower: 0,
-    friendlyHand: hand,
-    friendlyMinions: mine,
-    friendlyLocations: [],
-    friendlyHero: { health: 30, damage: 0, armor: 0 },
-    friendlyHeroPower: null,
-    opponentHero: { health: oppHp, damage: 0, armor: 0 },
-    opponentMinions: enemy,
-  };
-}
-
-function play(name, cardId, cost, turn = 3) {
-  return { name, cardId, cost, turn };
-}
+const board = (over = {}) => rawBoard({ mana: 1, turn: 3, ...over });
 
 // ---------- T1：保留幸运币单出女巫的学徒，不再误报 ----------
 function testCoinRetentionNoFalsePositive() {
-  const idx = new Map([
-    ["GIL_531", { name: "女巫的学徒", cost: 0, type: "M" }],
-    ["CS2_172", { name: "血沼迅猛龙", cost: 2, type: "M" }],
-    ["GAME_005", { name: "幸运币", cost: 0, type: "S" }],
-  ]);
-  const hand = [
-    { id: 1, cardId: "GIL_531", name: "女巫的学徒", cost: 0, cardType: "MINION", atk: 1, health: 1 },
-    { id: 2, cardId: "GAME_005", name: "幸运币", cost: 0, cardType: "SPELL", isCoinCard: true },
-    { id: 3, cardId: "CS2_172", name: "血沼迅猛龙", cost: 2, cardType: "MINION", atk: 3, health: 2 },
-  ];
-  const raw = board({ mana: 1, hand });
-  const tac = {
-    hasLethal: false,
-    oppEffectiveHp: 30,
-    playSuggestion: {
-      summary: "交币铺场",
-      steps: ["打出 幸运币", "打出 女巫的学徒", "打出 血沼迅猛龙"],
-      plan: {
-        plays: [
-          { name: "幸运币", cardId: "GAME_005", cost: 0, type: "S", isTempMana: true },
-          { name: "女巫的学徒", cardId: "GIL_531", cost: 0, type: "M", atk: 1, hp: 1 },
-          { name: "血沼迅猛龙", cardId: "CS2_172", cost: 2, type: "M", atk: 3, hp: 2 },
-        ],
-      },
-      alternatives: [],
-    },
-  };
-  // 玩家保留幸运币、只单出 0 费女巫的学徒（与引擎推荐交币铺 2 费随从分差 33 分）
-  const turn = { turn: 3, rawBoard: raw, plays: [play("女巫的学徒", "GIL_531", 0)], oppEffHpAtEnd: 30 };
+  const { idx, tac, turn, weakTurn, weakTac, hardTac, hardTurn } = coinRetentionCase();
   const issues = analyzeTurn(turn, { tactical: tac, cardIdIndex: idx });
   assert(
     !issues.some((i) => i.type === "line_divergence"),
@@ -80,57 +38,14 @@ function testCoinRetentionNoFalsePositive() {
   );
   assert(issues.length === 0, `该回合不该有任何硬失误，实际 ${JSON.stringify(issues)}`);
 
-  // 微弱静态分差（1/2 火羽 vs 1/1 学徒，分差 3 < 22）同样过滤
-  const weakRaw = board({
-    mana: 2,
-    hand: [
-      { id: 1, cardId: "GIL_531", name: "女巫的学徒", cost: 0, cardType: "MINION", atk: 1, health: 1 },
-      { id: 2, cardId: "CS2_172", name: "火羽精灵", cost: 1, cardType: "MINION", atk: 1, health: 2 },
-    ],
-  });
-  const weakTac = {
-    hasLethal: false,
-    oppEffectiveHp: 30,
-    playSuggestion: {
-      summary: "出火羽",
-      steps: ["打出 火羽精灵"],
-      plan: { plays: [{ name: "火羽精灵", cardId: "CS2_172", cost: 1, type: "M", atk: 1, hp: 2 }] },
-      alternatives: [{ summary: "出学徒", plan: { plays: [{ name: "女巫的学徒", cardId: "GIL_531", cost: 0, type: "M", atk: 1, hp: 1 }] } }],
-    },
-  };
-  const weakIssues = analyzeTurn(
-    { turn: 3, rawBoard: weakRaw, plays: [play("女巫的学徒", "GIL_531", 0)], oppEffHpAtEnd: 30 },
-    { tactical: weakTac }
-  );
+  const weakIssues = analyzeTurn(weakTurn, { tactical: weakTac });
   assert(
     !weakIssues.some((i) => i.type === "line_divergence"),
     `微弱静态分差不该报分歧，实际 ${JSON.stringify(weakIssues)}`
   );
 
   // 真正的硬分歧（分差 >= 22 且推荐不含杂毛交币）仍要捕获
-  const hardRaw = board({
-    mana: 6,
-    hand: [
-      { cardId: "CS2_023", name: "奥术智慧", cost: 3 },
-      { cardId: "CS2_029", name: "火球术", cost: 4 },
-    ],
-    mine: [{ id: 1, cardId: "M", name: "3/3", atk: 3, health: 3, damage: 0 }],
-    enemy: [{ id: 2, cardId: "E", name: "2/3", atk: 2, health: 3, damage: 0 }],
-  });
-  const hardTac = {
-    hasLethal: false,
-    oppEffectiveHp: 20,
-    playSuggestion: {
-      summary: "过牌+随从换怪",
-      steps: ["打出 奥术智慧", "3/3 撞 2/3"],
-      plan: { plays: [{ name: "奥术智慧", cardId: "CS2_023", cost: 3, type: "S" }, { name: "3/3", atk: 3, hp: 3, cost: 3, type: "M" }] },
-      alternatives: [],
-    },
-  };
-  const hardIssues = analyzeTurn(
-    { turn: 5, rawBoard: hardRaw, plays: [play("火球术", "CS2_029", 4, 5)], oppEffHpAtEnd: 20 },
-    { tactical: hardTac }
-  );
+  const hardIssues = analyzeTurn(hardTurn, { tactical: hardTac });
   const div = hardIssues.find((i) => i.type === "line_divergence");
   assert(div && div.scoreDelta >= 22, `大分差硬分歧应被捕获，实际 ${JSON.stringify(hardIssues)}`);
 }
@@ -152,17 +67,7 @@ function testHardMistakesCaptured() {
   assert(!killed.some((i) => i.type === "missed_lethal"), "真斩杀不该报漏斩");
 
   // 确定性逆序：先拍随从再放对称 AOE → 自己随从多吃自伤
-  const idx = new Map([
-    ["GIL_531", { name: "女巫的学徒", cost: 0, type: "M" }],
-    ["CS2_062", { name: "地狱烈焰", cost: 4, type: "S" }],
-  ]);
-  const aoeRaw = board({
-    mana: 4,
-    hand: [
-      { id: 1, cardId: "GIL_531", name: "女巫的学徒", cost: 0, cardType: "MINION" },
-      { id: 2, cardId: "CS2_062", name: "地狱烈焰", cost: 4, cardType: "SPELL" },
-    ],
-  });
+  const { idx, raw: aoeRaw } = aoeOrderCase();
   const aoeIssues = analyzeTurn(
     {
       turn: 5,
@@ -195,53 +100,8 @@ function testHardMistakesCaptured() {
 }
 
 // ---------- T3：端到端上帝视角复盘 ----------
-function mkSnap(turn, { myHp, oppHp, myAtk = 0, oppAtk = 0, myHand = [], oppPlayed = [] }) {
-  const mkMinions = (n, atk) => Array.from({ length: n }, (_, i) => ({ id: `m${turn}-${i}`, atk, hp: 2 }));
-  return {
-    active: true,
-    phase: "IN_GAME",
-    displayTurn: turn,
-    boardSnapshot: {
-      active: true,
-      displayTurn: turn,
-      isMyTurn: turn % 2 === 1,
-      mana: { avail: 2, max: 2 },
-      me: { hp: myHp, armor: 0, minions: mkMinions(myAtk ? 1 : 0, myAtk), hand: myHand.map((n, i) => ({ id: `h${turn}-${i}`, cardId: `C_${n}`, name: n })) },
-      opp: { hp: oppHp, armor: 0, minions: mkMinions(oppAtk ? 1 : 0, oppAtk) },
-    },
-    opponent: {
-      playedCards: oppPlayed.map((n, i) => ({ cardId: `O_${n}`, name: n, cost: 3 })),
-      prediction: { best: { archetype: "快攻猎" } },
-    },
-    oppDeckInference: { topArchetype: { name: "快攻猎" }, confidence: 0.82 },
-  };
-}
-
-function mkFullGame() {
-  const c = createHindsightCollector();
-  const steps = [
-    [4, { myHp: 30, oppHp: 28, myAtk: 1, oppAtk: 4, myHand: ["女巫的学徒", "火球术", "奥术智慧"], myPlays: ["女巫的学徒"], oppPlayed: ["血沼迅猛龙"] }],
-    [5, { myHp: 18, oppHp: 28, myAtk: 1, oppAtk: 8, myHand: ["火球术", "奥术智慧", "寒冰箭"], myPlays: ["火球术"], oppPlayed: ["血沼迅猛龙", "杀戮命令"] }],
-    [6, { myHp: 18, oppHp: 12, myAtk: 5, oppAtk: 3, myHand: ["奥术智慧", "寒冰箭", "烈焰风暴"], myPlays: ["奥术智慧"], oppPlayed: ["血沼迅猛龙", "杀戮命令", "动物伙伴"] }],
-    [7, { myHp: 6, oppHp: 12, myAtk: 2, oppAtk: 9, myHand: ["寒冰箭", "烈焰风暴", "火球术"], myPlays: ["寒冰箭"], oppPlayed: ["血沼迅猛龙", "杀戮命令", "动物伙伴", "鹰角弓"] }],
-    [8, { myHp: 0, oppHp: 12, myAtk: 0, oppAtk: 9, myHand: ["烈焰风暴", "火球术", "地狱烈焰"], myPlays: ["烈焰风暴"], oppPlayed: ["血沼迅猛龙", "杀戮命令", "动物伙伴", "鹰角弓"] }],
-  ];
-  for (const [turn, s] of steps) {
-    c.recordSnapshot(mkSnap(turn, s));
-    for (const n of s.myPlays) c.recordPlay({ name: n, cardId: `C_${n}`, turn });
-  }
-  return c.buildGame(
-    { result: "loss", turns: 8, fingerprint: "seed:hindsight-1", friendlyClassZh: "萨满", oppClassZh: "猎人" },
-    {
-      myDeckName: "丸子小圣光#5822 的卡组 C:\\Users\\secret\\deck",
-      oppArchetype: "快攻猎",
-      localIssues: [{ type: "missed_lethal", turn: 6, detail: "本回合可斩（场攻+火球），但回合末对手仍有 12 血" }],
-    }
-  );
-}
-
 async function testEndToEndHindsight() {
-  const game = mkFullGame();
+  const game = fullHindsightGame();
   assert(game.turns.length === 5, `应采集 5 个回合，实际 ${game.turns.length}`);
   const pts = extractTurningPoints(game);
   assert(pts.length >= 2 && pts.length <= 3, `应提取 Top2-3 转折点，实际 ${pts.length}`);
@@ -352,7 +212,7 @@ async function testWiringAndGeminiClient() {
       [5, { myHp: 18, oppHp: 28, myAtk: 1, oppAtk: 8, myHand: ["火球术", "寒冰箭"], oppPlayed: ["血沼迅猛龙", "杀戮命令"] }],
       [6, { myHp: 18, oppHp: 12, myAtk: 5, oppAtk: 3, myHand: ["寒冰箭", "烈焰风暴"], oppPlayed: ["血沼迅猛龙", "杀戮命令"] }],
     ]) {
-      loop.onTrackerSnapshot(mkSnap(turn, s), { hasLethal: false, lethalSteps: [], playSuggestion: null });
+      loop.onTrackerSnapshot(mkHindsightSnap(turn, s), { hasLethal: false, lethalSteps: [], playSuggestion: null });
       loop.onCardPlayed({ name: "火球术", cardId: "C_火球术", turn, isCoinCard: false });
     }
     loop.onGameEnd({ result: "loss", turns: 6, fingerprint: "seed:wiring-1", friendlyClassZh: "萨满", oppClassZh: "猎人" });
@@ -365,7 +225,7 @@ async function testWiringAndGeminiClient() {
     // 冒烟模式不联网
     const smokeState = { cloudClient: state.cloudClient, selectedDeckFull: null };
     const smokeLoop = createBlunderLoop({ state: smokeState, userDataDir: tmp, smokeTest: true, log: () => {} });
-    smokeLoop.onTrackerSnapshot(mkSnap(5, { myHp: 18, oppHp: 28, myHand: ["火球术"], oppPlayed: ["杀戮命令"] }), null);
+    smokeLoop.onTrackerSnapshot(mkHindsightSnap(5, { myHp: 18, oppHp: 28, myHand: ["火球术"], oppPlayed: ["杀戮命令"] }), null);
     smokeLoop.onGameEnd({ result: "loss", turns: 5, fingerprint: "seed:smoke-1" });
     await new Promise((r) => setTimeout(r, 10));
     assert(cloudCalls === 1, "冒烟模式不得触发云端复盘");

@@ -2,6 +2,17 @@
 
 const { assert } = require("../helpers");
 const {
+  rawBoard,
+  play,
+  lineDivergenceFixture,
+  localIndexBoard,
+  missedLethalCase,
+  orderIssueCases,
+  cleanTurnFixture,
+  emptyPassCase,
+} = require("../helpers/boardFixtures");
+const { mkTmpLogs, snapshotTimingLog, scanFixtureDirs, auditWiringState } = require("../helpers/logFixtures");
+const {
   auditPowerLog,
   analyzeTurn,
   extractTurns,
@@ -14,7 +25,6 @@ const {
   auditFiles,
   summarize,
   scanReplayLogs,
-  MAX_FILES,
   MSG_NO_LOGS,
   MSG_NO_TURNS,
 } = require("../../../src/core/replayAuditScan");
@@ -22,7 +32,6 @@ const { createReplayAudit } = require("../../../src/main/replayAudit");
 const { buildCardIdIndexFromLocal } = require("../../../src/core/cardTextIndex");
 const { evaluateBoard } = require("../../../src/core/tacticalEngine");
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
 
 /**
@@ -34,46 +43,9 @@ const path = require("path");
 
 const FIXTURES = path.join(__dirname, "..", "..", "fixtures");
 
-function board({ oppHp = 20, mine = [], enemy = [], hand = [], mana = 6 } = {}) {
-  return {
-    active: true,
-    isMyTurn: true,
-    turn: 5,
-    displayTurn: 5,
-    availableMana: mana,
-    spellPower: 0,
-    friendlyHand: hand,
-    friendlyMinions: mine,
-    friendlyLocations: [],
-    friendlyHero: { health: 30, damage: 0, armor: 0 },
-    friendlyHeroPower: null,
-    opponentHero: { health: oppHp, damage: 0, armor: 0 },
-    opponentMinions: enemy,
-  };
-}
-
-function play(name, cardId, cost, turn = 5) {
-  return { name, cardId, cost, turn };
-}
-
-function typesOf(issues) {
-  return issues.map((i) => i.type).sort();
-}
-
 // ---------- ① 漏斩杀 ----------
 function testMissedLethal() {
-  const tac = {
-    hasLethal: true,
-    maxTotalDamage: 9,
-    oppEffectiveHp: 7,
-    lethalSteps: ["场攻+火球斩杀"],
-  };
-  const turn = {
-    turn: 5,
-    rawBoard: board({ oppHp: 7 }),
-    plays: [play("火球术", "CS2_029", 4)],
-    oppEffHpAtEnd: 7, // 回合末对手没死 → 漏斩
-  };
+  const { tac, turn } = missedLethalCase();
   const issues = analyzeTurn(turn, { tactical: tac });
   assert(issues.some((i) => i.type === "missed_lethal"), `应检出漏斩杀，实际 ${JSON.stringify(issues)}`);
   assert(issues.find((i) => i.type === "missed_lethal").detail.includes("7 血"), "详情应写对手剩余血");
@@ -85,56 +57,18 @@ function testMissedLethal() {
 
 // ---------- ② 确定性逆序：先伤害后法强 / 过滤节奏类软指责 ----------
 function testOrderIssue() {
-  const tac = { hasLethal: false };
-  const lateDraw = analyzeTurn(
-    {
-      turn: 5,
-      rawBoard: board(),
-      plays: [play("火球术", "CS2_029", 4), play("奥术智慧", "CS2_023", 3)],
-      oppEffHpAtEnd: 20,
-    },
-    { tactical: tac }
-  );
-  assert(!lateDraw.some((i) => i.type === "order_issue"), "先打牌后过牌属节奏偏好，硬门禁不该指责");
+  const { tac, lateDraw, dmgBeforeSp } = orderIssueCases();
+  const lateDrawIssues = analyzeTurn(lateDraw, { tactical: tac });
+  assert(!lateDrawIssues.some((i) => i.type === "order_issue"), "先打牌后过牌属节奏偏好，硬门禁不该指责");
 
-  const dmgBeforeSp = analyzeTurn(
-    {
-      turn: 5,
-      rawBoard: board(),
-      plays: [play("寒冰箭", "CS2_024", 2), play("狗头人地卜师", "CS2_142", 1)],
-      oppEffHpAtEnd: 20,
-    },
-    { tactical: tac }
-  );
-  assert(dmgBeforeSp.some((i) => i.type === "order_issue"), "先伤害法术后拍法强应检出");
-  assert(dmgBeforeSp.find((i) => i.type === "order_issue").detail.includes("法强"), "详情应点名法强");
+  const dmgIssues = analyzeTurn(dmgBeforeSp, { tactical: tac });
+  assert(dmgIssues.some((i) => i.type === "order_issue"), "先伤害法术后拍法强应检出");
+  assert(dmgIssues.find((i) => i.type === "order_issue").detail.includes("法强"), "详情应点名法强");
 }
 
 // ---------- ③ 路线分歧 ----------
 function testLineDivergence() {
-  const raw = board({
-    hand: [
-      { cardId: "CS2_023", name: "奥术智慧", cost: 3 },
-      { cardId: "CS2_029", name: "火球术", cost: 4 },
-    ],
-    mine: [{ id: 1, cardId: "M", name: "3/3", atk: 3, health: 3, damage: 0 }],
-    enemy: [{ id: 2, cardId: "E", name: "2/3", atk: 2, health: 3, damage: 0 }],
-  });
-  const tac = {
-    hasLethal: false,
-    oppEffectiveHp: 20,
-    playSuggestion: {
-      summary: "过牌+随从换怪",
-      steps: ["打出 奥术智慧", "3/3 撞 2/3"],
-      plan: {
-        plays: [
-          { name: "奥术智慧", cardId: "CS2_023", cost: 3, type: "S" },
-          { name: "3/3", atk: 3, hp: 3, cost: 3, type: "M" },
-        ],
-      },
-      alternatives: [],
-    },
-  };
+  const { raw, tac } = lineDivergenceFixture();
   const turn = {
     turn: 5,
     rawBoard: raw,
@@ -153,25 +87,7 @@ function testLineDivergence() {
 
 // ---------- ④ 正常完美回合不误报 ----------
 function testCleanTurnNoFalsePositive() {
-  const raw = board({
-    hand: [{ cardId: "CS2_023", name: "奥术智慧", cost: 3 }],
-    mine: [{ id: 1, cardId: "M", name: "3/3", atk: 3, health: 3, damage: 0 }],
-  });
-  const tac = {
-    hasLethal: false,
-    oppEffectiveHp: 20,
-    playSuggestion: {
-      summary: "过牌站场",
-      plan: { plays: [{ name: "奥术智慧", cardId: "CS2_023", cost: 3, type: "S" }] },
-      alternatives: [],
-    },
-  };
-  const turn = {
-    turn: 5,
-    rawBoard: raw,
-    plays: [play("奥术智慧", "CS2_023", 3)], // 先过牌，与推荐一致
-    oppEffHpAtEnd: 20,
-  };
+  const { tac, turn } = cleanTurnFixture();
   const issues = analyzeTurn(turn, { tactical: tac });
   assert(issues.length === 0, `完美回合不该有任何问题，实际 ${JSON.stringify(issues)}`);
 }
@@ -221,24 +137,9 @@ function testCliArgs() {
 }
 
 // ---------- ⑧ D74 扫描层：目录收集 / 多文件汇总 / 三种空态 ----------
-function mkTmpLogs(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-audit-"));
-  for (const [name, text, mtime] of files) {
-    const full = path.join(dir, name);
-    fs.writeFileSync(full, text, "utf8");
-    if (mtime) fs.utimesSync(full, mtime, mtime);
-  }
-  return dir;
-}
-
 function testScanLayer() {
   // 1) 目录收集：只认 .log，且按 mtime 从新到旧（「复盘最近对局」必须拿到最新那份）
-  const oldT = new Date(Date.now() - 3600 * 1000);
-  const dir = mkTmpLogs([
-    ["Power.log", "old", oldT],
-    ["Power_2.log", "new", new Date()],
-    ["notes.txt", "not a log", new Date()],
-  ]);
+  const { dir, emptyDir, junkDir } = scanFixtureDirs();
   const files = collectLogFiles([dir]);
   assert(files.length === 2, `只应收集 2 个 .log，实际 ${files.length}`);
   assert(path.basename(files[0]) === "Power_2.log", "最新的日志应排在最前");
@@ -269,31 +170,22 @@ function testScanLayer() {
   assert(summarize(cleanTotals).missedLethal === clean.summary.missedLethal, "错题计数也要一致");
 
   // 4) 空目录：给 no-logs 与中文提示，不抛
-  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-audit-empty-"));
   const noLogs = scanReplayLogs({ dirs: [emptyDir] });
   assert(noLogs.ok === false && noLogs.reason === "no-logs", "空目录要给 no-logs");
   assert(noLogs.message === MSG_NO_LOGS && /Power\.log/.test(noLogs.message), "空目录提示要提 Power.log");
   assert(noLogs.summary.turnCount === 0 && noLogs.issues.length === 0, "空态也要给完整形状");
 
   // 5) 只有无关行：给 no-turns
-  const junkDir = mkTmpLogs([["Power.log", "D 00:00:00 nothing here\nD 00:00:01 still nothing\n", new Date()]]);
   const noTurns = scanReplayLogs({ dirs: [junkDir] });
   assert(noTurns.ok === false && noTurns.reason === "no-turns", "无可识别回合要给 no-turns");
   assert(noTurns.message === MSG_NO_TURNS, "提示文案要与 core 常量一致");
 
   // 6) 文件数上限：超过 MAX_FILES 只扫前 N 个（防止按钮点下去像卡死）
-  const many = [];
-  for (let i = 0; i < MAX_FILES + 4; i++) many.push(`P${i}.log`);
   assert(collectLogFiles([dir], { maxFiles: 2 }).length === 2, "maxFiles 要生效");
 
   // 7) 主进程装配：冒烟模式不碰真实机器；目录来自 state 与配置
   {
-    const st = {
-      watcherStatus: { logsDir: "D:/Logs" },
-      decksWatcherStatus: { logsDir: "D:/Logs" },
-      logsLocator: { logsDir: "D:/Logs" },
-      configStore: { get: (k) => (k === "customLogsDir" ? "E:/HS" : null) },
-    };
+    const st = auditWiringState();
     const prod = createReplayAudit({ state: st, buildIndex: () => null });
     const dirs = prod.resolveAuditDirs();
     assert(dirs[0] === "D:/Logs" && dirs.includes("E:/HS"), "目录要来自 watcher / 配置");
@@ -317,14 +209,7 @@ function testLocalCardIndexChain() {
   assert(idx.get("CS2_029") && idx.get("CS2_029").name === "火球术", "索引应能查到火球术正确牌名");
   assert(idx.get("CS2_023") && Number(idx.get("CS2_023").cost) === 3, "索引应带正确费用");
 
-  const raw = board({
-    hand: [
-      { cardId: "CS2_023", cardType: "SPELL", name: "奥术智慧", cost: 3 },
-      { cardId: "CS2_029", cardType: "SPELL", name: "火球术", cost: 4 },
-    ],
-    mine: [{ id: 1, cardId: "M", name: "3/3", atk: 3, health: 3, damage: 0 }],
-    enemy: [{ id: 2, cardId: "E", name: "4/3嘲讽", atk: 4, health: 3, damage: 0, taunt: true }],
-  });
+  const raw = localIndexBoard();
   // 用真实 evaluateBoard（带索引）产出 playSuggestion，确认它有结构化 plan.plays。
   const tac = evaluateBoard(raw, { cardIdIndex: idx });
   assert(tac && tac.playSuggestion, "带索引应产出 playSuggestion");
@@ -351,28 +236,9 @@ function testLocalCardIndexChain() {
 function testSnapshotTiming() {
   // 基于真实 fixture 合成：TURN 跳变时法力=0，随后刷新到 6 并抽一张，再打首张牌。
   // D68 前应抓到 avail=0/hand=3 残帧；D68 后应抓到 avail=6/hand=4（含新牌且首牌未离手）。
-  const base = fs.readFileSync(path.join(FIXTURES, "sample_play_deviation.log"), "utf8").split(/\r?\n/);
-  const lines = [];
-  for (const l of base) {
-    lines.push(l);
-    if (l.includes("tag=TURN value=1")) {
-      lines.push("D 22:10:10.1500000 GameState.DebugPrintPower() - TAG_CHANGE Entity=LocalHero#5123 tag=RESOURCES value=0");
-    }
-  }
-  const playIdx = lines.findIndex((l) => l.includes("TAG_CHANGE Entity=100 tag=ZONE value=PLAY"));
+  const { text, playIdx } = snapshotTimingLog(FIXTURES);
   assert(playIdx > 0, "合成日志应找到首张出牌行");
-  lines.splice(
-    playIdx,
-    0,
-    "D 22:10:19.9000000 GameState.DebugPrintPower() - TAG_CHANGE Entity=LocalHero#5123 tag=RESOURCES value=6",
-    "D 22:10:19.9500000 GameState.DebugPrintPower() - FULL_ENTITY - Creating ID=103 CardID=CS2_023",
-    "D 22:10:19.9510000 GameState.DebugPrintPower() -     tag=CONTROLLER value=1",
-    "D 22:10:19.9520000 GameState.DebugPrintPower() -     tag=CARDTYPE value=SPELL",
-    "D 22:10:19.9530000 GameState.DebugPrintPower() -     tag=COST value=3",
-    "D 22:10:19.9540000 GameState.DebugPrintPower() -     tag=ZONE value=HAND",
-    "D 22:10:19.9550000 GameState.DebugPrintPower() -     tag=ZONE_POSITION value=4"
-  );
-  const turns = extractTurns(lines.join("\n"));
+  const turns = extractTurns(text);
   const t1 = turns.find((t) => t.turn === 1);
   assert(t1, "应提取到首个我方回合");
   assert(Number(t1.rawBoard.availableMana) === 6, `快照应是满费 6（非 TURN 跳变时的 0），实际 ${t1.rawBoard.availableMana}`);
@@ -382,14 +248,8 @@ function testSnapshotTiming() {
   assert(t1.plays.length > 0 && t1.plays[0].cardId === "CS2_029", "该回合应记录玩家首张出牌");
 
   // 护栏：引擎空过 / 无有效步骤时不报 line_divergence。
-  const emptyTac = {
-    hasLethal: false,
-    playSuggestion: { summary: "空过 / 结束回合", steps: [], plan: { plays: [] } },
-  };
-  const withEmpty = analyzeTurn(
-    { turn: 1, rawBoard: board(), plays: [play("奥术智慧", "CS2_023", 3)], oppEffHpAtEnd: 20 },
-    { tactical: emptyTac }
-  );
+  const { tac: emptyTac, turn: emptyTurn } = emptyPassCase();
+  const withEmpty = analyzeTurn(emptyTurn, { tactical: emptyTac });
   assert(!withEmpty.some((i) => i.type === "line_divergence"), "引擎空过时不应误报路线分歧");
 }
 

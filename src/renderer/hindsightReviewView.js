@@ -11,13 +11,13 @@
  * 用户点 × 关闭后记住该条 `key`，同一条不再重复弹出，新 `key` 到来重新展示。
  */
 (function (root, factory) {
-  const exported = factory();
+  const exported = factory(root);
   if (typeof module === "object" && module.exports) module.exports = exported;
   else root.HsHindsightReviewView = exported;
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   const RESULT_ZH = { win: "胜", loss: "负", tie: "平" };
 
-  function createHindsightReviewView({ doc, syncHeight } = {}) {
+  function createHindsightReviewView({ doc, syncHeight, onOpenHub } = {}) {
     const $ = (id) => (doc && typeof doc.getElementById === "function" ? doc.getElementById(id) : null);
     const els = {
       card: $("hindsightReviewCard"),
@@ -76,6 +76,16 @@
       if (!nodes.length) nodes = buildCardNodes(rev);
       if (!nodes.length) nodes = [make("div", "hindsight-card-line", "本局暂无复盘结论")];
       for (const node of nodes) els.body.appendChild(node);
+      const openBtn = make("button", "hindsight-open-hub", "在主窗口查看");
+      openBtn.type = "button";
+      openBtn.addEventListener("click", () => {
+        const key = currentKey;
+        try {
+          if (typeof onOpenHub === "function") onOpenHub(key);
+          else if (root && root.hsOverlay && typeof root.hsOverlay.openHub === "function") root.hsOverlay.openHub(key);
+        } catch { /* 主窗口未就绪时静默忽略 */ }
+      });
+      els.body.appendChild(openBtn);
     }
 
     function hide() {

@@ -1,11 +1,6 @@
 "use strict";
 
-/**
- * 二期闭环主进程装配（零 Electron 依赖）：
- *   - 管理 BlunderSyncClient 持久化与启动/局末后台补传；
- *   - 缓冲当前对局逐回合快照与出牌记录，局末运行严苛档 detectGameBlunder；
- *   - 在一期对手雷达进入 likely/locked 时触发同对局拉取与 [turn-1, turn] 定点回流。
- */
+/** 二期闭环主进程装配（零 Electron 依赖）。 */
 
 const path = require("path");
 const { detectGameBlunder } = require("../core/blunderDetector");
@@ -92,8 +87,7 @@ function createBlunderLoop({
     hindsight.reset();
   }
 
-  // 云端复盘异步返回（1–9s）晚于结算帧：写入 state 后主动补推一次面板与记牌态。
-  // main.js 不可改，运行时拿不到它的 pushPanelState，改用 rendererState 挂在 state 上的同源投影。
+  // 云端复盘晚于结算帧：写入 state 后补推面板与记牌态。
   function pushReviewState(showWindow = false) {
     if (showWindow && state && state.windowManager) {
       try {
@@ -132,6 +126,27 @@ function createBlunderLoop({
   // 离开对局回到大厅/收藏：只清采集器，保留已生成的赛后复盘卡片直至玩家手动关闭或下一局开始。
   function onSceneLeave() {
     resetGame();
+  }
+
+  // 圣光罗盘：复盘写入后同步落盘并通知主客户端刷新列表、自动选中最新一局。
+  function saveReview(rv, game, payload) {
+    try {
+      const st = state && state.reviewHistory;
+      if (!st || typeof st.add !== "function") return;
+      const s = state || {}, mySlug = resolveMySlug(), oppSlug = s.lastOppRadarSlug || lastOppSlug || "unknown", deck = s.selectedDeckFull;
+      const entry = st.add({
+        id: String(rv.gameKey || (game && game.key) || (rv.ts ? `ts:${rv.ts}` : "")).trim(),
+        endedAt: new Date(Number(payload && payload.gameEndTs) || rv.ts || Date.now()).toISOString(),
+        result: rv.result || (game && game.result) || "unknown",
+        turns: Number((game && game.finalTurn) || rv.finalTurn) || 0,
+        mySlug, myName: (deck && (deck["卡组原型"] || deck["卡组名称"])) || (s.autoMatch && (s.autoMatch.userDeckName || s.autoMatch.archetype)) || mySlug,
+        oppSlug, oppName: s.lastOppArchetype || rv.oppArchetype || (game && game.oppArchetype) || oppSlug,
+        status: rv.status || "", reviewReason: rv.reviewReason || "", review: rv,
+      });
+      if (entry && s.hub && typeof s.hub.onReviewSaved === "function") s.hub.onReviewSaved(entry);
+    } catch {
+      // ignore
+    }
   }
 
   function emergencyReview(game, reason, err) {
@@ -251,12 +266,11 @@ function createBlunderLoop({
   function onGameEnd(payload) {
     const isCatchup = Boolean(state && state.watcher && state.watcher.isCatchup);
     const rawResult = payload && payload.result ? String(payload.result).toLowerCase() : "unknown";
-    // 主动投降（CONCEDE/CONCEDED）在解析层已归一为 loss，这里再兜一层别名，保证满 5 回合判负稳定触发。
+    // CONCEDE/CONCEDED 别名兜底为 loss。
     const result = rawResult === "concede" || rawResult === "conceded" ? "loss" : rawResult;
     const turns = Number(payload && payload.turns) || 0;
     const mySlug = resolveMySlug();
     const oppSlug = (state && state.lastOppRadarSlug) || lastOppSlug || "unknown";
-    // 败局保底复盘：loss 且总回合 >=5，即使无 strict_blunder 也放行云端赛后复盘。
     const lossReview = result === "loss" && turns >= 5;
     let status = "";
     if (smokeTest) status = "skip:smoke_test";
@@ -311,8 +325,7 @@ function createBlunderLoop({
     } catch {
       // 遥测失败绝不阻塞主流程
     }
-    // 赛后上帝视角复盘：每局最多 1 次云端请求；无 Key/异常由 core 静默降级本地硬失误清单。
-    // 败局无 strict_blunder 时按 lossReview 保底放行（loss 且 turns>=5）；过短败局不耗云端。
+    // 赛后复盘：每局最多 1 次云端请求，失败降级本地。
     const reviewReason = blunder ? "strict_blunder" : lossReview ? "loss_postgame_review" : "";
     if (
       !smokeTest &&
@@ -340,7 +353,7 @@ function createBlunderLoop({
             : [],
         });
         if (!game.turns.length && lossReview) {
-          // 没有盘面快照也要给满 5 回合败局一张保底复盘，不能静默跳过整张卡片。
+          // 无快照也给满 5 回合败局保底复盘。
           game.turns = [{ turn: Math.max(1, turns), myHp: 0, oppHp: 0, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [] }];
         }
         if (game.turns.length) {
@@ -351,7 +364,7 @@ function createBlunderLoop({
             .then((review) => {
               if (!state) return;
               if (review.status === "already_reviewed") return;
-              // 云端返回前若已开新局（gameSeq 前进），旧局复盘直接作废，不写也不推。
+              // 已开新局则旧局复盘作废。
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
               let finalReview = review;
               const hasContent =
@@ -366,6 +379,7 @@ function createBlunderLoop({
               finalReview.oppArchetype = (game && game.oppArchetype) || "";
               finalReview.reviewReason = reviewReason;
               state.lastPostGameReview = finalReview;
+              saveReview(finalReview, game, payload);
               pushReviewState(true);
               emitLog(
                 `[hindsight] result=${finalReview.result} source=${finalReview.source} status=${finalReview.status} reason=${reviewReason || "none"} points=${(finalReview.turningPoints || []).length}`
@@ -376,6 +390,7 @@ function createBlunderLoop({
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
               const fb = emergencyReview(game, reviewReason, err);
               state.lastPostGameReview = fb;
+              saveReview(fb, game, payload);
               pushReviewState(true);
               emitLog(
                 `[hindsight] result=${fb.result} source=${fb.source} status=${fb.status} reason=${reviewReason || "none"} points=${(fb.turningPoints || []).length}`

@@ -75,6 +75,7 @@ const { createTrackerPush } = require("./trackerPush");
 const { createDeckSelection } = require("./deckSelection");
 const { createDataSync } = require("./dataSync");
 const { createBlunderLoop } = require("./blunderWiring");
+const { setupHub, disposeHub } = require("./hubBootstrap");
 // D74：离线复盘装配（目录收集 + 卡表索引 + core 扫描）。
 const { createReplayAudit } = require("./replayAudit");
 
@@ -445,6 +446,7 @@ app.whenReady().then(async () => {
   setupParserEvents();
   state.windowManager.createTrackers(path.join(__dirname, "../renderer/tracker.html"));
   registerHotkey();
+  state.hub = setupHub({ app, ipcMain, state, userDataDir, smokeTest: CLI.smokeTest, flushTrackerPush, selectDeckByCode });
 
   if (CLI.smokeTest) {
     await runSmokeTest({
@@ -515,6 +517,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("will-quit", () => {
+  disposeHub(state);
   unregisterHotkeys(globalShortcut);
   if (state.coachController) state.coachController.dispose();
   stopLogWatchers(state);

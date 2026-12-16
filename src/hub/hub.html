@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self';"
+  />
+  <title>圣光罗盘</title>
+  <link rel="stylesheet" href="./hub.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" fill="none" stroke="#c8a256" stroke-width="1.4" />
+          <line x1="12" y1="1.5" x2="12" y2="4" stroke="#c8a256" stroke-width="1.2" />
+          <line x1="12" y1="20" x2="12" y2="22.5" stroke="#c8a256" stroke-width="1.2" />
+          <line x1="1.5" y1="12" x2="4" y2="12" stroke="#c8a256" stroke-width="1.2" />
+          <line x1="20" y1="12" x2="22.5" y2="12" stroke="#c8a256" stroke-width="1.2" />
+          <polygon points="12,5 14.2,12 9.8,12" fill="#c8a256" />
+          <polygon points="12,19 14.2,12 9.8,12" fill="#7d6a46" />
+        </svg>
+        <span class="brand-name">圣光罗盘</span>
+        <div class="status-group">
+          <span class="status-item"><span id="statusLogsDot" class="status-dot"></span><span id="statusLogsText">日志监听</span></span>
+          <span class="status-item"><span id="statusApiDot" class="status-dot"></span><span id="statusApiText">云端模型</span></span>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="deckBtn" class="tool-btn" type="button">导入卡组</button>
+        <button id="overlayBtn" class="tool-btn" type="button">悬浮窗</button>
+        <button id="settingsBtn" class="tool-btn" type="button">设置</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <nav class="tabs">
+          <button id="tabAll" class="tab active" type="button">全部</button>
+          <button id="tabLoss" class="tab" type="button">败局</button>
+          <button id="tabReviewed" class="tab" type="button">含复盘</button>
+        </nav>
+        <div id="historyList" class="history-list"></div>
+      </aside>
+
+      <main class="review-pane">
+        <div id="emptyState" class="empty-state">暂无对局记录 — 启动炉石传说对局后将自动记录并生成复盘</div>
+        <section id="reviewDetail" hidden>
+          <div id="reviewHeader" class="review-header"></div>
+          <div id="reviewSections"></div>
+          <div id="reviewTurns"></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="drawerMask" class="drawer-mask" hidden></div>
+    <aside id="drawer" class="drawer" hidden>
+      <div class="drawer-head">
+        <span id="drawerTitle" class="drawer-title">导入卡组</span>
+        <button id="closeDrawerBtn" class="text-btn" type="button">关闭</button>
+      </div>
+      <div id="deckPanel">
+        <label class="field-label" for="deckCodeInput">卡组代码</label>
+        <input id="deckCodeInput" class="field-input mono" type="text" placeholder="粘贴 AAEBA... 卡组代码" autocomplete="off" spellcheck="false" />
+        <div class="field-actions">
+          <button id="deckImportBtn" class="tool-btn" type="button">导入</button>
+        </div>
+        <div id="deckStatus" class="form-status"></div>
+        <div class="form-note">导入后同步到局内牌库概率与留牌建议；卡组代码只保存在本机。</div>
+      </div>
+      <div id="settingsPanel" hidden>
+        <label class="field-label" for="apiKeyInput">Gemini API Key</label>
+        <input id="apiKeyInput" class="field-input mono" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false" />
+        <div class="field-actions">
+          <button id="apiKeySaveBtn" class="tool-btn" type="button">保存</button>
+        </div>
+        <div id="apiKeyMasked" class="form-status"></div>
+        <div id="apiStatus" class="form-status"></div>
+        <div class="form-note">密钥写入本机用户数据目录 .env.local，界面仅回显脱敏后的前后四位。</div>
+      </div>
+    </aside>
+  </div>
+
+  <script src="./hub.js"></script>
+</body>
+</html>

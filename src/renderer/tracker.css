@@ -768,3 +768,18 @@ body {
   border-top: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
+
+.hindsight-open-hub {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 0 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.hindsight-open-hub:hover {
+  color: var(--text-main);
+}

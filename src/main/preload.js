@@ -74,4 +74,6 @@ contextBridge.exposeInMainWorld("hsOverlay", {
     ipcRenderer.on("slotstrip:data", wrapped);
     return () => ipcRenderer.removeListener("slotstrip:data", wrapped);
   },
+  // 圣光罗盘主窗口联动：拉起并定位指定复盘局
+  openHub: (matchId) => ipcRenderer.invoke("hub:focus-match", matchId),
 });

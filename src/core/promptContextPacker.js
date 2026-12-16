@@ -3,7 +3,7 @@ const { normalizeCardId, isCoinCardId } = require("./constants");
 const { isKeyCard } = require("./cardLedger");
 const { annotateSimCandidates } = require("./turnSimCandidates");
 const { summarizeEnemySecrets, summarizeOppSecrets } = require("./secretTracker");
-const { sanitizeText, summarizePrepareCards } = require("./cardNormalize");
+const { sanitizeText, summarizePrepareCards, summarizeFissionCards } = require("./cardNormalize");
 const CTHUN = "BE_013", ZEE = "JAIL_800HP2";
 const ABS = [["愤怒", ["BE_013T1"]], ["领域", ["BE_013T2", "BE_013T2E1", "BE_013T2E2"]], ["凝视", ["BE_013T3", "BE_013T6"]], ["仆从", ["BE_013T4"]]];
 const BY_ID = new Map();
@@ -204,11 +204,19 @@ function burnClock(ctx) {
 	return sanitizePromptText(clip(`【抢脸时钟】两回合${num(bc.twoTurnTotalDamage)}/敌${num(bc.enemyEffectiveHp)}｜本回合可打${num(bc.thisTurnMaxFace)}｜敌场攻${num(bc.oppBoardAttack)}·${num(bc.turnsToDie)}回合后阵亡`, 120));
 }
 
-function prepareLine(snap, ctx) {
-	const info = summarizePrepareCards(snap, ctx.cardTextIndex || null);
-	if (!info || !info.count) return "";
-	const items = info.hand.concat(info.board).slice(0, 3).map((c) => `${clipName(c.name, 7)}${c.ready ? "(已就绪)" : "(未就绪)"}`);
-	return sanitizePromptText(clip(`【新词条】预备：将带预备的牌拖向牌库可消耗剩余法力并减费(等量+1)；当前${info.count}张：${items.join("、")}`, 140));
+function keywordLine(snap, ctx) {
+	const idx = ctx.cardTextIndex || null;
+	const prep = summarizePrepareCards(snap, idx), fis = summarizeFissionCards(snap, idx);
+	const parts = [];
+	if (prep && prep.count) {
+		const items = prep.hand.concat(prep.board).slice(0, 3).map((c) => `${clipName(c.name, 7)}${c.ready ? "(已就绪)" : "(未就绪)"}`);
+		parts.push(`预备：将带预备的牌拖向牌库可消耗剩余法力并减费(等量+1)；当前${prep.count}张：${items.join("、")}`);
+	}
+	if (fis && fis.count) {
+		const items = fis.hand.concat(fis.board).slice(0, 3).map((c) => `${clipName(c.name, 7)}${c.copy ? "(已裂变)" : ""}`);
+		parts.push(`裂变：进手分裂成复制体(各付原费，相邻合回)，先触发裂变/法强再打复制体；当前${fis.count}张：${items.join("、")}`);
+	}
+	return parts.length ? sanitizePromptText(clip(`【新词条】${parts.join("｜")}`, 180)) : "";
 }
 
 function enemySecrets(snap, ctx) {
@@ -225,7 +233,7 @@ function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = nul
 	const deck = oppDeck(ctx);
 	const mine = myDeck(ctx);
 	const clock = burnClock(ctx);
-	const prep = prepareLine(snap, ctx);
+	const prep = keywordLine(snap, ctx);
 	const secret = enemySecrets(snap, ctx);
 	const lines = [mech, cand, mem.line, deck, mine, clock, prep, secret].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";

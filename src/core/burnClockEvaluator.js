@@ -1,5 +1,5 @@
 "use strict";
-const { extractSpellDamage, extractDirectSpellDamage } = require("./cardNormalize");
+const { stripCorePrefix, extractSpellDamage, extractDirectSpellDamage, isFissionCopyCard } = require("./cardNormalize");
 const { resolveHeroPowerAction, solveTauntClear, optimizeSpendableDamage } = require("./lethalSolver");
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const hpOf = (m) => (m && m.hp != null ? num(m.hp) : num(m && m.health) - num(m && m.damage));
@@ -25,8 +25,12 @@ function boardFaceDamage(me, mine, foes) {
 }
 function analyzeHand(me, idx, foeHas) {
   const spells = [], spMinions = [];
-  let burnBase = 0, spSum = 0;
-  for (const c of Array.isArray(me.hand) ? me.hand : []) {
+  const hand = Array.isArray(me.hand) ? me.hand : [];
+  const copyBases = new Set();
+  for (const c of hand) if (c && isFissionCopyCard(c, idx)) copyBases.add(stripCorePrefix(String(c.cardId || "").replace(/t\d*$/i, "")));
+  const room = Math.max(0, 11 - hand.length);
+  let burnBase = 0, spSum = 0, burnCount = 0;
+  for (const c of hand) {
     if (!c || c.cantPlay || c.quest || c.isCoin) continue;
     const name = String(c.name || c.entityName || c.cardId || "");
     if (/幸运币|硬币/.test(name)) continue;
@@ -38,9 +42,13 @@ function analyzeHand(me, idx, foeHas) {
     const ready = c.prepareReady === true || c.ready === true || c.prepared === true || /已经就绪/.test(String(c.text || ""));
     const dmg = dd.damage + (dd.bonusDamage > 0 && ready ? dd.bonusDamage : 0);
     spells.push({ cost: Math.max(0, num(c.cost, 99)), base: dmg });
-    burnBase += dmg;
+    burnBase += dmg; burnCount++;
+    if (dd.fission && !dd.fissionCopy && Array.isArray(dd.fissionCopyDamages) && room > 0 && !copyBases.has(stripCorePrefix(String(c.cardId || "")))) {
+      const sc = Math.max(0, dd.splitCost != null ? num(dd.splitCost, num(c.cost, 99)) : num(c.cost, 99));
+      for (const part of dd.fissionCopyDamages.filter((x) => x > 0).slice(0, room)) spells.push({ cost: sc, base: part });
+    }
   }
-  return { burnCount: spells.length, burnBase, spSum, spells, spMinions };
+  return { burnCount, burnBase, spSum, spells, spMinions };
 }
 function heroPowerOf(me) {
   const hp = me.heroPower;

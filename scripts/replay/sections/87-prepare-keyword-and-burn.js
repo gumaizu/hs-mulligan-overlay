@@ -40,8 +40,8 @@ function snap(over = {}) {
 
 function testSizes() {
   const budget = [
-    ["src/core/cardNormalize.js", 8800], ["src/core/lethalFinder.js", 14500],
-    ["src/core/burnClockEvaluator.js", 9600], ["src/core/promptContextPacker.js", 13400],
+    ["src/core/cardNormalize.js", 9600], ["src/core/lethalFinder.js", 14500],
+    ["src/core/burnClockEvaluator.js", 10200], ["src/core/promptContextPacker.js", 13600],
     ["src/main/blunderWiring.js", 15500],
   ];
   for (const [rel, max] of budget) {

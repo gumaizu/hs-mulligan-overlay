@@ -1,6 +1,6 @@
 "use strict";
 const { DIRECT_DAMAGE_BY_NAME: DN, DIRECT_DAMAGE_BY_CARDID: DC, resolveHeroPowerAction, solveTauntClear, optimizeSpendableDamage } = require("./lethalSolver");
-const { stripCorePrefix, extractSpellDamage, extractDirectSpellDamage } = require("./cardNormalize");
+const { stripCorePrefix, extractSpellDamage, extractDirectSpellDamage, isFissionCopyCard } = require("./cardNormalize");
 const { secretProbeHint } = require("./secretTracker");
 const num = (v,d=0) => {const n = Number(v);return Number.isFinite(n) ? n : d;};
 const hpOf = (m) => (m && m.hp != null ? num(m.hp) : num(m && m.health) - num(m && m.damage));
@@ -90,8 +90,12 @@ function faceDamageOf(c, cardTextIndex = null) {
 
 function handActions(s, power, cardTextIndex = null) {
 	const out = [];
+	const hand = ((s.me || s.self || {}).hand) || [];
 	const oppHasMinions = ((s.opp || s.enemy || {}).minions || []).some((m) => m && hpOf(m) > 0);
-	for (const c of ((s.me || s.self || {}).hand) || []) {
+	const copyBase = new Set();
+	for (const c of hand) if (c && isFissionCopyCard(c, cardTextIndex)) copyBase.add(stripCorePrefix(String(c.cardId || "").replace(/t\d*$/i, "")));
+	const room = Math.max(0, 11 - hand.length);
+	for (const c of hand) {
 		if (!c || c.cantPlay || c.quest || c.isCoin) continue;
 		const name = c.name || c.entityName || c.cardId || "";
 		if (/幸运币|硬币/.test(String(name))) continue;
@@ -107,7 +111,14 @@ function handActions(s, power, cardTextIndex = null) {
 		if (dd.randomSplit && oppHasMinions) continue;
 		const cost = c.cost != null && Number.isFinite(Number(c.cost)) && Number(c.cost) >= 0 ? Number(c.cost) : null;
 		if (cost == null) continue;
-		out.push({ kind: "spell", name, cost, damage: dd.damage + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}` });
+		const isCopy = isFissionCopyCard(c, cardTextIndex);
+		out.push({ kind: "spell", name, cost, damage: dd.damage + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}${isCopy ? "(已裂变)" : ""}`, fissionCopy: isCopy });
+		if (dd.fission && !isCopy && dd.fissionCopyDamages && room > 0 && !copyBase.has(stripCorePrefix(c.cardId || c.id || ""))) {
+			const sc = dd.splitCost != null ? dd.splitCost : cost;
+			for (const part of dd.fissionCopyDamages.filter((x) => x > 0).slice(0, room)) {
+				out.push({ kind: "spell", name, cost: sc, damage: part + power, bypassTaunt: true, needsBoardSlot: false, step: `打出 ${name}(已裂变)`, fissionCopy: true });
+			}
+		}
 	}
 	return out;
 }
@@ -143,7 +154,7 @@ function spSubsets(minions, avail, slots) {
 		}
 		if (cost <= avail && cnt <= slots) out.push({ cost, sp, slots: cnt, items });
 	}
-	return out.sort((a, b) => a.cost - b.cost || a.slots - b.slots || b.sp - a.sp);
+	return out.sort((a, b) => b.sp - a.sp || a.cost - b.cost || a.slots - b.slots);
 }
 
 function hpActionOf(s) {
@@ -161,7 +172,14 @@ function buildSteps(trade, remaining, chosen, bypass) {
 	const steps = [];
 	const add = (s) => { if (s && !steps.includes(s)) steps.push(s); };
 	for (const s of trade || []) add(s);
-	for (const it of chosen || []) {
+	const arr = chosen || [];
+	const fired = new Set();
+	for (let i = 0; i < arr.length; i++) {
+		const it = arr[i];
+		if (it.fissionCopy && !arr.slice(0, i).some((x) => !x.fissionCopy && x.name === it.name) && !fired.has(it.name)) {
+			fired.add(it.name);
+			add(`触发 裂变：${it.name}`);
+		}
 		add(it.step);
 		if (it.attack) add(it.attack);
 		if (it.kind === "hero_buff") add("英雄 打脸");

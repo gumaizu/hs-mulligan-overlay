@@ -6,7 +6,7 @@
  * 卡号归一与基础元数据统一走 cardNormalize；构筑识别复用 inferOpponentDeck。
  */
 const { isCoinCardId } = require("./constants");
-const { stripCorePrefix, resolveCardBasic } = require("./cardNormalize");
+const { stripCorePrefix, resolveCardBasic, isFissionCopyCard } = require("./cardNormalize");
 const { archetypes } = require("./standardDeckArchetypes");
 const { inferOpponentDeck } = require("./oppDeckInferencer");
 const { decodeDeckstring } = require("./deckstringDecoder");
@@ -35,30 +35,31 @@ function computeDrawOdds(remainingDeckCount, copyCount) {
   return { nextDrawPct, draw2Pct: round1((1 - Math.max(0, Math.min(1, miss))) * 100) };
 }
 
-function addRevealed(target, raw, fallbackCount = 1) {
+function addRevealed(target, raw, fallbackCount = 1, idx = null) {
   const item = typeof raw === "string" ? { cardId: raw } : raw;
-  if (!item || item.created === true || item.isCreated === true || item.isCoin || item.isCoinCard) return;
+  if (!item || item.created === true || item.isCreated === true || item.isCoin || item.isCoinCard || isFissionCopyCard(item, idx)) return;
   const id = stripCorePrefix(item.cardId || item.id || "");
   if (!id || isCoinCardId(id) || /幸运币|硬币/.test(String(item.name || ""))) return;
   const count = Math.max(1, clampCount(item.count != null ? item.count : fallbackCount));
   target.set(id, Math.max(target.get(id) || 0, count));
 }
 
-/** 手牌 + 场面 + 已交牌（衍生/幸运币整条跳过），另给推断器当证据。 */
+/** 手牌 + 场面 + 已交牌（衍生/裂变复制体/幸运币整条跳过），另给推断器当证据。 */
 function collectRevealed(snapshot, context) {
   const board = snapshot.boardSnapshot || snapshot;
   const me = board.me || {};
   const ledger = snapshot.ledger || {};
+  const idx = (context && context.cardTextIndex) || null;
   const out = new Map();
-  for (const card of list(me.hand)) addRevealed(out, card);
-  for (const card of list(me.minions)) addRevealed(out, card);
-  for (const card of list(ledger.myPlayed)) addRevealed(out, card);
-  for (const card of list(context.myPlayed)) addRevealed(out, card);
+  for (const card of list(me.hand)) addRevealed(out, card, 1, idx);
+  for (const card of list(me.minions)) addRevealed(out, card, 1, idx);
+  for (const card of list(ledger.myPlayed)) addRevealed(out, card, 1, idx);
+  for (const card of list(context.myPlayed)) addRevealed(out, card, 1, idx);
   if (!out.size && context.entities && typeof context.entities.values === "function") {
     for (const e of context.entities.values()) {
       if (!e || !/^(PLAY|GRAVEYARD|REMOVEDFROMGAME)$/.test(String(e.zone || ""))) continue;
       if (context.localPlayerId != null && e.controller != null && +e.controller !== +context.localPlayerId) continue;
-      addRevealed(out, e);
+      addRevealed(out, e, 1, idx);
     }
   }
   return out;
@@ -162,18 +163,24 @@ function createMyDeckTracker() {
     }
 
     const remain = new Map();
+    const idx = ctx.cardTextIndex || null;
     if (base) {
       for (const [id, count] of base) remain.set(id, count);
-      const rows = list(player.cards).filter((c) => c && !c.isCreated);
+      const rows = list(player.cards).filter((c) => c && !c.isCreated && !c.created && !isFissionCopyCard(c, idx));
       if (rows.length) {
         for (const row of rows) {
           const id = stripCorePrefix(row.cardId);
           if (!id || !remain.has(id)) continue;
-          remain.set(id, clampCount(row.inDeckCount != null ? row.inDeckCount : row.remaining));
+          const val = clampCount(row.inDeckCount != null ? row.inDeckCount : row.remaining);
+          const lim = base.get(id);
+          remain.set(id, lim != null ? Math.min(lim, val) : val);
         }
       } else {
         for (const [id, count] of revealed) {
-          if (remain.has(id)) remain.set(id, Math.max(0, remain.get(id) - count));
+          if (remain.has(id)) {
+            const lim = base.get(id) || count;
+            remain.set(id, Math.max(0, remain.get(id) - Math.min(count, lim)));
+          }
         }
       }
     } else {

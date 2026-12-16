@@ -47,8 +47,8 @@ function snap(over = {}) {
 
 function testSizesAndDiscovery() {
   const budget = [
-    ["burnClockEvaluator.js", 9600], ["turnIntelligence.js", 7800],
-    ["turnSimCandidates.js", 14500], ["promptContextPacker.js", 13400],
+    ["burnClockEvaluator.js", 10200], ["turnIntelligence.js", 7800],
+    ["turnSimCandidates.js", 14500], ["promptContextPacker.js", 13600],
   ];
   for (const [file, max] of budget) {
     const p = path.join(CORE_DIR, file);

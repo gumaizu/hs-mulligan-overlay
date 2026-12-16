@@ -76,7 +76,7 @@ function testCardNormalize() {
 
 function testReuse() {
   const size = (p) => fs.statSync(p).size;
-  assert(size(path.join(CORE_DIR, "cardNormalize.js")) <= 8800, "cardNormalize.js 应 <= 8800 B");
+  assert(size(path.join(CORE_DIR, "cardNormalize.js")) <= 9600, "cardNormalize.js 应 <= 9600 B");
   assert(size(INDEX_FILE) <= 4500, "index.js 应 <= 4500 B");
   assert(size(SELF_FILE) <= 20000, "第 80 节应 <= 20000 B");
   for (const file of ["standardDeathrattleEffects.js", "oppDeckInferencer.js", "secretTracker.js"]) {

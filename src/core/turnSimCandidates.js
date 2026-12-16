@@ -12,6 +12,7 @@ const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 const { isOppDrawBattlecry, isSymmetricAoePlay } = require("./turnOrderRules");
 const { isCoinCardId } = require("./constants");
 const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
+const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -257,8 +258,10 @@ function summarizeCandidatePlays(plays, fallback = "") {
 /**
  * 给已打分的推演路线补充 `scoreDelta`（相对最优解，最优 0、次优负数）与简明动作摘要，
  * 去重后取 Top-K。返回新数组，不改 `simResult` 原结构（旧调用方零影响）。
+ * D99：传入 snapshot 时叠加 `evaluateCandidateHorizon` 的 horizonDelta（反打/亡语/复生/防清场）
+ * 再排序并计算分差，使候选顺序与 `【候选分差】` 同步体现跨回合风险。
  */
-function annotateSimCandidates(simResult, { limit = 3 } = {}) {
+function annotateSimCandidates(simResult, { limit = 3, snapshot = null, context = null } = {}) {
   if (!simResult) return [];
   const src = Array.isArray(simResult.lines) && simResult.lines.length
     ? simResult.lines
@@ -267,7 +270,25 @@ function annotateSimCandidates(simResult, { limit = 3 } = {}) {
       : [];
   const scored = src
     .filter((l) => l && Number.isFinite(Number(l.score)))
-    .map((l) => ({ ...l, score: Number(l.score) }))
+    .map((l) => {
+      const base = Number(l.score);
+      let horizon = null;
+      if (snapshot) {
+        try {
+          horizon = evaluateCandidateHorizon(snapshot, l, context || {});
+        } catch {
+          horizon = null;
+        }
+      }
+      const hd = horizon && Number.isFinite(Number(horizon.horizonDelta)) ? Number(horizon.horizonDelta) : 0;
+      return {
+        ...l,
+        baseScore: base,
+        score: base + hd,
+        horizonDelta: hd,
+        horizonRisk: (horizon && horizon.riskTag) || "",
+      };
+    })
     .sort((a, b) => b.score - a.score);
   if (!scored.length) return [];
   const best = scored[0].score;
@@ -285,13 +306,16 @@ function annotateSimCandidates(simResult, { limit = 3 } = {}) {
     if (seen.has(sig)) continue;
     seen.add(sig);
     const delta = Math.round(l.score - best);
+    const baseSummary = summarizeCandidatePlays(plays, l.label || "");
     out.push({
       id: l.id || `L${out.length + 1}`,
       label: l.label || "",
       attack: l.attack || "trade",
       score: Math.round(l.score),
       scoreDelta: delta === 0 ? 0 : delta,
-      summary: summarizeCandidatePlays(plays, l.label || ""),
+      horizonDelta: l.horizonDelta || 0,
+      horizonRisk: l.horizonRisk || "",
+      summary: l.horizonRisk ? `${baseSummary}·${l.horizonRisk}` : baseSummary,
     });
     if (out.length >= cap) break;
   }

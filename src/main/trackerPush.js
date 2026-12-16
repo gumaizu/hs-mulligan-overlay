@@ -14,6 +14,7 @@
 
 const { inferOpponentDeck } = require("../core/oppDeckInferencer");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
+const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
 
 const PUSH_INTERVAL_MS = 100;
 
@@ -38,6 +39,9 @@ function createTrackerPush(ctx) {
     resolveBlunderReminder = null,
     onTrackerSnapshot = null,
   } = ctx;
+
+  // D99：单局奥秘追踪 + 前后帧动作差分（新局由 gameSeq 变化 / active=false 重置）。
+  const secretHost = createSecretFrameTracker();
 
   function buildTrackerState(precomputedTactical = null) {
     const cfg = state.configStore ? state.configStore.getAll() : {};
@@ -112,10 +116,13 @@ function createTrackerPush(ctx) {
           })
         : null;
 
+    const secretState = syncSecretTracker(secretHost, snapshot, state.gameSeq);
+
     return {
       ...snapshot,
       mulliganMeta,
       oppDeckInference,
+      secretState,
       classColors: CLASS_COLORS,
       locked: Boolean(cfg.trackerLocked),
       trackerHotkey: cfg.trackerHotkey || "Alt+D",
@@ -169,6 +176,8 @@ function createTrackerPush(ctx) {
           oppArchetype,
           oppKeyCards,
           oppDeckInference,
+          // D99：收敛后的敌方奥秘追踪状态（含动作差分排除结果），供 Prompt 与云端规划使用
+          secretState: trackerSnapshot ? trackerSnapshot.secretState || null : null,
           cardTextIndex: state.cardTextIndex || null,
           // D75：零手写卡组画像（速度标签 / 核心牌）随盘面一起进教练，攻防定位要用
           deckProfile: state.deckProfile || null,

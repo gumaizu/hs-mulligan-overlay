@@ -149,6 +149,8 @@ async function maybeRunFreePlan({
       simResult: turnSim || null,
       oppPlayed,
       oppDeckInference,
+      // D99：收敛后的敌方奥秘追踪状态（含动作差分排除结果）随 Prompt 一起进云端规划
+      secretState: (ctx.trackerSnapshot && ctx.trackerSnapshot.secretState) || null,
       myPlayed:
         ctx.trackerSnapshot && ctx.trackerSnapshot.ledger
           ? ctx.trackerSnapshot.ledger.myPlayed

@@ -71,8 +71,8 @@ function mechanism(snap, ctx) {
 	return out.length ? sanitizePromptText(clip(`【机制】${out.join(" | ")}`, 200)) : "";
 }
 
-function candidates(sim, ctx) {
-	const list = Array.isArray(ctx.candidates) && ctx.candidates.length ? ctx.candidates : annotateSimCandidates(sim, { limit: 3 });
+function candidates(sim, ctx, snap) {
+	const list = Array.isArray(ctx.candidates) && ctx.candidates.length ? ctx.candidates : annotateSimCandidates(sim, { limit: 3, snapshot: snap || null, context: ctx });
 	if (!list.length) return "";
 	const items = list.slice(0, 3).map((c, i) => {
 		const s = Math.round(num(c.score)), d = Math.round(num(c.scoreDelta));
@@ -207,7 +207,7 @@ function enemySecrets(snap, ctx) {
 function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = null) {
 	const snap = snapshot || {};
 	const ctx = extraContext && typeof extraContext === "object" ? extraContext : {};
-	const mech = mechanism(snap, ctx), cand = candidates(simResult, ctx), mem = memory(snap, ctx);
+	const mech = mechanism(snap, ctx), cand = candidates(simResult, ctx, snap), mem = memory(snap, ctx);
 	const deck = oppDeck(ctx);
 	const secret = enemySecrets(snap, ctx);
 	const lines = [mech, cand, mem.line, deck, secret].filter(Boolean);

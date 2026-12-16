@@ -11,6 +11,12 @@
  * 因此可以在纯 Node 环境下直接引用与桩测。
  */
 
+const {
+  createSceneSync,
+  createAnimationTailGate,
+  DEFAULT_TAIL_WINDOW_MS,
+} = require("./logSyncGate");
+
 /**
  * @param {object} ctx
  * @param {object} ctx.state                 主进程共享状态（写入 `watcher` / `decksWatcher` / `*Status`）
@@ -85,6 +91,36 @@ function setupLogWatchers(ctx) {
       onStateChange();
     });
     state.decksWatcher.start();
+
+    // D98：LoadingScreen.log 双日志同步——GAMEPLAY → 大厅时触发切局清理。
+    // 文件不存在时 watcher 静默等待（waiting_file），不影响任何流程。
+    state.sceneSync = createSceneSync({
+      onLeaveGameplay: (info) => {
+        if (typeof state.onSceneLeaveGameplay === "function") state.onSceneLeaveGameplay(info);
+      },
+    });
+    state.loadingWatcher = new PowerLogWatcher({
+      logsDir: state.logsLocator.logsDir,
+      fileName: "LoadingScreen.log",
+      startFromTail: true,
+      pollIntervalMs: 300,
+      rescanIntervalMs: 3000,
+      tailAnchorRegex: null,
+    });
+    state.loadingWatcher.on("line", (line) => {
+      state.sceneSync.feedLine(line);
+    });
+    state.loadingWatcher.start();
+
+    // D98：动画尾门控——PowerTaskList 连锁期间合并高频盘面，安静 280ms 后只推最终态给教练。
+    state.coachUpdateGate = createAnimationTailGate({
+      windowMs: DEFAULT_TAIL_WINDOW_MS,
+      onFlush: (payload) => {
+        if (state.coachController && typeof state.coachController.onBoardUpdate === "function") {
+          state.coachController.onBoardUpdate(payload);
+        }
+      },
+    });
   }
 
   state.watcher.on("line", (line) => {
@@ -119,6 +155,10 @@ function setupLogWatchers(ctx) {
 function stopLogWatchers(state) {
   if (state.watcher) state.watcher.stop();
   if (state.decksWatcher) state.decksWatcher.stop();
+  if (state.loadingWatcher) state.loadingWatcher.stop();
+  if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
+    state.coachUpdateGate.cancel();
+  }
 }
 
 module.exports = { setupLogWatchers, stopLogWatchers };

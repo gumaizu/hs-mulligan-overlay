@@ -1,6 +1,7 @@
 "use strict";
 const { DIRECT_DAMAGE_BY_NAME: DN, DIRECT_DAMAGE_BY_CARDID: DC, resolveHeroPowerAction, solveTauntClear, optimizeSpendableDamage } = require("./lethalSolver");
 const { stripCorePrefix } = require("./boardSnapshot");
+const { secretProbeHint } = require("./secretTracker");
 const num = (v,d=0) => {const n = Number(v);return Number.isFinite(n) ? n : d;};
 const hpOf = (m) => (m && m.hp != null ? num(m.hp) : num(m && m.health) - num(m && m.damage));
 const oppHpOf = (o) => (o ? Math.max(0, o.hp != null ? num(o.hp) : num(o.health) - num(o.damage)) + num(o.armor) : 0);
@@ -154,10 +155,20 @@ function evaluate(s, req) {
 	return null;
 }
 
+// 敌有未破奥秘时，斩杀线附带探测提醒，避免盲目按固定顺序打脸吃陷阱。
+function attachSecretWarning(res, s) {
+	if (!res) return res;
+	const opp = (s && s.opp) || {};
+	const count = Math.max(0, num(opp.secretCount));
+	const hints = Array.isArray(opp.secretHints) ? opp.secretHints.filter(Boolean) : [];
+	if (count <= 0 && hints.length === 0) return res;
+	return { ...res, hasEnemySecret: true, secretProbeHint: secretProbeHint(opp) };
+}
+
 function findGuaranteedLethal(snap) {
 	const s = snap || {};
 	if (!s.active || !s.isMyTurn) return null;
-	return evaluate(s, null);
+	return attachSecretWarning(evaluate(s, null), s);
 }
 
 function candidateAction(s, card) {
@@ -187,7 +198,7 @@ function checkDiscoverCardLethal(snap, candidateCard) {
 	const s = snap || {};
 	if (!s.active || !s.isMyTurn) return null;
 	const act = candidateAction(s, candidateCard);
-	return act ? evaluate(s, act) : null;
+	return act ? attachSecretWarning(evaluate(s, act), s) : null;
 }
 
 module.exports={findGuaranteedLethal,checkDiscoverCardLethal};

@@ -224,17 +224,29 @@ function testLogWatchers() {
     assert(w.started === true, "watcher 应启动");
   }
 
-  // 2) 目录模式：Power.log + Decks.log 两只，轮转/截断分别重置对应解析器
+  // 2) 目录模式：Power.log + Decks.log + LoadingScreen.log 三只，轮转/截断分别重置对应解析器
   {
     FakeWatcher.instances = [];
     const ctx = mkLogCtx();
     setupLogWatchers(ctx);
-    assert(FakeWatcher.instances.length === 2, "目录模式建两只 watcher");
-    const [power, decks] = FakeWatcher.instances;
+    assert(FakeWatcher.instances.length === 3, "目录模式建三只 watcher");
+    const [power, decks, loading] = FakeWatcher.instances;
     assert(power.opts.fileName === "Power.log" && power.opts.startFromTail === true, "Power.log 从尾部跟");
     assert(decks.opts.fileName === "Decks.log", "第二只是 Decks.log");
     assert(decks.opts.tailAnchorRegex.test("Finding Game With Deck: 123"), "Decks.log 锚点正则要能命中选卡组行");
+    assert(loading.opts.fileName === "LoadingScreen.log" && loading.opts.tailAnchorRegex === null, "第三只是 LoadingScreen.log（从尾跟、无锚点回溯）");
     assert(ctx.state.logsLocator.logsDir === "D:/Logs", "定位结果应留在 state");
+
+    // D98：LoadingScreen.log 的 GAMEPLAY → 大厅切换要触发切局清理回调
+    ctx.calls.sceneLeave = 0;
+    ctx.state.onSceneLeaveGameplay = () => {
+      ctx.calls.sceneLeave += 1;
+    };
+    loading.emit("line", "LoadingScreen.OnSceneLoaded() - prevMode=GAMEPLAY currMode=HUB");
+    assert(ctx.calls.sceneLeave === 1, "切出对局应触发切局清理");
+    loading.emit("line", "LoadingScreen.OnSceneLoaded() - prevMode=HUB currMode=COLLECTION");
+    assert(ctx.calls.sceneLeave === 1, "大厅内部切换不该触发切局清理");
+    assert(ctx.state.coachUpdateGate && typeof ctx.state.coachUpdateGate.push === "function", "应挂上动画尾门控");
 
     // 行分发
     power.emit("line", "D 12:00 GameState");
@@ -263,8 +275,9 @@ function testLogWatchers() {
     stopLogWatchers(ctx.state);
     assert(
       FakeWatcher.instances.every((w) => w.stopped === true),
-      "stopLogWatchers 应停掉两只 watcher"
+      "stopLogWatchers 应停掉全部 watcher"
     );
+    assert(ctx.state.coachUpdateGate.isPending() === false, "退出时应清掉未触发的动画尾门控");
   }
 }
 

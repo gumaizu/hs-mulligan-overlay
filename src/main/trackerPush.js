@@ -162,7 +162,7 @@ function createTrackerPush(ctx) {
     });
     if (state.coachController) {
       try {
-        state.coachController.onBoardUpdate({
+        const coachPayload = {
           boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
           tactical,
           deckName,
@@ -197,7 +197,12 @@ function createTrackerPush(ctx) {
                   oppArchetype,
                 })
               : "",
-        });
+        };
+        // D98：运行时由 logWatchers 挂上动画尾门控（安静 280ms 才推最终盘面给教练）；
+        // 单测 / 冒烟没有这层门控时保持同步直推。
+        const gate = state.coachUpdateGate;
+        if (gate && typeof gate.push === "function") gate.push(coachPayload);
+        else state.coachController.onBoardUpdate(coachPayload);
       } catch {
         // AI coach must never block 100ms push
       }

@@ -103,6 +103,7 @@ const testCoinRetentionAndSynergyOrder = require("./sections/74-coin-retention-a
 const testOppDeckInference = require("./sections/75-opp-deck-inference");
 const testPostGameHindsightReview = require("./sections/76-post-game-hindsight-review");
 const testPostGameReviewUiWiring = require("./sections/77-post-game-review-ui-wiring");
+const testSecretTrackerAndLogSync = require("./sections/78-secret-tracker-and-log-sync");
 
 async function runTests() {
   const ctx = {};
@@ -261,6 +262,8 @@ async function runTests() {
   await testPostGameHindsightReview();
   // 77: 上帝视角赛后复盘接线（脱敏投影 / 异步补推与新局清理 / 独立卡片渲染与关闭去重）
   await testPostGameReviewUiWiring();
+  // 78: 敌方奥秘候选排除预警 + 切局/动画尾门控（D98）
+  await testSecretTrackerAndLogSync();
 
   console.log("\n=== ALL REPLAY TESTS PASSED ===");
 }

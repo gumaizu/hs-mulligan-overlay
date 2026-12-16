@@ -2,6 +2,7 @@
 const { normalizeCardId, isCoinCardId } = require("./constants");
 const { isKeyCard } = require("./cardLedger");
 const { annotateSimCandidates } = require("./turnSimCandidates");
+const { summarizeEnemySecrets, summarizeOppSecrets } = require("./secretTracker");
 const CTHUN = "BE_013", ZEE = "JAIL_800HP2";
 const ABS = [["愤怒", ["BE_013T1"]], ["领域", ["BE_013T2", "BE_013T2E1", "BE_013T2E2"]], ["凝视", ["BE_013T3", "BE_013T6"]], ["仆从", ["BE_013T4"]]];
 const BY_ID = new Map();
@@ -197,15 +198,22 @@ function oppDeck(ctx) {
 	return sanitizePromptText(clip(`【敌方构筑】${summary}`, 120));
 }
 
+function enemySecrets(snap, ctx) {
+	// 优先用奥秘追踪状态（含动作排除后的收敛结果），缺省回退快照里的数量 + 候选名
+	const raw = (ctx.secretState ? summarizeEnemySecrets(ctx.secretState) : "") || summarizeOppSecrets(snap && snap.opp);
+	return raw ? sanitizePromptText(clip(`【敌方奥秘】${raw}`, 120)) : "";
+}
+
 function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = null) {
 	const snap = snapshot || {};
 	const ctx = extraContext && typeof extraContext === "object" ? extraContext : {};
 	const mech = mechanism(snap, ctx), cand = candidates(simResult, ctx), mem = memory(snap, ctx);
 	const deck = oppDeck(ctx);
-	const lines = [mech, cand, mem.line, deck].filter(Boolean);
+	const secret = enemySecrets(snap, ctx);
+	const lines = [mech, cand, mem.line, deck, secret].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";
 	return {
-		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, warnings: mem.warns, lines, text: lines.join("\n"),
+		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
 		ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw),
 	};
 }

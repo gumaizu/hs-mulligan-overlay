@@ -41,6 +41,44 @@ function setupParserEvents(ctx) {
     resolveMetaMatch = null,
   } = ctx;
 
+  // D98：LoadingScreen.log 切局清理（logWatchers 在 GAMEPLAY → 大厅时回调）。
+  // 把解析器 / 教练 / 记牌窗 / 面板一起收回空闲态，避免结算退出后残留上一局画面。
+  state.onSceneLeaveGameplay = () => {
+    try {
+      if (state.parser && typeof state.parser.reset === "function") state.parser.reset();
+    } catch {
+      // ignore
+    }
+    state.lastOppArchetype = null;
+    state.manualDeckOverrideInGame = false;
+    state.recentDecksLogMatch = null;
+    state.mulliganAi = null;
+    if (state.coachController && typeof state.coachController.reset === "function") {
+      try {
+        state.coachController.reset();
+      } catch {
+        // ignore
+      }
+    }
+    if (state.blunderLoop && typeof state.blunderLoop.onGameCreate === "function") {
+      try {
+        state.blunderLoop.onGameCreate();
+      } catch {
+        // ignore
+      }
+    }
+    recomputeMulliganAdvice();
+    if (state.windowManager && typeof state.windowManager.hideTrackers === "function") {
+      try {
+        state.windowManager.hideTrackers();
+      } catch {
+        // ignore
+      }
+    }
+    pushPanelState();
+    flushTrackerPush();
+  };
+
   state.decksParser.on("deck:selected", (payload) => {
     state.manualDeckOverrideInGame = false;
     state.pendingDecksLogPayload = payload;

@@ -5,6 +5,7 @@ const { evaluateLocationAction, evaluateWeaponAction } = require("./locationWeap
 const openCardDb = require("./openCardDb");
 const { formatBadCaseLessonsSnippet } = require("./badCaseMemory");
 const { assessSurvivalThreat } = require("./survivalGuard");
+const { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
 
 const MAX_SNIPPET_CHARS = 120;
 const HAND_EFFECT_MAX_CHARS = 26;
@@ -147,6 +148,8 @@ function formatCoachContextSnippet(overlayIntel, handCards, opts) {
     if (lessons) parts.push(lessons);
     const survival = o.state ? assessSurvivalThreat(o.state, { db: o.db }) : null;
     if (survival && survival.isThreatened && survival.summary) parts.push(survival.summary);
+    const drawOuts = o.state ? analyzeDrawOutsAndFatigue(o.state, { myDeck: o.myDeck, db: o.db, cardTextIndex: o.cardTextIndex }) : null;
+    if (drawOuts && drawOuts.summary) parts.push(drawOuts.summary);
     parts.push(COACH_SYNERGY_GUARD_RULE);
     return parts.join("\n");
   } catch (_) {

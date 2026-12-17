@@ -145,6 +145,10 @@ function setupLogWatchers(ctx) {
     onStateChange();
   });
 
+  // 打包态热启动：当前局已开始但未结束时，从 CREATE_GAME 补扫，避免留牌/牌库空白。
+  if (typeof state._scanActiveGame === "function") {
+    try { state._scanActiveGame({ logsDir: state.logsLocator && state.logsLocator.logsDir }); } catch { /* 补扫失败不影响实时监听 */ }
+  }
   state.watcher.start();
   return { watcher: state.watcher, decksWatcher: state.decksWatcher || null };
 }

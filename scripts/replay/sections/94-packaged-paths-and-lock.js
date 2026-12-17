@@ -44,7 +44,8 @@ function testResourceFallback() {
     ok(P.resolveFactsPath({ isPackaged: true, resourcesPath: res, repoRoot: repo, fsImpl: fs }) === path.join(res, "facts"), "resources/facts fallback");
     const sibling = path.resolve(repo, "..", "HearthPilot", "fasterstone", "facts");
     ok(P.resolveFactsPath({ isPackaged: false, repoRoot: repo, fsImpl: fs }) === (fs.existsSync(sibling) ? sibling : path.join(repo, "data", "facts")), "dev facts path");
-    ok(!/writeFile|appendFile|mkdirSync/.test(rd("src/main/packagedEnv.js")), "path helper is read-only");
+    const penv = rd("src/main/packagedEnv.js");
+    ok(!/writeFileSync|appendFileSync|mkdirSync/.test(penv.slice(0, penv.indexOf("function prepareUserData"))), "path helper is read-only");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 

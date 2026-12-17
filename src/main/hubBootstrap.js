@@ -14,6 +14,7 @@ const { registerHubIpc, buildHubStatus } = require("./hubIpc");
 const { backfillHistory } = require("./historyBackfill");
 const { loadEnvFile } = require("../core/envLocal");
 const { resolveEnvCandidates, resolveAssetPath } = require("./packagedEnv");
+const { resolveBootLogsDir, scanActiveGame } = require("./logsBootstrap");
 
 function setupHub({
   app = null,
@@ -33,7 +34,17 @@ function setupHub({
   const envPaths = resolveEnvCandidates({ app, userDataDir: dir, fsImpl: fsImpl || undefined });
   if (state) state._hubEnvPaths = envPaths;
   const store = new MatchHistoryStore(historyFile);
-  if (state) state.reviewHistory = store;
+  if (state) {
+    state.reviewHistory = store;
+    const savedLogs = state.configStore && typeof state.configStore.get === "function" ? state.configStore.get("customLogsDir") : "";
+    state.bootLogs = resolveBootLogsDir({ customDir: savedLogs, fsImpl: fsImpl || undefined });
+    if (!smokeTest) console.log(`[logs-boot] found=${state.bootLogs.found} dir=${state.bootLogs.logsDir || "-"} source=${state.bootLogs.source || "-"}`);
+    state._scanActiveGame = ({ logsDir } = {}) => scanActiveGame({
+      logsDir: logsDir || (state.bootLogs && state.bootLogs.logsDir),
+      fsImpl: fsImpl || undefined,
+      feedLine: (line) => { if (state.parser && typeof state.parser.feedLine === "function") state.parser.feedLine(line); },
+    });
+  }
   let backfill = { scanned: 0, imported: 0, skipped: true, reason: "no_telemetry" };
   try {
     backfill = backfillHistory({ store, userDataDir: dir, fsImpl: fsImpl || undefined });

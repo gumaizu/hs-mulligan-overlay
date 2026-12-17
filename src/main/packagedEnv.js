@@ -34,7 +34,7 @@ function resourcesOf(app, opts = {}) {
 
 function resolveEnvCandidates({ app = null, isPackaged, execDir = "", userDataDir = "", repoRoot = REPO_ROOT } = {}) {
   const data = userDataDir || userDataDirOf(app, {});
-  const exe = execDir || (typeof process !== "undefined" && process.execPath ? path.dirname(process.execPath) : "");
+  const exe = execDir || process.env.PORTABLE_EXECUTABLE_DIR || (typeof process !== "undefined" && process.execPath ? path.dirname(process.execPath) : "");
   const out = [];
   const add = (p) => {
     if (!p) return;
@@ -105,6 +105,36 @@ function userDataFile(app, ...parts) {
   return path.join(userDataDirOf(app), ...parts.map((p) => String(p)));
 }
 
+const LEGACY_DATA_FILES = [
+  "config.json", "match-history.json", "match-history.jsonl", "match-history.backfill.json",
+  "coach-telemetry.jsonl", "deviation-log.jsonl", "habit-memory.json", ".env.local",
+  "meta-feed-cache.json", "opponent-radar-cache.json",
+];
+/** 启动最早期调用：固定 userData 为历史目录名，并把旧文件迁过去（只补空缺，不覆盖）。 */
+function prepareUserData({ app = null, appDataDir = "", fsImpl = fs } = {}) {
+  if (!app || typeof app.getPath !== "function" || typeof app.setPath !== "function") return { migrated: [], skipped: true };
+  let from = "";
+  try { from = app.getPath("userData"); } catch { /* ignore */ }
+  let root = appDataDir;
+  if (!root) { try { root = app.getPath("appData"); } catch { /* ignore */ } }
+  const to = root ? path.join(root, "hs-mulligan-overlay") : from;
+  if (!to) return { migrated: [], skipped: true };
+  if (path.resolve(from || to) === path.resolve(to)) {
+    app.setPath("userData", to);
+    return { from, to, migrated: [], skipped: true };
+  }
+  try { fsImpl.mkdirSync(to, { recursive: true }); } catch { /* ignore */ }
+  const migrated = [];
+  for (const name of LEGACY_DATA_FILES) {
+    try {
+      const a = path.join(from, name), b = path.join(to, name);
+      if (fsImpl.existsSync(a) && !fsImpl.existsSync(b)) { fsImpl.copyFileSync(a, b); migrated.push(name); }
+    } catch { /* ignore */ }
+  }
+  app.setPath("userData", to);
+  return { from, to, migrated, skipped: false };
+}
+
 module.exports = {
   REPO_ROOT,
   resolveEnvCandidates,
@@ -112,6 +142,7 @@ module.exports = {
   resolveFactsPath,
   resolveAssetPath,
   setupSingleInstance,
+  prepareUserData,
   userDataDirOf,
   userDataFile,
 };

@@ -58,8 +58,8 @@ const { WindowManager } = require("./windowManager");
 // D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
 const { shouldWarmupOllama } = require("./coachClients");
 const { setupCoach } = require("./coachWiring");
-const { loadPackagedEnv, resolveFactsPath, setupSingleInstance } = require("./packagedEnv");
-const setupTray = require("./tray");
+const { loadPackagedEnv, resolveFactsPath, setupSingleInstance, prepareUserData } = require("./packagedEnv");
+const { setupTray } = require("./tray");
 // D49：日志监听 / 全局热键 / 贴牌条落位各成一块，依赖全部显式注入（三份都不 require electron）。
 const { setupLogWatchers, stopLogWatchers } = require("./logWatchers");
 const { registerHotkeys, unregisterHotkeys } = require("./hotkeys");
@@ -106,6 +106,7 @@ function parseCliArgs(argv) {
 
 const CLI = parseCliArgs(process.argv);
 
+if (!CLI.smokeTest) prepareUserData({ app });
 // Isolate userData directory in smoke test so user's real config/cache is untouched
 let smokeTempDir = null;
 if (CLI.smokeTest) {
@@ -342,7 +343,7 @@ function setupLogWatcher() {
     locateLogsDir,
     PowerLogWatcher,
     watchFile: CLI.watchFile,
-    customLogsDir: state.configStore.get("customLogsDir"),
+    customLogsDir: (state.bootLogs && state.bootLogs.logsDir) || state.configStore.get("customLogsDir"),
     onStateChange: () => schedulePanelState(),
     onRotate: () => recomputeMulliganAdvice(),
   });

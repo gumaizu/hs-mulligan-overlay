@@ -203,6 +203,19 @@ function createDataSync({
     }
   }
 
+  /** 超时快速回退：线上慢/挂起时不能把 UI 长期钉在 loading。 */
+  async function withDeadline(promise, ms) {
+    let timer = null;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error("data sync deadline")), ms); }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   async function loadOnlineData({ force = false, silent = false } = {}) {
     if (!silent) {
       state.dataStatus = {
@@ -214,13 +227,13 @@ function createDataSync({
     }
 
     try {
-      const [idxRes, dbfRes] = await Promise.all([
+      const [idxRes, dbfRes] = await withDeadline(Promise.all([
         state.dataClient.loadIndex({ force }),
         state.dataClient.loadDbfMap({ force }).catch((err) => ({
           size: state.dataClient.cardIdIndex.size,
           error: err.message,
         })),
-      ]);
+      ]), 6000);
       applyCardBaseStats();
       // P1 诊断：把「网络错误码 / 缓存命中 / 卡组未匹配」明确打进日志，别让「无数据」沉默。
       if (idxRes && idxRes.remoteError) {
@@ -274,6 +287,10 @@ function createDataSync({
     } catch (err) {
       if (silent && state.dataClient && state.dataClient.decks && state.dataClient.decks.length > 0) {
         log("online-sync-error", `silent-keep-cache err=${(err && err.message) || String(err)}`);
+        // 有本地/缓存卡组就立刻解除 loading，绝不把 UI 留在「加载卡组...」。
+        state.dataStatus = { ...state.dataStatus, loading: false, error: null };
+        pushPanelState();
+        flushTrackerPush();
         return;
       }
       log("online-sync-error", `err=${(err && err.message) || String(err)}`);

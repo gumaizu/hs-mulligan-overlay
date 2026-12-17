@@ -8,6 +8,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { normalizeCardList } = require("../core/mulliganStats");
 
 const DEFAULT_MAX_ENTRIES = 200;
 const RESULTS = new Set(["win", "loss", "tie"]);
@@ -20,7 +21,7 @@ function normalizeEntry(raw) {
   if (typeof endedAt === "number" && Number.isFinite(endedAt)) endedAt = new Date(endedAt).toISOString();
   endedAt = typeof endedAt === "string" && endedAt.trim() ? endedAt.trim() : new Date(0).toISOString();
   const r = String(raw.result || "unknown").toLowerCase();
-  return {
+  const entry = {
     id,
     endedAt,
     result: RESULTS.has(r) ? r : "unknown",
@@ -33,6 +34,11 @@ function normalizeEntry(raw) {
     reviewReason: String(raw.reviewReason || ""),
     review: raw.review && typeof raw.review === "object" ? raw.review : null,
   };
+  for (const k of ["openingKept", "openingMulliganed", "drawnCards"]) {
+    const cleaned = normalizeCardList(raw[k]);
+    if (Array.isArray(cleaned)) entry[k] = cleaned;
+  }
+  return entry;
 }
 
 function summarizeEntry(raw) {

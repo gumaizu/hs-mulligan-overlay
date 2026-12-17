@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { aggregateMulliganStats, normalizeCardList } = require("./mulliganStats");
 
 function formatLocalDateKey(dateInput = new Date()) {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
@@ -152,6 +153,10 @@ class MatchHistoryStore {
       turns: Math.max(0, Math.round(Number(entry.turns || 0)) || 0),
       durationSec: Math.max(0, Math.round(Number(entry.durationSec || 0)) || 0),
     };
+    for (const k of ["openingKept", "openingMulliganed", "drawnCards"]) {
+      const cleaned = normalizeCardList(entry[k]);
+      if (Array.isArray(cleaned)) match[k] = cleaned;
+    }
 
     this.matches.push(match);
     if (fingerprint) {
@@ -262,6 +267,7 @@ class MatchHistoryStore {
       bySide: { first, coin },
       byDeck,
       byOpponentClass,
+      mulligan: aggregateMulliganStats(this.matches),
       recent,
     };
   }

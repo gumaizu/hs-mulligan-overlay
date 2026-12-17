@@ -10,6 +10,7 @@
  */
 const { evaluateBoard } = require("./tacticalEngine");
 const { getRemainingAttacks, unitDisplayName } = require("./boardSnapshot");
+const { detectHandSpellPowerLethal } = require("./handSpellPowerLethal");
 
 const MAX_LETHAL_SUMMARY_CHARS = 45;
 const MAX_TRADE_SUMMARY_CHARS = 55;
@@ -129,6 +130,22 @@ function snapshotToRaw(snap) {
 }
 
 /**
+ * 原逻辑未判必杀时的手牌法强兜底；命中返回可直接给 aiCoach 的必杀结果。
+ */
+function handFallback(state) {
+  const r = detectHandSpellPowerLethal(state);
+  if (!r || !r.hasLethal) return null;
+  return {
+    isLethal: true,
+    summary: r.summary,
+    steps: r.steps,
+    source: "hand_spellpower",
+    maxDamage: r.totalDamage,
+    oppEffectiveHp: r.enemyEhp,
+  };
+}
+
+/**
  * 必杀线检测。返回 `{ isLethal, summary, maxDamage, oppEffectiveHp }`。
  * 差 1 血判否：tactical 真值是 `>=`，本地兜底也只在真构造出斩杀线时才给 true。
  */
@@ -142,7 +159,9 @@ function detectLethal(state, { tactical = null, cardIdIndex = null } = {}) {
   if (tac && typeof tac.hasLethal === "boolean") {
     maxDamage = num(tac.maxTotalDamage);
     oppEffectiveHp = num(tac.oppEffectiveHp);
-    if (!tac.hasLethal) return { isLethal: false, summary: "", maxDamage, oppEffectiveHp };
+    if (!tac.hasLethal) {
+      return handFallback(state) || { isLethal: false, summary: "", maxDamage, oppEffectiveHp };
+    }
     steps = Array.isArray(tac.lethalSteps) ? tac.lethalSteps : [];
     if (!steps.length && tac.playSuggestion && tac.playSuggestion.summary) {
       steps = [tac.playSuggestion.summary];
@@ -153,12 +172,12 @@ function detectLethal(state, { tactical = null, cardIdIndex = null } = {}) {
     try {
       ev = evaluateBoard(raw, { cardIdIndex });
     } catch {
-      return { isLethal: false, summary: "", maxDamage: 0, oppEffectiveHp: 0 };
+      return handFallback(state) || { isLethal: false, summary: "", maxDamage: 0, oppEffectiveHp: 0 };
     }
     maxDamage = num(ev && ev.maxTotalDamage);
     oppEffectiveHp = num(ev && ev.oppEffectiveHp);
     if (!ev || !ev.hasLethal || oppEffectiveHp <= 0) {
-      return { isLethal: false, summary: "", maxDamage, oppEffectiveHp };
+      return handFallback(state) || { isLethal: false, summary: "", maxDamage, oppEffectiveHp };
     }
     steps = Array.isArray(ev.lethalSteps) ? ev.lethalSteps : [];
   }

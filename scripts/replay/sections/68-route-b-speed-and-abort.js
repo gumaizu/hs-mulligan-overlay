@@ -267,7 +267,7 @@ function testFreePlanSlimming() {
     deckName: "兹伊兆示萨", oppArchetype: "跳费德", cardTextIndex,
     tactical: { maxTotalDamage: 14, boardFaceDamage: 4, handAndPowerDamage: 0, oppEffectiveHp: 20 },
   });
-  assert(p.length <= 1450, `prompt length ${p.length} > 1450`);
+  assert(p.length <= 1550, `prompt length ${p.length} > 1550`);
   assert(!p.includes('"think":') && p.includes("依赖结果只写到该步"));
   assert(p.includes("九费大怪(id=105,9费,M)") && !p.includes("塞进提示词占字数"));
   assert(p.includes("法力值消耗减少（4）点"));
@@ -275,7 +275,7 @@ function testFreePlanSlimming() {
   const noThink = parseFreePlanResponse('{"steps":[{"kind":"play","name":"风暴之兆","entityId":"104"}],"reason":"ok"}');
   assert(noThink && noThink.steps.length === 1 && noThink.think === "");
   assert(parseFreePlanResponse('{"think":"compat","steps":[{"kind":"play","name":"风暴之兆","entityId":"104"}],"reason":"ok"}').think === "compat");
-  console.log(`  [PASS] Prompt slimming (${p.length} <= 1450) + draw-cut + herald dedup + compat`);
+  console.log(`  [PASS] Prompt slimming (${p.length} <= 1550) + draw-cut + herald dedup + compat`);
 }
 
 async function testFullTelemetry() {

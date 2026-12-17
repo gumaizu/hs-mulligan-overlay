@@ -43,7 +43,10 @@ function sampleRaw() {
 }
 
 async function testCompileAndQuery() {
-  const { compileOpenCardIndex, extractBuild } = await import(pathToFileURL(SCRIPT).href);
+  const { compileOpenCardIndex, extractBuild, cleanCardText } = await import(pathToFileURL(SCRIPT).href);
+  assert.strictEqual(cleanCardText("<b>战吼：</b>[x]造成$3点伤害。\n<i>抽一张牌</i>"), "战吼：造成3点伤害。 抽一张牌");
+  assert(Array.from(cleanCardText("字".repeat(120))).length <= 80, "text clip 80");
+  assert.strictEqual(cleanCardText(" <b></b> $ "), "");
   const out = compileOpenCardIndex(sampleRaw(), "33.2.2", "2026-12-17T00:00:00.000Z");
   assert.strictEqual(out._meta.source, "HearthstoneJSON");
   assert.strictEqual(out._meta.license, "CC0-1.0");
@@ -58,8 +61,9 @@ async function testCompileAndQuery() {
 
   // 字段裁剪：冗余字段剥离，空数组/空字段不保留，非空值保留。
   const fb = out.cards.CS2_029;
-  for (const k of ["text", "flavor", "artist", "referencedTags", "images"]) assert(!(k in fb), `不应保留 ${k}`);
-  assert.deepStrictEqual(Object.keys(fb).sort(), ["cardClass", "collectible", "cost", "dbfId", "id", "name", "playRequirements", "set", "type"]);
+  for (const k of ["flavor", "artist", "referencedTags", "images"]) assert(!(k in fb), `不应保留 ${k}`);
+  assert.strictEqual(fb.text, "造成6点伤害。");
+  assert.deepStrictEqual(Object.keys(fb).sort(), ["cardClass", "collectible", "cost", "dbfId", "id", "name", "playRequirements", "set", "text", "type"]);
   assert(!("mechanics" in out.cards.TEST_DUAL) && !("races" in out.cards.TEST_REFONLY), "空数组应被剥离");
 
   openDb.setOpenDbIndex(out);
@@ -127,7 +131,7 @@ async function testRealDataIfPresent() {
 
 module.exports = async function section97() {
   assert(runner.listSections().some((f) => f.startsWith("97-")), "第 97 节未被自动发现");
-  for (const [file, max] of [[SCRIPT, 5000], [CORE, 4000], [__filename, 8000]]) {
+  for (const [file, max] of [[SCRIPT, 5000], [CORE, 4500], [__filename, 9000]]) {
     const bytes = fs.statSync(file).size;
     assert(bytes <= max, `${path.basename(file)} 应 <= ${max} B，实际 ${bytes}`);
   }

@@ -37,9 +37,10 @@ function normalizeIndex(payload) {
   for (const id of Object.keys(cards)) {
     const card = cards[id];
     if (!card || typeof card !== "object") continue;
-    idx.cards[id] = card;
-    const n = Number(card.dbfId);
-    if (card.dbfId != null && Number.isFinite(n)) idx.byDbf.set(n, card);
+    const norm = typeof card.text === "string" ? card : Object.assign({}, card, { text: "" });
+    idx.cards[id] = norm;
+    const n = Number(norm.dbfId);
+    if (norm.dbfId != null && Number.isFinite(n)) idx.byDbf.set(n, norm);
   }
   if (!idx.meta.count) idx.meta.count = Object.keys(idx.cards).length;
   return idx;

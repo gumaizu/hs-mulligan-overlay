@@ -37,6 +37,20 @@ const KEEP_FIELDS = [
   "collectible",
 ];
 
+/** 轻量清洗卡牌效果文本：去标签/[x]/$、压空白换行，单条 <=80 字。 */
+export function cleanCardText(raw) {
+  let s = String(raw == null ? "" : raw)
+    .replace(/<[^>]*>/g, "")
+    .replace(/\[x\]/gi, "")
+    .replace(/\$/g, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(s);
+  if (chars.length > 80) s = chars.slice(0, 79).join("").trim() + "…";
+  return s;
+}
+
 function isNonEmpty(v) {
   if (v === undefined || v === null) return false;
   if (typeof v === "string") return v.length > 0;
@@ -57,6 +71,8 @@ export function compileOpenCardIndex(rawCards, build, updatedAt) {
     for (const k of KEEP_FIELDS) {
       if (isNonEmpty(raw[k])) card[k] = Array.isArray(raw[k]) ? raw[k].slice() : raw[k];
     }
+    const text = cleanCardText(raw.text);
+    if (text) card.text = text;
     cards[card.id] = card;
     count++;
   }

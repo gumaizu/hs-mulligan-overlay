@@ -21,7 +21,7 @@ oppHand:{handCount:6,keptCount:2,staleHoldCount:2,hasCoin:true,slots:[{badge:"[�
 
 function testSizes(){
 const own=path.relative(ROOT,__filename).replace(/\\/g,"/");
-for(const [rel,max] of [["src/core/decisionIntelBridge.js",7500],[own,12000],["src/core/freePlan.js",20000],["src/core/turnSimulator.js",20000],["src/main/freePlanCoach.js",20000],["src/main/trackerPush.js",20000],["src/main/main.js",20000]]){
+for(const [rel,max] of [["src/core/decisionIntelBridge.js",7500],[own,13000],["src/core/freePlan.js",20000],["src/core/turnSimulator.js",20000],["src/main/freePlanCoach.js",20000],["src/main/trackerPush.js",20000],["src/main/main.js",20000]]){
 const n=fs.statSync(path.join(ROOT,rel)).size;ok(n<=max,`${rel} ${n}>${max}`);
 }
 ok(!/require\(\s*["']electron["']\s*\)/.test(fs.readFileSync(path.join(ROOT,"src/core/decisionIntelBridge.js"),"utf8")),"electron");
@@ -132,15 +132,22 @@ const p=buildFreePlanPrompt({boardSnapshot:board,extraContext:{overlayIntel:snap
 ok(p.includes("手牌效果: ")&&p.includes("时光扭曲先知(1费):")&&p.includes(rule),"prompt wired");
 ok(p.includes("【对手情报】")&&p.includes("仅输出JSON")&&p.length<=MAX_FREE_PROMPT_CHARS,"prompt intact");
 const p0=buildFreePlanPrompt({boardSnapshot:st({})});ok(p0.includes(rule)&&!p0.includes("手牌效果: "),"no hand safe");
+D.setOpenDbIndex({_meta:{count:1},cards:{NT:{id:"NT",name:"白板"}}});
+eq(D.getCardMeta("NT").text,"","default empty text");
 }finally{D.setOpenDbIndex(null);}
 const realFile=path.join(ROOT,"data","cards-open.json");
-if(fs.existsSync(realFile)){
+ok(fs.existsSync(realFile),"real cards-open.json exists");
 const D2=require("../../../src/core/openCardDb");ok(D2.getOpenDbMeta().count>0,"real db loaded");
 const withText=D2.listOpenCards((c)=>c&&typeof c.text==="string"&&c.text.trim());
-if(withText.length){const c=withText[0];const real=B.formatHandEffectsSnippet([{cardId:c.id}]);
-ok(real.includes("手牌效果: ")&&!real.includes("<"),"real card effect");}
-else eq(B.formatHandEffectsSnippet([{cardId:"CS2_029"}]),"","real db no text safe");
-}
+ok(withText.length>1000,`real db text cards ${withText.length}`);
+const sample=withText.find((c)=>c.name==="时光扭曲先知")||withText.find((c)=>/法术伤害/.test(c.text))||withText.find((c)=>/战吼/.test(c.text));
+ok(sample&&/法术伤害|战吼|受伤时/.test(sample.text),`real effect sample ${sample&&sample.name}`);
+ok(!/[<>\$]|\[x\]|[\r\n]/.test(sample.text),"real text cleaned");
+const real=B.formatHandEffectsSnippet([{cardId:sample.id}]);
+ok(real.startsWith("手牌效果: ")&&real.includes(sample.name+"("),"real effect prefix");
+ok(/[\u4e00-\u9fff]/.test(real)&&!/[<>\$]|\[x\]|[\r\n]/.test(real),"real effect chinese clean");
+const noText=D2.listOpenCards((c)=>c&&c.text==="")[0];
+ok(noText,"real db has blank text card");eq(D2.getCardMeta(noText.id).text,"","real blank text default");
 }
 
 module.exports=async function section103(){

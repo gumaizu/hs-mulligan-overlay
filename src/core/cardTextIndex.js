@@ -3,7 +3,16 @@
 const fs = require("fs");
 const path = require("path");
 const { normalizeCardId } = require("./constants");
-const { stripCardText, MAX_HAND_EFFECT_CHARS } = require("./coachContext");
+const {
+  MAX_HAND_EFFECT_CHARS,
+  buildCardTextMap,
+  mergePreviewCards,
+  buildBaseStats,
+  buildExtraNames,
+  isCollectible,
+  mergeCardIdRows,
+  mergeLegacyCardIdRaw,
+} = require("./cardTextClean");
 const { defaultCandidateDirs, parseWindowAssignment } = require("./localDataSource");
 const { lookupTokenFallback, mergeTokenFallbackNames } = require("./tokenCardFallback");
 
@@ -91,90 +100,10 @@ function resolveAllCardsFile(candidateDirs) {
   return resolvePreviewFile(candidateDirs, ALL_FILENAME);
 }
 
-/**
- * `{cardId: [name, cost, text]}` → `Map<归一 cardId, 效果>`。
- * 同名归一冲突（`CORE_X` 与 `X`）时保留先出现的，避免长短版本来回覆盖。
- */
-function buildCardTextMap(raw, maxChars = MAX_HAND_EFFECT_CHARS) {
-  const map = new Map();
-  if (!raw || typeof raw !== "object") return map;
-  for (const [rawId, row] of Object.entries(raw)) {
-    if (!Array.isArray(row)) continue;
-    const key = normalizeCardId(rawId);
-    if (!key || map.has(key)) continue;
-    const text = stripCardText(row[2], maxChars);
-    if (text) map.set(key, text);
-  }
-  return map;
-}
-
-/**
- * 全量卡牌数组 → 只补 `map` 里没有的键（调用顺序决定优先级，D58 起 all → latest）。
- * `text` 用 `@` 分隔多个状态变体（如「还剩N点 / 已经就绪」），取第一段即可。
- * 只收「有 id 且清洗后非空」的条目，避免把 36,803 条全量牌都常驻内存。
- */
-function mergePreviewCards(map, rows, maxChars = MAX_HAND_EFFECT_CHARS) {
-  if (!Array.isArray(rows)) return map;
-  for (const card of rows) {
-    if (!card || typeof card !== "object") continue;
-    const key = normalizeCardId(card.id);
-    if (!key || map.has(key)) continue;
-    const rawText = card.text || card.collectionText || "";
-    const text = stripCardText(String(rawText).split("@")[0], maxChars);
-    if (text) map.set(key, text);
-  }
-  return map;
-}
-
-/**
- * 印刷基础值索引（D38）：`Map<归一 cardId, {cost, atk, hp}>`。
- *
- * 站点 dbf-map 只有 name/cost/type，没有攻击力与生命值，而「5/6(原3/4)」这种差量提示
- * 必须知道印刷值才做得出来。全量卡牌文件里正好有，顺手建一份。
- */
-function buildBaseStats(rows) {
-  const map = new Map();
-  if (!Array.isArray(rows)) return map;
-  for (const card of rows) {
-    if (!card || typeof card !== "object") continue;
-    const key = normalizeCardId(card.id);
-    if (!key || map.has(key)) continue;
-    const stat = {};
-    const cost = Number(card.cost);
-    if (card.cost != null && Number.isFinite(cost)) stat.cost = cost;
-    const atk = Number(card.attack);
-    if (card.attack != null && Number.isFinite(atk)) stat.atk = atk;
-    const hp = Number(card.health);
-    if (card.health != null && Number.isFinite(hp)) stat.hp = hp;
-    if (Object.keys(stat).length > 0) map.set(key, stat);
-  }
-  return map;
-}
-
-/** 提取附魔及非 collectible 衍生法术的中文名（线上 dbf-map 只有 collectible 卡）。 */
-function buildExtraNames(rows) {
-  const map = new Map();
-  if (!Array.isArray(rows)) return map;
-  for (const card of rows) {
-    if (!card || typeof card !== "object" || !card.name) continue;
-    const isEnch = card.type === "ENCHANTMENT";
-    const isDerivedSpell = !card.collectible && card.type === "SPELL" && (card.text || card.collectionText);
-    if (!isEnch && !isDerivedSpell) continue;
-    const key = normalizeCardId(card.id);
-    if (key && !map.has(key)) map.set(key, String(card.name).trim());
-  }
-  return map;
-}
-
 /** 读一个 JSON 牌表文件；不是数组就当缺失。 */
 function readRows(filePath) {
   const rows = JSON.parse(fs.readFileSync(filePath, "utf8"));
   return Array.isArray(rows) ? rows : null;
-}
-
-/** 官方牌表的 `collectible` 标记：`cards.json` 里筛出来的子集与 `cards.collectible.json` 逐 id 相同。 */
-function isCollectible(card) {
-  return !!card && card.collectible === true;
 }
 
 /**
@@ -310,12 +239,10 @@ async function loadCardTextIndexAsync({
         cached.extraNames
       ) {
         const map = new Map(Object.entries(cached.texts));
-        const baseStats = new Map(Object.entries(cached.baseStats));
-        const extraNames = mergeTokenFallbackNames(new Map(Object.entries(cached.extraNames)));
         return {
           map,
-          baseStats,
-          extraNames,
+          baseStats: new Map(Object.entries(cached.baseStats)),
+          extraNames: mergeTokenFallbackNames(new Map(Object.entries(cached.extraNames))),
           allPath: allPath || null,
           previewPath: previewPath || null,
           filePath: filePath || null,
@@ -422,35 +349,10 @@ function getCardEffectText(cardId, cardTextIndex) {
  */
 function buildCardIdIndexFromLocal({ dirs = null } = {}) {
   const map = new Map();
-  const put = (id, name, cost, type) => {
-    const key = normalizeCardId(id);
-    if (!key || map.has(key)) return;
-    const rawType = String(type || "");
-    const t =
-      rawType === "MINION" ? "M"
-        : rawType === "SPELL" ? "S"
-          : rawType === "WEAPON" ? "W"
-            : rawType === "LOCATION" ? "L"
-              : rawType === "HERO" ? "H"
-                : rawType;
-    const numCost = Number(cost);
-    map.set(key, {
-      cardId: key,
-      name: String(name || key),
-      cost: cost === "-" || cost == null ? "-" : Number.isFinite(numCost) ? numCost : "-",
-      type: t,
-      isDamage: false,
-      isQuest: false,
-    });
-  };
   const feedRows = (filePath) => {
     if (!filePath) return;
     try {
-      const rows = readRows(filePath);
-      if (!Array.isArray(rows)) return;
-      for (const c of rows) {
-        if (c && c.id) put(c.id, c.name, c.cost, c.type);
-      }
+      mergeCardIdRows(map, readRows(filePath));
     } catch {
       /* 单源损坏不影响其他源 */
     }
@@ -465,12 +367,7 @@ function buildCardIdIndexFromLocal({ dirs = null } = {}) {
   try {
     const filePath = resolveCardTextsFile(dirs);
     if (filePath) {
-      const raw = parseWindowAssignment(fs.readFileSync(filePath, "utf8"), VAR_MARKER);
-      if (raw && typeof raw === "object") {
-        for (const [id, row] of Object.entries(raw)) {
-          if (Array.isArray(row)) put(id, row[0], row[1], "");
-        }
-      }
+      mergeLegacyCardIdRaw(map, parseWindowAssignment(fs.readFileSync(filePath, "utf8"), VAR_MARKER));
     }
   } catch {
     /* 旧 payload 坏就跳过 */

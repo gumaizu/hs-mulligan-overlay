@@ -1,8 +1,6 @@
 "use strict";
 
 const {
-  DEFAULT_OLLAMA_URL,
-  DEFAULT_OLLAMA_MODEL,
   buildBoardSignature,
   shouldSkipAiCoach,
 } = require("../core/aiCoach");
@@ -12,26 +10,29 @@ const { createGamePlan } = require("../core/gamePlan");
 const { createCoachLearning } = require("./coachDispatch");
 const { executeCoach } = require("./coachExecute");
 const { createCoachTelemetry } = require("./coachTelemetry");
-const {
-  ENGINE_LOCAL,
-  ENGINE_OLLAMA,
-  ENGINE_GEMINI,
-  engineLabel,
-} = require("./coachResult");
-const { resolveProviderConfig } = require("../core/coachProvider");
+const { ENGINE_GEMINI } = require("./coachResult");
 const { simulateFromTactical } = require("../core/turnSimulator");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
 const {
   buildMidturnSignature,
   hasPlayableAction,
 } = require("../core/midturnReplan");
-const {
-  buildCombatStateDigest,
-  isPureAttackTransition,
-} = require("../core/combatThrottle");
+const { buildCombatStateDigest } = require("../core/combatThrottle");
 const { createPlanReuser, rememberPlan, checkPlanReuse } = require("../core/planStepReuser");
 const { findGuaranteedLethal } = require("../core/lethalFinder");
-const { auditCoachPlan } = require("../core/coachPlanGuard");
+const {
+  normalizeCoachConfig,
+  resolveActiveEngine,
+  buildCoachStateSnapshot,
+  buildLocalReadyState,
+  buildReusedReadyState,
+  buildLethalReadyState,
+  buildBaselineReadyState,
+  putBoundedCache,
+  shouldPreserveCombatReadyState,
+  createInitialRuntimeState,
+  createResetRuntimePatch,
+} = require("./coachControllerHelpers");
 
 class CoachController {
   constructor({
@@ -65,30 +66,9 @@ class CoachController {
     this.handDelayMs = handDelayMs;
     // 未单独指定时沿用 handDelayMs，便于测试注入短延迟。
     this.midturnDelayMs = midturnDelayMs == null ? handDelayMs : midturnDelayMs;
-    this._lastTurnKey = null;
-    this._lastMidturnSig = null;
-    this._lastCombatDigest = null;
-    this._pendingReplan = false;
+    Object.assign(this, createInitialRuntimeState());
     this._cache = new Map();
     this._planReuser = createPlanReuser();
-    this._debounceTimer = null;
-    this._discoverDebounceTimer = null;
-    this._latestCtx = null;
-    this._activeDiscover = null;
-    this._discoverState = null;
-    this._lastEmittedJson = "";
-    this._state = { status: "idle" };
-    // D56：出牌请求的自增令牌。被取消的旧请求只能在自己仍是「当前请求」时才动状态，
-    // 否则晚到的 cancelled 会踩掉新请求刚写进去的 loading。
-    this._runToken = 0;
-    // D86：三条令牌各自负责一件事——换牌响应、前瞻响应、换局作废。
-    this._mulliganToken = 0;
-    this._lookaheadToken = 0;
-    this._lookaheadTurn = null;
-    this._lookaheadSkipTurn = null;
-    this._gameToken = 0;
-    this._turnPlays = [];
-    this._turnPlaysTurn = 0;
     this.telemetry = telemetry || createCoachTelemetry({ userDataDir });
     const learning = createCoachLearning(userDataDir); // D80：不传目录则纯内存
     this._weights = learning.weights;
@@ -97,21 +77,11 @@ class CoachController {
   }
 
   _readConfig() {
-    const cfg = this.configStore ? this.configStore.getAll() : {};
-    return {
-      enabled: cfg.aiCoachEnabled !== false,
-      autoTrigger: cfg.aiCoachAutoTrigger !== false,
-      url: String(cfg.aiCoachUrl || "").trim() || DEFAULT_OLLAMA_URL,
-      model: String(cfg.aiCoachModel || "").trim() || DEFAULT_OLLAMA_MODEL,
-      hotkey: String(cfg.aiCoachHotkey || "").trim() || "Alt+A",
-      // D83：通道由环境变量决定（`.env.local` 已在校验后写进 process.env）
-      provider: resolveProviderConfig(process.env),
-    };
+    return normalizeCoachConfig(this.configStore ? this.configStore.getAll() : {}, process.env);
   }
 
   _activeEngine() {
-    const provider = this._readConfig().provider;
-    return provider.provider === ENGINE_GEMINI && this.cloudClient ? ENGINE_GEMINI : ENGINE_OLLAMA;
+    return resolveActiveEngine(this._readConfig().provider, Boolean(this.cloudClient));
   }
 
   _activeClient() {
@@ -126,19 +96,12 @@ class CoachController {
   getState() {
     const cfg = this._readConfig();
     const active = this._discoverState || this._state;
-    return {
-      ...active,
-      enabled: cfg.enabled,
-      autoTrigger: cfg.autoTrigger,
-      url: cfg.url,
-      model: cfg.model,
-      hotkey: cfg.hotkey,
-      provider: cfg.provider.provider,
-      cloudReady: Boolean(cfg.provider.configured),
-      cloudReason: cfg.provider.reason || "",
-      engineLabel: engineLabel(this._activeEngine()),
-      guardAudit: auditCoachPlan(active, this._latestCtx ? this._latestCtx.boardSnapshot : null),
-    };
+    return buildCoachStateSnapshot(
+      active,
+      cfg,
+      this._activeEngine(),
+      this._latestCtx ? this._latestCtx.boardSnapshot : null
+    );
   }
 
   _emitCurrent() {
@@ -214,50 +177,22 @@ class CoachController {
   }
 
   _setCache(signature, state) {
-    if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
-    this._cache.set(signature, state);
+    putBoundedCache(this._cache, signature, state, 16);
   }
 
-  _buildLocalReadyState(signature, cfg, { steps, reason, source, refreshing = false, ...extra }) {
-    return {
-      status: "ready",
-      signature,
-      pick: "A",
-      steps,
-      reason,
-      tradeoff: "",
-      source,
-      engine: ENGINE_LOCAL,
-      refreshing,
-      latencyMs: 0,
-      model: cfg.model,
-      ...extra,
-    };
+  _buildLocalReadyState(signature, cfg, opts) {
+    return buildLocalReadyState(signature, cfg, opts);
   }
 
   reset() {
     this._clearDebounce();
     this._resetDiscoverState();
     this._cancelInFlight();
-    this._lastTurnKey = null;
-    this._lastMidturnSig = null;
-    this._lastCombatDigest = null;
-    this._pendingReplan = false;
+    Object.assign(this, createResetRuntimePatch());
     this._cache.clear();
     this._planReuser.clear();
-    this._latestCtx = null;
-    // D86：换局 = 所有在飞请求作废；宏观计划跟着清空（新局新锚点）。
     this._mulliganToken += 1;
-    this._mulliganInFlight = false;
-    this._mulliganTask = null;
-    this._freePlanTurn = 0;
-    this._lastFreePlanThink = "";
-    this._lastFreePlanFailReason = "";
-    this._lastFreePlanLatencyMs = 0;
-    this._localBaseline = null;
     this._lookaheadToken += 1;
-    this._lookaheadTurn = null;
-    this._lookaheadSkipTurn = null;
     this._gameToken += 1;
     this.gamePlan.reset();
     const cfg = this._readConfig();
@@ -381,12 +316,7 @@ class CoachController {
       this._abortPendingRun();
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
-      const reusedState = this._buildLocalReadyState(signature, cfg, {
-        steps: reuse.remainingSteps,
-        reason: "沿用回合计划",
-        source: reuse.source || "local_baseline",
-        planReused: true,
-      });
+      const reusedState = buildReusedReadyState(signature, cfg, reuse);
       this._setCache(signature, reusedState);
       this._emitState(reusedState);
       return;
@@ -396,14 +326,7 @@ class CoachController {
       this._abortPendingRun();
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
-      const lethalState = this._buildLocalReadyState(signature, cfg, {
-        steps: lethal.steps,
-        reason: `确定性斩杀·${lethal.totalDamage}伤`,
-        source: "lethal_precheck",
-        lethal: true,
-        totalDamage: lethal.totalDamage,
-        remainingMana: lethal.remainingMana,
-      });
+      const lethalState = buildLethalReadyState(signature, cfg, lethal);
       this._setCache(signature, lethalState);
       this._emitState(lethalState);
       rememberPlan(this, ctx, lethal.steps, "lethal_precheck", signature);
@@ -417,13 +340,7 @@ class CoachController {
     this._lastMidturnSig = midSig;
 
     const curDigest = buildCombatStateDigest(boardSnapshot, tactical);
-    if (
-      !turnChanged &&
-      this._lastCombatDigest &&
-      this._state &&
-      this._state.status === "ready" &&
-      isPureAttackTransition(this._lastCombatDigest, curDigest)
-    ) {
+    if (shouldPreserveCombatReadyState(turnChanged, this._lastCombatDigest, curDigest, this._state)) {
       this._lastCombatDigest = curDigest;
       if (!this._state.refreshing) {
         this._emitLocalBaseline(ctx, cfg, signature, { refreshing: false });
@@ -469,14 +386,7 @@ class CoachController {
     }
     this._localBaseline = { signature, steps };
     rememberPlan(this, ctx, steps, "local_baseline", signature);
-    this._emitState(
-      this._buildLocalReadyState(signature, cfg, {
-        steps,
-        reason: "本地保底",
-        source: "local_baseline",
-        refreshing: Boolean(refreshing),
-      })
-    );
+    this._emitState(buildBaselineReadyState(signature, cfg, steps, refreshing));
     return { steps, turnSim };
   }
 

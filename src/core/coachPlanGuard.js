@@ -2,6 +2,7 @@
 
 // 云端方案防呆护栏（纯 Node）。
 const defaultDb = require("./openCardDb");
+const { auditPlaySequence } = require("./sequenceGuard");
 const { assessSurvivalThreat } = require("./survivalGuard");
 const SYNERGY_RE = /法术伤害|受伤时|连击|斩杀/;
 const DEF_RE = /解场|交换|嘲讽|回血|恢复|护甲|冻结|吸血|消灭|架墙|清场|AOE/i;
@@ -14,9 +15,7 @@ function planText(plan) {
   if (plan && typeof plan === "object") {
     if (Array.isArray(plan.steps)) return planText(plan.steps);
     if (Array.isArray(plan.actions)) return planText(plan.actions);
-    return ["plan", "name", "cardName", "entityName", "ref", "card", "text", "note"]
-      .map((k) => (typeof plan[k] === "string" ? plan[k] : ""))
-      .join(" ");
+    return ["plan", "name", "cardName", "entityName", "ref", "card", "text", "note"].map((k) => (typeof plan[k] === "string" ? plan[k] : "")).join(" ");
   }
   return "";
 }
@@ -29,16 +28,11 @@ function hasDefense(text, hints) {
 
 function normState(state) {
   const snap = state && typeof state === "object" && state.boardSnapshot ? state.boardSnapshot : state || {};
-  const me = (snap && snap.me) || {};
-  const opp = (snap && snap.opp) || {};
+  const me = (snap && snap.me) || {}, opp = (snap && snap.opp) || {};
   const turn = Number(snap && (snap.displayTurn || snap.turn)) || 0;
   const hpRaw = Number(me.hp != null ? me.hp : me.health);
-  const hand = arr(me.hand).filter(Boolean);
-  const oppMinions = arr(opp.minions).filter((m) => m && !m.dead);
-  const oppAtk = oppMinions.reduce((s, m) => {
-    const a = Number(m.atk != null ? m.atk : m.attack);
-    return s + (Number.isFinite(a) && a > 0 ? a : 0);
-  }, 0);
+  const hand = arr(me.hand).filter(Boolean), oppMinions = arr(opp.minions).filter((m) => m && !m.dead);
+  const oppAtk = oppMinions.reduce((s, m) => { const a = Number(m.atk != null ? m.atk : m.attack); return s + (Number.isFinite(a) && a > 0 ? a : 0); }, 0);
   return { turn, hp: Number.isFinite(hpRaw) ? hpRaw : 30, hand, oppMinions, oppAtk };
 }
 function parseStepText(text) {
@@ -58,14 +52,7 @@ function parseStepObject(step) {
 }
 
 function collectPlayed(plan) {
-  let steps = [];
-  if (Array.isArray(plan)) steps = plan;
-  else if (typeof plan === "string") steps = plan.split(/\r?\n|[；;]/);
-  else if (plan && typeof plan === "object") {
-    if (Array.isArray(plan.steps)) steps = plan.steps;
-    else if (Array.isArray(plan.actions)) steps = plan.actions;
-    else if (typeof plan.plan === "string") steps = [plan.plan];
-  }
+  const steps = Array.isArray(plan) ? plan : typeof plan === "string" ? plan.split(/\r?\n|[；;]/) : plan && typeof plan === "object" ? (Array.isArray(plan.steps) ? plan.steps : Array.isArray(plan.actions) ? plan.actions : typeof plan.plan === "string" ? [plan.plan] : []) : [];
   return steps.map((s) => (typeof s === "string" ? parseStepText(s) : parseStepObject(s))).filter(Boolean);
 }
 function sameCard(h, e) {
@@ -74,23 +61,15 @@ function sameCard(h, e) {
   return Boolean((e.cardId && e.cardId === cid) || (e.ref && e.ref === n) || (e.ref && (e.ref === cid || e.ref === hid)));
 }
 function lookupMeta(e, h, db) {
-  const src = db && typeof db === "object" ? db : defaultDb;
-  const cid = String((h && h.cardId) || e.cardId || "").trim();
-  const name = String((h && h.name) || e.name || e.ref || "").trim();
+  const src = db && typeof db === "object" ? db : defaultDb, cid = String((h && h.cardId) || e.cardId || "").trim(), name = String((h && h.name) || e.name || e.ref || "").trim();
   try {
-    if (cid && typeof src.getCardMeta === "function") {
-      const hit = src.getCardMeta(cid);
-      if (hit) return hit;
-    }
+    if (cid && typeof src.getCardMeta === "function") { const hit = src.getCardMeta(cid); if (hit) return hit; }
     if (src.cards && typeof src.cards === "object") {
       if (cid && src.cards[cid]) return src.cards[cid];
       const hit = name && Object.values(src.cards).find((c) => c && c.name === name);
       if (hit) return hit;
     }
-    if (name && typeof src.listOpenCards === "function") {
-      const hit = src.listOpenCards((c) => c && c.name === name)[0];
-      if (hit) return hit;
-    }
+    if (name && typeof src.listOpenCards === "function") { const hit = src.listOpenCards((c) => c && c.name === name)[0]; if (hit) return hit; }
   } catch (_) {}
   return null;
 }
@@ -123,21 +102,17 @@ function auditCoachPlan(plan, state, options = {}) {
     };
     const counts = new Map();
     for (const h of hand) {
-      const k = handKey(h);
-      if (k !== "id:") counts.set(k, (counts.get(k) || 0) + 1);
+      const k = handKey(h); if (k !== "id:") counts.set(k, (counts.get(k) || 0) + 1);
     }
-    const used = new Map();
-    const resolved = [];
+    const used = new Map(), resolved = [];
     for (const e of played) {
-      const hits = hand.filter((h) => sameCard(h, e));
-      const hit = hits[0] || null;
+      const hits = hand.filter((h) => sameCard(h, e)), hit = hits[0] || null;
       const label = String((hit && hit.name) || e.name || e.ref || "未知卡牌").trim();
       if (!hit) {
         add(`方案推荐打出不在手牌的牌：${label}`, "MISSING_CARD");
         continue;
       }
-      const key = `name:${String(hit.name || label).trim()}`;
-      const held = counts.get(handKey(hit)) || hits.length || 1;
+      const key = `name:${String(hit.name || label).trim()}`, held = counts.get(handKey(hit)) || hits.length || 1;
       const n = (used.get(key) || 0) + 1;
       used.set(key, n);
       if (n > held) add(`同名卡「${label}」推荐打出 ${n} 次，手牌实际仅 ${held} 张`, "DUPLICATE_PLAY");
@@ -156,10 +131,12 @@ function auditCoachPlan(plan, state, options = {}) {
       }
     }
     if (threat.isThreatened && !defended) add(missedMsg, "MISSED_DEFENSE");
-    res.warnings = warnings;
-    res.flags = Array.from(flags);
-    if (flags.has("MISSING_CARD") || flags.has("DUPLICATE_PLAY") || flags.has("MISSED_DEFENSE")) res.severity = "high";
-    else if (flags.size) res.severity = "warn";
+    res.severity = flags.has("MISSING_CARD") || flags.has("DUPLICATE_PLAY") || flags.has("MISSED_DEFENSE") ? "high" : flags.size ? "warn" : "none";
+    const seq = auditPlaySequence(plan, state, { db });
+    for (const f of seq.flags) flags.add(f); for (const w of seq.warnings) add(w);
+    res.warnings = warnings; res.flags = Array.from(flags);
+    const R = { high: 3, medium: 2, warn: 2, low: 1 };
+    if ((R[seq.severity] || 0) > (R[res.severity] || 0)) res.severity = seq.severity;
     return res;
   } catch (_) {
     return empty();

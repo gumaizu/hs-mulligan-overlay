@@ -91,7 +91,6 @@ function inferRevealedZeroCost(card, meta) {
 }
 
 module.exports = {
-  PLAYABLE_ZERO_COST_TYPES,
   TOKEN_CARD_FALLBACK,
   lookupTokenFallback,
   mergeTokenFallbackNames,

@@ -136,13 +136,11 @@ function prepareUserData({ app = null, appDataDir = "", fsImpl = fs } = {}) {
 }
 
 module.exports = {
-  REPO_ROOT,
   resolveEnvCandidates,
   loadPackagedEnv,
   resolveFactsPath,
   resolveAssetPath,
   setupSingleInstance,
   prepareUserData,
-  userDataDirOf,
   userDataFile,
 };

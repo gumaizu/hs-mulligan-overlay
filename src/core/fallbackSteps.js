@@ -109,4 +109,4 @@ function buildFallbackSteps(turnSim, tactical, lineId = "") {
   return out.slice(0, MAX_FALLBACK_STEPS);
 }
 
-module.exports = { MAX_FALLBACK_STEPS, buildFallbackSteps };
+module.exports = { buildFallbackSteps };

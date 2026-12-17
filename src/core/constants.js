@@ -61,6 +61,9 @@ const CLASS_COLORS = {
 };
 
 const COIN_CARD_IDS = new Set(["GAME_005", "GAME_005e"]);
+const COIN_NAME_RE = /幸运币|硬币|伪造的硬币/;
+/** 交币配合牌（连击 / 法术迸发等）：跳费纪律与规划校验共用同一口径。 */
+const COIN_SYNERGY_RE = /连击|法术迸发|施放[^。；]{0,6}法术|每施放|本回合已施法|压轴|流放/;
 
 const SIDEQUEST_CARD_IDS = new Set(["TLC_EVENT_400"]);
 
@@ -93,6 +96,13 @@ function isCoinCardId(cardId) {
   return /(?:^|_)COIN\d*[a-z]?$/i.test(id);
 }
 
+/** 幸运币识别唯一口径：标记位 / 卡号 / 中文牌名（幸运币、硬币、伪造的硬币）。 */
+function isCoinCard(card) {
+  if (!card) return false;
+  const name = String(card.name || card.entityName || "");
+  return Boolean(card.isCoin || card.isCoinCard || isCoinCardId(card.cardId) || COIN_NAME_RE.test(name));
+}
+
 /**
  * 同一张牌的 id 归一化：`CORE_CS2_029` 与 `CS2_029` 是同一张火球术。
  *
@@ -120,8 +130,9 @@ module.exports = {
   CLASS_ENUM_TO_ZH,
   CLASS_ENUM_TO_EN,
   CLASS_COLORS,
+  COIN_SYNERGY_RE,
   isCoinCardId,
-  isSideQuestCardId,
+  isCoinCard,
   classifyQuestCard,
   normalizeCardId,
   resolveClassEnumFromCardId,

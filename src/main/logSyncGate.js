@@ -139,8 +139,6 @@ function createAnimationTailGate({
 
 module.exports = {
   DEFAULT_TAIL_WINDOW_MS,
-  RE_SCENE_LOADED,
-  RE_SCENE_PRE_UNLOAD,
   createSceneSync,
   createAnimationTailGate,
 };

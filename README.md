@@ -148,7 +148,8 @@ npx electron . --watch-file "<终端 1 打印的临时 Power.log 路径>"
 ```
 src/core/      纯 Node 业务逻辑，零 Electron 依赖，可离线测试
 src/main/      Electron 主进程、窗口管理、100ms 节流 IPC
-src/renderer/  顶部悬浮窗 + 左右双侧记牌窗
+src/hub/       圣光罗盘主窗口（hub.html / hub.js / hub.css）
+src/renderer/  左右双侧记牌窗 + 贴牌条
 scripts/       离线回归（replay/）+ 规格表生成器（gen-*.js）
 ```
 

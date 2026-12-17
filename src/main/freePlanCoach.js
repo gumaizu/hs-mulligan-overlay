@@ -339,4 +339,4 @@ async function maybeRunFreePlan({
   return true;
 }
 
-module.exports = { maybeRunFreePlan, cloudReady, requestPlan };
+module.exports = { maybeRunFreePlan };

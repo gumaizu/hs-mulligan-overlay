@@ -403,8 +403,6 @@ function parseDiscoverResponse(rawInput, { candidateCount = 3, candidates = [], 
 module.exports = {
   MAX_DISCOVER_PROMPT_CHARS,
   MAX_EFFECT_CHARS,
-  MAX_DISCOVER_REASON_CHARS,
-  MAX_PLAYBOOK_CHARS,
   stripCardText,
   buildDiscoverSchema,
   enrichDiscoverCandidates,

@@ -93,8 +93,6 @@ function buildDiscountHint(boardSnapshot, cardTextIndex = null) {
 }
 
 module.exports = {
-  HAND_OVERFLOW_THRESHOLD,
-  DISCOUNT_TEXT_RE,
   GROUNDING_RULE,
   COIN_DISCIPLINE_RULE,
   buildActiveQuestLine,

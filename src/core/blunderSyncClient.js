@@ -213,11 +213,7 @@ class BlunderSyncClient {
 }
 
 module.exports = {
-  DEFAULT_BLUNDER_ENDPOINT,
   MAX_LOCAL_BLUNDERS,
   MAX_QUEUE_SIZE,
-  DEFAULT_SYNC_TIMEOUT_MS,
-  resolveBlunderConfig,
-  mergeBlundersByDedupe,
   BlunderSyncClient,
 };

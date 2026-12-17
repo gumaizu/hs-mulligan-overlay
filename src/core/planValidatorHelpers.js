@@ -5,7 +5,7 @@
  */
 
 const { lookupCardMeta } = require("./cardMeta");
-const { isCoinCardId, normalizeCardId } = require("./constants");
+const { COIN_SYNERGY_RE, isCoinCard, normalizeCardId } = require("./constants");
 const { getCardEffectText } = require("./cardTextIndex");
 
 const MAX_ACTIONS = 6;
@@ -17,7 +17,6 @@ const TRADE_COST = 1;
 const HERO_UNIT_RE = /^(?:hero|英雄|我方英雄|己方英雄|主角|脸)$/i;
 const OPP_FACE_RE = /^(?:face|hero|脸|英雄|对方英雄|敌方英雄)$/i;
 const AOE_TEXT_RE = /所有|全体|随机|每个|其余/;
-const COIN_SYNERGY_RE = /连击|法术迸发|施放[^。；]{0,6}法术|每施放|本回合已施法|压轴|流放/;
 const MEGA_WINDFURY_GRANT_RE = /(?:使|让)[^。；]*超级风怒|获得[^。；]*超级风怒/;
 const WINDFURY_GRANT_RE = /(?:使|让)[^。；]*风怒|获得[^。；]*风怒/;
 const ZH_NUM = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5 };
@@ -55,16 +54,7 @@ function matchesRef(entity, ref) {
   return false;
 }
 
-function isCoinLike(card) {
-  if (!card) return false;
-  const name = String(card.name || "");
-  return Boolean(
-    card.isCoin ||
-      card.isCoinCard ||
-      isCoinCardId(card.cardId) ||
-      /幸运币|硬币|伪造的硬币/.test(name)
-  );
-}
+const isCoinLike = isCoinCard;
 
 function cardTextOf(card, cardTextIndex) {
   if (!card) return "";
@@ -281,7 +271,6 @@ module.exports = {
   HERO_UNIT_RE,
   OPP_FACE_RE,
   AOE_TEXT_RE,
-  COIN_SYNERGY_RE,
   num,
   matchesRef,
   isCoinLike,

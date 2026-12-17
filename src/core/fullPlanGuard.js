@@ -8,6 +8,7 @@
  */
 
 const { getCardEffectText } = require("./cardTextIndex");
+const { isCoinCard } = require("./constants");
 
 const PLAY_STEP_RE = /^(?:打出|使用|挂任务[:：]?)\s*(.+)$/;
 const ALL_FACE_RE = /^(?:场上)?全员(?:打脸|走脸)|^(?:走脸|打脸)$/;
@@ -42,7 +43,7 @@ function findMatchingHandCard(cand, hand) {
   const cleaned = cleanName(cand);
   if (!cleaned) return null;
   if (/幸运币/.test(cleaned)) {
-    const coin = hand.find((c) => c && (c.isCoin || /幸运币/.test(String(c.name || ""))));
+    const coin = hand.find((c) => c && isCoinCard(c));
     if (coin) return coin;
   }
   return hand.find((c) => c && namesMatch(cleaned, c.name || c.cardId)) || null;

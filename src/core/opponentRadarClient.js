@@ -225,8 +225,6 @@ class OpponentRadarClient {
 }
 
 module.exports = {
-  DEFAULT_OPPONENT_RADAR_URL,
-  DEFAULT_OPPONENT_RADAR_TIMEOUT_MS,
   parseOpponentRadar,
   OpponentRadarClient,
 };

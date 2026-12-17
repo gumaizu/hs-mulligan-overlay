@@ -99,4 +99,4 @@ function scanActiveGame({ logsDir = "", fileName = "Power.log", fsImpl = fs, fee
   return { scanned: true, fromLine: start + 1, lines: lines.length - start };
 }
 
-module.exports = { resolveBootLogsDir, scanActiveGame, REG_KEYS, DRIVE_SUFFIXES };
+module.exports = { resolveBootLogsDir,scanActiveGame };

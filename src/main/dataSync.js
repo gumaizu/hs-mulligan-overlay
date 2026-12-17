@@ -348,6 +348,5 @@ function createDataSync({
 }
 
 module.exports = {
-  LOCAL_DATA_POLL_MS,
   createDataSync,
 };

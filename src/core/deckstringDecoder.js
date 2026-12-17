@@ -9,7 +9,8 @@ const { cardIdByDbf } = require("./dbfIdMap");
 const CODE_RE = /^AAE[A-Za-z0-9+/]+={0,2}$/;
 const MAX_SECTION = 400;
 
-function decodeDeckstring(deckCode) {
+/** 唯一解析核心：返回 dbfId -> 张数（不依赖 dbfIdMap，`deckDetector` 也复用它）。 */
+function parseDeckstring(deckCode) {
   const code = String(deckCode == null ? "" : deckCode).trim();
   if (!CODE_RE.test(code) || code.length < 16 || code.length % 4 !== 0) return null;
   try {
@@ -52,16 +53,23 @@ function decodeDeckstring(deckCode) {
         add(dbfId, kind === 0 ? readVarint() : kind);
       }
     }
-
-    const out = [];
-    for (const [dbfId, count] of cards) {
-      const cardId = cardIdByDbf(dbfId);
-      if (cardId) out.push([cardId, Math.min(30, count)]);
-    }
-    return out.length ? { format, heroDbfIds, cards: out } : null;
+    let totalCards = 0;
+    for (const cnt of cards.values()) totalCards += cnt;
+    return { format, heroDbfIds, cards, totalCards };
   } catch {
     return null;
   }
 }
 
-module.exports = { decodeDeckstring };
+function decodeDeckstring(deckCode) {
+  const parsed = parseDeckstring(deckCode);
+  if (!parsed) return null;
+  const out = [];
+  for (const [dbfId, count] of parsed.cards) {
+    const cardId = cardIdByDbf(dbfId);
+    if (cardId) out.push([cardId, Math.min(30, count)]);
+  }
+  return out.length ? { format: parsed.format, heroDbfIds: parsed.heroDbfIds, cards: out } : null;
+}
+
+module.exports = { parseDeckstring, decodeDeckstring };

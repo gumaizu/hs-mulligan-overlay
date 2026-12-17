@@ -39,7 +39,6 @@ function mergeStandardTokenNames(extraNames) {
 }
 
 module.exports = {
-  STANDARD_TOKEN_ROWS,
   lookupStandardToken,
   mergeStandardTokenNames,
 };

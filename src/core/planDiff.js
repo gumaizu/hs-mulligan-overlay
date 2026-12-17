@@ -72,9 +72,5 @@ function comparePlans(localSteps, cloudSteps) {
 }
 
 module.exports = {
-  MAX_SIG_CHARS,
-  normalizeStepToken,
-  normalizeActionList,
-  buildPlanSig,
   comparePlans,
 };

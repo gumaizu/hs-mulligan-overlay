@@ -133,14 +133,10 @@ function formatHandEffectsSnippet(handCards, opts) {
 }
 
 module.exports = {
-  MAX_SNIPPET_CHARS,
-  HAND_EFFECT_MAX_CHARS,
   COACH_SYNERGY_GUARD_RULE,
   arr,
   num,
   clean,
-  clip,
   formatCoachIntelSnippet,
-  stripEffectText,
   formatHandEffectsSnippet,
 };

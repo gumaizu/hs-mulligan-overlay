@@ -2,7 +2,7 @@
 
 ## 0. 当前架构（找代码从这里进）
 
-- 三层：`src/renderer`（**我方记牌窗 = 唯一控制面板** + 对手记牌窗 + 贴牌条）← 100ms 节流 IPC ← `src/main`（Electron）← `src/core`（纯 Node，**禁引 Electron**）。**主悬浮窗已于 D73 下线**。
+- 三层：`src/hub`（圣光罗盘主窗）+ `src/renderer`（**我方记牌窗 = 唯一控制面板** + 对手记牌窗 + 贴牌条）← 100ms 节流 IPC ← `src/main`（Electron）← `src/core`（纯 Node，**禁引 Electron**）。**主悬浮窗已于 D73 下线**。
 - 渲染层文件：入口 `tracker.js`；面板 `trackerPanels` / `trackerRows` / `trackerCoach` / `statsView` / `auditView` / `setupView` / `deckPicker`；工具 `format`；贴牌条 `slotStrip.js`。
 - 数据：`dataClient` 线上 `hs-mulligan.pages.dev` + 兄弟仓库本地 payload（`mulligan_data.js` / `.preview/cards.all.json` / `card_texts.js`），双源选新、只读；`metaFeedClient` 异步消费 `meta-feed.json`（含本地缓存与原型匹配）。
 - 记牌器：`powerParser` → `trackerEngine` → `opponentPredictor`（三态 + 原型锁定）→ `renderer/tracker.js`。
@@ -12,7 +12,7 @@
 - **离线复盘与反哺**：`replayAuditor`（三类错题）+ `replayAuditScan`（目录扫描 / 多文件汇总）→ CLI `npm run audit:replay` 与记牌窗「复盘最近对局」共用；`combatInsights` + `npm run export:insights` 聚合胜局并导出 `combat-insights.json`。
 - 规格表（**生成物，勿手改**）：`aoeSpec.js`（456 条群体解牌）、`secretSpec.js`（118 印刷 → 31 标准）。
 - **样式**：`tracker.html` 按 `tracker.css`（外壳 / 记牌行）→ `tracker-panels.css`（战绩 / 设置 / 卡组 / 复盘）→ `coach-theme.css`（D44 主题，**必须最后**）；`slotStrip.html` 吃 `slotStrip.css`。
-- 测试：`scripts/replay/index.js` 编排 `sections/01..50` + `25b`（28 已删）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
+- 测试：`scripts/replay/index.js` 自动发现并执行 `sections/*.js`（按数字前缀升序，当前 138 节）；冒烟在 `scripts/smoke/`（`index` + `fixtures` + `stepsA/B/C`），`main.js` 只在 `--smoke-test` 时 require。
 - **主进程模块**：`main.js` 只做启动 / 数据加载 / 装配；`windowManager` / `logWatchers` / `hotkeys` / `windowRestore` / `parserEvents` / `ipcHandlers` / `rendererState` / `trackerPush` / `deckSelection` / `dataSync` / `replayAudit` / `tray` / `coachController` / `coachExecute` / `coachDispatch` / `mulliganCoach` / `coachWiring` / `freePlanCoach` / `coachTelemetry` / `ollamaClient` / `geminiClient` 各自独立，依赖全显式注入。
 
 ## 1. 当前基线（D87 收尾，2026-12-13）
@@ -31,11 +31,9 @@
 - **D87 已闭环 + 实战前收口完成，不要重做**：`coachController` 拆 `coachExecute`（13.3KB）、`main` 拆 `dataSync`（14.4KB）；`planValidator` 补齐特殊机制；`coachTelemetry` 记全链路诊断；启动优化 + 发现热修（云端走 `net.fetch` 兼容系统代理 / 修复健康检查与发现报错掩盖）；58 节全过 / `smoke` PASS / `check:size` 0 豁免。
 - **真机验收（唯一残留）**：换牌条出 `AI留 / AI换` 且理由 ≤14 字；进游戏后 Prompt 带 `【锚点】`，简单回合下一回合出现 `【前瞻】`；关键回合触发决胜档时应在 12s 内给出 `Gemini 云端` 建议，失败静默回落且不卡 loading；断网时全部静默，不许改掉已给出的本地建议。
 
-### 2.2 高分段路线图（D85 → D86 → D87）
+### 2.2 高分段路线图（D85 → D86 → D87）已归档
 
-- **D85 已闭环**：对局台账（剩余牌库 / 双方已交牌）进 Prompt。
-- **D86 已闭环**：起手留牌 + `game_plan_anchor` + `critical_triggers` + 简单回合后台前瞻。
-- **D87 已闭环**：关键回合切「云端自由规划 + 本地 `PlanValidator` 校验」，带报错重试 1 次，超时 / 烧绳降级本地硬算。触发器（D86 已落）就是「哪些回合算关键」的判据。
+D85 / D86 / D87 已全部闭环，原文见 [`archive-7` §附](./docs/handoff-archive-7.md)。
 
 ### 2.3 存量债（不阻塞）
 
@@ -68,9 +66,9 @@
 
 ## 4. 测试状态
 
-- `npm run replay:test`：退出码 **0**，1~55 + 25b/51b/52b/53b 共 **58 节**全通过（无 28 节），含 D84 云端发现、D85 台账、D86 锚点与前瞻、D87 决胜档、实战诊断日志与启动优化。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
+- `npm run replay:test`：退出码 **0**，自动发现 **138 节**全通过（01~127，含 18b/c/d 子模块排除），含 D84 云端发现、D85 台账、D86 锚点与前瞻、D87 决胜档、实战诊断日志与启动优化。结尾 `reg.exe` 沙箱拦截为已知噪声。细目见归档 2/3/4/5/6。
 - `npm run smoke`：退出码 **0**，PASS 行覆盖图标 / 留牌条 / 记牌器 / 奥秘 / 发现 / 建议 / 记牌窗战绩视图 / 复盘按钮 / 热键。**本机已有实例在跑时热键项报 `busy-nonfatal`，属正常**。
-- `npm run check:size`：**PASS**，231 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
+- `npm run check:size`：**PASS**，428 个文件全部 `≤ 20000` 字节，**豁免 0 个**；`--all` 跳过 `.workbuddy-ai/`（本机日志，不入库）。
 - 真实 `userData` 未被污染：`match-history.json` 15 局（7 胜 8 负）。**赛制钉死标准**（D23）：狂野对局会看到标准候选，属已知偏差。
 
 ## 5. 常用命令

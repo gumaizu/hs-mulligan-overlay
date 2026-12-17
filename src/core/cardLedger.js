@@ -267,7 +267,6 @@ module.exports = {
   MAX_DECK_NAMES,
   MAX_PLAYED_NAMES,
   MAX_LINE_CHARS,
-  KEY_TAGS,
   createCardLedger,
   emptyLedgerLines,
   isKeyCard,

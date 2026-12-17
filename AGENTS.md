@@ -5,6 +5,7 @@
 - 严禁改动兄弟仓库 `hearthstone-firestone-scraper`。
 
 ## 2. 架构边界（目录说明见 README.md，视觉规范见 DESIGN.md）
+- 模块索引见 [`HANDOFF.md` §0](./HANDOFF.md)，架构速查见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)，决策与阈值台账见 [`docs/decisions-tracker.md`](./docs/decisions-tracker.md)。
 - `src/core/`：纯 Node/JS 业务逻辑，**严禁引入任何 Electron 依赖**。
 - `src/main/`：Electron 主进程、窗口管理、100ms 节流 IPC。
 - `src/renderer/`：顶部悬浮窗 + 左右双侧记牌窗，**禁止随意新增独立窗口**。

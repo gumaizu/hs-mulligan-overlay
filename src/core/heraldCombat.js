@@ -271,10 +271,7 @@ function computeBestHeraldFaceGain(boardSnapshot, cardTextIndex = null) {
 
 module.exports = {
   HERALD_SOLDIER_ID,
-  HERALD_ENCHANT_ID,
   HERALD_SOLDIER_NAME,
-  KNOWN_HERALD_MINION_IDS,
-  KNOWN_HERALD_MINION_NAMES,
   heraldBonusFromCount,
   resolveHeraldState,
   classifyHeraldCard,

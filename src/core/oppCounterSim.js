@@ -172,12 +172,7 @@ function simulateOppCounter(post = {}, oppContext = null, weights = null) {
 }
 
 module.exports = {
-  MAX_COUNTER_PENALTY,
-  LETHAL_RISK_BASE,
-  AOE_FEAR_HIGH,
-  AOE_FEAR_BASE,
   virtualAoeDamage,
-  burstBuffer,
   oppIncomingThreat,
   simulateOppCounter,
 };

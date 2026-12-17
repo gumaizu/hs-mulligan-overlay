@@ -344,15 +344,10 @@ function detectGameBlunder(gameRecord, opts = {}) {
 }
 
 module.exports = {
-  MAJOR_THROW_SCORE_GAP,
   MAX_BOARD_SUMMARY_CHARS,
   MAX_ACTUAL_PLAY_CHARS,
   MAX_BEST_PLAY_CHARS,
   MAX_TIP_CHARS,
   SEVERITY,
-  sanitizeBlunderText,
-  computeDedupeKey,
-  evalLineEndState,
-  isDeadToVisibleBoard,
   detectGameBlunder,
 };

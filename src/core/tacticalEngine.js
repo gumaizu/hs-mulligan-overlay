@@ -304,7 +304,5 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null, cardT
 
 module.exports = {
   evaluateBoard,
-  planTurnPlay,
-  getRemainingAttacks,
   buildBoardSnapshot,
 };

@@ -30,14 +30,6 @@ const HERO_POWER_BRIEF = {
 const ZEE_READY_TIP =
   "进度5/5，下张随从双倍战吼；无强战吼且不危及生存时，允许空费留给下回合，勿用杂毛或让对手抽牌的战吼浪费(除非敌手牌≥8爆牌)";
 
-function isZeeReady(heroPower) {
-  if (!heroPower || typeof heroPower !== "object") return false;
-  const id = normalizeCardId(heroPower.cardId).toUpperCase();
-  const name = String(heroPower.name || heroPower.entityName || "").trim();
-  if (id !== "JAIL_800HP2" && name !== "兹伊的力量") return false;
-  return Number(heroPower.scriptDataNum1) === ZEE_READY_PROGRESS;
-}
-
 function isPassiveHeroPower(heroPower, { hpName = "", cardText = "", cost = null } = {}) {
   if (!heroPower || typeof heroPower !== "object") return false;
   if (
@@ -84,10 +76,6 @@ function heroPowerBrief(heroPower) {
 module.exports = {
   HERO_POWER_BRIEF,
   ZEE_READY_PROGRESS,
-  ZEE_READY_TIP,
-  ZEE_T4_TIP: ZEE_READY_TIP,
-  PASSIVE_HERO_POWER_IDS,
-  isZeeReady,
   isPassiveHeroPower,
   heroPowerBrief,
 };

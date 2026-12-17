@@ -9,7 +9,7 @@
  * 置信度 >= 0.40（或前二为近似形态）时，用主构筑关键牌减去已交张数反推剩余威胁。
  */
 
-const { CLASS_ENUM_TO_ZH, isCoinCardId } = require("./constants");
+const { CLASS_ENUM_TO_ZH, isCoinCard } = require("./constants");
 const { stripCorePrefix, resolveCardBasic } = require("./cardNormalize");
 const { VERSION, archetypes } = require("./standardDeckArchetypes");
 
@@ -59,7 +59,7 @@ function collectPlayed(oppPlayed) {
     if (raw == null) continue;
     const it = typeof raw === "string" ? { cardId: raw, count: 1 } : raw;
     const rawId = String(it.cardId || it.id || "").trim();
-    if (!rawId || isCoinCardId(rawId) || /幸运币|硬币/.test(String(it.name || ""))) continue;
+    if (!rawId || isCoinCard({ cardId: rawId, name: it.name })) continue;
     // 发现/衍生牌不来自对手构筑，整条跳过（既不加分也不惩罚）
     if (it.created === true || it.isCreated === true) continue;
     const id = stripCorePrefix(rawId);

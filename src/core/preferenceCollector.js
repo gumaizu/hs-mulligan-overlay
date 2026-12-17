@@ -159,8 +159,6 @@ function createPreferenceCollector({ filePath = "", fsImpl = fs, clock = Date.no
 module.exports = {
   WIN_WEIGHT,
   LOSS_WEIGHT,
-  MAX_PENDING,
   featuresOf,
-  playsSignature,
   createPreferenceCollector,
 };

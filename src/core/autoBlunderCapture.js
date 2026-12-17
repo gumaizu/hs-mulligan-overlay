@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { resolveDefaultDir } = require("./badCaseCapture");
-const SEVERITY = { missed_lethal: 3, missed_defense: 2, major_throw: 1 };
+const { SEVERITY } = require("./blunderDetector");
 const TIP = { missed_lethal: "错斩：算满斩杀线", missed_defense: "漏防：先保命", major_throw: "优先最优解" };
 const BAD = /^(空过未打|空过|无|直伤|场攻全走脸|解牌|嘲讽)$/;
 const arr = (v) => (Array.isArray(v) ? v : []);
@@ -107,4 +107,4 @@ function autoCapturePostGameBlunders(input, options = {}) {
     return res;
   } catch (_) { return res; }
 }
-module.exports = { SEVERITY, autoCapturePostGameBlunders };
+module.exports = { autoCapturePostGameBlunders };

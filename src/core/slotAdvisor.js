@@ -444,5 +444,4 @@ module.exports = {
   DRAW_STATS_MIN_N,
   DRAW_TIEBREAK_MIN,
   DRAW_TIEBREAK_MAX,
-  TYPE_TAG,
 };

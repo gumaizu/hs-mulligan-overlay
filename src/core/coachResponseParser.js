@@ -210,7 +210,6 @@ function parseCoachResponse(
 }
 
 module.exports = {
-  MAX_REASON_CHARS,
   MAX_TOTAL_DISPLAY_CHARS,
   COACH_PICKS,
   planCostWithinBudget,

@@ -145,7 +145,6 @@ function buildHandText(handList, cardTextIndex, budget, effectMode) {
 }
 
 module.exports = {
-  FULL_CARD_EFFECT_CHARS,
   MINION_EFFECT_CHARS,
   UNKNOWN_EFFECT_LABEL,
   formatCardFullEffect,

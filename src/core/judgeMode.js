@@ -15,7 +15,7 @@
  */
 
 const { normalizeTradeoff } = require("./tradeoffLine");
-const { isCoinCardId } = require("./constants");
+const { isCoinCard } = require("./constants");
 const { getCardEffectText } = require("./cardTextIndex");
 
 const MAX_JUDGE_REASON = 25;
@@ -37,10 +37,6 @@ const JUDGE_JSON_SCHEMA = {
 function clip(text, max) {
   const s = String(text || "").replace(/\s+/g, " ").trim();
   return s.length <= max ? s : `${s.slice(0, Math.max(1, max - 1))}…`;
-}
-
-function isCoinCard(card) {
-  return Boolean(card && (card.isCoin || card.isCoinCard || isCoinCardId(card.cardId)));
 }
 
 /** 当前法力打得起的手牌列表（0 费也算；不含英雄技能与随从攻击）。 */
@@ -164,12 +160,8 @@ function parseJudgeResponse(rawInput) {
 }
 
 module.exports = {
-  MAX_JUDGE_REASON,
   MAX_JUDGE_PROMPT,
   JUDGE_JSON_SCHEMA,
-  hasPlayableHandCard,
-  isStrategicCard,
-  shouldGuardStrategicBypass,
   shortCircuitReason,
   buildJudgePrompt,
   parseJudgeResponse,

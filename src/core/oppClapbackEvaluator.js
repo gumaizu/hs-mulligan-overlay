@@ -174,4 +174,4 @@ function evaluateCandidateHorizon(snapshot, candidate, context = {}) {
   };
 }
 
-module.exports = { LETHAL_PENALTY, RESIDUAL_RATE, AOE_MAX_DISCOUNT, CHAIN_MAX_BONUS, AURA_WEIGHT, splitBoard, evaluateCandidateHorizon };
+module.exports = { LETHAL_PENALTY,splitBoard,evaluateCandidateHorizon };

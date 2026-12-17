@@ -239,8 +239,6 @@ function createCoachTelemetry({
 
 module.exports = {
   TELEMETRY_FILENAME,
-  DEFAULT_MAX_BYTES,
-  sanitizeText,
   usageFields,
   createCoachTelemetry,
 };

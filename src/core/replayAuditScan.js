@@ -13,17 +13,12 @@
 const fs = require("fs");
 const path = require("path");
 const { auditPowerLog, formatReport, ISSUE_TYPES } = require("./replayAuditor");
+const { ISSUE_LABELS } = require("./replayAuditRules");
 
 /** 单次最多扫几个日志文件（Power.log 动辄几十 MB，全扫会让按钮点下去像卡死）。 */
 const MAX_FILES = 12;
 /** 返回给 UI 的错题上限（CLI 也用它，保证两边条数一致）。 */
 const MAX_REPORT_ISSUES = 30;
-
-const ISSUE_LABELS = {
-  missed_lethal: "漏斩杀",
-  order_issue: "顺序",
-  line_divergence: "分歧",
-};
 
 const MSG_NO_LOGS =
   "没有找到 Power.log：请先在「设置」里选择炉石 Logs 目录，并确认日志记录已开启。";
@@ -193,10 +188,6 @@ module.exports = {
   auditFiles,
   summarize,
   scanReplayLogs,
-  emptyTotals,
-  ISSUE_LABELS,
-  MAX_FILES,
-  MAX_REPORT_ISSUES,
   MSG_NO_LOGS,
   MSG_NO_TURNS,
 };

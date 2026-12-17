@@ -171,14 +171,9 @@ class MatchHistoryStore {
   }
 }
 
-function createMatchHistoryStore(filePath, opts = {}) {
-  return new MatchHistoryStore(filePath, opts);
-}
-
 module.exports = {
   DEFAULT_MAX_ENTRIES,
   normalizeEntry,
   summarizeEntry,
   MatchHistoryStore,
-  createMatchHistoryStore,
 };

@@ -184,11 +184,7 @@ function evaluateThreatAlert({
 }
 
 module.exports = {
-  CATEGORY_LABELS,
-  isAlertEligibleThreat,
   classifyThreatCard,
   resolveThreatTable,
-  countPlayedCopies,
-  hasOpponentCoin,
   evaluateThreatAlert,
 };

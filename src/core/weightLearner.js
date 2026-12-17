@@ -178,21 +178,10 @@ function learnAndSave({ samples = [], minSamples = MIN_SAMPLES, filePath = "" } 
 }
 
 module.exports = {
-  FEATURES,
-  PREF_KEY,
-  GUARDED_KEYS,
-  CLAMP_LOW,
-  CLAMP_HIGH,
   MIN_SAMPLES,
-  HOLDOUT_RATIO,
-  EPOCHS,
-  LEARNING_RATE,
-  L2,
   clampWeights,
   consistency,
-  diffOf,
   trainBucket,
-  splitHoldout,
   learn,
   learnAndSave,
 };

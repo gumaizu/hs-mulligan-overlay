@@ -150,11 +150,8 @@ function isCriticalTurn(args) {
 
 module.exports = {
   LOW_HP_TRIGGER,
-  NEAR_LETHAL_RATIO,
   BIG_TURN_MANA,
   BIG_TURN_PLAYABLE,
-  CROWD_BOARD_COUNT,
-  CROWD_AOE_MANA,
   criticalReasons,
   isCriticalTurn,
 };

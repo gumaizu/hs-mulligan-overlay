@@ -316,5 +316,4 @@ class OllamaClient {
 
 module.exports = {
   OllamaClient,
-  normalizeBaseUrl,
 };

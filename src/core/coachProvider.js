@@ -135,8 +135,6 @@ function redactSecret(text, secret) {
 }
 
 module.exports = {
-  PROVIDER_LOCAL,
-  PROVIDER_GEMINI,
   DEFAULT_GEMINI_URL,
   DEFAULT_GEMINI_MODEL,
   CLOUD_TIMEOUT_MS,

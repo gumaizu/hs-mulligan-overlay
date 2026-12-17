@@ -452,5 +452,4 @@ module.exports = {
   // 供单测直接验证建模细节
   buildContext,
   upperBound,
-  tryFinish,
 };

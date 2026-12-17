@@ -48,4 +48,4 @@ function recordGameReview({ state, rv, game, payload, mySlug, oppSlug } = {}) {
 	return notifyHub(s, e);
 }
 
-module.exports = { normResult, resolveNames, recordGameStart, recordGameReview };
+module.exports = { normResult,recordGameStart,recordGameReview };

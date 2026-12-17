@@ -109,4 +109,4 @@ const safe = list.filter((p) => p && !reasonOf(p, snap, ix));
 const dmg = safe.some((p) => isDmg(p, ix));
 return safe.filter((p) => !(isSP(p, ix) && !dmg && !urgent(snap, o) && !overdraw(snap, o)));
 }
-module.exports={NAKED_SPELL_POWER_PENALTY,ILLEGAL_TARGET_PENALTY,isSpellPowerMinion:isSP,isDamageSpell:isDmg,isMinionOnlyDamageSpell:isMinionOnly,guardPlayReason:reasonOf,filterGuardedPlays:filterPlays,nakedSpellPowerPenalty:nakedPenalty,lineGuardPenalty:linePenalty,filterFallbackPlays:filterFallback};
+module.exports={NAKED_SPELL_POWER_PENALTY,isSpellPowerMinion:isSP,isMinionOnlyDamageSpell:isMinionOnly,guardPlayReason:reasonOf,filterGuardedPlays:filterPlays,nakedSpellPowerPenalty:nakedPenalty,lineGuardPenalty:linePenalty,filterFallbackPlays:filterFallback};

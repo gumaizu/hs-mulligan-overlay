@@ -107,10 +107,7 @@ function buildTradeoffRule() {
 module.exports = {
   TRADEOFF_PREFIX,
   MAX_TRADEOFF_CHARS,
-  bareTradeoff,
-  isUsableTradeoff,
   normalizeTradeoff,
-  takeTradeoffFromText,
   extractTradeoff,
   buildTradeoffRule,
 };

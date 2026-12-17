@@ -67,4 +67,4 @@ function getDeathrattleEffect(cardId, name) {
   return (n && BY_NAME[n] && EFFECTS[BY_NAME[n]]) || null;
 }
 
-module.exports = { EFFECTS, NAMES, getDeathrattleEffect };
+module.exports = { EFFECTS,getDeathrattleEffect };

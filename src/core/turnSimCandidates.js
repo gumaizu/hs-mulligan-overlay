@@ -5,7 +5,7 @@
 const { getCardEffectText } = require("./cardTextIndex");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 const { isOppDrawBattlecry, isSymmetricAoePlay } = require("./turnOrderRules");
-const { isCoinCardId } = require("./constants");
+const { isCoinCard: isCoinLike } = require("./constants");
 const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
 const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
 const { applyBurnClockAdjustments } = require("./burnClockEvaluator");
@@ -52,14 +52,6 @@ function enrichPlayFromHand(play, hand, cardTextIndex = null) {
     text: play.text || txt,
     race: play.race || raceOf(match),
   };
-}
-
-function isCoinLike(c) {
-  if (!c) return false;
-  if (c.isCoin || c.isCoinCard) return true;
-  if (c.cardId && isCoinCardId(c.cardId)) return true;
-  const n = String(c.name || c.entityName || "").replace(/\s+/g, "");
-  return n === "幸运币" || n === "硬币";
 }
 
 /** 种族联动：把「使用 X 牌后触发」随从移到匹配的触发源之前。 */
@@ -375,11 +367,9 @@ function annotateSimCandidates(simResult, { limit = 3, snapshot = null, context 
 
 module.exports = {
   enrichPlayFromHand,
-  isCoinLike,
   orderRaceSynergyPlays,
   isHighPressureNoHold,
   buildExtraSimCandidates,
   extraPlayValueBonus,
-  summarizeCandidatePlays,
   annotateSimCandidates,
 };

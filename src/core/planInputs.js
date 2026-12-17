@@ -224,4 +224,4 @@ function buildPlanInputs(boardState, { cardIdIndex = null, attackers = [], oppon
   };
 }
 
-module.exports = { buildPlanInputs, getReadyLocationNames, isTempManaCard, TEMP_MANA_NAMES };
+module.exports = { buildPlanInputs };

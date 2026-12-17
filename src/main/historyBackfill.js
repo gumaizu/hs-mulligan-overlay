@@ -84,4 +84,4 @@ function backfillHistory({ store, userDataDir = "", fsImpl = fs, telemetryFile =
 	} catch { /* ignore */ }
 	return { scanned: ends.length, imported: imported.length, skipped: false, ids: imported };
 }
-module.exports = { TELEMETRY_FILE, MARKER_FILE, backfillHistory, buildHistoryReview, divergencesOf };
+module.exports = { MARKER_FILE,backfillHistory };

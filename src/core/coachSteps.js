@@ -230,12 +230,8 @@ function fitStepsText(steps, maxSteps = MAX_STEPS) {
 }
 
 module.exports = {
-  MAX_STEP_CHARS,
   MAX_STEPS,
-  MAX_STEPS_TOTAL_CHARS,
-  buildKnownNames,
   splitByKnownNames,
-  compactStep,
   fallbackStepsFromAlternatives,
   sanitizeCoachSteps,
   sanitizeCoachOrder,

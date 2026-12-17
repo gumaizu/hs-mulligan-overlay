@@ -168,6 +168,5 @@ function applySecretCandidates(
 module.exports = {
   collectSecrets,
   applySecretCandidates,
-  secretCostOf,
   CANDIDATE_LIMIT,
 };

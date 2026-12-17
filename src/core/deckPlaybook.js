@@ -185,15 +185,9 @@ function findPlaybook(playbooks, context = {}) {
 }
 
 module.exports = {
-  MAX_HINTS,
   MAX_HINTS_CHARS,
   MAX_DISCOVER_CHARS,
-  MAX_HINT_CHARS,
   loadPlaybooks,
   resolvePlaybookHints,
   findPlaybook,
-  normalizeClass,
-  resolveOppClass,
-  playbookMatches,
-  handHasCards,
 };

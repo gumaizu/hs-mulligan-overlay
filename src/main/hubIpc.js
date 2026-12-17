@@ -247,4 +247,4 @@ function registerHubIpc({
 	return handlers;
 }
 
-module.exports = { registerHubIpc, buildHubStatus, maskKey, upsertEnvFile };
+module.exports = { registerHubIpc,buildHubStatus };

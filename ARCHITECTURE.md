@@ -9,7 +9,8 @@
 | --- | --- | --- |
 | 核心逻辑 | `src/core/` | 纯 Node/JS 纯函数与业务，**严禁 `require("electron")`**，可被 Node 测试直接加载 |
 | 主进程 | `src/main/` | Electron 生命周期、窗口、IPC、日志监听；依赖可注入（`state`/`ctrl`/`ctx`），便于无窗口测试 |
-| 渲染层 | `src/renderer/` | 顶部悬浮窗 + 左右双侧记牌窗（`tracker.*`）与选牌条；**禁止随意新增独立窗口** |
+| 主窗口 | `src/hub/` | 圣光罗盘主窗（`hub.html`/`hub.js`/`hub.css`/`hubPreload.js`/`hubWindowControls.js`），由 `hubBootstrap.js`/`hubWindow.js`/`hubIpc.js` 装配 |
+| 渲染层 | `src/renderer/` | 左右双侧记牌窗（`tracker.*`）与贴牌条（`slotStrip.*`）；**禁止随意新增独立窗口** |
 | 脚本与测试 | `scripts/` | 体积门禁、离线复盘 CLI、冒烟、分节回归测试（`scripts/replay/`） |
 
 依赖方向只允许 `renderer → main(IPC) → core`，`core` 不反向依赖上层。
@@ -34,7 +35,7 @@ turnIntelligence.js —— 单帧战术情报总线
   输出 { oppDeck, secrets, lethal, candidates, meta:{ fingerprint, cacheHit, computeMs } }
   缓存按 gameSeq 失效、容量 4
   │
-  ├─ trackerPush.js（100ms 节流 IPC）→ tracker:state 推送顶部悬浮窗与双侧记牌窗
+  ├─ trackerPush.js（100ms 节流 IPC）→ tracker:state 推送双侧记牌窗与贴牌条
   ├─ freePlanCoach.js（决胜档 maybeRunFreePlan）→ freePlan.js 组装 prompt
   │    → 云端 Gemini generateFreePlan；失败/超时/未配置由 playAdvisor + fallbackSteps 毫秒级本地保底
   └─ promptContextPacker.js：packEnrichedPromptBlocks() 打包机制/候选分差/记忆/卡组/奥秘/警告块
@@ -59,14 +60,14 @@ turnIntelligence.js —— 单帧战术情报总线
 
 ### 3.2 `src/main/`
 
-- **入口与窗口**：`main.js`（应用生命周期）、`windowManager.js`/`windowRestore.js`、`tray.js`、`hotkeys.js`、`preload.js`、`ipcHandlers.js`、`rendererState.js`。
+- **入口与窗口**：`main.js`（应用生命周期）、`windowManager.js`/`windowRestore.js`、`hubBootstrap.js`/`hubWindow.js`/`hubIpc.js`、`tray.js`、`hotkeys.js`、`preload.js`、`ipcHandlers.js`、`rendererState.js`。
 - **日志与数据**：`logWatchers.js`/`logSyncGate.js`/`parserEvents.js`、`configStore.js`、`dataSync.js`、`deckSelection.js`、`playbookHint.js`。
 - **推送与教练**：`trackerPush.js`（节流推送 + 情报总线消费）、`freePlanCoach.js`（决胜档云端计划 + 本地保底）、`mulliganCoach.js`、`coachWiring.js`/`coachController.js`/`coachDispatch.js`/`coachExecute.js`/`coachResult.js`/`coachDiscover.js`/`coachTelemetry.js`、`coachClients.js`/`ollamaClient.js`/`geminiClient.js`。
 - **局末复盘**：`blunderWiring.js`（采集与局末接线）、`replayAudit.js`（离线复盘主进程装配）。
 
 ### 3.3 `src/renderer/`
 
-- **顶部悬浮窗 + 左右双侧记牌窗**：`tracker.html`/`tracker.js`/`trackerRows.js`/`trackerPanels.js`/`trackerCoach.js`、`tracker.css`/`tracker-panels.css`、`slotStrip.html`/`slotStrip.js`/`slotStrip.css`、`format.js`、`coach-theme.css`。
+- **左右双侧记牌窗与贴牌条**：`tracker.html`/`tracker.js`/`trackerRows.js`/`trackerPanels.js`/`trackerCoach.js`、`tracker.css`/`tracker-panels.css`、`slotStrip.html`/`slotStrip.js`/`slotStrip.css`、`format.js`、`coach-theme.css`。
 - **选牌/设置/统计/复盘视图**：`setupView.js`、`deckPicker.js`、`statsView.js`、`auditView.js`、`hindsightReviewView.js`。
 
 ### 3.4 `scripts/`
@@ -75,7 +76,7 @@ turnIntelligence.js —— 单帧战术情报总线
 - **复盘 CLI**：`audit-replay.js`、`audit/`、`audit-real-logs.js`。
 - **冒烟**：`smoke/`（Electron 启动自检并 `app.exit(0)`）。
 - **分节回归测试**：`replay/index.js`（自动发现 `sections/*.js`，按数字前缀升序执行；`HELPER_FILES` 排除 `18b/c/d` 子模块）、`replay/helpers.js`（公共断言/路径/数据夹具）、`replay/helpers/`（按主题拆分的盘面/日志/教练/反打/推送夹具，单文件 ≤10,000 B）、`replay/sections/`（每节导出 async 测试函数）、`fixtures/`（脱敏日志样例，勿随意刷新 mtime）。
-- **数据生成**：`gen-deathrattle-effects.mjs`、`gen-aoe-spec.js`、`gen-secret-spec.js`、`gen-icons.js`、`gen-standard-decks.mjs`、`gen-standard-tokens.mjs`。
+- **数据生成**：`gen-deathrattle-effects.mjs`、`gen-aoe-spec.js`、`gen-secret-spec.js`、`gen-icons.js`（应用图标）、`gen-icon.js`（圣光罗盘 PNG/ICO）、`gen-standard-decks.mjs`、`gen-standard-tokens.mjs`。
 
 ## 4. 体积红线与门禁规范
 

@@ -161,7 +161,12 @@ function secretProbeHint(opp) {
 }
 
 module.exports = {
-  SECRET_TRIGGERS, createSecretTracker, addEnemySecret, triggerEnemySecret,
-  removeEnemySecret: triggerEnemySecret, recordPlayerAction,
-  summarizeEnemySecrets, summarizeOppSecrets, secretProbeHint,
+  SECRET_TRIGGERS,
+  createSecretTracker,
+  addEnemySecret,
+  triggerEnemySecret,
+  recordPlayerAction,
+  summarizeEnemySecrets,
+  summarizeOppSecrets,
+  secretProbeHint,
 };

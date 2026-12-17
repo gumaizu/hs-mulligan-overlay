@@ -11,12 +11,11 @@
  *   ③ `auraWindowPenalty`：Buff 空场裸开、光环开完接不上牌（窗口期断档）重罚。
  */
 
-const { isCoinCardId } = require("./constants");
+const { isCoinCardId, COIN_SYNERGY_RE } = require("./constants");
 
 /** 0 费临时加费牌（硬币 / 激活 / 伺机待发一类）。 */
 const TEMP_MANA_NAMES = new Set(["幸运币", "硬币", "thecoin", "激活", "伺机待发", "伪造的硬币"]);
 const TEMP_MANA_TEXT_RE = /法力水晶|法力值消耗减少|消耗减少|费用减少/;
-const COIN_SYNERGY_RE = /连击|法术迸发|施放[^。；]{0,6}法术|每施放|本回合已施法|压轴|流放/;
 /** 交币机会成本：不是斩杀、也没换来站场/解场时扣。 */
 const COIN_OPPORTUNITY_PENALTY = 11;
 /** 铁律：交币只换来英雄技能 / 纯空打加费牌 —— 保留跳费牌空过必须绝对碾压。 */
@@ -197,19 +196,15 @@ function auraWindowPenalty(plays, ctx = {}, cardTextIndex = null) {
 }
 
 module.exports = {
-  TEMP_MANA_NAMES,
-  COIN_SYNERGY_RE,
   COIN_OPPORTUNITY_PENALTY,
   COIN_WASTE_PENALTY,
   BUFF_NO_TARGET_PENALTY,
   AURA_GAP_PENALTY,
-  AURA_GAP_SLACK,
   isCoinPlay,
   hasCoinSynergy,
   isPointlessCoinLine,
   isTempManaPlay,
   validateManaSequence,
-  hasRealPayoff,
   coinOpportunityPenalty,
   auraWindowPenalty,
 };

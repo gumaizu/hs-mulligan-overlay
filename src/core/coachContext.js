@@ -428,7 +428,6 @@ function sanitizeCoachOrder(rawOrder, ctx) {
 }
 
 module.exports = {
-  CLASS_AOE_BREAKPOINTS,
   MAX_ORDER_CHARS,
   MAX_HAND_EFFECT_CHARS,
   MAX_DYNAMIC_STATE_CHARS,
@@ -445,9 +444,7 @@ module.exports = {
   DIGIT_CHAIN_RE,
   isSuspiciousOrder,
   isPlaceholderReason,
-  inferDeckStyle,
   inferTacticalRole,
-  buildOppWarning,
   buildMacroContextLine,
   NEAR_LETHAL_HP,
   NEAR_LETHAL_GAP,

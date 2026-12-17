@@ -307,4 +307,4 @@ class GeminiClient {
   }
 }
 
-module.exports = { GeminiClient, MULLIGAN_TIMEOUT_MS, LOOKAHEAD_TIMEOUT_MS };
+module.exports = { GeminiClient,MULLIGAN_TIMEOUT_MS };

@@ -330,11 +330,5 @@ function validatePlan({
 
 module.exports = {
   MAX_ACTIONS,
-  MAX_BOARD,
-  DEFAULT_HERO_POWER_COST,
-  FORGE_COST,
-  TRADE_COST,
-  normalizeAction,
-  displayStep,
   validatePlan,
 };

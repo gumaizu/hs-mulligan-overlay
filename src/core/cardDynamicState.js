@@ -339,14 +339,8 @@ function formatHandCardBrief(card, effectOf = null) {
 }
 
 module.exports = {
-  HAND_TAG_LABELS,
   MAX_DYNAMIC_STATE_CHARS,
-  MAX_MINION_STATE_CHARS,
-  LOCK_REASON_BY_ID,
-  clipLine,
   dormantTurnsOf,
-  lockReasonOf,
-  rushAuthorityLabel,
   formatAuthorityState,
   formatCardDynamicState,
   resolveDiscoverCandidateEnhancements,

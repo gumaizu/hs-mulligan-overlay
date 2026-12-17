@@ -21,4 +21,4 @@ function dbfIdByCardId(raw) {
   const id = String(raw || "").trim();
   return CARD_TO_DBF.get(id) || CARD_TO_DBF.get(id.toUpperCase()) || 0;
 }
-module.exports = { cardIdByDbf, dbfIdByCardId, size: DBF_TO_CARD.size };
+module.exports = { cardIdByDbf,dbfIdByCardId };

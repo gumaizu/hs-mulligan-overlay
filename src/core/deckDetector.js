@@ -1,6 +1,7 @@
 "use strict";
 
 const EventEmitter = require("events");
+const { parseDeckstring } = require("./deckstringDecoder");
 
 const _decodedCache = new Map();
 
@@ -15,71 +16,23 @@ const RE_DECK_CODE = /^(AAE[A-Za-z0-9+/=]{16,})$/;
 
 /**
  * Decode a Hearthstone deckstring into main-deck dbfId -> count map (memoized).
+ * 解析规则单点在 `deckstringDecoder.parseDeckstring`，这里只补缓存与旧返回结构。
  */
 function decodeDeckstring(rawCode) {
   const code = String(rawCode || "").trim();
   if (!code) return null;
   if (_decodedCache.has(code)) return _decodedCache.get(code);
-
-  try {
-    const bytes = Buffer.from(code, "base64");
-    if (!bytes || bytes.length < 6) return null;
-
-    let pos = 0;
-    const readVarint = () => {
-      let value = 0;
-      let shift = 0;
-      while (pos < bytes.length) {
-        const b = bytes[pos++];
-        value += (b & 0x7f) * Math.pow(2, shift);
-        if ((b & 0x80) === 0) return value;
-        shift += 7;
-        if (shift > 49) throw new Error("Varint overflow");
-      }
-      throw new Error("Unexpected EOF in deckstring");
-    };
-
-    const reserved = readVarint();
-    if (reserved !== 0) return null;
-    const version = readVarint();
-    if (version !== 1) return null;
-    const format = readVarint();
-
-    const heroCount = readVarint();
-    const heroes = [];
-    for (let i = 0; i < heroCount; i++) {
-      heroes.push(readVarint());
-    }
-
-    const cards = new Map();
-    const addCard = (dbfId, count) => {
-      if (dbfId > 0 && count > 0) {
-        cards.set(dbfId, (cards.get(dbfId) || 0) + count);
-      }
-    };
-
-    const onceCount = readVarint();
-    for (let i = 0; i < onceCount; i++) addCard(readVarint(), 1);
-
-    const twiceCount = readVarint();
-    for (let i = 0; i < twiceCount; i++) addCard(readVarint(), 2);
-
-    const nCount = readVarint();
-    for (let i = 0; i < nCount; i++) {
-      const dbfId = readVarint();
-      const count = readVarint();
-      addCard(dbfId, count);
-    }
-
-    let totalCards = 0;
-    for (const cnt of cards.values()) totalCards += cnt;
-
-    const decoded = { code, format, heroes, cards, totalCards };
-    _decodedCache.set(code, decoded);
-    return decoded;
-  } catch {
-    return null;
-  }
+  const parsed = parseDeckstring(code);
+  if (!parsed) return null;
+  const decoded = {
+    code,
+    format: parsed.format,
+    heroes: parsed.heroDbfIds,
+    cards: parsed.cards,
+    totalCards: parsed.totalCards,
+  };
+  _decodedCache.set(code, decoded);
+  return decoded;
 }
 
 function computeDeckOverlap(userCards, refCards) {

@@ -166,6 +166,5 @@ module.exports = {
   ENGINE_OLLAMA,
   ENGINE_GEMINI,
   engineLabel,
-  guardResolved,
   applyCoachResult,
 };

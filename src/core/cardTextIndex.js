@@ -479,18 +479,11 @@ function buildCardIdIndexFromLocal({ dirs = null } = {}) {
 }
 
 module.exports = {
-  FILENAME,
-  VAR_MARKER,
   PREVIEW_FILENAME,
   ALL_FILENAME,
   CARD_TEXT_CACHE_FILE,
   buildCardIdIndexFromLocal,
   buildCardTextMap,
-  buildBaseStats,
-  buildExtraNames,
-  mergePreviewCards,
-  resolveCardTextsFile,
-  resolvePreviewFile,
   resolvePreviewCardsFile,
   resolveAllCardsFile,
   loadCardTextIndex,

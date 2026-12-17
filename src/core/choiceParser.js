@@ -9,25 +9,18 @@
 //   · 起手按 CountMax 收满即定稿；
 //   · 发现必须靠「非 GameState 行」或 SendChoices / EntitiesChosen 定稿，绝不在 flush 里无条件收尾。
 
-const { CLASS_ENUM_TO_ZH, isCoinCardId, classifyQuestCard } = require("./constants");
-
-const RE_CHOICES_HEADER =
-  /^id=(\d+)\s+Player=(.+?)\s+TaskList=\S*\s+ChoiceType=(\w+)\s+CountMin=(\d+)\s+CountMax=(\d+)/;
-const RE_CHOICES_SOURCE = /^\s*Source=(.*)$/;
-const RE_CHOICES_HIDE = /^\s*HideChosen=/;
-const RE_CHOICES_ENTITY =
-  /^\s*Entities\[(\d+)\]=\[entityName=(.*?)\s+id=(\d+)\s+zone=(\w+)\s+zonePos=(\d+)\s+cardId=([A-Za-z0-9_]*)\s+player=(\d+)\]/;
-const RE_SEND_CHOICES = /^id=(\d+)\s+ChoiceType=(\w+)\b/;
-const RE_ENTITIES_CHOSEN = /^id=(\d+)\s+Player=(.+?)\s+EntitiesCount=(\d+)/;
-
-/**
- * 「发现」一次给几个选项（D25）。
- *
- * 只有三选一能对上固定槽位，其它数量（二选一抉择 / 四选一）没有量过坐标，
- * 宁可不出条也不要贴错位。
- */
-const DISCOVER_OPTION_COUNT = 3;
-const NON_DISCOVER_BUTTON_IDS = new Set(["TIME_000TA", "TIME_000TB"]);
+const { CLASS_ENUM_TO_ZH } = require("./constants");
+const {
+  DISCOVER_OPTION_COUNT,
+  parseChoiceHeaderLine,
+  parseChoiceSourceLine,
+  isChoicesHideLine,
+  parseChoiceEntityLine,
+  parseSendChoicesLine,
+  parseEntitiesChosenLine,
+  normalizeChoiceCandidate,
+  buildDiscoverSourcePayload,
+} = require("./choiceParserHelpers");
 
 const choiceMethods = {
   flush() {
@@ -71,19 +64,15 @@ const choiceMethods = {
   },
 
   _handleEntityChoices(body) {
-    let m = body.match(RE_CHOICES_HEADER);
-    if (m) {
+    const hdr = parseChoiceHeaderLine(body);
+    if (hdr) {
       if (this._pendingChoice) {
         this._finalizePendingChoice();
       }
       if (this._pendingDiscover) {
         this._finalizePendingDiscover();
       }
-      const choiceId = Number(m[1]);
-      const playerName = m[2].trim();
-      const choiceType = m[3].trim();
-      const countMin = Number(m[4]);
-      const countMax = Number(m[5]);
+      const { choiceId, playerName, choiceType, countMin, countMax } = hdr;
 
       if (choiceType === "MULLIGAN" && !this._emittedMulliganForGame) {
         this._pendingChoice = {
@@ -126,12 +115,10 @@ const choiceMethods = {
     // 起手和发现共用同一套 Entities[i]= 行格式，只有收尾条件不同，所以这里统一取 pending。
     const pending = this._pendingChoice || this._pendingDiscover;
 
-    m = body.match(RE_CHOICES_SOURCE);
-    if (m) {
-      const srcVal = m[1].trim();
-      const playerMatch = srcVal.match(/player=(\d+)/);
-      if (playerMatch) {
-        const pid = Number(playerMatch[1]);
+    const src = parseChoiceSourceLine(body);
+    if (src) {
+      if (src.playerId != null) {
+        const pid = src.playerId;
         if (pending === this._pendingDiscover) {
           pending.choicePlayerId = pid;
           if (this._isForeignChoice(pending.playerName, pid)) {
@@ -155,107 +142,54 @@ const choiceMethods = {
       // P2：透传「发现来源牌」。`Source=[entityName=淹没的地图 id=96 cardId=TLC_442 player=2]`
       // 里触发本次发现的实体 id / cardId 此前被整行丢弃，导致发现 Prompt 拿不到来源效果。
       // cardId 为空（如英雄 / GameEntity）时，用 id 回查实体表兜底。
-      const idMatch = srcVal.match(/\bid=(\d+)/);
-      const cardMatch = srcVal.match(/\bcardId=([A-Za-z0-9_]*)/);
-      const nameMatch = srcVal.match(/entityName=([^\]]*?)\s+id=/);
-      if (idMatch) {
-        const sourceEntityId = Number(idMatch[1]);
-        const tracked = this.entities.get(sourceEntityId);
-        const inlineCardId = cardMatch ? String(cardMatch[1] || "").trim() : "";
-        pending.sourceEntityId = sourceEntityId;
-        pending.sourceCardId = inlineCardId || (tracked && tracked.cardId) || "";
-        if (nameMatch) pending.sourceEntityName = nameMatch[1].trim();
+      if (src.sourceEntityId != null) {
+        const tracked = this.entities.get(src.sourceEntityId);
+        pending.sourceEntityId = src.sourceEntityId;
+        pending.sourceCardId = src.inlineCardId || (tracked && tracked.cardId) || "";
+        if (src.sourceEntityName != null) pending.sourceEntityName = src.sourceEntityName;
       }
       return;
     }
 
-    if (RE_CHOICES_HIDE.test(body)) {
+    if (isChoicesHideLine(body)) {
       return;
     }
 
-    m = body.match(RE_CHOICES_ENTITY);
-    if (m) {
-      const choiceIndex = Number(m[1]);
-      const entityName = (m[2] || "").trim();
-      const entityId = Number(m[3]);
-      const zone = m[4];
-      const zonePos = Number(m[5]) || 0;
-      const inlineCardId = (m[6] || "").trim();
-      const playerId = Number(m[7]);
-
+    const parsed = parseChoiceEntityLine(body);
+    if (parsed) {
       pending.seenEntities += 1;
-      const isInlineVisible = Boolean(
-        inlineCardId || (entityName && !entityName.startsWith("UNKNOWN ENTITY"))
-      );
-      if (pending === this._pendingDiscover) {
-        if (playerId > 0) {
-          if (pending.choicePlayerId == null) pending.choicePlayerId = playerId;
-          if (this._isForeignChoice(pending.playerName, playerId)) {
-            this._pendingDiscover = null;
-            return;
-          }
-        }
-        if (isInlineVisible) pending.visibleInlineCount = (pending.visibleInlineCount || 0) + 1;
-      }
-
-      const tracked = this.entities.get(entityId);
-      const resolvedCardId = (tracked && tracked.cardId) || inlineCardId || "";
-      if (pending === this._pendingDiscover) {
-        const upCid = String(resolvedCardId || "").toUpperCase();
-        if (
-          NON_DISCOVER_BUTTON_IDS.has(upCid) ||
-          zone === "PLAY" ||
-          (tracked && tracked.zone === "PLAY") ||
-          choiceIndex !== pending.seenEntities - 1
-        ) {
-          pending.discoverLayout = false;
+      if (pending === this._pendingDiscover && parsed.playerId > 0) {
+        if (pending.choicePlayerId == null) pending.choicePlayerId = parsed.playerId;
+        if (this._isForeignChoice(pending.playerName, parsed.playerId)) {
+          this._pendingDiscover = null;
+          return;
         }
       }
-      const resolvedZonePos =
-        zonePos > 0
-          ? zonePos
-          : tracked && tracked.zonePos > 0
-            ? tracked.zonePos
-            : choiceIndex + 1;
-      const inlineMatchesTracked =
-        !inlineCardId || !tracked || !tracked.cardId || inlineCardId === tracked.cardId;
-      const resolvedName =
-        inlineMatchesTracked && entityName && !entityName.startsWith("UNKNOWN ENTITY")
-          ? entityName
-          : (tracked && tracked.entityName) || "";
-      const isCoinEntity = Boolean(
-        (tracked && tracked.isCoinCard) || isCoinCardId(resolvedCardId)
-      );
 
-      if (isCoinEntity) {
+      const tracked = this.entities.get(parsed.entityId);
+      const cand = normalizeChoiceCandidate(parsed, tracked, pending.seenEntities);
+      if (pending === this._pendingDiscover) {
+        if (cand.isInlineVisible) pending.visibleInlineCount = (pending.visibleInlineCount || 0) + 1;
+        if (cand.invalidDiscoverLayout) pending.discoverLayout = false;
+      }
+
+      if (cand.isCoinEntity) {
         pending.hadCoinEntity = true;
-      } else if (resolvedCardId) {
-        if (playerId > 0) {
-          if (pending === this._pendingChoice) pending.localPlayerId = playerId;
-          const p = this._ensurePlayer(playerId);
+      } else if (cand.card) {
+        if (parsed.playerId > 0) {
+          if (pending === this._pendingChoice) pending.localPlayerId = parsed.playerId;
+          const p = this._ensurePlayer(parsed.playerId);
           if (
             p &&
             pending.playerName &&
             !p.name &&
-            (pending === this._pendingChoice || this.localPlayerId == null || playerId === this.localPlayerId)
+            (pending === this._pendingChoice || this.localPlayerId == null || parsed.playerId === this.localPlayerId)
           ) {
             p.name = pending.playerName;
-            this.playerNameToId.set(pending.playerName, playerId);
+            this.playerNameToId.set(pending.playerName, parsed.playerId);
           }
         }
-
-        const { isMainQuest, isSideQuest } = classifyQuestCard(tracked, {
-          cardId: resolvedCardId,
-        });
-        pending.cards.push({
-          entityId,
-          zonePos: resolvedZonePos,
-          zone: (tracked && tracked.zone) || zone,
-          cardId: resolvedCardId,
-          entityName: resolvedName,
-          isQuest: isMainQuest,
-          isSideQuest,
-        });
+        pending.cards.push(cand.card);
       }
 
       // 起手的选项数就是 CountMax，收满即可定稿；发现不是（CountMax=1 但有 3 个选项），
@@ -298,13 +232,7 @@ const choiceMethods = {
     }
 
     // P2：来源牌（触发本次发现的牌）随 payload 一起透传，供发现 Prompt 注入效果文本。
-    const source = pending.sourceCardId || pending.sourceEntityId != null
-      ? {
-          sourceEntityId: pending.sourceEntityId != null ? pending.sourceEntityId : null,
-          sourceCardId: pending.sourceCardId || "",
-          sourceEntityName: pending.sourceEntityName || "",
-        }
-      : null;
+    const source = buildDiscoverSourcePayload(pending);
 
     const state = this.getState();
     this.emit("choice:start", {
@@ -381,10 +309,9 @@ const choiceMethods = {
   },
 
   _handleSendChoices(body) {
-    const m = body.match(RE_SEND_CHOICES);
+    const m = parseSendChoicesLine(body);
     if (!m) return;
-    const choiceId = Number(m[1]);
-    const choiceType = m[2].trim();
+    const { choiceId, choiceType } = m;
     if (choiceType === "MULLIGAN" && this.phase === "MULLIGAN") {
       this._exitMulligan("SendChoices");
       return;
@@ -402,9 +329,9 @@ const choiceMethods = {
   },
 
   _handleEntitiesChosen(body) {
-    const m = body.match(RE_ENTITIES_CHOSEN);
+    const m = parseEntitiesChosenLine(body);
     if (!m) return;
-    const choiceId = Number(m[1]);
+    const { choiceId, playerName } = m;
 
     // 发现选牌的另一个收尾信号，和起手互不影响。
     if (
@@ -417,7 +344,6 @@ const choiceMethods = {
     }
 
     if (this.phase !== "MULLIGAN") return;
-    const playerName = m[2].trim();
     const pid = this._resolvePlayerIdFromEntityToken(playerName);
     const isLocalChoice =
       (this.mulliganChoiceId != null && choiceId === this.mulliganChoiceId) ||

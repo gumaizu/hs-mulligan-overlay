@@ -15,7 +15,8 @@
     "build:exe": "electron-builder --win portable",
     "coach:learn": "node scripts/coach-learn.js",
     "export:insights": "node scripts/export-combat-insights.js",
-    "sync:cards": "node scripts/sync-hearthstonejson.mjs"
+    "sync:cards": "node scripts/sync-hearthstonejson.mjs",
+    "eval:badcases": "node scripts/eval-badcases.js"
   },
   "private": true,
   "devDependencies": {

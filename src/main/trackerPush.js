@@ -32,6 +32,7 @@ function createTrackerPush(ctx) {
     resolveOpponentRadar = null,
     resolveBlunderReminder = null,
     onTrackerSnapshot = null,
+    intel = null,
   } = ctx;
 
   // 单局奥秘帧差分 + 情报总线缓存（换局重置）。
@@ -139,6 +140,7 @@ function createTrackerPush(ctx) {
 
     return {
       ...snapshot,
+      overlayIntel: typeof intel === "function" ? intel() : null,
       mulliganMeta,
       myDeck,
       burnClock: intelligence.burnClock || null,

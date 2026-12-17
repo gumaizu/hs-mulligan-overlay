@@ -2,10 +2,6 @@
 
 /**
  * D87：自由规划的 Prompt 与 JSON 解析（纯 core，无网络、无状态）。
- *
- * 和 D80 裁判最大的不同：这里不让模型从本地 A/B 里挑，而是让它直接写完整
- * 步骤；所以 Prompt 必须把实体 id、嘲讽 / 潜行、可攻击次数这些「校验要用
- * 的事实」原样喂出去，否则本地 PlanValidator 没法学。
  */
 
 const { trimEllipsis, lethalSearchContext } = require("./coachContext");
@@ -290,6 +286,7 @@ function buildFreePlanPrompt({
   const climb = anchorLines || (plan && typeof plan.promptText === "function" ? plan.promptText() : "");
   const ledger = String(ledgerLines || "").trim();
   const enriched = packEnrichedPromptBlocks(snap, extraContext && extraContext.simResult, { ...extraContext, ledgerLines: ledger, cardTextIndex });
+  const intelSnippet = (extraContext && require("./decisionIntelBridge").formatCoachIntelSnippet(extraContext.overlayIntel)) || "";
   const triggers = plan && Array.isArray(plan.triggers) ? plan.triggers.slice(0, 4) : [];
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
   const hpPart = (u) => `${u && u.hp != null ? u.hp : 30}+${(u && u.armor) || 0}`;
@@ -336,6 +333,7 @@ function buildFreePlanPrompt({
     GROUNDING_RULE,
     ...(hasCoinInHand(snap) ? [COIN_DISCIPLINE_RULE] : []),
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费`,
+    ...(intelSnippet && [intelSnippet]),
     ...(metaLine ? [metaLine] : []),
     ...(questLine ? [questLine] : []),
     ...(questRule ? [questRule] : []),

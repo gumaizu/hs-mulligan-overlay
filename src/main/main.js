@@ -244,6 +244,7 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   resolveMetaMatch: () => resolveStateMetaMatch(state),
   buildMulliganMetaHint,
   resolveOpponentRadar,
+  intel: () => liveIntelAdapter.getSnapshot(),
   resolveBlunderReminder: (snap, radar) =>
     state.blunderLoop ? state.blunderLoop.resolveBlunderReminder(snap, radar) : null,
   onTrackerSnapshot: (snap, tac) => {

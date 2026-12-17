@@ -19,6 +19,7 @@ const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn } = require("
 const { getWeights } = require("./weightStore");
 // D81：1 层 Top-K 之上再算一层对手反手（反杀 / 白吃 / 群解）。
 const { simulateOppCounter } = require("./oppCounterSim");
+const { scoreLocationWeaponDelta } = require("./decisionIntelBridge");
 // D82：跳费机会成本 / 逐步行费 / 光环窗口期。
 const {
   validateManaSequence,
@@ -251,10 +252,13 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         );
         const extraVal = extraPlayValueBonus(line.plays, boardSnapshot, opts);
         const handAsset = handAssetValue(state, simWeights);
+        let guardDelta = 0;
+        for (const p of line.plays) guardDelta += scoreLocationWeaponDelta(p, boardSnapshot, opts).delta;
         const score =
           scoreEndOfTurn(state, simWeights) +
           extraVal +
-          handAsset -
+          handAsset +
+          guardDelta -
           penalty -
           heroPenalty -
           coinCost -

@@ -146,6 +146,7 @@ async function maybeRunFreePlan({
     metaMatch: ctx.metaMatch || null,
     extraContext: {
       simResult: turnSim || null,
+      overlayIntel: (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null,
       oppPlayed,
       oppDeckInference,
       turnIntelligence: intelligence,

@@ -76,6 +76,7 @@ const { createBlunderLoop } = require("./blunderWiring");
 const { setupHub, disposeHub } = require("./hubBootstrap");
 // D74：离线复盘装配（目录收集 + 卡表索引 + core 扫描）。
 const { createReplayAudit } = require("./replayAudit");
+const { applyLoopbackProxyBypass, bindCloseGuard } = require("./desktopGuards");
 
 // D48：冒烟夹具与三段断言整段搬到 scripts/smoke/（主进程只剩一句调用）。
 // 拆出去的文件不参与运行时代码路径，只在 --smoke-test 下被 require。
@@ -105,6 +106,7 @@ function parseCliArgs(argv) {
 }
 
 const CLI = parseCliArgs(process.argv);
+applyLoopbackProxyBypass(app);
 
 if (!CLI.smokeTest) prepareUserData({ app });
 // Isolate userData directory in smoke test so user's real config/cache is untouched
@@ -448,6 +450,7 @@ app.whenReady().then(async () => {
   state.windowManager.createTrackers(path.join(__dirname, "../renderer/tracker.html"));
   registerHotkey();
   state.hub = setupHub({ app, ipcMain, state, userDataDir, smokeTest: CLI.smokeTest, flushTrackerPush, loadOnlineData, selectDeckByCode });
+  bindCloseGuard({ app, state, isSmoke: CLI.smokeTest });
 
   if (CLI.smokeTest) {
     await runSmokeTest({

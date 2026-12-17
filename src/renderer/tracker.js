@@ -82,63 +82,22 @@
   }
 
   const { esc, renderCardRows, renderThreatRows } = window.HsTrackerRows;
+  const {
+    buildSecretsHtml,
+    buildOppHandBarHtml,
+    formatOppSummaryHtml,
+    formatPlayerSummary,
+  } = window.HsTrackerHelpers;
 
-  /**
-   * 奥秘候选（D18/D21）：一行一个奥秘，最多列 3 个候选名 +「+N」，
-   * 最多两行挂着 + 一行「已触发」。再多的收成一行计数，避免把窄窗撑高。
-   * 候选来源是构筑还是标准池只体现在 title 里——窄窗里不值得为它占字符。
-   */
   function renderSecrets(secrets) {
-    const active = (secrets && secrets.active) || [];
-    const triggered = (secrets && secrets.triggered) || [];
-    if (active.length === 0 && triggered.length === 0) {
-      els.oppSecretBar.hidden = true;
-      els.oppSecretBar.innerHTML = "";
-      return;
-    }
-
-    const rows = [];
-    for (const s of active.slice(0, 2)) {
-      const cands = s.candidates || [];
-      const names = cands.map((c) => esc(c.name)).join(" · ");
-      const more = s.hiddenCount > 0 ? ` +${esc(s.hiddenCount)}` : "";
-      const sourceTip = s.source === "deck" ? "按推测构筑" : s.source === "pool" ? "标准奥秘池" : "无候选";
-      const tip = [
-        s.classZh ? `${s.classZh}奥秘` : "奥秘",
-        s.cost != null ? `${s.cost} 费` : "",
-        sourceTip,
-        cands.length > 0 ? `可能是 ${cands.map((c) => c.name).join(" / ")}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-      rows.push(
-        `<div class="secret-row" title="${esc(tip)}">` +
-          `<span class="secret-tag">奥秘</span>` +
-          (s.cost != null ? `<span class="secret-cost">${esc(s.cost)}</span>` : "") +
-          `<span class="secret-cands">${names || "未知"}${more}</span>` +
-          `</div>`
-      );
-    }
-    if (active.length > 2) {
-      rows.push(`<div class="secret-row secret-rest">还有 ${esc(active.length - 2)} 个挂着</div>`);
-    }
-    for (const t of triggered.slice(0, 1)) {
-      rows.push(
-        `<div class="secret-row secret-triggered" title="已触发的奥秘，身份已确认">` +
-          `<span class="secret-tag triggered">已触发</span>` +
-          `<span class="secret-cands">${esc(t.name)}</span>` +
-          `</div>`
-      );
-    }
-
-    els.oppSecretBar.hidden = false;
-    els.oppSecretBar.innerHTML = rows.join("");
+    const html = buildSecretsHtml(secrets, esc);
+    els.oppSecretBar.hidden = !html;
+    els.oppSecretBar.innerHTML = html;
   }
 
   function renderPrediction(prediction, opp) {
     const pool = opp && opp.unseenPool ? opp.unseenPool : null;
     const discard = opp && Number(opp.discardCount) > 0 ? Number(opp.discardCount) : 0;
-    // 未露面池含所有牌（不只威胁牌），所以它会大于威胁区行数之和。
     const poolHtml = pool
       ? `<div class="predict-pool-row" title="未露面 = 身份未知的手牌 + 牌库；含所有牌，不只威胁牌">未露面 ${esc(
           pool.total
@@ -254,7 +213,7 @@
         els.modeTag.textContent = "";
       } else {
         els.summary.hidden = false;
-        els.summary.textContent = `剩 ${p.deckCount} 张 · 1张 ${Number(p.draw1Prob || 0).toFixed(1)}% · 2张 ${Number(p.draw2Prob || 0).toFixed(1)}%`;
+        els.summary.textContent = formatPlayerSummary(p);
         els.modeTag.textContent = p.mode === "deck" ? "完整牌库" : "已见牌";
         const rows = (p.cards || []).map((c) => ({ ...c, mode: p.mode }));
         els.list.innerHTML = renderCardRows(rows, true);
@@ -287,46 +246,13 @@
       } else {
         els.summary.hidden = false;
         // 手牌趋势（D14）：只在对手回合结束时采样，最多 5 点，避免把这一行撑换行。
-        const series = (o.handSeries || []).map((s) => s.hand);
-        const seriesHtml =
-          series.length >= 2
-            ? `<span class="hand-series"> · ${esc(series.join("→"))}</span>`
-            : "";
-        els.summary.innerHTML = `手牌 ${esc(o.handCount || 0)} 张 · 牌库 ${esc(
-          o.deckCount || 0
-        )} 张${seriesHtml}`;
+        els.summary.innerHTML = formatOppSummaryHtml(o, esc);
         els.modeTag.textContent = st.displayTurn > 0 ? `第 ${st.displayTurn} 回合` : "选牌阶段";
 
-        const hand = o.hand || [];
-        const secretCount = Number(o.secretCount || 0);
-        if (hand.length > 0 || secretCount > 0) {
+        const handHtml = buildOppHandBarHtml(o.hand, o.secretCount, esc);
+        if (handHtml) {
           els.oppHandBar.hidden = false;
-          const pillsHtml = hand
-            .map((h) => {
-              const cls = h.isCoin
-                ? "coin"
-                : h.isCreated
-                  ? "created"
-                  : h.name
-                    ? "revealed"
-                    : "";
-              const label = h.isCoin
-                ? "币"
-                : h.name
-                  ? h.name
-                  : h.isCreated
-                    ? `${h.turnLabel}·衍`
-                    : h.turnLabel;
-              const title = h.name ? `${h.name} (${h.turnLabel})` : `${h.turnLabel}${h.isCreated ? " (衍生)" : ""}`;
-              return `<span class="hand-pill ${cls}" title="${esc(title)}"><span class="pill-text">${esc(label)}</span></span>`;
-            })
-            .join("");
-          // 奥秘只给数量不给身份（D15）：既能解释「已出列表为什么少一张」，又不泄露。
-          const secretHtml =
-            secretCount > 0
-              ? `<span class="hand-pill secret-count" title="对手挂着 ${secretCount} 个奥秘，身份未知">奥秘 ${esc(secretCount)}</span>`
-              : "";
-          els.oppHandBar.innerHTML = pillsHtml + secretHtml;
+          els.oppHandBar.innerHTML = handHtml;
         } else {
           els.oppHandBar.hidden = true;
         }

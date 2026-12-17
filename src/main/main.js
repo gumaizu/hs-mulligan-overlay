@@ -475,6 +475,7 @@ app.whenReady().then(async () => {
 
   // D94：唯一托盘由 setupHub 创建；这里只把旧悬浮窗控制项并入同一右键菜单。
   setupTray(state, { app, flushTrackerPush, loadOnlineData });
+  require("./diagnosticsBridge").wireDiagnostics({ app, state, userDataDir });
   setupLogWatcher();
   setupLocalDataWatcher();
   // 全量卡表延后到建窗与托盘就绪之后再异步读取（带磁盘签名缓存），绝不阻塞首屏。

@@ -41,9 +41,70 @@ function setupParserEvents(ctx) {
     resolveMetaMatch = null,
   } = ctx;
 
+  // 起手留牌 / 抽牌实局采集（仅本局内存）：开局、切局、回溯清零，避免串号。
+  const collect = { opening: [], mulliganed: new Set(), drawn: [], zones: new Map(), lastTurn: 0 };
+  function resetCollect() {
+    collect.opening = [];
+    collect.mulliganed = new Set();
+    collect.drawn = [];
+    collect.zones = new Map();
+    collect.lastTurn = 0;
+  }
+  function cardKey(c) {
+    return String((c && (c.cardId || c.entityName || c.name)) || "").trim();
+  }
+  function seedZones() {
+    try {
+      const entities = state.parser && state.parser.entities;
+      if (!entities || typeof entities.forEach !== "function") return;
+      entities.forEach((e, id) => {
+        if (e && typeof e === "object" && e.zone) collect.zones.set(id, String(e.zone));
+      });
+    } catch {
+      // ignore
+    }
+  }
+  function collectTracker() {
+    try {
+      const parser = state.parser;
+      if (!parser) return;
+      const turn = Number(parser.displayTurn != null ? parser.displayTurn : parser.turn) || 0;
+      if (turn > 0 && turn < collect.lastTurn) resetCollect();
+      if (turn > collect.lastTurn) collect.lastTurn = turn;
+      const entities = parser.entities;
+      if (!entities || typeof entities.forEach !== "function") return;
+      const localId = parser.localPlayerId;
+      const openingIds = new Set(collect.opening.map((c) => c.entityId));
+      entities.forEach((e, id) => {
+        if (!e || typeof e !== "object") return;
+        const curr = String(e.zone || "");
+        const prev = collect.zones.get(id);
+        if (!curr || curr === prev) return;
+        if (
+          curr === "HAND" &&
+          prev === "DECK" &&
+          parser.mainGameStarted === true &&
+          localId != null &&
+          Number(e.controller) === Number(localId) &&
+          !e.isCoinCard
+        ) {
+          const key = cardKey(e);
+          if (key) collect.drawn.push(key);
+        } else if (prev === "HAND" && curr === "DECK" && openingIds.has(id)) {
+          collect.mulliganed.add(id);
+        }
+        collect.zones.set(id, curr);
+      });
+    } catch {
+      // 采集失败不影响对局主流程
+    }
+  }
+  resetCollect();
+
   // D98：LoadingScreen.log 切局清理（logWatchers 在 GAMEPLAY → 大厅时回调）。
   // 把解析器 / 教练 / 记牌窗 / 面板一起收回空闲态，避免结算退出后残留上一局画面。
   state.onSceneLeaveGameplay = () => {
+    resetCollect();
     try {
       if (state.parser && typeof state.parser.reset === "function") state.parser.reset();
     } catch {
@@ -110,6 +171,7 @@ function setupParserEvents(ctx) {
   }
 
   state.parser.on("tracker:update", () => {
+    collectTracker();
     scheduleTrackerPush();
   });
 
@@ -124,6 +186,12 @@ function setupParserEvents(ctx) {
         : typeof state.parser.getState === "function"
           ? state.parser.getState()
           : null;
+    resetCollect();
+    const openingCards = game && Array.isArray(game.mulliganCards) ? game.mulliganCards : [];
+    collect.opening = openingCards
+      .map((c) => ({ entityId: c && c.entityId, cardId: cardKey(c) }))
+      .filter((c) => c.entityId != null && c.cardId);
+    seedZones();
     if (state.coachController && game) {
       try {
         state.coachController.onMulliganStart({
@@ -307,6 +375,15 @@ function setupParserEvents(ctx) {
         (state.autoMatch && state.autoMatch.userDeckName) ||
         (payload.friendlyClassZh ? `未知${payload.friendlyClassZh}` : "未知卡组");
 
+      const openingKept = [];
+      const openingMulliganed = [];
+      for (const c of collect.opening) {
+        if (collect.mulliganed.has(c.entityId)) openingMulliganed.push(c.cardId);
+        else openingKept.push(c.cardId);
+      }
+      const drawnCards = collect.drawn.slice();
+      const hasOpening = openingKept.length + openingMulliganed.length > 0;
+
       state.matchHistory.recordMatch({
         fingerprint: payload.fingerprint,
         timestamp: payload.gameEndTs || Date.now(),
@@ -318,6 +395,8 @@ function setupParserEvents(ctx) {
         result: payload.result,
         turns: payload.turns || 0,
         durationSec: payload.durationSec || 0,
+        ...(hasOpening ? { openingKept, openingMulliganed } : {}),
+        ...(hasOpening || drawnCards.length ? { drawnCards } : {}),
       });
 
     }
@@ -356,6 +435,7 @@ function setupParserEvents(ctx) {
 
   state.parser.on("game:create", () => {
     state.gameSeq += 1;
+    resetCollect();
 
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;

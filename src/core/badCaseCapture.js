@@ -2,7 +2,7 @@
 
 /**
  * 悬浮窗一键抓包存错题：把当前盘面 / 云端方案 / 护栏审计落盘到本地 JSON。
- * 默认写到项目根目录 bad-cases/YYYYMMDD-HHmmss.json，并保证 .gitignore 含 bad-cases/。
+ * 默认写到 bad-cases/YYYYMMDD-HHmmss.json（便携版落在 exe 同级目录），并保证 .gitignore 含 bad-cases/。
  */
 
 const fs = require("fs");
@@ -35,13 +35,24 @@ function ensureGitignore() {
   }
 }
 
+function resolveDefaultDir() {
+  const portable = process.env.PORTABLE_EXECUTABLE_DIR;
+  if (portable && String(portable).trim()) {
+    return path.join(path.resolve(String(portable).trim()), "bad-cases");
+  }
+  if (__dirname.includes("app.asar")) {
+    return path.join(path.dirname(process.execPath), "bad-cases");
+  }
+  return path.join(process.cwd(), "bad-cases");
+}
+
 function saveBadCase(payload, options = {}) {
   try {
     const input = payload && typeof payload === "object" ? payload : {};
     const dir =
       options && typeof options === "object" && options.dir
         ? path.resolve(String(options.dir))
-        : path.join(PROJECT_ROOT, "bad-cases");
+        : resolveDefaultDir();
     fs.mkdirSync(dir, { recursive: true });
     const now = new Date();
     const filePath = path.join(dir, `${stamp(now)}.json`);
@@ -56,8 +67,8 @@ function saveBadCase(payload, options = {}) {
     ensureGitignore();
     return { ok: true, filePath };
   } catch (err) {
-    return { ok: false, filePath: "", error: String((err && err.message) || err) };
+    return { ok: false, error: String((err && err.message) || err) };
   }
 }
 
-module.exports = { saveBadCase };
+module.exports = { saveBadCase, resolveDefaultDir };

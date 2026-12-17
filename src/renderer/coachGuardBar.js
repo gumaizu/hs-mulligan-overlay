@@ -77,10 +77,13 @@
           ev.stopPropagation();
           btn.disabled = true;
           invokeCapture(capturePayload(stateSnapshot, coach, guard)).then((res) => {
-            const ok = !res || res.ok !== false;
+            const ok = !!(res && res.ok);
+            const savedPath = res && res.filePath ? String(res.filePath) : "";
             btn.textContent = ok ? "已存" : "失败";
+            btn.title = ok ? savedPath || "已存" : `抓包失败：${(res && res.error) || "未知错误"}`;
             setTimeout(() => {
               btn.textContent = "👎抓包";
+              btn.title = "一键抓包存错题";
               btn.disabled = false;
             }, 1200);
           });

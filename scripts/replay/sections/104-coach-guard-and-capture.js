@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
 const { auditCoachPlan } = require("../../../src/core/coachPlanGuard");
-const { saveBadCase } = require("../../../src/core/badCaseCapture");
+const { saveBadCase, resolveDefaultDir } = require("../../../src/core/badCaseCapture");
 const ROOT = path.join(__dirname, "../../..");
 const FILES = {
   guard: path.join(ROOT, "src/core/coachPlanGuard.js"),
@@ -144,6 +144,34 @@ function testSaveBadCase() {
   }
 }
 
+function testPortableDirPriority() {
+  const prev = process.env.PORTABLE_EXECUTABLE_DIR;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-portable-"));
+  try {
+    process.env.PORTABLE_EXECUTABLE_DIR = dir;
+    const resolved = resolveDefaultDir();
+    eq(path.resolve(resolved), path.resolve(path.join(dir, "bad-cases")));
+    const res = saveBadCase({ note: "portable" });
+    eq(res.ok, true);
+    eq(path.dirname(path.resolve(res.filePath)), path.resolve(path.join(dir, "bad-cases")));
+    ok(fs.existsSync(res.filePath), "便携目录应落盘");
+    // 清空环境变量后回退到 cwd/bad-cases（非打包环境）
+    delete process.env.PORTABLE_EXECUTABLE_DIR;
+    eq(path.resolve(resolveDefaultDir()), path.resolve(path.join(process.cwd(), "bad-cases")));
+    // 写入失败返回 { ok:false, error }
+    const blocker = path.join(dir, "blocker");
+    fs.writeFileSync(blocker, "x");
+    const bad = saveBadCase({ note: "fail" }, { dir: path.join(blocker, "sub") });
+    eq(bad.ok, false);
+    eq(typeof bad.error, "string");
+    ok(bad.error.length > 0, "失败应带 error 信息");
+  } finally {
+    if (prev === undefined) delete process.env.PORTABLE_EXECUTABLE_DIR;
+    else process.env.PORTABLE_EXECUTABLE_DIR = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 module.exports = async function section104() {
   assert(require("../index").listSections().some((f) => f.startsWith("104-")), "第104节未发现");
   testBasics();
@@ -151,5 +179,6 @@ module.exports = async function section104() {
   testEarlyNakedSynergy();
   testMalformed();
   testSaveBadCase();
+  testPortableDirPriority();
   console.log("  [104] coach-guard-and-capture OK");
 };

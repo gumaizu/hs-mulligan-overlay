@@ -1,5 +1,4 @@
 "use strict";
-// Decision intel bridge: cloud coach intel snippet + safe local pruning/guard wrappers.
 const { pruneCandidateActions } = require("./actionPruner");
 const { evaluateLocationAction, evaluateWeaponAction } = require("./locationWeaponGuards");
 const openCardDb = require("./openCardDb");
@@ -7,6 +6,10 @@ const { formatBadCaseLessonsSnippet } = require("./badCaseMemory");
 const { assessSurvivalThreat } = require("./survivalGuard");
 const { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
 const { buildSecretProbeAdvice } = require("./secretProbeAdvisor");
+const { analyzeOpponentThreats } = require("./oppThreatProfile");
+const { nextMana } = require("./tacticalPosture");
+const { arbitrateCoachSignals } = require("./coachSignalArbiter");
+const { analyzeDrawChainOuts } = require("./drawChainAdvisor");
 
 const MAX_SNIPPET_CHARS = 120;
 const HAND_EFFECT_MAX_CHARS = 26;
@@ -141,27 +144,37 @@ function formatCoachContextSnippet(overlayIntel, handCards, opts) {
   try {
     const o = opts && typeof opts === "object" ? opts : {};
     const oi = overlayIntel && typeof overlayIntel === "object" ? overlayIntel : {};
-    // 上下文统一从 opts / overlayIntel 读取（优先 opts）：任一侧带齐字段都能触发本地 guard。
     const state = o.state != null ? o.state : oi.state;
     const myDeck = o.myDeck != null ? o.myDeck : oi.myDeck;
     const db = o.db != null ? o.db : oi.db;
-    const cardTextIndex = o.cardTextIndex != null ? o.cardTextIndex : oi.cardTextIndex;
-    const parts = [];
-    const intel = formatCoachIntelSnippet(overlayIntel);
-    if (intel) parts.push(intel);
-    const oppSecrets = o.oppSecrets != null ? o.oppSecrets : oi.oppSecrets;
-    const probe = buildSecretProbeAdvice(state || {}, { oppSecrets, cardTextIndex, db });
-    if (probe && probe.summary) parts.push(probe.summary);
-    const effects = formatHandEffectsSnippet(handCards, o);
-    if (effects) parts.push(effects);
-    const lessons = state ? formatBadCaseLessonsSnippet(state, o.lessonOpts || {}) : "";
-    if (lessons) parts.push(lessons);
-    const survival = state ? assessSurvivalThreat(state, { db }) : null;
-    if (survival && survival.isThreatened && survival.summary) parts.push(survival.summary);
-    const drawOuts = state ? analyzeDrawOutsAndFatigue(state, { myDeck, db, cardTextIndex }) : null;
-    if (drawOuts && drawOuts.summary) parts.push(drawOuts.summary);
-    parts.push(COACH_SYNERGY_GUARD_RULE);
-    return parts.join("\n");
+    const idx = o.cardTextIndex != null ? o.cardTextIndex : oi.cardTextIndex;
+    const sec = o.oppSecrets != null ? o.oppSecrets : oi.oppSecrets;
+    const inf = o.oppDeckInference || o.oppInference || oi.oppDeckInference || oi.oppInference || null;
+    const pr = buildSecretProbeAdvice(state || {}, { oppSecrets: sec, cardTextIndex: idx, db });
+    const sv = state ? assessSurvivalThreat(state, { db }) : null;
+    const dO = state ? analyzeDrawOutsAndFatigue(state, { myDeck, db, cardTextIndex: idx }) : null;
+    const ch = myDeck && Array.isArray(handCards) && handCards.length
+      ? analyzeDrawChainOuts(state || {}, { handCards, myDeck, cardTextIndex: idx, db, availableMana: state && state.mana && state.mana.avail })
+      : null;
+    let th = "";
+    if (inf) {
+      const r = analyzeOpponentThreats(inf, { nextMana: state ? nextMana(state, "opp") : null, cardTextIndex: idx, db });
+      th = (r && r.summary) || "";
+    }
+    const ot = o.oppThreats != null ? o.oppThreats : oi.oppThreats;
+    if (!th && ot) th = clean(typeof ot === "string" ? ot : ot.summary);
+    const rb = o.signalMaxChars != null ? o.signalMaxChars : o.maxChars;
+    const sig = arbitrateCoachSignals([
+      sv && sv.isThreatened && sv.summary && { type: "survival", text: sv.summary },
+      pr && pr.summary && { type: "probe", text: pr.summary },
+      th && { type: "oppThreats", text: th },
+      dO && dO.summary && { type: "draw", text: dO.summary },
+      ch && ch.summary && { type: "draw", text: ch.summary },
+    ].filter(Boolean), { maxChars: Number(rb) > 0 ? Math.floor(Number(rb)) : 220, isThreatened: !!(sv && sv.isThreatened) });
+    return [
+      formatCoachIntelSnippet(overlayIntel), sig.text, formatHandEffectsSnippet(handCards, o),
+      state ? formatBadCaseLessonsSnippet(state, o.lessonOpts || {}) : "", COACH_SYNERGY_GUARD_RULE,
+    ].filter(Boolean).join("\n");
   } catch (_) {
     return "";
   }

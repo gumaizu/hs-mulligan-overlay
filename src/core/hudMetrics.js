@@ -1,5 +1,5 @@
 "use strict";
-// HUD 场攻/血甲/计时（纯函数，零 Electron/网络，try/catch）。
+// HUD 场攻/血甲/计时（纯函数）。
 (function (root, factory) {
   const exported = factory();
   if (typeof module === "object" && module.exports) module.exports = exported;
@@ -12,7 +12,7 @@
   const hpArmor = (s) => (s ? Math.max(0, s.hp != null ? num(s.hp) : num(s.health) - num(s.damage)) + Math.max(0, num(s.armor)) : 0);
   const blocked = (u) => Boolean(u && (u.dormant || u.frozen || u.cantAttack || u.exhausted));
   const weaponAtk = (s) => { const w = s && obj(s.weapon); return w && num(w.durability, 1) > 0 ? Math.max(0, num(w.atk)) : 0; };
-  const hasTaunt = (ms) => list(ms).some((m) => obj(m) && m.taunt && !(m.hp != null && num(m.hp) <= 0));
+  const hasTaunt = (ms) => list(ms).some((m) => obj(m) && m.taunt && !m.stealth && !m.dormant && !(m.hp != null && num(m.hp) <= 0));
 
   function minionFace(minions) {
     let face = 0;

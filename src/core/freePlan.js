@@ -109,6 +109,7 @@ function buildFreePlanPrompt({
   const intelSnippet = require("./decisionIntelBridge").formatCoachContextSnippet(extraContext && extraContext.overlayIntel, me.hand, {
     state: snap,
     myDeck: extraContext && (extraContext.myDeck || (extraContext.turnIntelligence && extraContext.turnIntelligence.myDeck)),
+    oppDeckInference: extraContext && (extraContext.oppDeckInference || (extraContext.turnIntelligence && extraContext.turnIntelligence.oppDeck)) || null,
     cardTextIndex,
   }) || "";
   const triggers = plan && Array.isArray(plan.triggers) ? plan.triggers.slice(0, 4) : [];

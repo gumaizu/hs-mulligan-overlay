@@ -1,7 +1,6 @@
 "use strict";
 
-// 洁净室开放卡牌库（HearthstoneJSON CC0）只读访问层。
-// 惰性读取 data/cards-open.json；文件缺失或损坏时安全降级为空表，绝不抛错。
+// 洁净室开放卡牌库只读访问层；缺失/损坏安全降级为空表。
 const fs = require("fs");
 const path = require("path");
 
@@ -114,7 +113,21 @@ function isMinionOnlyTarget(cardId) {
   return v != null && v !== false && Number(v) !== 0;
 }
 
+/** 只读列出卡牌（支持注入索引）；predicate 异常视为不匹配。 */
+function listOpenCards(predicate) {
+  const cards = Object.values(loadIndex().cards);
+  if (typeof predicate !== "function") return cards;
+  return cards.filter((c) => {
+    try {
+      return Boolean(predicate(c));
+    } catch (_) {
+      return false;
+    }
+  });
+}
+
 module.exports = {
+  listOpenCards,
   getOpenDbMeta,
   getCardMeta,
   getCardByDbfId,

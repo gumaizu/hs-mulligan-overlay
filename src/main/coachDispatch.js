@@ -63,6 +63,8 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     if (steps.length) return { mode: MODE_SHORT, shortReason, steps };
   }
 
+  // D88：full 模式补齐 myDeck 透传（上游把 myDeck 装在 turnIntelligence 里）
+  const myDeck = ctx.myDeck || (ctx.turnIntelligence && ctx.turnIntelligence.myDeck) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
   const prompt = judge
     ? buildJudgePrompt({
@@ -73,6 +75,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
       })
     : buildCoachPrompt({
         ...ctx,
+        myDeck,
         turnSim,
         beatdownLine,
         handReadLine,

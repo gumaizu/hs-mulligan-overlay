@@ -140,12 +140,13 @@ function buildCoachPrompt({
   requireTradeoff = false,
   ledgerLines = "",
   anchorLines = "",
+  myDeck = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
-  const surv = assessSurvivalThreat(snap, { cardTextIndex }), draw = analyzeDrawOutsAndFatigue(snap, { cardTextIndex });
+  const surv = assessSurvivalThreat(snap, { cardTextIndex }), draw = analyzeDrawOutsAndFatigue(snap, { cardTextIndex, myDeck });
   const guardTip = [surv.isThreatened ? surv.summary : "", draw.summary].filter(Boolean).join("\n");
 
   const myClass = deckName || "我方";

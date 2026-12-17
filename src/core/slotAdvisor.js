@@ -22,89 +22,27 @@ const { speedFromText } = require("./deckProfile");
 // D76：读牌结果决定「空场纯解」要不要扣分（对面捏着返场牌时不扣）。
 const { buildHandRead } = require("./handReadAdvisor");
 
-const DISCOVER_COUNT = 3;
-
-/**
- * 发现牌胜率的样本门槛（D28）。
- *
- * 站点 shard 里每套卡组带一张 `发现牌胜率` 表（按发现次数降序 top-80），字段是
- * `发现次数 / 发现胜率(%) / 胜率增益(%)`。样本太少时那个百分比只是噪声，
- * 所以胜率要 100 次、增益要 300 次才显示——300 与 matcher 的显著性门槛对齐。
- */
-const DISCOVER_WINRATE_MIN_N = 100;
-const DISCOVER_LOW_SAMPLE_MIN_N = 30;
-const DISCOVER_IMPACT_MIN_N = 300;
-
-// D62：抽到统计 < 30 次视为噪声（不展示、不进 tie-break）；增益先限幅再当
-// 同分/近分微调，幅度 [-0.3, +0.4]，绝不改主排序。
-const DRAW_STATS_MIN_N = 30;
-const DRAW_IMPACT_MIN_ABS = 2.0;
-const DRAW_TIEBREAK_MIN = -0.3;
-const DRAW_TIEBREAK_MAX = 0.4;
-const DRAW_TIEBREAK_PER_PP = 0.04;
-
-const TYPE_TAG = {
-  S: "法术",
-  M: "随从",
-  W: "武器",
-  H: "英雄",
-  L: "地标",
-};
-
-/**
- * 转成数字，转不了就 null。
- *
- * 不能用 `Number(v)` 直接判：`Number(null)` 和 `Number("")` 都是 0，
- * 会把「没有数据」写成「0.0%」，凭空给用户一个看起来精确的结论。
- */
-function toNum(value) {
-  if (value == null || value === "" || value === "-") return null;
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
-}
-
-/** 起手胜率增益的统一写法：+1.2% / -0.8% / 空。 */
-function formatImpact(value) {
-  const n = toNum(value);
-  if (n === null) return "";
-  if (n === 0) return "0.0%";
-  return `${n > 0 ? "+" : "-"}${Math.abs(n).toFixed(1)}%`;
-}
-
-function impactTone(value) {
-  const n = toNum(value);
-  if (n === null || n === 0) return "flat";
-  return n > 0 ? "up" : "down";
-}
-
-function isNum(value) {
-  return toNum(value) !== null;
-}
-
-/**
- * 把卡组的 `发现牌胜率` 表整理成「归一化 cardId」-> { games, winrate, impact }。
- *
- * 表里和日志里的印刷版本可能不同（`CORE_CS2_029` vs `CS2_029`），所以两边都过
- * `normalizeCardId`。同一张牌两种前缀都在表里时，取样本大的那一条——拼不了胜率，
- * 但至少不会因为先遇到小样本那条就把大样本盖掉。
- */
-function buildDiscoverStatsIndex(deck) {
-  const list = (deck && deck["发现牌胜率"]) || [];
-  const byId = new Map();
-  for (const row of Array.isArray(list) ? list : []) {
-    const key = normalizeCardId(row["卡牌ID"]);
-    if (!key) continue;
-    const next = {
-      games: Number(row["发现次数"] || 0),
-      winrate: toNum(row["发现胜率(%)"]),
-      impact: toNum(row["胜率增益(%)"]),
-    };
-    const prev = byId.get(key);
-    if (prev && prev.games >= next.games) continue;
-    byId.set(key, next);
-  }
-  return byId;
-}
+const {
+  DISCOVER_COUNT,
+  DISCOVER_WINRATE_MIN_N,
+  DISCOVER_LOW_SAMPLE_MIN_N,
+  DISCOVER_IMPACT_MIN_N,
+  DRAW_STATS_MIN_N,
+  DRAW_TIEBREAK_MIN,
+  DRAW_TIEBREAK_MAX,
+  TYPE_TAG,
+  toNum,
+  isNum,
+  formatImpact,
+  impactTone,
+  buildDiscoverStatsIndex,
+  cardStatsTieBreak,
+  formatDrawnImpactTag,
+  formatMulliganRef,
+  formatDiscoverStatFields,
+  formatRecommendReason,
+  buildScorerCandidates,
+} = require("./slotAdvisorHelpers");
 
 /**
  * D62：从当前卡组的 `先后手留牌` 归一化单卡抽到统计。
@@ -170,20 +108,6 @@ function buildDeckCardStatsIndex(deck) {
   return out;
 }
 
-/** D62：抽到增益只做同分/近分 tie-break，严格限幅，绝不改主排序。 */
-function cardStatsTieBreak(stat) {
-  const impact = stat && stat.drawnImpact;
-  if (!Number.isFinite(impact)) return 0;
-  return Math.max(DRAW_TIEBREAK_MIN, Math.min(DRAW_TIEBREAK_MAX, impact * DRAW_TIEBREAK_PER_PP));
-}
-
-/** D62：极短标签；小样本/低增益都不出，单条 ≤ 8 字。 */
-function formatDrawnImpactTag(stat) {
-  const impact = stat && stat.drawnImpact;
-  if (!Number.isFinite(impact) || Math.abs(impact) < DRAW_IMPACT_MIN_ABS) return "";
-  return `${impact > 0 ? "+" : "-"}${Math.abs(impact).toFixed(1)}%抽到`;
-}
-
 /**
  * 起手槽位：一行徽章 + 一行参考。
  *
@@ -193,16 +117,7 @@ function formatDrawnImpactTag(stat) {
 function buildMulliganSlots(cards = []) {
   return (Array.isArray(cards) ? cards : []).map((card, index) => {
     const verdict = card.verdict || {};
-    let ref = "";
-    if (card.oppOverride && card.oppOverride.direction) {
-      const dir = card.oppOverride.direction === "keep" ? "留" : "换";
-      const impact = formatImpact(card.oppOverride.impact);
-      ref = impact ? `对位${dir} ${impact}` : `对位${dir}`;
-    } else if (isNum(card.keepRate)) {
-      ref = `留率 ${Math.round(Number(card.keepRate))}%`;
-    } else if (isNum(card.baseWinrate)) {
-      ref = `胜率 ${Math.round(Number(card.baseWinrate))}%`;
-    }
+    const ref = formatMulliganRef(card);
 
     // D86：AI 结论只覆盖「徽章 + 第二行」，本地增益仍留在 delta 上——
     // 两者口径不同（AI 看这局的曲线与对手形态，delta 看全服样本），不许互相顶掉。
@@ -305,18 +220,7 @@ function buildDiscoverSlots(
         cardTextIndex,
       });
       scoring = scoreDiscoverOptions({
-        candidates: infos.map((info) => ({
-          cardId: info.cardId,
-          name: info.name,
-          cost: info.costNum,
-          type: info.type,
-          text: info.text,
-          atk: info.entity && info.entity.atk != null ? info.entity.atk : info.meta && info.meta.atk,
-          bonuses: info.enh ? info.enh.bonuses : [],
-          flags: info.entity
-            ? { taunt: Boolean(info.entity.taunt), rush: Boolean(info.entity.rush) }
-            : null,
-        })),
+        candidates: buildScorerCandidates(infos),
         boardSnapshot,
         cardTextIndex,
         beatdown,
@@ -330,7 +234,7 @@ function buildDiscoverSlots(
   }
 
   return infos.map((info, index) => {
-    const { card, cardId, meta } = info;
+    const { cardId, meta } = info;
     const spec = getAoeSpec(cardId);
     const name = info.name;
     const cost = info.costNum === null ? "-" : String(info.costNum);
@@ -341,24 +245,8 @@ function buildDiscoverSlots(
       focus.has(name) ||
       isKeyThreatCard({ cardId, name, cost: info.costNum === null ? "-" : info.costNum });
 
-    const normId = normalizeCardId(cardId);
-    const stat = statsById.get(normId) || null;
-    const games = stat ? stat.games : 0;
-    const normalOk = Boolean(stat) && games >= DISCOVER_WINRATE_MIN_N && stat.winrate !== null;
-    const lowSampleOk =
-      !normalOk && Boolean(stat) && games >= DISCOVER_LOW_SAMPLE_MIN_N && stat.winrate !== null;
-
-    const discoverSource = normalOk ? "deck" : lowSampleOk ? "deck_low" : "";
-    const discoverLowSample = lowSampleOk;
-    const discoverWinrate =
-      normalOk || lowSampleOk ? `${Math.round(stat.winrate)}%` : "";
-    const discoverLabel = normalOk
-      ? `发现 ${discoverWinrate}`
-      : lowSampleOk
-        ? `发现 ${discoverWinrate}·${games}`
-        : "";
-    const discoverImpact =
-      normalOk && games >= DISCOVER_IMPACT_MIN_N ? formatImpact(stat.impact) : "";
+    const stat = statsById.get(normalizeCardId(cardId)) || null;
+    const statFields = formatDiscoverStatFields(stat);
     const rec = scoring && scoring.bestIndex === index + 1 ? scoring.best : null;
 
     return {
@@ -370,15 +258,9 @@ function buildDiscoverSlots(
       label,
       aoe: Boolean(spec),
       key,
-      discoverSource,
-      discoverLowSample,
-      discoverLabel,
-      discoverWinrate,
-      discoverImpact,
-      discoverTone: impactTone(discoverImpact ? stat.impact : null),
-      discoverGames: games,
+      ...statFields,
       recommend: Boolean(rec),
-      recommendReason: rec ? (rec.lethalTag && !String(rec.reason || "").includes(rec.lethalTag) ? `${rec.lethalTag}${rec.reason || ""}` : rec.reason) : "",
+      recommendReason: formatRecommendReason(rec),
       recommendScore: rec ? rec.score : 0,
       recommendTags: rec ? rec.tags : [],
       darkGiftTag: info.enh ? info.enh.shortBonusTag : "",

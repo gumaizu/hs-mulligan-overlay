@@ -127,10 +127,21 @@ function listOpenCards(predicate) {
   });
 }
 
+function getCardNameZh(cardId) {
+  try {
+    const id = cardId == null ? "" : String(cardId).trim();
+    if (!id) return "";
+    return require("./cardNameResolver").resolveCardNameZh(id, { getCardMeta });
+  } catch (_) {
+    return cardId == null ? "" : String(cardId);
+  }
+}
+
 module.exports = {
   listOpenCards,
   getOpenDbMeta,
   getCardMeta,
+  getCardNameZh,
   getCardByDbfId,
   getCardRaces,
   getStaticSpellPower,

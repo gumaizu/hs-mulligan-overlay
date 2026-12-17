@@ -20,6 +20,17 @@ const {
   DORMANT_ENCHANTMENT_IDS,
   exportDebugOptionsSnapshot,
 } = require("./debugOptionsParser");
+const {
+  byZonePos,
+  extractManaState,
+  findPlayEntity,
+  resolveHeroEntity,
+  isSpellPowerCarrier,
+  resolveAssembledInfo,
+  applyDormantOverlay,
+  filterHeraldEnchantments,
+  projectHandCard,
+} = require("./parserViewsHelpers");
 
 const parserViewMethods = {
   getTrackerInput() {
@@ -73,66 +84,10 @@ const parserViewMethods = {
             : null;
     const localPlayer = localId != null ? this.players.get(localId) || null : null;
     const oppPlayer = oppId != null ? this.players.get(oppId) || null : null;
-    const resources = localPlayer ? localPlayer.resources : 0;
-    const resourcesUsed = localPlayer ? localPlayer.resourcesUsed : 0;
-    const tempResources = localPlayer ? localPlayer.tempResources : 0;
-    const overloadLocked = localPlayer ? localPlayer.overloadLocked : 0;
-    const overloadOwed = localPlayer ? localPlayer.overloadOwed || 0 : 0;
-    const availableMana = localPlayer
-      ? Math.max(0, resources + tempResources - resourcesUsed - overloadLocked)
-      : 0;
-    const opponentResources = oppPlayer ? oppPlayer.resources || 0 : 0;
-    const opponentResourcesUsed = oppPlayer ? oppPlayer.resourcesUsed || 0 : 0;
-    const opponentTempResources = oppPlayer ? oppPlayer.tempResources || 0 : 0;
-    const opponentOverloadLocked = oppPlayer ? oppPlayer.overloadLocked || 0 : 0;
-    const opponentOverloadOwed = oppPlayer ? oppPlayer.overloadOwed || 0 : 0;
-    const opponentAvailableMana = oppPlayer
-      ? Math.max(
-          0,
-          opponentResources +
-            opponentTempResources -
-            opponentResourcesUsed -
-            opponentOverloadLocked
-        )
-      : 0;
+    const myMana = extractManaState(localPlayer);
+    const oppMana = extractManaState(oppPlayer);
     const isMyTurn = Boolean(active && localPlayer && localPlayer.isCurrentPlayer);
 
-    const resolveHero = (pid) => {
-      if (pid == null) return null;
-      const p = this.players.get(pid);
-      if (p && p.heroEntityId) {
-        const h = this.entities.get(p.heroEntityId);
-        if (h) return { ...h };
-      }
-      for (const e of this.entities.values()) {
-        if (e.controller === pid && e.cardType === "HERO" && e.zone === "PLAY") {
-          return { ...e };
-        }
-      }
-      return null;
-    };
-
-    const resolveHeroPower = (pid) => {
-      if (pid == null) return null;
-      for (const e of this.entities.values()) {
-        if (e.controller === pid && e.cardType === "HERO_POWER" && e.zone === "PLAY") {
-          return { ...e };
-        }
-      }
-      return null;
-    };
-
-    const resolveWeapon = (pid) => {
-      if (pid == null) return null;
-      for (const e of this.entities.values()) {
-        if (e.controller === pid && e.cardType === "WEAPON" && e.zone === "PLAY") {
-          return { ...e };
-        }
-      }
-      return null;
-    };
-
-    const byPos = (a, b) => (a.zonePos || 0) - (b.zonePos || 0) || a.id - b.id;
     const friendlyMinions = [];
     const opponentMinions = [];
     const friendlyLocations = [];
@@ -160,12 +115,7 @@ const parserViewMethods = {
         heraldCount += 1;
         heraldAtkBonus = Math.max(heraldAtkBonus, Number(e.scriptDataNum1) || 0);
       }
-      if (
-        e.cardType !== "ENCHANTMENT" ||
-        !e.attachedTo ||
-        e.zone === "GRAVEYARD" ||
-        e.zone === "REMOVEDFROMGAME"
-      ) {
+      if (e.cardType !== "ENCHANTMENT" || !e.attachedTo || e.zone === "GRAVEYARD" || e.zone === "REMOVEDFROMGAME") {
         continue;
       }
       if (localPlayer && localPlayer.entityId && e.attachedTo === localPlayer.entityId && ARRIVAL_LOCKS[nid]) {
@@ -178,9 +128,7 @@ const parserViewMethods = {
       }
       if (e.enchantmentInvisible) continue;
       const sNum1 = Number(e.scriptDataNum1) || 0;
-      if (isMine && nid === "CATA_153E" && sNum1 > 0) {
-        heraldAtkBonus = Math.max(heraldAtkBonus, sNum1);
-      }
+      if (isMine && nid === "CATA_153E" && sNum1 > 0) heraldAtkBonus = Math.max(heraldAtkBonus, sNum1);
       const list = enchantsByTarget.get(e.attachedTo) || [];
       const item = {
         cardId: String(e.cardId || "").trim(),
@@ -195,45 +143,22 @@ const parserViewMethods = {
       list.sort((a, b) => Number(b.isDarkGift) - Number(a.isDarkGift));
       if (list.length > 3) enchantsByTarget.set(tid, list.slice(0, 3));
     }
-
-    // 拼装产物（D39）：ASSEMBLED_MINION=1 的随从，组件靠 CRAFTABLE_SECOND_HALF_DBID（dbfId）
-    // 或 4973（组件实体 ID）指认。dbfId 更可靠——组件实体打出后就离场了，tag 还留着。
-    // 这里只搬原始事实（dbfId / 组件实体 ID / 组件 cardId），中文名与效果交给 boardSnapshot 解析。
-    const resolveAssembled = (e) => {
-      if (!e || !e.assembledMinion) return null;
-      const componentId = Number(e.assembledComponentId) || 0;
-      const comp = componentId ? this.entities.get(componentId) : null;
-      return {
-        dbId: Number(e.craftableSecondHalfDbId) || 0,
-        componentId,
-        componentCardId: String((comp && comp.cardId) || "").trim(),
-      };
-    };
+    const enchCtx = { enchantsByTarget, lockedEntityIds, allowedHandCardTypes };
 
     for (const e of this.entities.values()) {
       if (e.controller === localId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
           const minion = { ...e };
-          const dt = Math.max(Number(e.dormantTurns) || 0, dormantTurnsByTarget.get(e.id) || 0);
-          if (dt > 0) {
-            minion.dormant = true;
-            minion.dormantTurns = dt;
-          }
-          const asm = resolveAssembled(e);
+          applyDormantOverlay(minion, e, dormantTurnsByTarget);
+          const asm = resolveAssembledInfo(e, this.entities);
           if (asm) minion.assembled = asm;
-          const mEnch = enchantsByTarget.get(e.id);
-          const heraldEnch = mEnch && mEnch.filter((x) => normalizeCardId(x.cardId).toUpperCase() === "CATA_153E");
-          if (heraldEnch && heraldEnch.length > 0) minion.enchantments = heraldEnch.map((x) => ({ ...x }));
+          const heraldEnch = filterHeraldEnchantments(enchantsByTarget.get(e.id));
+          if (heraldEnch) minion.enchantments = heraldEnch;
           friendlyMinions.push(minion);
         } else if (e.cardType === "LOCATION") {
           friendlyLocations.push({ ...e });
         }
-        if (
-          e.spellPower &&
-          (e.cardType === "MINION" || e.cardType === "HERO" || e.cardType === "WEAPON")
-        ) {
-          spellPower += e.spellPower;
-        }
+        if (isSpellPowerCarrier(e)) spellPower += e.spellPower;
       } else if (e.controller === localId && e.zone === "SECRET") {
         const { isMainQuest, isSideQuest, isQuestLike } = classifyQuestCard(e);
         if (isMainQuest) {
@@ -254,62 +179,25 @@ const parserViewMethods = {
       } else if (e.controller === oppId && e.zone === "PLAY") {
         if (e.cardType === "MINION") {
           const oppMinion = { ...e };
-          const dt = Math.max(Number(e.dormantTurns) || 0, dormantTurnsByTarget.get(e.id) || 0);
-          if (dt > 0) {
-            oppMinion.dormant = true;
-            oppMinion.dormantTurns = dt;
-          }
+          applyDormantOverlay(oppMinion, e, dormantTurnsByTarget);
           opponentMinions.push(oppMinion);
         } else if (e.cardType === "LOCATION") {
           opponentLocations.push({ ...e });
         }
         // 与我方法强同口径：随从 / 英雄 / 武器上的 SPELLPOWER 都算
-        if (
-          e.spellPower &&
-          (e.cardType === "MINION" || e.cardType === "HERO" || e.cardType === "WEAPON")
-        ) {
-          opponentSpellPower += e.spellPower;
-        }
+        if (isSpellPowerCarrier(e)) opponentSpellPower += e.spellPower;
       } else if (e.controller === localId && e.zone === "HAND") {
         // 附魔不是手牌：跟着被附魔的牌一起躺在 HAND 区，混进来会凭空多出手牌数
         if (e.cardType === "ENCHANTMENT") continue;
-        const card = { ...e };
-        if (
-          lockedEntityIds.has(e.id) ||
-          (allowedHandCardTypes.size > 0 && e.cardType && !allowedHandCardTypes.has(e.cardType))
-        ) {
-          card.cantPlay = true;
-        }
-        if (e.hasDarkGift) card.hasDarkGift = true;
-        if (Number(e.extraBattlecries) > 0) card.extraBattlecries = Number(e.extraBattlecries);
-        const ench = enchantsByTarget.get(e.id);
-        if (ench) card.enchantments = ench.map((x) => ({ ...x }));
-        if (
-          e.hasDarkGift &&
-          !(card.enchantments && card.enchantments.some((x) => x.isDarkGift)) &&
-          e.darkGiftEntityId
-        ) {
-          const dg = this.entities.get(e.darkGiftEntityId);
-          if (dg && dg.cardId) {
-            const fb = {
-              cardId: String(dg.cardId).trim(),
-              name: String(dg.entityName || "").trim(),
-              isDarkGift: true,
-            };
-            card.enchantments = [fb, ...(card.enchantments || [])].slice(0, 3);
-          }
-        }
-        const asm = resolveAssembled(e);
-        if (asm) card.assembled = asm;
-        friendlyHand.push(card);
+        friendlyHand.push(projectHandCard(e, this.entities, enchCtx));
       }
     }
 
-    friendlyMinions.sort(byPos);
-    opponentMinions.sort(byPos);
-    friendlyLocations.sort(byPos);
-    opponentLocations.sort(byPos);
-    friendlyHand.sort(byPos);
+    friendlyMinions.sort(byZonePos);
+    opponentMinions.sort(byZonePos);
+    friendlyLocations.sort(byZonePos);
+    opponentLocations.sort(byZonePos);
+    friendlyHand.sort(byZonePos);
     activeQuestDetails.sort((a, b) => Number(a.isSideQuest) - Number(b.isSideQuest) || a.id - b.id);
 
     return {
@@ -318,26 +206,26 @@ const parserViewMethods = {
       turn: this.turn,
       displayTurn: this.displayTurn,
       isMyTurn,
-      availableMana,
-      resources,
-      resourcesUsed,
-      tempResources,
-      overloadLocked,
-      overloadOwed,
-      opponentAvailableMana,
-      opponentResources,
-      opponentResourcesUsed,
-      opponentTempResources,
-      opponentOverloadLocked,
-      opponentOverloadOwed,
+      availableMana: myMana.availableMana,
+      resources: myMana.resources,
+      resourcesUsed: myMana.resourcesUsed,
+      tempResources: myMana.tempResources,
+      overloadLocked: myMana.overloadLocked,
+      overloadOwed: myMana.overloadOwed,
+      opponentAvailableMana: oppMana.availableMana,
+      opponentResources: oppMana.resources,
+      opponentResourcesUsed: oppMana.resourcesUsed,
+      opponentTempResources: oppMana.tempResources,
+      opponentOverloadLocked: oppMana.overloadLocked,
+      opponentOverloadOwed: oppMana.overloadOwed,
       spellPower,
       opponentSpellPower,
-      friendlyHero: resolveHero(localId),
-      opponentHero: resolveHero(oppId),
-      friendlyWeapon: resolveWeapon(localId),
-      opponentWeapon: resolveWeapon(oppId),
-      friendlyHeroPower: resolveHeroPower(localId),
-      opponentHeroPower: resolveHeroPower(oppId),
+      friendlyHero: resolveHeroEntity(this.players, this.entities, localId),
+      opponentHero: resolveHeroEntity(this.players, this.entities, oppId),
+      friendlyWeapon: findPlayEntity(this.entities, localId, "WEAPON"),
+      opponentWeapon: findPlayEntity(this.entities, oppId, "WEAPON"),
+      friendlyHeroPower: findPlayEntity(this.entities, localId, "HERO_POWER"),
+      opponentHeroPower: findPlayEntity(this.entities, oppId, "HERO_POWER"),
       friendlyMinions,
       opponentMinions,
       friendlyLocations,

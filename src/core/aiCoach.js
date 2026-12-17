@@ -4,12 +4,8 @@ const {
   buildMacroContextLine,
   trimNatural,
   MAX_ORDER_CHARS,
-  COACH_PERSONA,
-  buildCoachToneLines,
   clipText,
   trimEllipsis,
-  isNearLethal,
-  buildLethalWatchLine,
   OPP_MINION_TALK_RE,
 } = require("./coachContext");
 const {
@@ -23,22 +19,14 @@ const {
   planCostWithinBudget,
   parseCoachResponse,
 } = require("./coachResponseParser");
-const { buildTradeoffRule } = require("./tradeoffLine");
-const { getCardEffectText } = require("./cardTextIndex");
-const { derivePosture, buildKeyTurnWarning, buildPostureLine, nextMana } = require("./tacticalPosture");
-const { detectLethal, suggestBestTrades } = require("./combatSolver");
+const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
 const { buildOppEffectLine } = require("./oppEffect");
-const { simulateFromTactical } = require("./turnSimulator");
 const {
   buildActiveQuestLine,
   buildQuestRuleLine,
   buildHandOverflowWarning,
   buildDiscountHint,
-  GROUNDING_RULE,
-  COIN_DISCIPLINE_RULE,
 } = require("./questContext");
-const { assessSurvivalThreat } = require("./survivalGuard"), { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
-const { buildSecretProbeAdvice } = require("./secretProbeAdvisor"), { arbitrateCoachSignals: arb } = require("./coachSignalArbiter"), { analyzeOpponentThreats: aot } = require("./oppThreatProfile");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -51,19 +39,6 @@ const COLD_TIMEOUT_MS = 25000;
 const MAX_PROMPT_CHARS = 2600;
 const MAX_PROMPT_CHARS_EXTREME = 2800;
 const NORMAL_PROMPT_BUDGET = 2200;
-
-const COACH_JSON_SCHEMA = {
-  type: "object",
-  properties: {
-    pick: { type: "string", enum: COACH_PICKS },
-    // D41：`order` 单字符串 + `→` 拼接退役，改成一条命令一个元素的数组
-    steps: { type: "array", items: { type: "string" } },
-    reason: { type: "string" },
-    // D77：只在存在备选线时要求；单路线模型不写也不影响（不列入 required）
-    tradeoff: { type: "string" },
-  },
-  required: ["pick", "steps", "reason"],
-};
 
 // 敌方空场时不许出现的「针对敌方随从」话术（7B 特别爱套「冻结高攻怪保命」）。
 // 规则本体在 `coachContext.OPP_MINION_TALK_RE`，发现侧共用同一份。
@@ -84,6 +59,14 @@ const {
   formatWeaponBrief,
   formatLocationsBrief,
 } = require("./cardLineFormat");
+const {
+  COACH_JSON_SCHEMA,
+  formatOptionsBlock,
+  buildCoachGuardTip,
+  formatWatchLine,
+  buildCombatAndSimLines,
+  buildCoachHeader,
+} = require("./aiCoachFormat");
 
 /**
  * Local lethal ALWAYS takes precedence over LLM advice to prevent missed lethal.
@@ -102,26 +85,6 @@ function shouldSkipAiCoach(boardSnapshot, tactical) {
 }
 
 
-function formatOptionsBlock(tactical) {
-  const sug = tactical && tactical.playSuggestion;
-  const alts = sug && Array.isArray(sug.alternatives) ? sug.alternatives : [];
-  if (alts.length > 0) {
-    return alts
-      .slice(0, 2)
-      .map((opt, idx) => {
-        const lbl = opt.label || (idx === 0 ? "A" : "B");
-        const tag = idx === 0 ? "(本地推荐)" : "(备选)";
-        const route = (opt.steps && opt.steps.length ? opt.steps.slice(0, 4).join("；") : opt.summary) || "空过";
-        return `${lbl}${tag}: ${trimEllipsis(route, 72)}`;
-      })
-      .join("\n");
-  }
-  if (sug) {
-    const route = (sug.steps && sug.steps.length ? sug.steps.slice(0, 4).join("；") : sug.summary) || "空过";
-    return `A(本地推荐): ${trimEllipsis(route, 72)}`;
-  }
-  return "A(本地推荐): 空过 / 结束回合";
-}
 
 /**
  * Build a compact multiple-choice prompt from boardSnapshot + playAdvisor options.
@@ -148,9 +111,7 @@ function buildCoachPrompt({
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
-  const s=assessSurvivalThreat(snap,{cardTextIndex}),d=analyzeDrawOutsAndFatigue(snap,{cardTextIndex,myDeck}),p=buildSecretProbeAdvice(snap,{oppSecrets,cardTextIndex});
-  const ot=(typeof oppThreats==="string"?oppThreats:oppThreats?.summary)||oppInference&&aot(oppInference,{nextMana:nextMana(snap,"opp"),cardTextIndex}).summary||"";
-  const guardTip=arb([{type:"survival",text:s.isThreatened?s.summary:""},{type:"probe",text:p.summary},{type:"oppThreats",text:ot},{type:"draw",text:d.summary}],{isThreatened:s.isThreatened}).text;
+  const guardTip = buildCoachGuardTip(snap, { myDeck, oppSecrets, cardTextIndex, oppThreats, oppInference });
 
   const myClass = deckName || "我方";
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
@@ -184,15 +145,7 @@ function buildCoachPrompt({
 
   // D42 斩杀警戒：本地没算出必斩但已经够得着时，逼模型把「过墙 / 补伤 / 先找牌」算一遍。
   // 手牌里有发现/过牌时，额外提醒先找牌——这是 7B 最容易漏的一步。
-  const nearLethal = isNearLethal(snap, tactical);
-  const canDig = handList.some((c) => /发现|抽/.test(getCardEffectText(c.cardId, cardTextIndex)));
-  const watchLine = nearLethal
-    ? `【斩杀警戒】${buildLethalWatchLine(snap, tactical)}。先把手牌效果、过墙手段、Buff/法强/跳费全算一遍，能本回合斩杀就别拖；${
-        canDig
-          ? "手牌有发现/过牌，先打它找过墙或补伤，别先把随从全撞在墙上。"
-          : "别先把随从全撞在墙上，留够补伤。"
-      }`
-    : "";
+  const watchLine = formatWatchLine(snap, tactical, handList, cardTextIndex);
 
   // D45 战术定调：本地四态（保命/叫杀/抢血/运营）决定这一回合的第一优先级，
   // 并附一条「对手下回合到费就要防的那一手」。7B 一次只记得住一句，所以放 header 最前。
@@ -201,23 +154,7 @@ function buildCoachPrompt({
 
   // D63：本地硬算优先于模型心算。必杀线用 tactical 真值（缺时用 combatSolver 兜底）；
   // 没斩杀才给最多两条已证明赚的交换，绝不把「可能是好交换」甩给 7B 自己加身材。
-  const lethal = detectLethal(snap, { tactical });
-  const tradeText = lethal.isLethal
-    ? ""
-    : suggestBestTrades(snap, { lethal, tactical });
-  const combatLine = lethal.isLethal
-    ? `【必杀线】${lethal.summary}；优先走斩杀路线，勿多余解场。`
-    : tradeText
-      ? `【推荐交换】${tradeText}`
-      : "";
-
-  // D65 单回合局部推演：只在没有【必杀线】时给一句最优终局路线；有必杀线就让位不重复。
-  // 显式传入 turnSim（外部算好）优先，否则从 tactical 的备选现算；异常一律静默回退。
-  let simLine = "";
-  if (!lethal.isLethal) {
-    const sim = turnSim || simulateFromTactical(snap, tactical, { cardIdIndex: null });
-    if (sim && sim.summary && sim.score > 0) simLine = `【最优推演】${clipText(sim.summary, 55)}`;
-  }
+  const { combatLine, simLine } = buildCombatAndSimLines(snap, tactical, turnSim);
 
   // D46 敌方持续效果：对面头上的法强、挂着的奥秘、场上的光环随从。
   // 真机症状——对面挂了光环/奥秘，建议里只写「防下回合5费」，像是完全不知道。
@@ -236,38 +173,7 @@ function buildCoachPrompt({
   const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
   const discountHint = buildDiscountHint(snap, cardTextIndex);
 
-  let header = [
-    `你是${COACH_PERSONA}。本地已排除斩杀；备选只是按数值算的参考，你可以挑一个、微调顺序，或者给出更好的自主方案C。`,
-    GROUNDING_RULE,
-    // D86 本局锚点 / 下回合前瞻：整局层面的前提，排在所有盘面细节之前、定位之后。
-    ...(anchorBlock ? [anchorBlock] : []),
-    // D75 攻防定位：整局的宏观前提，必须排在所有盘面细节之前。
-    ...(beatdownLine ? [beatdownLine] : []),
-    // D76 读牌：紧跟定位之后。没有长捏牌时是空串，不留空行也不占字数。
-    ...(handReadLine ? [handReadLine] : []),
-    // D77 备选对比：定位 → 读牌 → 备选。单路线静默时同样是空串。
-    ...(lineCompareBlock ? [lineCompareBlock] : []),
-    ...(postureLine ? [postureLine] : []),
-    ...(guardTip ? [guardTip] : []),
-    ...(combatLine ? [combatLine] : []),
-    ...(simLine ? [simLine] : []),
-    ...(playbookLine ? [playbookLine] : []),
-    ...(questRule ? [questRule] : []),
-    // D79：steps 规则压短并把「具体牌名」提到最硬的一条；空话会被 parser 判废。
-    "steps 每条一句直白操作命令：动词+具体牌名/随从名（如「打出 滑行者巨怪」「寒冰箭 解 3/2 海盗」），一张牌一条；禁止→串联、纯序号、编牌。steps 每一步必须写出具体牌名或随从名，禁止「优先解场/稳住血线/合理分配费用」这类空话。",
-    // D77：只有存在可比备选线时才要求取舍句，单路线不占字数也不给假约束。
-    ...(requireTradeoff ? [buildTradeoffRule()] : []),
-    "按牌面效果配合：先过牌/发现再花剩余法力，战吼与法术联动，别只看身材拍怪；有适费手牌时禁止只点英雄技能，普通英雄技能默认仅作余费兜底并排在出牌之后，除非需要抽牌或补刀解场；自主方案C必须当前法力打得起。",
-    oppMinionCount === 0
-      ? "敌方场上没有任何随从：只谈站场、抢脸、留解牌、过牌，严禁出现「高攻怪、解场、解怪、解掉、白吃、清场、解嘲讽、冻怪」这类针对敌方随从的话。"
-      : "对面有随从时再谈解怪，解不掉就别硬撞。",
-    COIN_DISCIPLINE_RULE,
-    "效果里写了触发条件就照做：战吼、连击、法力渴求、消耗过法力值、本回合已施法、手牌里有龙等，条件满足再打，别白瞎触发；括号里的「原N费」「原A/B」是印刷值，说明这牌被减费/加过身材。",
-    ...buildCoachToneLines("能打满就打满，打不满留牌等下回合 / 血线压不住了先站场"),
-    ...(watchLine ? [watchLine] : []),
-    '仅输出JSON：{"pick":"A"|"B"|"C","steps":["打出 牌名","点英雄技能"],"reason":"22字内一句大白话"}',
-    "",
-  ].join("\n");
+  let header = buildCoachHeader({ anchorBlock, beatdownLine, handReadLine, lineCompareBlock, postureLine, guardTip, combatLine, simLine, playbookLine, questRule, requireTradeoff, oppMinionCount, watchLine });
 
   // D85 对局台账：剩余牌库 + 双方已交牌。空串时一个字都不加（无数据不占预算）。
   let ledgerBlock = String(ledgerLines || "").trim();

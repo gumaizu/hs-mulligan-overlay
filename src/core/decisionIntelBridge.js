@@ -6,6 +6,7 @@ const openCardDb = require("./openCardDb");
 const { formatBadCaseLessonsSnippet } = require("./badCaseMemory");
 const { assessSurvivalThreat } = require("./survivalGuard");
 const { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
+const { buildSecretProbeAdvice } = require("./secretProbeAdvisor");
 
 const MAX_SNIPPET_CHARS = 120;
 const HAND_EFFECT_MAX_CHARS = 26;
@@ -148,6 +149,9 @@ function formatCoachContextSnippet(overlayIntel, handCards, opts) {
     const parts = [];
     const intel = formatCoachIntelSnippet(overlayIntel);
     if (intel) parts.push(intel);
+    const oppSecrets = o.oppSecrets != null ? o.oppSecrets : oi.oppSecrets;
+    const probe = buildSecretProbeAdvice(state || {}, { oppSecrets, cardTextIndex, db });
+    if (probe && probe.summary) parts.push(probe.summary);
     const effects = formatHandEffectsSnippet(handCards, o);
     if (effects) parts.push(effects);
     const lessons = state ? formatBadCaseLessonsSnippet(state, o.lessonOpts || {}) : "";

@@ -14,7 +14,8 @@
     "check:size": "node scripts/check-file-size.mjs --all",
     "build:exe": "electron-builder --win portable",
     "coach:learn": "node scripts/coach-learn.js",
-    "export:insights": "node scripts/export-combat-insights.js"
+    "export:insights": "node scripts/export-combat-insights.js",
+    "sync:cards": "node scripts/sync-hearthstonejson.mjs"
   },
   "private": true,
   "devDependencies": {

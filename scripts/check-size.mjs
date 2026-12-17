@@ -11,6 +11,7 @@ const EXACT_SKIP = new Set([
   "package-lock.json",
   "src/core/aoeSpec.js",
   "src/core/secretSpec.js", // 生成物，随卡池增长，不按手写文件算
+  "data/cards-open.json", // 开放卡牌数据生成物（CC0），不计入手写代码体积
 ]);
 const PREFIX_SKIP = [
   "node_modules/",

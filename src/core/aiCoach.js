@@ -38,6 +38,7 @@ const {
   COIN_DISCIPLINE_RULE,
 } = require("./questContext");
 const { assessSurvivalThreat } = require("./survivalGuard"), { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
+const { buildSecretProbeAdvice } = require("./secretProbeAdvisor");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -141,13 +142,15 @@ function buildCoachPrompt({
   ledgerLines = "",
   anchorLines = "",
   myDeck = null,
+  oppSecrets = [],
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
   const surv = assessSurvivalThreat(snap, { cardTextIndex }), draw = analyzeDrawOutsAndFatigue(snap, { cardTextIndex, myDeck });
-  const guardTip = [surv.isThreatened ? surv.summary : "", draw.summary].filter(Boolean).join("\n");
+  const probe = buildSecretProbeAdvice(snap, { oppSecrets, cardTextIndex });
+  const guardTip = [surv.isThreatened ? surv.summary : "", draw.summary, probe.summary].filter(Boolean).join("\n");
 
   const myClass = deckName || "我方";
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");

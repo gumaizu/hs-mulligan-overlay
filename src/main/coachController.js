@@ -6,12 +6,9 @@ const {
   buildBoardSignature,
   shouldSkipAiCoach,
 } = require("../core/aiCoach");
-// D83：发现三选一流程整体搬到 coachDiscover.js。
 const { startDiscover, runDiscover, endDiscover } = require("./coachDiscover");
-// D86：起手留牌与简单回合后台前瞻（只写状态，绝不覆盖当前建议）。
 const { startMulligan, endMulligan } = require("./mulliganCoach");
 const { createGamePlan } = require("../core/gamePlan");
-// D80：学习采集与状态收口。
 const { createCoachLearning } = require("./coachDispatch");
 const { executeCoach } = require("./coachExecute");
 const { createCoachTelemetry } = require("./coachTelemetry");
@@ -24,7 +21,6 @@ const {
 const { resolveProviderConfig } = require("../core/coachProvider");
 const { simulateFromTactical } = require("../core/turnSimulator");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
-// D61：回合内实时重算的签名与守门，纯计算放 core，controller 只留调度。
 const {
   buildMidturnSignature,
   hasPlayableAction,
@@ -55,7 +51,6 @@ class CoachController {
   } = {}) {
     this.configStore = configStore;
     this.ollamaClient = ollamaClient;
-    // D83：可选云端通道；为 null 或未配置密钥时全程走本地。
     this.cloudClient = cloudClient;
     // D86：后台前瞻专用客户端。必须与主客户端分开——`GeminiClient` 是单飞的，
     // 共用实例会让前瞻请求把正在飞的出牌请求 cancel 掉。
@@ -63,14 +58,12 @@ class CoachController {
     // 留牌专用客户端：独立 _seq / _activeController，不受局面守门的 cancel 波及。
     this.mulliganClient = mulliganClient;
     this.onStateChange = onStateChange;
-    // D86：留牌结果回调（主进程负责并进 `state.mulliganAi` 并刷新贴牌条）。
     this.onMulliganAdvice = onMulliganAdvice;
-    // D86：单局宏观计划（锚点 / 关键回合触发器 / 下回合前瞻）。
     this.gamePlan = createGamePlan();
     this.autoDelayMs = autoDelayMs;
     this.discoverDelayMs = discoverDelayMs;
     this.handDelayMs = handDelayMs;
-    // D61：回合内重算防抖（默认 700ms；测试注入 handDelayMs 时用它保持快）。
+    // 未单独指定时沿用 handDelayMs，便于测试注入短延迟。
     this.midturnDelayMs = midturnDelayMs == null ? handDelayMs : midturnDelayMs;
     this._lastTurnKey = null;
     this._lastMidturnSig = null;
@@ -116,16 +109,13 @@ class CoachController {
     };
   }
 
-  /** 当前该用哪个模型客户端：云端配好就用云端，否则本地 7B。 */
-  _activeClient() {
-    const provider = this._readConfig().provider;
-    if (provider.provider === ENGINE_GEMINI && this.cloudClient) return this.cloudClient;
-    return this.ollamaClient;
-  }
-
   _activeEngine() {
     const provider = this._readConfig().provider;
     return provider.provider === ENGINE_GEMINI && this.cloudClient ? ENGINE_GEMINI : ENGINE_OLLAMA;
+  }
+
+  _activeClient() {
+    return this._activeEngine() === ENGINE_GEMINI ? this.cloudClient : this.ollamaClient;
   }
 
   _cancelInFlight() {
@@ -143,7 +133,6 @@ class CoachController {
       url: cfg.url,
       model: cfg.model,
       hotkey: cfg.hotkey,
-      // D83：状态栏区分「本地硬算 / 本地 7B / Gemini 云端」
       provider: cfg.provider.provider,
       cloudReady: Boolean(cfg.provider.configured),
       cloudReason: cfg.provider.reason || "",
@@ -175,27 +164,15 @@ class CoachController {
     if (this.ollamaClient) {
       this.ollamaClient.configure({ baseUrl: cfg.url, model: cfg.model });
     }
-    if (this.cloudClient) {
-      this.cloudClient.configure({
-        apiKey: cfg.provider.apiKey,
-        model: cfg.provider.model,
-        timeoutMs: cfg.provider.timeoutMs,
-      });
-    }
-    // D86：后台客户端跟主客户端同源配置，但实例独立（互不 cancel）。
-    if (this.backgroundClient && typeof this.backgroundClient.configure === "function") {
-      this.backgroundClient.configure({
-        apiKey: cfg.provider.apiKey,
-        model: cfg.provider.model,
-        timeoutMs: cfg.provider.timeoutMs,
-      });
-    }
-    if (this.mulliganClient && typeof this.mulliganClient.configure === "function") {
-      this.mulliganClient.configure({
-        apiKey: cfg.provider.apiKey,
-        model: cfg.provider.model,
-        timeoutMs: cfg.provider.timeoutMs,
-      });
+    const cloudCfg = {
+      apiKey: cfg.provider.apiKey,
+      model: cfg.provider.model,
+      timeoutMs: cfg.provider.timeoutMs,
+    };
+    for (const client of [this.cloudClient, this.backgroundClient, this.mulliganClient]) {
+      if (client && typeof client.configure === "function") {
+        client.configure(cloudCfg);
+      }
     }
     if (prevUrl !== (this.ollamaClient ? this.ollamaClient.baseUrl : cfg.url) || prevModel !== cfg.model) {
       this._cache.clear();
@@ -224,9 +201,43 @@ class CoachController {
     }
   }
 
+  _abortPendingRun() {
+    this._clearDebounce();
+    this._cancelInFlight();
+    this._runToken += 1;
+  }
+
+  _resetDiscoverState() {
+    this._clearDiscoverDebounce();
+    this._activeDiscover = null;
+    this._discoverState = null;
+  }
+
+  _setCache(signature, state) {
+    if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
+    this._cache.set(signature, state);
+  }
+
+  _buildLocalReadyState(signature, cfg, { steps, reason, source, refreshing = false, ...extra }) {
+    return {
+      status: "ready",
+      signature,
+      pick: "A",
+      steps,
+      reason,
+      tradeoff: "",
+      source,
+      engine: ENGINE_LOCAL,
+      refreshing,
+      latencyMs: 0,
+      model: cfg.model,
+      ...extra,
+    };
+  }
+
   reset() {
     this._clearDebounce();
-    this._clearDiscoverDebounce();
+    this._resetDiscoverState();
     this._cancelInFlight();
     this._lastTurnKey = null;
     this._lastMidturnSig = null;
@@ -235,8 +246,6 @@ class CoachController {
     this._cache.clear();
     this._planReuser.clear();
     this._latestCtx = null;
-    this._activeDiscover = null;
-    this._discoverState = null;
     // D86：换局 = 所有在飞请求作废；宏观计划跟着清空（新局新锚点）。
     this._mulliganToken += 1;
     this._mulliganInFlight = false;
@@ -257,14 +266,11 @@ class CoachController {
 
   dispose() {
     this._clearDebounce();
-    this._clearDiscoverDebounce();
+    this._resetDiscoverState();
     this._pendingReplan = false;
-    this._activeDiscover = null;
-    this._discoverState = null;
     this._cancelInFlight();
   }
 
-  // D83：发现三选一整体搬到 coachDiscover.js（`coachController` 逼近 20KB 红线）。
   onDiscoverStart(args = {}) {
     return startDiscover(this, args);
   }
@@ -277,7 +283,6 @@ class CoachController {
     return endDiscover(this);
   }
 
-  // D86：起手留牌整体搬到 mulliganCoach.js（只写状态，不进 coach:state）。
   onMulliganStart(args = {}) {
     return startMulligan(this, args);
   }
@@ -286,7 +291,6 @@ class CoachController {
     return endMulligan(this);
   }
 
-  /** D80：记一张本回合实际打出的牌（parser 的 card:played 直接喂进来）。 */
   recordPlay(turn, play) {
     const t = Number(turn) || 0;
     if (t !== this._turnPlaysTurn) {
@@ -296,7 +300,6 @@ class CoachController {
     if (play && play.name) this._turnPlays.push({ name: String(play.name) });
   }
 
-  /** D80：对局结束时按胜负给偏好样本加权落盘。 */
   finishGame(win) {
     this._prefs.finishGame({ win: Boolean(win) });
   }
@@ -307,7 +310,6 @@ class CoachController {
     if (ctx && ctx.boardSnapshot) {
       this.gamePlan.observeTurn(ctx.boardSnapshot.displayTurn || ctx.boardSnapshot.turn || 0);
     }
-    // D80：回合结束比对实际牌序；对局结束按胜负给偏好样本加权落盘（全静默）。
     if (ctx && this._prefs) {
       if (ctx.boardSnapshot && ctx.boardSnapshot.active === false) {
         this._prefs.finishGame({ gameId: ctx.gameId, win: Boolean(ctx.gameWin) });
@@ -319,9 +321,7 @@ class CoachController {
     const cfg = this._readConfig();
     if (!cfg.enabled) {
       this._clearDebounce();
-      this._clearDiscoverDebounce();
-      this._activeDiscover = null;
-      this._discoverState = null;
+      this._resetDiscoverState();
       this._emitState({ status: "disabled" });
       return;
     }
@@ -339,9 +339,7 @@ class CoachController {
     }
     const guard = shouldSkipAiCoach(boardSnapshot, tactical);
     if (guard.skip) {
-      this._clearDebounce();
-      this._cancelInFlight();
-      this._runToken += 1;
+      this._abortPendingRun();
       this._localBaseline = null;
       this._lastCombatDigest = null;
       if (!boardSnapshot || !boardSnapshot.active) {
@@ -354,11 +352,8 @@ class CoachController {
 
     const signature = buildBoardSignature(boardSnapshot, tactical);
 
-    // D61 守门一：剩余法力打不起任何手牌、技能不可用、无可攻击随从 → 直接跳过，不刷模型。
     if (!hasPlayableAction(boardSnapshot)) {
-      this._clearDebounce();
-      this._cancelInFlight();
-      this._runToken += 1;
+      this._abortPendingRun();
       this._localBaseline = null;
       this._lastCombatDigest = null;
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
@@ -367,9 +362,7 @@ class CoachController {
     }
 
     if (this._cache.has(signature)) {
-      this._clearDebounce();
-      this._cancelInFlight();
-      this._runToken += 1;
+      this._abortPendingRun();
       this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
       this._emitState({ ...this._cache.get(signature) });
       return;
@@ -383,59 +376,35 @@ class CoachController {
       this._lastCombatDigest = null;
     }
 
-    // 回合内动作序列复用：命中则直接推送剩余队列，跳过本地重算与重复云端请求。
     const reuse = checkPlanReuse(this, ctx);
     if (reuse.hit) {
-      this._clearDebounce();
-      this._cancelInFlight();
-      this._runToken += 1;
+      this._abortPendingRun();
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
-      const reusedState = {
-        status: "ready",
-        signature,
-        pick: "A",
+      const reusedState = this._buildLocalReadyState(signature, cfg, {
         steps: reuse.remainingSteps,
         reason: "沿用回合计划",
-        tradeoff: "",
         source: reuse.source || "local_baseline",
-        engine: ENGINE_LOCAL,
-        refreshing: false,
         planReused: true,
-        latencyMs: 0,
-        model: cfg.model,
-      };
-      if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
-      this._cache.set(signature, reusedState);
+      });
+      this._setCache(signature, reusedState);
       this._emitState(reusedState);
       return;
     }
-    // 独立斩杀前置预检：确定性斩杀首帧锁死路线，跳过常规云端重算。
     const lethal = findGuaranteedLethal(boardSnapshot);
     if (lethal && lethal.lethal) {
-      this._clearDebounce();
-      this._cancelInFlight();
-      this._runToken += 1;
+      this._abortPendingRun();
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._lastCombatDigest = buildCombatStateDigest(boardSnapshot, tactical);
-      const lethalState = {
-        status: "ready",
-        signature,
-        pick: "A",
+      const lethalState = this._buildLocalReadyState(signature, cfg, {
         steps: lethal.steps,
         reason: `确定性斩杀·${lethal.totalDamage}伤`,
-        tradeoff: "",
         source: "lethal_precheck",
-        engine: ENGINE_LOCAL,
-        refreshing: false,
         lethal: true,
         totalDamage: lethal.totalDamage,
         remainingMana: lethal.remainingMana,
-        latencyMs: 0,
-        model: cfg.model,
-      };
-      if (this._cache.size >= 16) this._cache.delete(this._cache.keys().next().value);
-      this._cache.set(signature, lethalState);
+      });
+      this._setCache(signature, lethalState);
       this._emitState(lethalState);
       rememberPlan(this, ctx, lethal.steps, "lethal_precheck", signature);
       return;
@@ -463,10 +432,8 @@ class CoachController {
     }
     this._lastCombatDigest = curDigest;
 
-    this._clearDebounce();
     // 竞态修复1：有效动作/手牌变化时立即中止旧请求并推进令牌，不等防抖窗口。
-    this._cancelInFlight();
-    this._runToken += 1;
+    this._abortPendingRun();
     // 路线B：回合首帧及变盘时立刻用同步本地推演先出完整编号步骤（refreshing: true）。
     this._emitLocalBaseline(ctx, cfg, signature, { refreshing: true });
     const delay = turnChanged ? this.autoDelayMs : this.midturnDelayMs;
@@ -502,19 +469,14 @@ class CoachController {
     }
     this._localBaseline = { signature, steps };
     rememberPlan(this, ctx, steps, "local_baseline", signature);
-    this._emitState({
-      status: "ready",
-      signature,
-      pick: "A",
-      steps,
-      reason: "本地保底",
-      tradeoff: "",
-      source: "local_baseline",
-      engine: ENGINE_LOCAL,
-      refreshing: Boolean(refreshing),
-      latencyMs: 0,
-      model: cfg.model,
-    });
+    this._emitState(
+      this._buildLocalReadyState(signature, cfg, {
+        steps,
+        reason: "本地保底",
+        source: "local_baseline",
+        refreshing: Boolean(refreshing),
+      })
+    );
     return { steps, turnSim };
   }
 

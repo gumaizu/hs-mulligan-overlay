@@ -1,36 +1,36 @@
 "use strict";
 
-const { normalizeCardId } = require("./constants");
-const { getAoeSpec, describeAoe } = require("./aoeSpec");
+const { getAoeSpec } = require("./aoeSpec");
 const { getCardMetaName, getCardCost } = require("./boardSnapshot");
 const {
   buildMacroContextLine,
   COACH_PERSONA,
   buildCoachToneLines,
   clipText,
-  isPlaceholderReason,
   trimEllipsis,
   stripCardText,
   lethalSearchContext,
-  OPP_MINION_TALK_RE,
 } = require("./coachContext");
 const { derivePosture, buildPostureLine } = require("./tacticalPosture");
 const { buildOppEffectLine } = require("./oppEffect");
 const { getCardEffectText } = require("./cardTextIndex");
-const { formatImpact, DISCOVER_IMPACT_MIN_N } = require("./slotAdvisor");
-const { resolveDiscoverCandidateEnhancements, formatHandCardBrief } = require("./cardDynamicState");
+const { resolveDiscoverCandidateEnhancements } = require("./cardDynamicState");
 const { buildActiveQuestLine, buildQuestRuleLine, buildHandOverflowWarning, GROUNDING_RULE } = require("./questContext");
 const { formatCardFullEffect } = require("./cardLineFormat");
+const {
+  MAX_EFFECT_CHARS,
+  lookupDeckDiscoverRate,
+  formatDiscoverRate,
+  buildSynthesizedEffect,
+  formatBriefBoard,
+  formatHandList,
+  buildSourceLine,
+  parseDiscoverResponse,
+} = require("./discoverCoachFormat");
 
-// 兼容黑暗之赐、完整原文、当前任务与手牌强化标注后的发现 Prompt 上限
 const MAX_DISCOVER_PROMPT_CHARS = 2400;
-const MAX_EFFECT_CHARS = 100;
-const MAX_DISCOVER_REASON_CHARS = 34;
-/** D57：索引里查不到、但按类型必然有效果的牌，显式标注，别让模型自由发挥。 */
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
-/** D59：发现侧只吃一句核心赢法，≤35 字，绝不引入配合锁/对阵预警。 */
 const MAX_PLAYBOOK_CHARS = 35;
-
 const TYPE_LABEL_MAP = {
   S: "法术",
   M: "随从",
@@ -55,57 +55,6 @@ function buildDiscoverSchema(count = 3) {
     },
     required: ["pick", "reason"],
   };
-}
-
-function lookupDeckDiscoverRate(cardId, deck) {
-  if (!cardId || !deck || !Array.isArray(deck["发现牌胜率"])) return null;
-  const target = normalizeCardId(cardId);
-  let best = null;
-  for (const row of deck["发现牌胜率"]) {
-    if (!row || normalizeCardId(row["卡牌ID"]) !== target) continue;
-    const n = Number(row["发现次数"]) || 0;
-    if (n >= 30 && (!best || n > best.games)) {
-      const wr = Number(row["发现胜率(%)"]);
-      if (Number.isFinite(wr)) {
-        // D62：增益沿用 slotAdvisor 的 300 次门槛，低样本只出胜率不出增益。
-        const rawImpact = Number(row["胜率增益(%)"]);
-        best = {
-          games: n,
-          winrate: Math.round(wr),
-          impact: n >= DISCOVER_IMPACT_MIN_N && Number.isFinite(rawImpact) ? rawImpact : null,
-        };
-      }
-    }
-  }
-  return best;
-}
-
-function formatDiscoverRate(stats) {
-  if (!stats) return "";
-  const base = `发现${stats.winrate}%`;
-  const impact = Number.isFinite(stats.impact) ? formatImpact(stats.impact) : "";
-  return impact ? `${base} ${impact}` : base;
-}
-
-function buildSynthesizedEffect({ entity, meta, aoeSpec, stats }) {
-  const parts = [];
-  if (aoeSpec) parts.push(describeAoe(aoeSpec));
-  if (meta && meta.isDamage && !aoeSpec) parts.push("直伤");
-  if (entity && Number(entity.atk) > 0 && Number(entity.health) > 0) {
-    parts.push(`${entity.atk}/${entity.health}`);
-  }
-  if (entity) {
-    if (entity.taunt) parts.push("嘲讽");
-    if (entity.divineShield) parts.push("圣盾");
-    if (entity.rush) parts.push("突袭");
-    if (entity.lifesteal) parts.push("吸血");
-    if (entity.poisonous) parts.push("剧毒");
-    if (entity.spellPower > 0) parts.push(`法强+${entity.spellPower}`);
-  }
-  if (stats) {
-    parts.push(formatDiscoverRate(stats));
-  }
-  return trimEllipsis(parts.join(" · ") || "通用牌", MAX_EFFECT_CHARS);
 }
 
 /**
@@ -189,46 +138,6 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
   });
 }
 
-function formatBriefBoard(minions) {
-  const list = Array.isArray(minions) ? minions : [];
-  // 空场必须显式写「空(无随从)」：只写「空」时 7B 仍会脑补对面有怪，
-  // 三选一就会给出「2费解场防跳费」这种对空场说的胡话（与出牌 Prompt 口径一致）。
-  if (!list.length) return "空(无随从)";
-  return (
-    list
-      .slice(0, 5)
-      .map((m) => `${m.atk}/${m.hp}${m.taunt ? "盾" : ""}`)
-      .join(",") + (list.length > 5 ? `+${list.length - 5}` : "")
-  );
-}
-
-/**
- * P2：当前手牌清单（牌名 + 实时费用）。
- *
- * 费用用 `cost != null` 判定，0 费减费牌显示「(0费)」而不是被当成缺失丢掉。
- * 最多列 8 张，超出补「+N」，避免把 1000 字预算挤爆。
- */
-function formatHandList(hand, limit = 8, cardTextIndex = null) {
-  const list = Array.isArray(hand) ? hand : [];
-  if (!list.length) return "无";
-  const effectOf = cardTextIndex ? (id) => stripCardText(getCardEffectText(id, cardTextIndex), 16) : null;
-  const shown = list.slice(0, limit).map((c) => formatHandCardBrief(c, effectOf));
-  return shown.join("、") + (list.length > limit ? ` 等${list.length}张` : "");
-}
-
-/**
- * P2：发现来源牌一行（中文名 + 效果文本），触发牌本身的效果决定候选该怎么选
- * （如「线圈携载机」自带发现减费），不写进去 AI 就会把它当成普通发现忽略掉。
- */
-function buildSourceLine(source, cardTextIndex) {
-  if (!source) return "";
-  const cardId = String(source.sourceCardId || "").trim();
-  const name = String(source.sourceEntityName || "").trim() || cardId;
-  if (!name) return "";
-  const effect = formatCardFullEffect(cardId, cardTextIndex, "", MAX_EFFECT_CHARS);
-  return effect ? `【发现来源】${name}：${effect}` : `【发现来源】${name}`;
-}
-
 /**
  * Build compact discover/choose-one prompt capped strictly at <= 900 chars.
  */
@@ -266,7 +175,6 @@ function buildDiscoverPrompt({
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
 
-  // P2：候选费用优先用实时 `costLabel`（含 `0费(原1费)` 标注），叠加实时身材与黑暗之赐/附魔。
   const candLines = candidates
     .slice(0, 4)
     .map((c, idx) => {
@@ -275,18 +183,13 @@ function buildDiscoverPrompt({
       return `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${typePart})${bonusPart}：${c.effect}`;
     })
     .join("\n");
-  // P2：来源牌一行（触发本次发现的牌），放在候选之前，让模型先懂这张牌为什么给这些选项。
   const sourceLine = buildSourceLine(source, cardTextIndex);
-  // P2：本回合剩余可用法力 = 总法力 - 已用（已扣除刚打出的发现牌费用），明确标注 X/Y。
   const manaMax = Number(mana.max) || 0;
   const manaUsed = Number(mana.used) || 0;
   const manaAvail = Math.max(0, manaMax - manaUsed);
   const manaLine = `【本回合剩余可用法力 ${manaAvail}/${manaMax}】`;
-  // P2：当前手牌清单（含实时费用与黑暗之赐/强化），发现时据此判断拿到的牌能不能当回合打出/后续配合。
   const handLine = `【当前手牌】${formatHandList(me.hand, 8, cardTextIndex)}`;
 
-  // D42 斩杀找牌：三选一时如果已经在斩杀射程内，选牌标准要从「质量」切成「当回合破局」。
-  // 费用是硬闸（含手牌跳费），超费的一律不许推荐——7B 最容易在这里编「本回合斩杀」。
   const killCtx = lethalSearchContext(snap, tactical);
   const budget = killCtx.mana + killCtx.tempMana;
   const killBlock = killCtx.near
@@ -348,56 +251,6 @@ function buildDiscoverPrompt({
   ].join("\n");
 
   return clipText(header + body, MAX_DISCOVER_PROMPT_CHARS);
-}
-
-/**
- * Validate pick in 1..candidateCount and cap reason <= 34 chars.
- *
- * `boardSnapshot` 只用于一道兜底：敌方空场时把「解场/解怪/清场/冻怪」这类
- * 针对敌方随从的理由整句清空（与出牌侧同一份 `OPP_MINION_TALK_RE`）。
- * 不传快照就不拦——旧调用方（测试 / 兼容路径）行为不变。
- */
-function parseDiscoverResponse(rawInput, { candidateCount = 3, candidates = [], boardSnapshot = null } = {}) {
-  if (rawInput == null) return null;
-  let obj = null;
-
-  if (typeof rawInput === "object") {
-    obj = rawInput;
-  } else {
-    let text = String(rawInput).trim();
-    if (!text) return null;
-    text = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
-    if (start !== -1 && end > start) text = text.slice(start, end + 1);
-    try {
-      obj = JSON.parse(text);
-    } catch {
-      return null;
-    }
-  }
-
-  if (!obj || typeof obj !== "object") return null;
-  const pick = Number(obj.pick);
-  if (!Number.isInteger(pick) || pick < 1 || pick > candidateCount) return null;
-
-  let reason = trimEllipsis(obj.reason, MAX_DISCOVER_REASON_CHARS);
-  // 模板占位说明被当理由返回时不展示，避免"30字内一句大白话"上卡
-  if (isPlaceholderReason(reason)) reason = "";
-
-  // 空场反幻觉：敌方没有任何随从时，「解场/解怪/冻怪」一定是脑补的，
-  // 整句清空比留着误导强——宁可卡片只显示推荐，也不给一条对不上的理由。
-  const oppCount = boardSnapshot
-    ? ((boardSnapshot.opp && boardSnapshot.opp.minions) || []).length
-    : -1;
-  if (oppCount === 0 && OPP_MINION_TALK_RE.test(reason)) reason = "";
-
-  const picked = candidates[pick - 1];
-  return {
-    pick,
-    cardName: picked && picked.name ? String(picked.name) : `第${pick}张`,
-    reason,
-  };
 }
 
 module.exports = {

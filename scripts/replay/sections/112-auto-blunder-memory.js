@@ -1,0 +1,109 @@
+"use strict";
+const fs = require("fs"), os = require("os"), path = require("path"), assert = require("assert");
+const { autoCapturePostGameBlunders } = require("../../../src/core/autoBlunderCapture");
+const { formatBadCaseLessonsSnippet } = require("../../../src/core/badCaseMemory");
+const { runPostGameHindsightReview } = require("../../../src/core/postGameHindsightReview");
+const eq = assert.strictEqual, ok = (v, m) => assert.ok(v, m);
+const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith(".json")) : []);
+const readAll = (d) => list(d).map((n) => JSON.parse(fs.readFileSync(path.join(d, n), "utf8")));
+
+module.exports = async function testAutoBlunderMemory() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-auto-blunder-"));
+  try {
+    // ① 高危入库，major_throw(1) 被过滤
+    const dir1 = path.join(tmp, "s1");
+    const review1 = {
+      gameKey: "g-1001", oppClassZh: "德鲁伊",
+      localIssues: [
+        { type: "missed_lethal", turn: 6, detail: "空过未打 → 火球术→寒冰箭；错斩：6费已够斩杀别漏算" },
+        { type: "missed_defense", turn: 4, detail: "贪铺场 → 盾牌格挡；漏防：对手场攻可斩杀应保命" },
+        { type: "major_throw", turn: 5, detail: "错序 → 最优解；重大伏笔" },
+      ],
+    };
+    const r1 = autoCapturePostGameBlunders(review1, { dir: dir1 });
+    eq(r1.captured, 2, "lethal+defense captured");
+    eq(r1.skippedLowSeverity, 1, "major_throw filtered");
+    const recs1 = readAll(dir1);
+    eq(recs1.length, 2, "two json on disk");
+    ok(recs1.every((x) => x.source === "auto_blunder" && x.severity >= 2), "auto source + high severity");
+    ok(recs1.some((x) => x.blunderType === "missed_lethal" && x.severity === 3), "lethal 3");
+    ok(recs1.some((x) => x.blunderType === "missed_defense" && x.severity === 2), "defense 2");
+    ok(!recs1.some((x) => x.blunderType === "major_throw"), "no major_throw");
+    ok(recs1.every((x) => x.timestamp && x.stateSnapshot && x.coachPlan && x.guardAudit && x.note), "legacy schema");
+
+    // ② 超限仅取最高危前 3 条
+    const dir2 = path.join(tmp, "s2");
+    const review2 = {
+      gameKey: "g-1002",
+      blunders: [
+        { kind: "missed_defense", severity: 2, turn: 2, bestPlay: "火球术", tip: "漏防A" },
+        { kind: "missed_lethal", severity: 3, turn: 7, bestPlay: "寒冰箭", tip: "错斩A" },
+        { kind: "missed_defense", severity: 2, turn: 3, bestPlay: "盾牌格挡", tip: "漏防B" },
+        { kind: "missed_lethal", severity: 3, turn: 8, bestPlay: "烈焰风暴", tip: "错斩B" },
+        { kind: "missed_defense", severity: 2, turn: 4, bestPlay: "奥术飞弹", tip: "漏防C" },
+      ],
+    };
+    eq(autoCapturePostGameBlunders(review2, { dir: dir2, maxPerGame: 3 }).captured, 3, "capped at 3");
+    const recs2 = readAll(dir2);
+    eq(recs2.length, 3, "three files");
+    eq(recs2.filter((x) => x.severity === 3).length, 2, "both severity 3 kept");
+    ok(recs2.some((x) => x.blunderType === "missed_defense"), "top3 has defense");
+
+    // ③ 同局/同签名去重
+    const r3 = autoCapturePostGameBlunders(review1, { dir: dir1 });
+    eq(r3.captured, 0, "second run no capture");
+    eq(r3.skippedDuplicate, 2, "both duplicates skipped");
+    const dir3 = path.join(tmp, "s3");
+    eq(autoCapturePostGameBlunders({ gameKey: "g-2001", blunders: [{ kind: "missed_lethal", severity: 3, turn: 5, signature: "SIG-XYZ", bestPlay: "火球术", tip: "错斩" }] }, { dir: dir3 }).captured, 1, "first sig captured");
+    const rd = autoCapturePostGameBlunders({ gameKey: "g-2002", blunders: [{ kind: "missed_lethal", severity: 3, turn: 9, signature: "SIG-XYZ", bestPlay: "火球术", tip: "错斩" }] }, { dir: dir3 });
+    eq(rd.captured, 0, "same signature skipped");
+    eq(rd.skippedDuplicate, 1, "sig duplicate counted");
+
+    // ④ 召回并去重
+    const hitState = { displayTurn: 6, me: { hand: [{ name: "火球术" }] }, opp: { classZh: "德鲁伊" } };
+    const snip = formatBadCaseLessonsSnippet(hitState, { dir: dir1, maxItems: 5 });
+    ok(snip.startsWith("历史错题避坑: ") && snip.includes("火球术") && snip.includes("错斩"), `auto recall ${snip}`);
+    const dir4 = path.join(tmp, "s4");
+    fs.mkdirSync(dir4);
+    const dupRec = (name, ts) => fs.writeFileSync(path.join(dir4, name), JSON.stringify({
+      timestamp: ts, source: "auto_blunder", blunderType: "missed_lethal", severity: 3, signature: "SAME-SIG",
+      gameKey: "g-" + name, turn: 6,
+      stateSnapshot: { displayTurn: 6, me: { hand: [{ name: "火球术" }] }, opp: { classZh: "德鲁伊" } },
+      coachPlan: { steps: [{ kind: "play", name: "火球术", text: "打出 火球术" }] },
+      guardAudit: { warnings: ["错斩：6费已够斩杀别漏算：火球术"] }, note: "错斩：6费已够斩杀别漏算",
+    }), "utf8");
+    dupRec("a.json", "2026-12-17T10:00:00.000Z");
+    dupRec("b.json", "2026-12-17T10:00:01.000Z");
+    const snip2 = formatBadCaseLessonsSnippet(hitState, { dir: dir4, maxItems: 5 });
+    eq((snip2.match(/曾误荐/g) || []).length, 1, `deduped snippet ${snip2}`);
+
+    // ⑤ 复盘端到端安全触发且不改返回值
+    const dir5 = path.join(tmp, "s5");
+    const game = {
+      key: "g-e2e-1", result: "loss", finalTurn: 8, myClassZh: "法师", oppClassZh: "德鲁伊",
+      localIssues: [{ type: "missed_lethal", turn: 6, detail: "空过未打 → 火球术；错斩：6费已够斩杀" }],
+      turns: [{ turn: 6, myHp: 20, oppHp: 6, myAtk: 2, oppAtk: 0, myPlays: [], oppPlays: [], aiPlays: [] }],
+    };
+    const rv = await runPostGameHindsightReview({ game, cloudClient: null, autoCapture: true, badCasesDir: dir5 });
+    eq(rv.ok, false, "offline still not_configured");
+    eq(rv.status, "not_configured", "status unchanged");
+    ok(typeof rv.card === "string" && rv.card.length > 0, "card kept");
+    ok(Array.isArray(rv.localIssues) && rv.localIssues.length === 1, "localIssues kept");
+    eq(list(dir5).length, 1, "e2e captured one file");
+    eq(readAll(dir5)[0].source, "auto_blunder", "e2e source");
+    const dir6 = path.join(tmp, "s6");
+    await runPostGameHindsightReview({ game, cloudClient: null, autoCapture: false, badCasesDir: dir6 });
+    eq(list(dir6).length, 0, "autoCapture false writes nothing");
+
+    // ⑥ 空/畸形输入兜底不抛错
+    for (const bad of [null, undefined, {}, [], "x", 42, { gameKey: "g", blunders: [null, 1, "bad", { kind: "" }] }]) {
+      const rr = autoCapturePostGameBlunders(bad, { dir: path.join(tmp, "bad") });
+      eq(rr.captured, 0, "malformed captured 0");
+      ok(Array.isArray(rr.files) && rr.files.length === 0, "malformed files empty");
+    }
+    eq(autoCapturePostGameBlunders({ blunders: [{ kind: "missed_lethal", severity: 3 }] }, { dir: path.join(tmp, "bad2") }).captured, 0, "missing key skipped");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  ok(!fs.existsSync(tmp), "temp dir cleaned");
+};

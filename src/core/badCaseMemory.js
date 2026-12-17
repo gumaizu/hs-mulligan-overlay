@@ -42,6 +42,7 @@ function stepCard(st) {
 }
 function parseCase(rec) {
   if (!rec || typeof rec !== "object") return null;
+  const isAuto = rec.source === "auto_blunder";
   const plan = rec.coachPlan && typeof rec.coachPlan === "object" ? rec.coachPlan : {};
   const steps = arr(plan.steps).length ? plan.steps : arr(plan.actions);
   const cards = [];
@@ -49,12 +50,26 @@ function parseCase(rec) {
     const c = stepCard(st);
     if (c && !cards.some((x) => x.name === c.name)) cards.push(c);
   }
+  const bl = rec.blunder && typeof rec.blunder === "object" ? rec.blunder : {};
+  if (isAuto) {
+    for (const src of [bl.bestPlay, bl.actualPlay, rec.bestPlay, rec.actualPlay]) {
+      for (const tok of clean(src).split(/\s*(?:→|->|、|,|，|\+)\s*/)) {
+        const n = clean(tok);
+        if (!n || n.length > 14 || /^(空过未打|空过|无|直伤|场攻全走脸|解牌|嘲讽)$/.test(n)) continue;
+        if (!cards.some((x) => x.name === n)) cards.push({ name: n, label: "打出 " + n });
+      }
+    }
+  }
   if (!cards.length) return null;
   const guard = rec.guardAudit && typeof rec.guardAudit === "object" ? rec.guardAudit : {};
   const warns = arr(guard.warnings).map(clean).filter(Boolean);
+  const tip = clean(rec.note || bl.tip);
+  if (isAuto && !warns.length && tip) warns.push(`${tip}：${cards[0].name}`);
   const hit = warns.length ? cards.filter((c) => warns.some((w) => w.includes(c.name))) : [];
   const { turn, cls } = metaOf(rec.stateSnapshot);
-  return { cards: hit.length ? hit : cards, warns, turn, cls };
+  const type = clean(rec.blunderType || bl.kind || (isAuto ? "blunder" : ""));
+  const sig = clean(rec.signature || bl.signature);
+  return { cards: hit.length ? hit : cards, warns, turn, cls, type, sig };
 }
 const handHas = (hand, name) => hand.some((h) => h === name || h.includes(name) || name.includes(h));
 function scoreCase(c, hand, cur) {
@@ -101,8 +116,11 @@ function formatBadCaseLessonsSnippet(state, opts = {}) {
     }
     if (!sc.length) return "";
     sc.sort((a, b) => b.score - a.score);
-    const its = [];
-    for (const { c } of sc.slice(0, lim)) {
+    const its = [], seen = new Set();
+    for (const { c } of sc) {
+      if (its.length >= lim) break;
+      const dk = c.type ? `${c.type}|${c.sig || c.cards.map((x) => x.name).join(",")}` : "";
+      if (dk) { if (seen.has(dk)) continue; seen.add(dk); }
       const m = c.cards.find((x) => handHas(hand, x.name)) || c.cards[0];
       const w = c.warns.find((x) => x.includes(m.name)) || c.warns[0] || "";
       let reason = w;

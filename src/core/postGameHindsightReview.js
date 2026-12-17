@@ -2,6 +2,7 @@
 const { sanitizePromptText } = require("./promptContextPacker");
 const { resolveCardNameZh } = require("./cardNameResolver");
 const { clip, resultZh, buildCard, toPostGameReviewView } = require("./postGameReviewView");
+const { autoCapturePostGameBlunders } = require("./autoBlunderCapture");
 const MAX_TURNING_POINTS = 3, MIN_SWING = 4, HINDSIGHT_TIMEOUT_MS = 9000;
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const rawLabel = (c) => (c == null ? "" : typeof c === "string" ? c.trim() : String(c.name || c.cardId || c.entityName || "").trim());
@@ -190,7 +191,7 @@ function parseHindsightResponse(raw) {
   try { return normalizeReview(JSON.parse(body.slice(a, b + 1))); } catch { return null; }
 }
 
-async function runPostGameHindsightReview({ game = null, cloudClient = null, seenKeys = null, timeoutMs = HINDSIGHT_TIMEOUT_MS } = {}) {
+async function runPostGameHindsightReview({ game = null, cloudClient = null, seenKeys = null, timeoutMs = HINDSIGHT_TIMEOUT_MS, autoCapture = true, badCasesDir = null } = {}) {
   const g = game && typeof game === "object" ? game : {}, key = String(g.key || "");
   if (seenKeys && key) {
     if (seenKeys.has(key)) return { ok: false, source: "local", status: "already_reviewed", gameKey: key, result: String(g.result || "unknown"), finalTurn: num(g.finalTurn), turningPoints: [], review: null, card: "" };
@@ -198,7 +199,14 @@ async function runPostGameHindsightReview({ game = null, cloudClient = null, see
   }
   const points = extractTurningPoints(g), prompt = buildHindsightPrompt(g, points);
   const base = { gameKey: key, result: String(g.result || "unknown"), finalTurn: num(g.finalTurn), myClassZh: String(g.myClassZh || ""), oppClassZh: String(g.oppClassZh || ""), myDeckName: String(g.myDeckName || ""), oppArchetype: String(g.oppArchetype || ""), turningPoints: points, prompt, localIssues: Array.isArray(g.localIssues) ? g.localIssues : [] };
-  const finish = (patch) => { const out = { ...base, ...patch }; out.card = buildCard(out); return out; };
+  const finish = (patch) => {
+    const out = { ...base, ...patch };
+    out.card = buildCard(out);
+    try {
+      if (autoCapture) autoCapturePostGameBlunders(out, badCasesDir ? { dir: badCasesDir } : {});
+    } catch (_) {}
+    return out;
+  };
   const hasRec = (Array.isArray(g.turns) ? g.turns : []).some((t) => recPlaysOf(t).length > 0);
   if (!points.length && hasRec) return finish({ ok: false, source: "local", status: "no_divergence", review: null });
   const canCloud = cloudClient && typeof cloudClient.generatePostGameReview === "function" && Boolean(cloudClient.configured);

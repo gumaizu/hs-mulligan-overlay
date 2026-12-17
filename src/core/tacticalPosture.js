@@ -14,58 +14,27 @@
  */
 
 const { boardAttackPotential, countOppTaunts } = require("./coachContext");
+const {
+  POSTURE_DEFEND,
+  POSTURE_TWO_TURN_LETHAL,
+  POSTURE_RACE,
+  POSTURE_TEMPO,
+  ROLE_AGGRESSOR,
+  ROLE_DEFENDER,
+  ROLE_EVEN,
+  ROLE_LABEL,
+  ROLE_ORDER,
+  POSTURE_LABEL,
+  MY_HP_DANGER,
+  MY_HP_HEALTHY,
+  OPP_LOW_HP,
+  toNum,
+  effectiveHp,
+  nextMana,
+  scoreBeatdown,
+  matchClassKeyTurn,
+} = require("./tacticalPostureHelpers");
 
-// ---------------------------------------------------------------------------
-// 文案与阈值（调手感先改这里）
-// ---------------------------------------------------------------------------
-
-const POSTURE_DEFEND = "DEFEND";
-const POSTURE_TWO_TURN_LETHAL = "TWO_TURN_LETHAL";
-const POSTURE_RACE = "RACE";
-const POSTURE_TEMPO = "TEMPO";
-
-// D75 攻防定位（Who's the Beatdown）：与四态互补——四态说「这回合干什么」，
-// 定位说「这局谁该压」。`even` 不是「没结论」，而是双方都还没到该抢的时点。
-const ROLE_AGGRESSOR = "aggressor";
-const ROLE_DEFENDER = "defender";
-const ROLE_EVEN = "even";
-
-const ROLE_LABEL = {
-  [ROLE_AGGRESSOR]: "进攻方",
-  [ROLE_DEFENDER]: "防守方",
-  [ROLE_EVEN]: "均势",
-};
-
-const ROLE_ORDER = {
-  [ROLE_AGGRESSOR]: "优先抢节奏施压",
-  [ROLE_DEFENDER]: "优先保血控场",
-  [ROLE_EVEN]: "按节奏交换，等对面先犯错",
-};
-
-/** 速度矩阵：行 = 我方，列 = 对手；正数偏进攻，负数偏防守。 */
-const SPEED_MATRIX = {
-  aggro: { aggro: 1, tempo: 1, combo: 1, control: 2 },
-  tempo: { aggro: -1, tempo: 0, combo: 0, control: 1 },
-  combo: { aggro: -2, tempo: -1, combo: 0, control: -1 },
-  control: { aggro: -2, tempo: -1, combo: 1, control: 0 },
-};
-
-const BEATDOWN_ROLE_THRESHOLD = 2; // 分差 ≥2 才定调，避免每回合翻烧饼
-const BEATDOWN_HP_GAP = 10;
-const BEATDOWN_BOARD_GAP = 5;
-const BEATDOWN_HAND_GAP = 3;
-
-/** 两字标签：卡片 / 横幅只显示这四个，字长了会把预警文字挤掉。 */
-const POSTURE_LABEL = {
-  [POSTURE_DEFEND]: "保命",
-  [POSTURE_TWO_TURN_LETHAL]: "叫杀",
-  [POSTURE_RACE]: "抢血",
-  [POSTURE_TEMPO]: "运营",
-};
-
-/** 姿态决定 Prompt 的第一优先级：7B 只有一句能记住，就给这一句。
- *  D45 定稿时写得偏长（60+ 字/态），实测把常规 Prompt 顶到 954 字、越过 950 的
- *  常规预算线 —— 每态压到 30 字内，只留「先干什么、别干什么」。 */
 const POSTURE_ORDER = {
   [POSTURE_DEFEND]: "这回合先活：解掉能打死你的场攻，血线不够别贪脸。",
   [POSTURE_TWO_TURN_LETHAL]: "这回合是叫杀回合：伤害算清，别拿去换怪。",
@@ -73,77 +42,16 @@ const POSTURE_ORDER = {
   [POSTURE_TEMPO]: "按节奏运营：该换的换、该站场的站场。",
 };
 
-const MY_HP_DANGER = 12; // 我方血 + 甲 ≤ 12 → 直接保命
-const OPP_ATK_PRESSURE = 6; // 敌方场攻 ≥ 6 且压过我方场攻 → 保命
-const MY_HP_HEALTHY = 18; // 抢血要求我方血线不至于被反杀
-const OPP_LOW_HP = 18; // 对手 ≤ 18 且我方血量健康 → 抢血
-const TWO_TURN_LETHAL_RATIO = 0.6; // 本回合明面伤 ≥ 敌血 60% 才谈「两回合叫杀」
-const OPP_RACE_RATIO = 0.6; // 对手明面伤 ≥ 我方有效血 60% → 他在抢我的血
-const BURN_PER_MANA = 1.6; // 每点法力按 1.6 点直伤估（跳费/法强另算，宁低勿高）
-const BURN_CAP = 3; // 下回合最多额外算 3 张牌，别把「手里全是火球」当常态
-const BURN_MAX_HP = 20; // 下回合预估最多补 20 点，避免早期瞎叫杀
-
-// 各职业的「关键回合」：到费就要防的那一手。`>=` 判定，取命中的最大费用。
-const CLASS_KEY_TURNS = {
-  法师: [
-    [6, "法师 6 费起有烈焰风暴/陨石等清场，铺场别超过 3 个"],
-    [7, "法师 7 费起随时可能火球+炎爆偷脸，血线留 8 以上"],
-  ],
-  牧师: [
-    [5, "牧师 5 费起有净场/暗言术，随从别挤成一堆"],
-    [7, "牧师 7 费起有灵魂之镜，别把大哥单独丢出去"],
-  ],
-  术士: [
-    [4, "术士 4 费起亵渎/地狱烈焰，1-2 血的小怪别多铺"],
-    [8, "术士 8 费扭曲虚空，铺场前先留一手"],
-  ],
-  萨满祭司: [
-    [3, "萨满 3 费起闪电风暴，1-2 血随从别多铺"],
-    [6, "萨满 6 费起有妖术/群体返场，大哥要留后手"],
-  ],
-  圣骑士: [
-    [4, "圣骑士 4 费起生平/奉献一套，血少的小怪别堆"],
-    [7, "圣骑士 7 费起有守日者，铺场要看他能换多少"],
-  ],
-  死亡骑士: [
-    [4, "死骑 4 费起邪爆/尸爆，场上尸体别送太多"],
-    [8, "死骑 8 费起解场返场一体，别把资源全砸上去"],
-  ],
-  战士: [
-    [5, "战士 5 费起绝命乱斗，场上别只留一个大哥"],
-    [7, "战士 7 费起乱斗/盾猛反打，血线别掉到斩杀区"],
-  ],
-  德鲁伊: [
-    [4, "德鲁伊 4 费起横扫，血少的随从别挤一排"],
-    [7, "德鲁伊 7 费起铺场返场，场面别让他一回合翻回来"],
-  ],
-  恶魔猎手: [
-    [3, "瞎子 3 费起献祭光环，1-2 血随从别多留"],
-    [6, "瞎子 6 费起爆发很高，血线留 10 以上"],
-  ],
-  潜行者: [
-    [3, "盗贼 3 费起刀扇/闷棍，别把关键大哥单独丢出去"],
-    [6, "盗贼 6 费起爆发连招，血线留 10 以上"],
-  ],
-  猎人: [
-    [4, "猎人 4 费起侧翼/爆炸，1-2 血随从别多铺"],
-    [6, "猎人 6 费起直伤偷脸，血线留 10 以上"],
-  ],
-};
+const OPP_ATK_PRESSURE = 6;
+const TWO_TURN_LETHAL_RATIO = 0.6;
+const OPP_RACE_RATIO = 0.6;
+const BURN_PER_MANA = 1.6;
+const BURN_CAP = 3;
+const BURN_MAX_HP = 20;
 
 // ---------------------------------------------------------------------------
 // 小工具（只读快照，不依赖 Electron）
 // ---------------------------------------------------------------------------
-
-function toNum(value, fallback = 0) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function effectiveHp(hero) {
-  const h = hero || {};
-  return Math.max(0, toNum(h.hp)) + Math.max(0, toNum(h.armor));
-}
 
 /**
  * 场攻只认 `coachContext.boardAttackPotential` 一处实现（D47 收拢）。
@@ -199,17 +107,6 @@ function estimateBurn(boardSnapshot, cardTextIndex) {
     used += 1;
   }
   return Math.min(BURN_MAX_HP, total);
-}
-
-/** 下回合可支配法力（对手侧也用它估「他下回合能做什么」）。 */
-function nextMana(snapshot, side) {
-  const mana = (snapshot && snapshot.mana) || {};
-  if (side === "opp") {
-    const oppMax = toNum(mana.oppMax);
-    if (oppMax > 0) return Math.min(10, oppMax + 1);
-    return Math.min(10, toNum(mana.max) + 1);
-  }
-  return Math.min(10, Math.max(toNum(mana.max), toNum(mana.avail)) + 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -312,19 +209,8 @@ function mk(code, reason, signals) {
 // D75 攻防定位（Who's the Beatdown）
 // ---------------------------------------------------------------------------
 
-/** 速度标签只认四档；空/未知按节奏处理，不猜。 */
-function normalizeSpeed(value) {
-  const s = String(value || "");
-  return SPEED_MATRIX[s] ? s : "tempo";
-}
-
 /**
  * 综合「我方速度 vs 对手速度 + 血量/手牌/场面差」定调。
- *
- * 分项：速度矩阵（±2）→ 血量差（±1）→ 场面差（±1）→ 手牌差（±1）；
- * 再给两条硬覆盖（对面残血且我场面够杀 → 进攻；我残血且对面场攻够杀 → 防守）。
- * 分差不到 ±2 一律 `even`：小样本的 1 分差天天翻面，模型会跟着来回改主意。
- *
  * 快照不 active 返回 null（调用方按「无定位」处理）。
  */
 function deriveBeatdown({
@@ -347,25 +233,16 @@ function deriveBeatdown({
   const myHand = myHandCount == null ? toNum(me.handCount, (me.hand || []).length) : toNum(myHandCount);
   const oppHand = oppHandCount == null ? toNum(opp.handCount) : toNum(oppHandCount);
 
-  const ms = normalizeSpeed(mySpeed);
-  const os = normalizeSpeed(oppSpeed);
-  let score = SPEED_MATRIX[ms][os];
-  if (myHp - oppHp >= BEATDOWN_HP_GAP) score += 1;
-  else if (oppHp - myHp >= BEATDOWN_HP_GAP) score -= 1;
-  if (myAtk - oppAtk >= BEATDOWN_BOARD_GAP) score += 1;
-  else if (oppAtk - myAtk >= BEATDOWN_BOARD_GAP) score -= 1;
-  if (myHand - oppHand >= BEATDOWN_HAND_GAP) score += 1;
-  else if (oppHand - myHand >= BEATDOWN_HAND_GAP) score -= 1;
-
-  if (oppHp <= 10 && myAtk >= oppHp) score += 2;
-  if (myHp <= 10 && oppAtk >= myHp) score -= 2;
-
-  const role =
-    score >= BEATDOWN_ROLE_THRESHOLD
-      ? ROLE_AGGRESSOR
-      : score <= -BEATDOWN_ROLE_THRESHOLD
-        ? ROLE_DEFENDER
-        : ROLE_EVEN;
+  const { role, score, mySpeed: ms, oppSpeed: os } = scoreBeatdown({
+    mySpeed,
+    oppSpeed,
+    myHp,
+    oppHp,
+    myAtk,
+    oppAtk,
+    myHand,
+    oppHand,
+  });
   return {
     role,
     label: ROLE_LABEL[role],
@@ -409,11 +286,7 @@ function buildKeyTurnWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
     .map((c) => `${c.name}(${toNum(c.cost)}费)`);
   if (known.length) return `下回合 ${mana} 费，防他手里的 ${known[0]}`;
 
-  const table = CLASS_KEY_TURNS[cls] || [];
-  let hit = "";
-  for (const [cost, text] of table) {
-    if (mana >= cost) hit = text;
-  }
+  const hit = matchClassKeyTurn(cls, mana);
   if (hit) return hit;
 
   // 嘲讽计数复用 `coachContext.countOppTaunts`（D47 收拢），别再内联一份 filter

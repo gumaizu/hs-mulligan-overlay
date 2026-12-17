@@ -13,6 +13,7 @@ const { MatchHistoryStore } = require("./matchHistoryStore");
 const { registerHubIpc, buildHubStatus } = require("./hubIpc");
 const { backfillHistory } = require("./historyBackfill");
 const { loadEnvFile } = require("../core/envLocal");
+const { resolveEnvCandidates, resolveAssetPath } = require("./packagedEnv");
 
 function setupHub({
   app = null,
@@ -29,6 +30,8 @@ function setupHub({
   const dir = userDataDir || ".";
   const historyFile = path.join(dir, "match-history.jsonl");
   const envFilePath = path.join(dir, ".env.local");
+  const envPaths = resolveEnvCandidates({ app, userDataDir: dir, fsImpl: fsImpl || undefined });
+  if (state) state._hubEnvPaths = envPaths;
   const store = new MatchHistoryStore(historyFile);
   if (state) state.reviewHistory = store;
   let backfill = { scanned: 0, imported: 0, skipped: true, reason: "no_telemetry" };
@@ -114,8 +117,8 @@ function setupHub({
   if (!smokeTest) {
     const opts = {
       state,
-      iconIcoPath: path.join(__dirname, "../../assets/lightcompass.ico"),
-      iconPngPath: path.join(__dirname, "../../assets/lightcompass.png"),
+      iconIcoPath: resolveAssetPath("assets/lightcompass.ico", { app, fsImpl: fsImpl || undefined }),
+      iconPngPath: resolveAssetPath("assets/lightcompass.png", { app, fsImpl: fsImpl || undefined }),
       preloadPath: path.join(__dirname, "../hub/hubPreload.js"),
       htmlPath: path.join(__dirname, "../hub/hub.html"),
       smokeTest: false,

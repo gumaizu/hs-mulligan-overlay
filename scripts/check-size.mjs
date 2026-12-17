@@ -14,6 +14,9 @@ const EXACT_SKIP = new Set([
 ]);
 const PREFIX_SKIP = [
   "node_modules/",
+  "dist/",
+  "release/",
+  "out/",
   ".git/",
   "scripts/fixtures/",
   ".workbuddy-ai/", // 本机 agent 工作日志，与代码体积无关

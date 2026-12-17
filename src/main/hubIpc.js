@@ -65,7 +65,8 @@ function readEnvFile(p) {
 function buildHubStatus(state, opts = {}) {
 	const s = state || {}, env = opts.env || process.env, cloud = s.cloudClient || null, provider = resolveProviderConfig(env);
 	const repoEnvPath = opts.repoEnvPath === undefined ? REPO_ENV_PATH : opts.repoEnvPath;
-	const files = [readEnvFile(repoEnvPath), readEnvFile(opts.envFilePath || s._hubEnvFilePath || "")];
+	const envPaths = Array.isArray(s._hubEnvPaths) && s._hubEnvPaths.length ? s._hubEnvPaths : [repoEnvPath, opts.envFilePath || s._hubEnvFilePath || ""];
+	const files = envPaths.map((p) => readEnvFile(p));
 	let key = "";
 	for (const c of [cloud && cloud.configured ? cloud.apiKey : "", env.GEMINI_API_KEY, ...files.map((e) => e && e.GEMINI_API_KEY)]) {
 		if (isUsableKey(c)) { key = String(c).trim(); break; }

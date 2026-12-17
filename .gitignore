@@ -1,4 +1,7 @@
 node_modules/
+dist/
+release/
+out/
 *.bak
 .DS_Store
 Thumbs.db

@@ -1,0 +1,36 @@
+appId: com.lightcompass.hs
+productName: 圣光罗盘
+copyright: Copyright © 2026 LightCompass
+
+directories:
+  output: dist
+  buildResources: assets
+
+files:
+  - "src/**/*"
+  - "assets/**/*"
+  - "data/**/*"
+  - "scripts/smoke/**/*"
+  - "package.json"
+  - "!**/.env.local"
+  - "!**/*.env*"
+  - "!scripts/replay/**"
+  - "!docs/**"
+  - "!*.bat"
+  - "!*.md"
+
+extraResources:
+  - from: "../HearthPilot/fasterstone/facts/violet-hold-2026-09.json"
+    to: "facts/violet-hold-2026-09.json"
+  - from: "../HearthPilot/fasterstone/facts/violet-hold-2026-09.zhCN.json"
+    to: "facts/violet-hold-2026-09.zhCN.json"
+
+win:
+  icon: assets/lightcompass.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+
+portable:
+  artifactName: 圣光罗盘.exe

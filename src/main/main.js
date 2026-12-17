@@ -56,11 +56,9 @@ const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
 // D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
-const { loadLocalEnv, shouldWarmupOllama } = require("./coachClients");
+const { shouldWarmupOllama } = require("./coachClients");
 const { setupCoach } = require("./coachWiring");
-
-// D83：仓库根 `.env.local`（已进 `.gitignore`）只补 `process.env` 空缺，缺失静默。
-loadLocalEnv();
+const { loadPackagedEnv, resolveFactsPath, setupSingleInstance } = require("./packagedEnv");
 const setupTray = require("./tray");
 // D49：日志监听 / 全局热键 / 贴牌条落位各成一块，依赖全部显式注入（三份都不 require electron）。
 const { setupLogWatchers, stopLogWatchers } = require("./logWatchers");
@@ -162,6 +160,7 @@ const state = {
   slotStripKind: null,
 };
 
+setupSingleInstance({ app, smokeTest: CLI.smokeTest, onSecondInstance: () => { if (state.hub) state.hub.show(); } });
 // 贴牌条落位与显隐的唯一实现（D49）。state 是稳定引用，工厂只存不放。
 const windowRestore = createWindowRestore({
   state,
@@ -378,7 +377,7 @@ function registerIpcHandlers() {
 }
 
 app.whenReady().then(async () => {
-  const userDataDir = app.getPath("userData");
+  loadPackagedEnv({ app, smokeTest: CLI.smokeTest }); const userDataDir = app.getPath("userData");
   state.configStore = new ConfigStore(path.join(userDataDir, "config.json"));
   // 个人关注牌名（D12）：改完需重启，与 localDataDir 一致。
   state.trackerEngine.setFocusCards(state.configStore.get("focusCards"));
@@ -404,7 +403,7 @@ app.whenReady().then(async () => {
     ? []
     : state.configStore.get("localDataDir")
       ? [state.configStore.get("localDataDir")]
-      : defaultLocalDataDirs();
+      : (app.isPackaged ? [resolveFactsPath({ app })] : defaultLocalDataDirs());
   state.dataClient = new DataClient({
     origin: SITE_ORIGIN,
     cacheDir: path.join(userDataDir, "data-cache"),

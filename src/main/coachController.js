@@ -35,6 +35,7 @@ const {
 } = require("../core/combatThrottle");
 const { createPlanReuser, rememberPlan, checkPlanReuse } = require("../core/planStepReuser");
 const { findGuaranteedLethal } = require("../core/lethalFinder");
+const { auditCoachPlan } = require("../core/coachPlanGuard");
 
 class CoachController {
   constructor({
@@ -147,6 +148,7 @@ class CoachController {
       cloudReady: Boolean(cfg.provider.configured),
       cloudReason: cfg.provider.reason || "",
       engineLabel: engineLabel(this._activeEngine()),
+      guardAudit: auditCoachPlan(active, this._latestCtx ? this._latestCtx.boardSnapshot : null),
     };
   }
 

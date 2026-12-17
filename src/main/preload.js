@@ -46,6 +46,8 @@ contextBridge.exposeInMainWorld("hsOverlay", {
     ipcRenderer.on("coach:state", wrapped);
     return () => ipcRenderer.removeListener("coach:state", wrapped);
   },
+  // 悬浮窗一键抓包存错题
+  captureBadCase: (payload) => ipcRenderer.invoke("bad-case:capture", payload),
   onTactical: (listener) => {
     if (typeof listener !== "function") return () => {};
     const wrapped = (_event, payload) => listener(payload);

@@ -107,6 +107,7 @@ module.exports = async function testMainIpc() {
       "ai-coach:request",
       "ai-coach:update-config",
       "ai-coach:check",
+      "bad-case:capture",
       "stats:delete",
       "stats:clear-today",
       "stats:clear-all",

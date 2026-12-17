@@ -154,6 +154,12 @@ function registerIpcHandlers(ctx) {
     return coachState;
   });
 
+  // 悬浮窗一键抓包：落盘到 bad-cases/，异常统一收成结构化结果。
+  ipcMain.handle("bad-case:capture", (_ev, payload) => {
+    const { saveBadCase } = require("../core/badCaseCapture");
+    return saveBadCase(payload || {});
+  });
+
   ipcMain.handle("ai-coach:check", async () => {
     if (state.cloudClient && state.cloudClient.configured) {
       return state.cloudClient.checkHealth();

@@ -1,0 +1,136 @@
+"use strict";
+
+// 云端方案防呆护栏（纯 Node）。
+const defaultDb = require("./openCardDb");
+const SYNERGY_RE = /法术伤害|受伤时|连击|斩杀/;
+const empty = () => ({ severity: "none", warnings: [], flags: [] });
+const arr = (v) => (Array.isArray(v) ? v : []);
+
+function normState(state) {
+  const snap = state && typeof state === "object" && state.boardSnapshot ? state.boardSnapshot : state || {};
+  const me = (snap && snap.me) || {};
+  const opp = (snap && snap.opp) || {};
+  const turn = Number(snap && (snap.displayTurn || snap.turn)) || 0;
+  const hpRaw = Number(me.hp != null ? me.hp : me.health);
+  const hand = arr(me.hand).filter(Boolean);
+  const oppMinions = arr(opp.minions).filter((m) => m && !m.dead);
+  const oppAtk = oppMinions.reduce((s, m) => {
+    const a = Number(m.atk != null ? m.atk : m.attack);
+    return s + (Number.isFinite(a) && a > 0 ? a : 0);
+  }, 0);
+  return { turn, hp: Number.isFinite(hpRaw) ? hpRaw : 30, hand, oppMinions, oppAtk };
+}
+function parseStepText(text) {
+  const s = String(text == null ? "" : text).trim();
+  const m = s.match(/^(?:\d+\s*[.、)]\s*)?(?:打出|使用|施放)\s*(.+)$/);
+  if (!m) return null;
+  const ref = m[1].split(/\s*(?:→|->|：|:)\s*/)[0].trim();
+  return ref ? { ref, name: ref, cardId: "" } : null;
+}
+function parseStepObject(step) {
+  if (!step || typeof step !== "object") return null;
+  const kind = String(step.kind || step.type || "").toLowerCase();
+  if (kind && !["play", "use", "forge", "trade"].includes(kind)) return null;
+  const ref = String(step.ref || step.name || step.card || step.cardName || step.entityName || step.cardId || step.id || "").trim();
+  const cardId = String(step.cardId || "").trim();
+  return ref || cardId ? { ref: ref || cardId, name: String(step.name || step.cardName || step.entityName || ref).trim(), cardId } : null;
+}
+
+function collectPlayed(plan) {
+  let steps = [];
+  if (Array.isArray(plan)) steps = plan;
+  else if (typeof plan === "string") steps = plan.split(/\r?\n|[；;]/);
+  else if (plan && typeof plan === "object") {
+    if (Array.isArray(plan.steps)) steps = plan.steps;
+    else if (Array.isArray(plan.actions)) steps = plan.actions;
+    else if (typeof plan.plan === "string") steps = [plan.plan];
+  }
+  return steps.map((s) => (typeof s === "string" ? parseStepText(s) : parseStepObject(s))).filter(Boolean);
+}
+function sameCard(h, e) {
+  const n = String(h.name || "").trim(), cid = String(h.cardId || "").trim();
+  const hid = String(h.id != null ? h.id : h.entityId != null ? h.entityId : "").trim();
+  return Boolean((e.cardId && e.cardId === cid) || (e.ref && e.ref === n) || (e.ref && (e.ref === cid || e.ref === hid)));
+}
+function lookupMeta(e, h, db) {
+  const src = db && typeof db === "object" ? db : defaultDb;
+  const cid = String((h && h.cardId) || e.cardId || "").trim();
+  const name = String((h && h.name) || e.name || e.ref || "").trim();
+  try {
+    if (cid && typeof src.getCardMeta === "function") {
+      const hit = src.getCardMeta(cid);
+      if (hit) return hit;
+    }
+    if (src.cards && typeof src.cards === "object") {
+      if (cid && src.cards[cid]) return src.cards[cid];
+      const hit = name && Object.values(src.cards).find((c) => c && c.name === name);
+      if (hit) return hit;
+    }
+    if (name && typeof src.listOpenCards === "function") {
+      const hit = src.listOpenCards((c) => c && c.name === name)[0];
+      if (hit) return hit;
+    }
+  } catch (_) {}
+  return null;
+}
+function auditCoachPlan(plan, state, options = {}) {
+  try {
+    const res = empty();
+    const played = collectPlayed(plan);
+    if (!played.length) return res;
+    const db = options && typeof options === "object" ? options.db : null;
+    const { turn, hp, hand, oppMinions, oppAtk } = normState(state);
+    const warnings = [];
+    const flags = new Set();
+    const add = (text, flag) => {
+      if (flag) flags.add(flag);
+      if (text && !warnings.includes(text)) warnings.push(text);
+    };
+    const handKey = (h) => {
+      const n = String(h.name || "").trim();
+      return n ? `name:${n}` : `id:${String(h.cardId || h.id || "").trim()}`;
+    };
+    const counts = new Map();
+    for (const h of hand) {
+      const k = handKey(h);
+      if (k !== "id:") counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const used = new Map();
+    const resolved = [];
+    for (const e of played) {
+      const hits = hand.filter((h) => sameCard(h, e));
+      const hit = hits[0] || null;
+      const label = String((hit && hit.name) || e.name || e.ref || "未知卡牌").trim();
+      if (!hit) {
+        add(`方案推荐打出不在手牌的牌：${label}`, "MISSING_CARD");
+        continue;
+      }
+      const key = `name:${String(hit.name || label).trim()}`;
+      const held = counts.get(handKey(hit)) || hits.length || 1;
+      const n = (used.get(key) || 0) + 1;
+      used.set(key, n);
+      if (n > held) add(`同名卡「${label}」推荐打出 ${n} 次，手牌实际仅 ${held} 张`, "DUPLICATE_PLAY");
+      resolved.push({ e, hit, label, key });
+    }
+    if (turn >= 1 && turn <= 3 && hp >= 20 && (oppMinions.length === 0 || oppAtk <= 2)) {
+      const warned = new Set();
+      for (const it of resolved) {
+        if (warned.has(it.key)) continue;
+        const meta = lookupMeta(it.e, it.hit, db);
+        const type = String((meta && (meta.type || meta.cardType)) || it.hit.type || it.hit.cardType || "").toUpperCase();
+        if (!/^(M|MINION|随从)/.test(type)) continue;
+        if (!SYNERGY_RE.test(String((meta && meta.text) || ""))) continue;
+        warned.add(it.key);
+        add(`前期空场慎裸卖法强/组件：${it.label}`, "EARLY_NAKED_SYNERGY");
+      }
+    }
+    res.warnings = warnings;
+    res.flags = Array.from(flags);
+    if (flags.has("MISSING_CARD") || flags.has("DUPLICATE_PLAY")) res.severity = "high";
+    else if (flags.size) res.severity = "warn";
+    return res;
+  } catch (_) {
+    return empty();
+  }
+}
+module.exports = { auditCoachPlan };

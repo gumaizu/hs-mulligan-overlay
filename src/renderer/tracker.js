@@ -40,6 +40,7 @@
   let playedCollapsed = true;
   let latestTactical = null;
   let latestAiCoach = null;
+  let latestBoardSnapshot = null;
   let lastCoachFlashKey = "";
 
   // D73：我方记牌窗是唯一控制面板（战绩 / 设置 / 卡组切换）；对手侧不挂这套。
@@ -62,6 +63,9 @@
         coach: latestAiCoach,
         lastFlashKey: lastCoachFlashKey,
       });
+    }
+    if (window.HsCoachGuardBar && typeof window.HsCoachGuardBar.decorate === "function") {
+      window.HsCoachGuardBar.decorate(els.coachCard, latestAiCoach, latestBoardSnapshot);
     }
   }
 
@@ -217,6 +221,7 @@
 
   function render(st) {
     if (!st) return;
+    if (st.boardSnapshot) latestBoardSnapshot = st.boardSnapshot;
 
     const locked = Boolean(st.locked);
     els.root.classList.toggle("locked", locked);

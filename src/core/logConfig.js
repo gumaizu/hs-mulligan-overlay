@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const REQUIRED_KEYS = ["LogLevel", "FilePrinting", "Verbose"];
+const REQUIRED_KEYS = ["LogLevel", "FilePrinting", "Verbose", "FileSizeLimit"];
 
 const DEFAULT_SECTION_ENTRIES = [
   ["LogLevel", "1"],
@@ -12,6 +12,7 @@ const DEFAULT_SECTION_ENTRIES = [
   ["ConsolePrinting", "false"],
   ["ScreenPrinting", "false"],
   ["Verbose", "true"],
+  ["FileSizeLimit", "0"],
 ];
 
 const MANAGED_SECTIONS = ["Power", "Decks"];
@@ -68,6 +69,8 @@ function inspectSection(sections, sectionName) {
       logLevel: null,
       filePrinting: false,
       verbose: false,
+      fileSizeLimit: null,
+      fileSizeLimitUnlimited: false,
       missingKeys: [...REQUIRED_KEYS],
     };
   }
@@ -78,11 +81,16 @@ function inspectSection(sections, sectionName) {
     kv.has("fileprinting") && kv.get("fileprinting").value.toLowerCase() === "true";
   const verbose =
     kv.has("verbose") && kv.get("verbose").value.toLowerCase() === "true";
+  const limitRaw = kv.has("filesizelimit") ? kv.get("filesizelimit").value.trim() : "";
+  const limitNum = limitRaw !== "" ? Number(limitRaw) : NaN;
+  const fileSizeLimit = Number.isFinite(limitNum) ? limitNum : null;
+  const fileSizeLimitUnlimited = fileSizeLimit === 0;
 
   const missingKeys = [];
   if (!Number.isFinite(levelNum) || levelNum < 1) missingKeys.push("LogLevel");
   if (!filePrinting) missingKeys.push("FilePrinting");
   if (!verbose) missingKeys.push("Verbose");
+  if (!fileSizeLimitUnlimited) missingKeys.push("FileSizeLimit");
 
   return {
     hasSection: true,
@@ -91,6 +99,8 @@ function inspectSection(sections, sectionName) {
     logLevel: Number.isFinite(levelNum) ? levelNum : null,
     filePrinting,
     verbose,
+    fileSizeLimit,
+    fileSizeLimitUnlimited,
     missingKeys,
   };
 }
@@ -128,6 +138,7 @@ function mergeSection(sections, sectionName, defaultEntries) {
     const rawKey = line.slice(0, eqIdx).trim();
     const lowerKey = rawKey.toLowerCase();
     if (desired.has(lowerKey)) {
+      if (seen.has(lowerKey)) continue;
       const [canonicalKey, targetVal] = desired.get(lowerKey);
       seen.add(lowerKey);
       if (lowerKey === "loglevel") {
@@ -185,12 +196,16 @@ function inspectLogConfig(configPath = getDefaultLogConfigPath()) {
     logLevel: power.logLevel,
     filePrinting: power.filePrinting,
     verbose: power.verbose,
+    fileSizeLimit: power.fileSizeLimit,
+    fileSizeLimitUnlimited: power.fileSizeLimitUnlimited,
     powerMissingKeys: power.missingKeys,
     hasDecksSection: decks.hasSection,
     decksConfigured: decks.configured,
     decksLogLevel: decks.logLevel,
     decksFilePrinting: decks.filePrinting,
     decksVerbose: decks.verbose,
+    decksFileSizeLimit: decks.fileSizeLimit,
+    decksFileSizeLimitUnlimited: decks.fileSizeLimitUnlimited,
     decksMissingKeys: decks.missingKeys,
     missingKeys,
   };

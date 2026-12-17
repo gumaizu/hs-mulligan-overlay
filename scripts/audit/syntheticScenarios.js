@@ -13,6 +13,7 @@ const {
 } = require("../../src/core/freePlan");
 const { validatePlan } = require("../../src/core/planValidator");
 const { GeminiClient } = require("../../src/main/geminiClient");
+const { checkBoardInvariants } = require("./invariants");
 
 const AUDIT_CLOUD_TIMEOUT_MS = 25000;
 const num = (v, d = 0) => (v == null || v === "" || !Number.isFinite(Number(v)) ? d : Number(v));
@@ -291,7 +292,11 @@ async function auditSyntheticScenarios({ cardIdIndex, cardTextIndex, providerCfg
       }
     }
 
-    results.push({ name: sc.name, simMs, simPlays, simPointlessCoin, promptChecks, cloud });
+    const invariants = checkBoardInvariants(sc.snap, {
+      simPlays: sim && sim.bestLine ? sim.bestLine.plays : [],
+      cardTextIndex,
+    });
+    results.push({ name: sc.name, simMs, simPlays, simPointlessCoin, promptChecks, invariants, cloud });
   }
   return results;
 }

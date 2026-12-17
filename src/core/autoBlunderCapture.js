@@ -3,7 +3,8 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const { resolveDefaultDir } = require("./badCaseCapture");
 const { SEVERITY } = require("./blunderDetector");
 const TIP = { missed_lethal: "错斩：算满斩杀线", missed_defense: "漏防：先保命", major_throw: "优先最优解" };
-const BAD = /^(空过未打|空过|无|直伤|场攻全走脸|解牌|嘲讽)$/;
+const BAD = /^(空过未打|空过|无|直伤|场攻全走脸|解牌|嘲讽|贪铺场|铺场|错序|最优解|场攻|打脸|解场|保命|走脸)$/;
+const DIRTY_CARD_RE = /[（()）[\]【】「」：:;；。！？!?]|(?:本回合|回合末|对手|我方|仍有|可斩|场攻|斩杀|血量|\d+\s*[血费攻])/;
 const arr = (v) => (Array.isArray(v) ? v : []);
 const clean = (v) => (typeof v === "string" || typeof v === "number" ? String(v) : "").replace(/\s+/g, " ").trim();
 const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -11,7 +12,7 @@ const hash16 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex"
 const stamp = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 
 function cardsOf(raw, bestPlay, actualPlay) {
-  const out = [], add = (v) => { const s = clean(v); if (s && s.length <= 14 && !BAD.test(s) && !out.includes(s)) out.push(s); };
+  const out = [], add = (v) => { const s = clean(v); if (s && s.length <= 14 && !BAD.test(s) && !DIRTY_CARD_RE.test(s) && !out.includes(s)) out.push(s); };
   for (const c of arr(raw.cards)) add(c && typeof c === "object" ? c.name || c.cardName || c.cardId : c);
   for (const v of [raw.name, raw.cardName, bestPlay, actualPlay]) for (const t of clean(v).split(/\s*(?:→|->|、|,|，|\+)\s*/)) add(t);
   return out.slice(0, 6);

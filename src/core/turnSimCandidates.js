@@ -10,6 +10,7 @@ const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
 const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
 const { applyBurnClockAdjustments } = require("./burnClockEvaluator");
 const { extractDirectSpellDamage, extractSpellDamage } = require("./cardNormalize");
+const { filterGuardedPlays, lineGuardPenalty } = require("./spellTargetGuards");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -82,8 +83,9 @@ function orderRaceSynergyPlays(plays, cardTextIndex = null) {
       }
     }
   }
-  if (ctx) attachAoeInfo(list, ctx);
-  return list;
+  const out = filterGuardedPlays(list, ctx && ctx.snap, cardTextIndex);
+  if (ctx) attachAoeInfo(out, ctx);
+  return out;
 }
 
 /** AOE 清场/随机顺序盘面元数据，挂到 play._aoeOrder 供评分与兜底步骤复用。 */
@@ -291,7 +293,7 @@ function extraPlayValueBonus(plays, boardSnapshot, opts = {}) {
     }, 0);
     if (freed > 0) bonus += Math.min(36, freed * 4);
   }
-  return bonus;
+  return bonus + lineGuardPenalty(list, boardSnapshot, opts);
 }
 
 /** 路线动作摘要：最多 3 张不同牌名用 `+` 连接。 */

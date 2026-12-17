@@ -9,6 +9,7 @@
  */
 
 const { extractDirectSpellDamage } = require("./cardNormalize");
+const { filterFallbackPlays } = require("./spellTargetGuards");
 
 const MAX_FALLBACK_STEPS = 6;
 const PLAY_PREFIX_RE = /^(?:打出|使用|挂任务[:：]?|点英雄技能|使用英雄技能)/;
@@ -40,7 +41,7 @@ function buildFallbackSteps(turnSim, tactical, lineId = "") {
     );
     if (hit) best = hit;
   }
-  const plays = best && Array.isArray(best.plays) ? best.plays : [];
+  const plays = filterFallbackPlays(best && Array.isArray(best.plays) ? best.plays : [], tactical, turnSim);
   const playSteps = [];
   let hpUsed = false;
 

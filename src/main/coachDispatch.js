@@ -65,7 +65,8 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
 
   // D88：full 模式补齐 myDeck 透传（上游把 myDeck 装在 turnIntelligence 里）
   const myDeck = ctx.myDeck || (ctx.turnIntelligence && ctx.turnIntelligence.myDeck) || null;
-  const oppSecrets = ctx.oppSecrets || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
+  const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
+  const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
   const prompt = judge
     ? buildJudgePrompt({
@@ -78,6 +79,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
         ...ctx,
         myDeck,
         oppSecrets,
+        oppInference,
         turnSim,
         beatdownLine,
         handReadLine,

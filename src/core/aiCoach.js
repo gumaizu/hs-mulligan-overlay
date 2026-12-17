@@ -25,7 +25,7 @@ const {
 } = require("./coachResponseParser");
 const { buildTradeoffRule } = require("./tradeoffLine");
 const { getCardEffectText } = require("./cardTextIndex");
-const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
+const { derivePosture, buildKeyTurnWarning, buildPostureLine, nextMana } = require("./tacticalPosture");
 const { detectLethal, suggestBestTrades } = require("./combatSolver");
 const { buildOppEffectLine } = require("./oppEffect");
 const { simulateFromTactical } = require("./turnSimulator");
@@ -38,7 +38,7 @@ const {
   COIN_DISCIPLINE_RULE,
 } = require("./questContext");
 const { assessSurvivalThreat } = require("./survivalGuard"), { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
-const { buildSecretProbeAdvice } = require("./secretProbeAdvisor");
+const { buildSecretProbeAdvice } = require("./secretProbeAdvisor"), { arbitrateCoachSignals: arb } = require("./coachSignalArbiter"), { analyzeOpponentThreats: aot } = require("./oppThreatProfile");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -142,15 +142,15 @@ function buildCoachPrompt({
   ledgerLines = "",
   anchorLines = "",
   myDeck = null,
-  oppSecrets = [],
+  oppSecrets = [], oppThreats = "", oppInference = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
-  const surv = assessSurvivalThreat(snap, { cardTextIndex }), draw = analyzeDrawOutsAndFatigue(snap, { cardTextIndex, myDeck });
-  const probe = buildSecretProbeAdvice(snap, { oppSecrets, cardTextIndex });
-  const guardTip = [surv.isThreatened ? surv.summary : "", draw.summary, probe.summary].filter(Boolean).join("\n");
+  const s=assessSurvivalThreat(snap,{cardTextIndex}),d=analyzeDrawOutsAndFatigue(snap,{cardTextIndex,myDeck}),p=buildSecretProbeAdvice(snap,{oppSecrets,cardTextIndex});
+  const ot=(typeof oppThreats==="string"?oppThreats:oppThreats?.summary)||oppInference&&aot(oppInference,{nextMana:nextMana(snap,"opp"),cardTextIndex}).summary||"";
+  const guardTip=arb([{type:"survival",text:s.isThreatened?s.summary:""},{type:"probe",text:p.summary},{type:"oppThreats",text:ot},{type:"draw",text:d.summary}],{isThreatened:s.isThreatened}).text;
 
   const myClass = deckName || "我方";
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
@@ -160,7 +160,7 @@ function buildCoachPrompt({
   const locTxt = formatLocationsBrief(me.locations, cardTextIndex) || "无";
 
   const myBoard = (me.minions || []).slice(0, 7).map((m) => formatMinionTags(m, true, cardTextIndex)).join("; ") || "空场";
-  // 空场必须显式写「空(无随从)」：只写「空场」时 7B 仍会脑补对面有怪
+  // 空场写「空(无随从)」，防 7B 脑补有怪
   const oppMinionCount = (opp.minions || []).length;
   const oppBoard = oppMinionCount
     ? (opp.minions || []).slice(0, 7).map((m) => formatMinionTags(m, false, cardTextIndex)).join("; ")
@@ -172,8 +172,7 @@ function buildCoachPrompt({
   const handTxt = buildHandText(handList, cardTextIndex, budget, "all");
 
   const optionsTxt = formatOptionsBlock(tactical);
-  // D57：预警去重。`buildOppWarning`（大局观）与 `buildKeyTurnWarning`（防关键回合）
-  // 讲的是同一件事，德鲁伊那回合两条都是「横扫」——同一回合只留一处，优先留更具体的后者。
+  // D57：buildOppWarning 与 buildKeyTurnWarning 同回合去重，优先更具体者。
   const keyWarning = buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards });
   const macroLine = buildMacroContextLine({
     boardSnapshot: snap,

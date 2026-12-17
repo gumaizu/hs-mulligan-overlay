@@ -2,8 +2,12 @@
 // Decision intel bridge: cloud coach intel snippet + safe local pruning/guard wrappers.
 const { pruneCandidateActions } = require("./actionPruner");
 const { evaluateLocationAction, evaluateWeaponAction } = require("./locationWeaponGuards");
+const openCardDb = require("./openCardDb");
 
 const MAX_SNIPPET_CHARS = 120;
+const HAND_EFFECT_MAX_CHARS = 26;
+const COACH_SYNERGY_GUARD_RULE =
+  "规则: 保留法强/受伤触发/斩杀/核心联动组件，除非面对快攻必须解场保命，否则禁止前期为填费或蹭血裸卖。";
 const arr = (v) => (Array.isArray(v) ? v : []);
 const num = (v) => {
   const n = Number(v);
@@ -73,6 +77,76 @@ function formatCoachIntelSnippet(overlayIntel) {
   }
 }
 
+function stripEffectText(raw) {
+  const s = String(raw == null ? "" : raw)
+    .replace(/<[^>]*>/g, "")
+    .replace(/\$/g, "")
+    .replace(/[\r\n]+/g, " ");
+  return clean(s);
+}
+
+function formatHandEffectsSnippet(handCards, opts) {
+  try {
+    if (!Array.isArray(handCards) || !handCards.length) return "";
+    const o = opts && typeof opts === "object" ? opts : {};
+    const db = o.db && typeof o.db.getCardMeta === "function" ? o.db : openCardDb;
+    const rawMax = Number(o.maxChars);
+    const maxChars = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 260;
+    const prefix = "手牌效果: ";
+    if (maxChars <= prefix.length) return "";
+    const seen = new Set();
+    const entries = [];
+    for (const card of handCards) {
+      if (!card || typeof card !== "object") continue;
+      const id = clean(card.cardId != null ? card.cardId : card.id);
+      if (!id) continue;
+      const key = id.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      let meta = null;
+      try {
+        meta = db.getCardMeta(id);
+      } catch (_) {
+        meta = null;
+      }
+      if (!meta || typeof meta !== "object") continue;
+      const text = stripEffectText(meta.text);
+      if (!text) continue;
+      const name = clean(meta.name || card.name || id);
+      const costNum = Number(meta.cost != null ? meta.cost : card.cost);
+      const costTxt = Number.isFinite(costNum) ? String(costNum) : "?";
+      const entry = `${name}(${costTxt}费):${clip(text, HAND_EFFECT_MAX_CHARS)}`;
+      const next = prefix + entries.concat(entry).join("; ");
+      if (next.length <= maxChars) {
+        entries.push(entry);
+      } else if (!entries.length) {
+        entries.push(clip(entry, maxChars - prefix.length));
+        break;
+      } else {
+        break;
+      }
+    }
+    if (!entries.length) return "";
+    return clip(prefix + entries.join("; "), maxChars);
+  } catch (_) {
+    return "";
+  }
+}
+
+function formatCoachContextSnippet(overlayIntel, handCards, opts) {
+  try {
+    const parts = [];
+    const intel = formatCoachIntelSnippet(overlayIntel);
+    if (intel) parts.push(intel);
+    const effects = formatHandEffectsSnippet(handCards, opts);
+    if (effects) parts.push(effects);
+    parts.push(COACH_SYNERGY_GUARD_RULE);
+    return parts.join("\n");
+  } catch (_) {
+    return "";
+  }
+}
+
 function pruneTurnCandidates(actions, state, opts) {
   try {
     if (!Array.isArray(actions) || !state || typeof state !== "object") return actions;
@@ -105,4 +179,11 @@ function scoreLocationWeaponDelta(action, state, opts) {
   }
 }
 
-module.exports = { formatCoachIntelSnippet, pruneTurnCandidates, scoreLocationWeaponDelta };
+module.exports = {
+  formatCoachIntelSnippet,
+  formatHandEffectsSnippet,
+  formatCoachContextSnippet,
+  COACH_SYNERGY_GUARD_RULE,
+  pruneTurnCandidates,
+  scoreLocationWeaponDelta,
+};

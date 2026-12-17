@@ -21,7 +21,7 @@ oppHand:{handCount:6,keptCount:2,staleHoldCount:2,hasCoin:true,slots:[{badge:"[�
 
 function testSizes(){
 const own=path.relative(ROOT,__filename).replace(/\\/g,"/");
-for(const [rel,max] of [["src/core/decisionIntelBridge.js",6000],[own,8500],["src/core/freePlan.js",20000],["src/core/turnSimulator.js",20000],["src/main/freePlanCoach.js",20000],["src/main/trackerPush.js",20000],["src/main/main.js",20000]]){
+for(const [rel,max] of [["src/core/decisionIntelBridge.js",7500],[own,12000],["src/core/freePlan.js",20000],["src/core/turnSimulator.js",20000],["src/main/freePlanCoach.js",20000],["src/main/trackerPush.js",20000],["src/main/main.js",20000]]){
 const n=fs.statSync(path.join(ROOT,rel)).size;ok(n<=max,`${rel} ${n}>${max}`);
 }
 ok(!/require\(\s*["']electron["']\s*\)/.test(fs.readFileSync(path.join(ROOT,"src/core/decisionIntelBridge.js"),"utf8")),"electron");
@@ -100,8 +100,51 @@ const lethal=simulateTurnLines(lb,[{id:"fire",plays:[{name:"火球术",cardId:"C
 ok(lethal&&lethal.oppEffectiveHp===0&&lethal.summary.includes("斩杀"),"lethal chain");
 }
 
+function testHandEffects(){
+const D=require("../../../src/core/openCardDb");
+D.setOpenDbIndex({_meta:{count:4},cards:{
+T1:{id:"T1",name:"时光扭曲先知",cost:1,text:"<b>受伤时</b>：法术伤害+$1。\n<b>嘲讽</b>"},
+T2:{id:"T2",name:"重复卡",cost:2,text:"<i>战吼：</i>抽一张牌"},
+T3:{id:"T3",name:"超长效果",cost:3,text:"这是一段非常非常长的卡牌效果文本用来测试单张效果压到二十六字以内的截断逻辑是否生效"},
+T4:{id:"T4",name:"白板",cost:1,text:"  <b></b> $ "},
+}});
+try{
+const h=[{cardId:"T1"},{cardId:"T1"},{cardId:"T2"},{cardId:"T4"}];
+const s=B.formatHandEffectsSnippet(h);
+ok(s.startsWith("手牌效果: "),"prefix");ok(s.includes("时光扭曲先知(1费):"),"name cost");
+ok(!/[<>$]/.test(s)&&!/[\r\n]/.test(s),"clean tags");ok((s.match(/重复卡/g)||[]).length===1,"dedupe");
+ok(!s.includes("白板"),"empty effect skipped");
+for(const entry of s.slice("手牌效果: ".length).split("; ")){const eff=entry.split("):")[1]||"";ok(eff.length<=26,`effect len ${eff.length}`);}
+const cut=B.formatHandEffectsSnippet(h,{maxChars:30});ok(cut.length<=30&&cut.startsWith("手牌效果: "),"maxChars");
+eq(B.formatHandEffectsSnippet(h,{maxChars:4}),"","tiny max");
+const inj=B.formatHandEffectsSnippet([{cardId:"X"}],{db:{getCardMeta:()=>({name:"测试",cost:2,text:"<b>冲锋</b>$"})}});
+ok(inj.includes("测试(2费):冲锋"),"injected db");
+for(const bad of [null,undefined,"x",5,{},[null,5,{}],[]])eq(B.formatHandEffectsSnippet(bad),"","bad input");
+eq(B.formatHandEffectsSnippet([{cardId:"T1"}],{db:{getCardMeta(){throw new Error("boom");}}}),"","db throw");
+const boomCard={};Object.defineProperty(boomCard,"cardId",{get(){throw new Error("boom");}});
+eq(B.formatHandEffectsSnippet([boomCard]),"","card getter throw");
+const rule=B.COACH_SYNERGY_GUARD_RULE;
+ok(typeof rule==="string"&&rule.length<=55&&rule.includes("法强")&&rule.includes("禁止"),"guard rule");
+const ctx=B.formatCoachContextSnippet(snap,h);
+ok(ctx.includes("【对手情报】")&&ctx.includes("手牌效果: ")&&ctx.includes(rule),"context bundle");
+const board=st({me:{hand:[{cardId:"T1",cost:1}]}});
+const p=buildFreePlanPrompt({boardSnapshot:board,extraContext:{overlayIntel:snap}});
+ok(p.includes("手牌效果: ")&&p.includes("时光扭曲先知(1费):")&&p.includes(rule),"prompt wired");
+ok(p.includes("【对手情报】")&&p.includes("仅输出JSON")&&p.length<=MAX_FREE_PROMPT_CHARS,"prompt intact");
+const p0=buildFreePlanPrompt({boardSnapshot:st({})});ok(p0.includes(rule)&&!p0.includes("手牌效果: "),"no hand safe");
+}finally{D.setOpenDbIndex(null);}
+const realFile=path.join(ROOT,"data","cards-open.json");
+if(fs.existsSync(realFile)){
+const D2=require("../../../src/core/openCardDb");ok(D2.getOpenDbMeta().count>0,"real db loaded");
+const withText=D2.listOpenCards((c)=>c&&typeof c.text==="string"&&c.text.trim());
+if(withText.length){const c=withText[0];const real=B.formatHandEffectsSnippet([{cardId:c.id}]);
+ok(real.includes("手牌效果: ")&&!real.includes("<"),"real card effect");}
+else eq(B.formatHandEffectsSnippet([{cardId:"CS2_029"}]),"","real db no text safe");
+}
+}
+
 module.exports=async function section103(){
 console.log("\n=== 103. 决策情报桥 ===");
-testSizes();testSnippet();testPrune();testGuards();testWiring();
+testSizes();testSnippet();testPrune();testGuards();testWiring();testHandEffects();
 console.log("  [103] decision-intel-bridge OK");
 };

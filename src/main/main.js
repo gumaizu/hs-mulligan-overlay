@@ -20,7 +20,7 @@ const { trailingThrottle } = require("../core/throttle");
 const { inspectLogConfig, ensurePowerLogConfig } = require("../core/logConfig");
 const { locateLogsDir } = require("../core/logLocator");
 const { PowerLogWatcher } = require("../core/logWatcher");
-const { PowerLogParser } = require("../core/powerParser");
+const { PowerLogParser, liveIntelAdapter } = require("../core/powerParser");
 const { DataClient } = require("../core/dataClient");
 const {
   MetaFeedClient,
@@ -300,9 +300,7 @@ function pushPanelState() {
   syncSlotStrip();
 }
 
-// D90：复杂场面 Power.log 每来一行都会触发 onStateChange，直接 pushPanelState
-// 会在同一秒向透明窗口推几十次重绘（DWM 合成抖动 = 拖牌粘手）。改成 100ms
-// trailing 合并：窗口内只补一帧最新状态。显式事件（选卡组/热键）仍走同步 pushPanelState。
+// D90：高频 update 走 100ms trailing 合并，显式事件仍同步推送。
 const schedulePanelState = trailingThrottle(() => pushPanelState(), 100);
 
 /**
@@ -441,6 +439,8 @@ app.whenReady().then(async () => {
     slotStripHtmlPath: path.join(__dirname, "../renderer/slotStrip.html"),
     smokeTest: CLI.smokeTest,
   });
+  const _st = state.windowManager.sendTracker.bind(state.windowManager);
+  state.windowManager.sendTracker = (c, p) => { if (c === "tracker:state" && p) p.overlayIntel = liveIntelAdapter.getSnapshot(); return _st(c, p); };
 
   registerIpcHandlers();
   setupParserEvents();

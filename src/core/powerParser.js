@@ -16,6 +16,8 @@ const { tagApplierMethods } = require("./tagApplier");
 const { gameLifecycleMethods } = require("./gameLifecycle");
 const { parserViewMethods } = require("./parserViews");
 const { createDebugOptionsState, feedDebugOptionLine } = require("./debugOptionsParser");
+const { createLiveIntelAdapter } = require("./liveIntelAdapter");
+const liveIntelAdapter = createLiveIntelAdapter();
 
 const RE_GAMESTATE = /^D\s+([\d:.]+)\s+GameState\.(\w+)\(\)\s*-\s*(.*)$/;
 const RE_PLAYER_NAME = /PlayerID=(\d+),\s*PlayerName=(.+)$/;
@@ -340,6 +342,7 @@ class PowerLogParser extends EventEmitter {
 
   feedLine(rawLine) {
     if (!rawLine || typeof rawLine !== "string") return;
+    try { liveIntelAdapter.feedLine(rawLine); } catch (_) {}
     const m = rawLine.match(RE_GAMESTATE);
     if (!m) {
       // 非 GameState 行（PowerTaskList / PowerProcessor / ChoiceCardMgr…）意味着选牌块已经打完。
@@ -546,4 +549,5 @@ installMethods(PowerLogParser.prototype, parserViewMethods);
 
 module.exports = {
   PowerLogParser,
+  liveIntelAdapter,
 };

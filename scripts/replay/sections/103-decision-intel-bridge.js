@@ -21,7 +21,7 @@ oppHand:{handCount:6,keptCount:2,staleHoldCount:2,hasCoin:true,slots:[{badge:"[æ
 
 function testSizes(){
 const own=path.relative(ROOT,__filename).replace(/\\/g,"/");
-for(const [rel,max] of [["src/core/decisionIntelBridge.js",7500],[own,13000],["src/core/freePlan.js",20000],["src/core/turnSimulator.js",20000],["src/main/freePlanCoach.js",20000],["src/main/trackerPush.js",20000],["src/main/main.js",20000]]){
+for(const [rel,max] of [["src/core/decisionIntelBridge.js",9500],[own,13000],["src/core/freePlan.js",20000],["src/core/turnSimulator.js",20000],["src/main/freePlanCoach.js",20000],["src/main/trackerPush.js",20000],["src/main/main.js",20000]]){
 const n=fs.statSync(path.join(ROOT,rel)).size;ok(n<=max,`${rel} ${n}>${max}`);
 }
 ok(!/require\(\s*["']electron["']\s*\)/.test(fs.readFileSync(path.join(ROOT,"src/core/decisionIntelBridge.js"),"utf8")),"electron");

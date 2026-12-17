@@ -13,7 +13,7 @@ const eq = assert.strictEqual, ok = assert.ok, deep = assert.deepStrictEqual;
 
 function testBasics() {
   for (const [f, max] of [
-    [FILES.guard, 6000],
+    [FILES.guard, 7500],
     [FILES.capture, 4500],
     [FILES.bar, 4500],
     [__filename, 8500],

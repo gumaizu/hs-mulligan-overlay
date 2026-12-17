@@ -2,9 +2,30 @@
 
 // 云端方案防呆护栏（纯 Node）。
 const defaultDb = require("./openCardDb");
+const { assessSurvivalThreat } = require("./survivalGuard");
 const SYNERGY_RE = /法术伤害|受伤时|连击|斩杀/;
+const DEF_RE = /解场|交换|嘲讽|回血|恢复|护甲|冻结|吸血|消灭|架墙|清场|AOE/i;
 const empty = () => ({ severity: "none", warnings: [], flags: [] });
 const arr = (v) => (Array.isArray(v) ? v : []);
+
+function planText(plan) {
+  if (typeof plan === "string") return plan;
+  if (Array.isArray(plan)) return plan.map(planText).join(" ");
+  if (plan && typeof plan === "object") {
+    if (Array.isArray(plan.steps)) return planText(plan.steps);
+    if (Array.isArray(plan.actions)) return planText(plan.actions);
+    return ["plan", "name", "cardName", "entityName", "ref", "card", "text", "note"]
+      .map((k) => (typeof plan[k] === "string" ? plan[k] : ""))
+      .join(" ");
+  }
+  return "";
+}
+
+function hasDefense(text, hints) {
+  const s = String(text || "");
+  if (DEF_RE.test(s)) return true;
+  return Array.isArray(hints) && hints.some((n) => n && s.includes(n));
+}
 
 function normState(state) {
   const snap = state && typeof state === "object" && state.boardSnapshot ? state.boardSnapshot : state || {};
@@ -76,9 +97,19 @@ function lookupMeta(e, h, db) {
 function auditCoachPlan(plan, state, options = {}) {
   try {
     const res = empty();
-    const played = collectPlayed(plan);
-    if (!played.length) return res;
     const db = options && typeof options === "object" ? options.db : null;
+    const threat = assessSurvivalThreat(state, { db });
+    const missedMsg = `敌方明牌叫杀(场攻${threat.incomingDamage}>=我方${threat.myEhp}血)，方案漏防：必须解场/架墙/回血/冻结`;
+    const played = collectPlayed(plan);
+    const defended = threat.isThreatened && hasDefense(planText(plan), threat.defenseHints);
+    if (!played.length) {
+      if (threat.isThreatened && !defended) {
+        res.warnings = [missedMsg];
+        res.flags = ["MISSED_DEFENSE"];
+        res.severity = "high";
+      }
+      return res;
+    }
     const { turn, hp, hand, oppMinions, oppAtk } = normState(state);
     const warnings = [];
     const flags = new Set();
@@ -124,9 +155,10 @@ function auditCoachPlan(plan, state, options = {}) {
         add(`前期空场慎裸卖法强/组件：${it.label}`, "EARLY_NAKED_SYNERGY");
       }
     }
+    if (threat.isThreatened && !defended) add(missedMsg, "MISSED_DEFENSE");
     res.warnings = warnings;
     res.flags = Array.from(flags);
-    if (flags.has("MISSING_CARD") || flags.has("DUPLICATE_PLAY")) res.severity = "high";
+    if (flags.has("MISSING_CARD") || flags.has("DUPLICATE_PLAY") || flags.has("MISSED_DEFENSE")) res.severity = "high";
     else if (flags.size) res.severity = "warn";
     return res;
   } catch (_) {

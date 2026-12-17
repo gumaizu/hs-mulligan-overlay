@@ -492,6 +492,11 @@ body {
   color: var(--text-muted);
 }
 
+/* 对手情报条：奥秘候选 + 手牌角标，无数据时 hidden 不占位 */
+.opp-intel-strip { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--border-subtle); background: rgba(139, 92, 246, 0.05); flex-shrink: 0; }
+.opp-intel-strip .intel-hand { padding: 0; border-bottom: 0; }
+.opp-intel-strip .intel-hand .hand-pill { font-size: 11px; padding: 0 4px; }
+
 .opp-threats-panel {
   flex-shrink: 0;
   border-top: 1px solid var(--border-subtle);

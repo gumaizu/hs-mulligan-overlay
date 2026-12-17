@@ -139,16 +139,22 @@ function formatHandEffectsSnippet(handCards, opts) {
 function formatCoachContextSnippet(overlayIntel, handCards, opts) {
   try {
     const o = opts && typeof opts === "object" ? opts : {};
+    const oi = overlayIntel && typeof overlayIntel === "object" ? overlayIntel : {};
+    // 上下文统一从 opts / overlayIntel 读取（优先 opts）：任一侧带齐字段都能触发本地 guard。
+    const state = o.state != null ? o.state : oi.state;
+    const myDeck = o.myDeck != null ? o.myDeck : oi.myDeck;
+    const db = o.db != null ? o.db : oi.db;
+    const cardTextIndex = o.cardTextIndex != null ? o.cardTextIndex : oi.cardTextIndex;
     const parts = [];
     const intel = formatCoachIntelSnippet(overlayIntel);
     if (intel) parts.push(intel);
-    const effects = formatHandEffectsSnippet(handCards, opts);
+    const effects = formatHandEffectsSnippet(handCards, o);
     if (effects) parts.push(effects);
-    const lessons = o.state ? formatBadCaseLessonsSnippet(o.state, o.lessonOpts || {}) : "";
+    const lessons = state ? formatBadCaseLessonsSnippet(state, o.lessonOpts || {}) : "";
     if (lessons) parts.push(lessons);
-    const survival = o.state ? assessSurvivalThreat(o.state, { db: o.db }) : null;
+    const survival = state ? assessSurvivalThreat(state, { db }) : null;
     if (survival && survival.isThreatened && survival.summary) parts.push(survival.summary);
-    const drawOuts = o.state ? analyzeDrawOutsAndFatigue(o.state, { myDeck: o.myDeck, db: o.db, cardTextIndex: o.cardTextIndex }) : null;
+    const drawOuts = state ? analyzeDrawOutsAndFatigue(state, { myDeck, db, cardTextIndex }) : null;
     if (drawOuts && drawOuts.summary) parts.push(drawOuts.summary);
     parts.push(COACH_SYNERGY_GUARD_RULE);
     return parts.join("\n");

@@ -37,6 +37,7 @@ const {
   GROUNDING_RULE,
   COIN_DISCIPLINE_RULE,
 } = require("./questContext");
+const { assessSurvivalThreat } = require("./survivalGuard"), { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
 
 const DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
@@ -144,6 +145,8 @@ function buildCoachPrompt({
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
+  const surv = assessSurvivalThreat(snap, { cardTextIndex }), draw = analyzeDrawOutsAndFatigue(snap, { cardTextIndex });
+  const guardTip = [surv.isThreatened ? surv.summary : "", draw.summary].filter(Boolean).join("\n");
 
   const myClass = deckName || "我方";
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
@@ -242,6 +245,7 @@ function buildCoachPrompt({
     // D77 备选对比：定位 → 读牌 → 备选。单路线静默时同样是空串。
     ...(lineCompareBlock ? [lineCompareBlock] : []),
     ...(postureLine ? [postureLine] : []),
+    ...(guardTip ? [guardTip] : []),
     ...(combatLine ? [combatLine] : []),
     ...(simLine ? [simLine] : []),
     ...(playbookLine ? [playbookLine] : []),

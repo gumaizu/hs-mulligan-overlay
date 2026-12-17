@@ -286,7 +286,11 @@ function buildFreePlanPrompt({
   const climb = anchorLines || (plan && typeof plan.promptText === "function" ? plan.promptText() : "");
   const ledger = String(ledgerLines || "").trim();
   const enriched = packEnrichedPromptBlocks(snap, extraContext && extraContext.simResult, { ...extraContext, ledgerLines: ledger, cardTextIndex });
-  const intelSnippet = require("./decisionIntelBridge").formatCoachContextSnippet(extraContext && extraContext.overlayIntel, me.hand, { state: snap }) || "";
+  const intelSnippet = require("./decisionIntelBridge").formatCoachContextSnippet(extraContext && extraContext.overlayIntel, me.hand, {
+    state: snap,
+    myDeck: extraContext && (extraContext.myDeck || (extraContext.turnIntelligence && extraContext.turnIntelligence.myDeck)),
+    cardTextIndex,
+  }) || "";
   const triggers = plan && Array.isArray(plan.triggers) ? plan.triggers.slice(0, 4) : [];
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
   const hpPart = (u) => `${u && u.hp != null ? u.hp : 30}+${(u && u.armor) || 0}`;

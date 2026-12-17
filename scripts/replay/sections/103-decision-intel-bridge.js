@@ -124,7 +124,7 @@ eq(B.formatHandEffectsSnippet([{cardId:"T1"}],{db:{getCardMeta(){throw new Error
 const boomCard={};Object.defineProperty(boomCard,"cardId",{get(){throw new Error("boom");}});
 eq(B.formatHandEffectsSnippet([boomCard]),"","card getter throw");
 const rule=B.COACH_SYNERGY_GUARD_RULE;
-ok(typeof rule==="string"&&rule.length<=55&&rule.includes("法强")&&rule.includes("禁止"),"guard rule");
+ok(typeof rule==="string"&&rule.length<=75&&rule.includes("法强")&&rule.includes("禁止")&&rule.includes("空过"),"guard rule");
 const ctx=B.formatCoachContextSnippet(snap,h);
 ok(ctx.includes("【对手情报】")&&ctx.includes("手牌效果: ")&&ctx.includes(rule),"context bundle");
 const board=st({me:{hand:[{cardId:"T1",cost:1}]}});

@@ -3,11 +3,12 @@
 const { pruneCandidateActions } = require("./actionPruner");
 const { evaluateLocationAction, evaluateWeaponAction } = require("./locationWeaponGuards");
 const openCardDb = require("./openCardDb");
+const { formatBadCaseLessonsSnippet } = require("./badCaseMemory");
 
 const MAX_SNIPPET_CHARS = 120;
 const HAND_EFFECT_MAX_CHARS = 26;
 const COACH_SYNERGY_GUARD_RULE =
-  "规则: 保留法强/受伤触发/斩杀/核心联动组件，除非面对快攻必须解场保命，否则禁止前期为填费或蹭血裸卖。";
+  "规则: 保留法强/受伤触发/斩杀/核心联动组件，除非面对快攻必须解场保命，否则禁止前期为填费或蹭血裸卖。若仅剩组件可出，宁可空过结束回合。";
 const arr = (v) => (Array.isArray(v) ? v : []);
 const num = (v) => {
   const n = Number(v);
@@ -135,11 +136,14 @@ function formatHandEffectsSnippet(handCards, opts) {
 
 function formatCoachContextSnippet(overlayIntel, handCards, opts) {
   try {
+    const o = opts && typeof opts === "object" ? opts : {};
     const parts = [];
     const intel = formatCoachIntelSnippet(overlayIntel);
     if (intel) parts.push(intel);
     const effects = formatHandEffectsSnippet(handCards, opts);
     if (effects) parts.push(effects);
+    const lessons = o.state ? formatBadCaseLessonsSnippet(o.state, o.lessonOpts || {}) : "";
+    if (lessons) parts.push(lessons);
     parts.push(COACH_SYNERGY_GUARD_RULE);
     return parts.join("\n");
   } catch (_) {

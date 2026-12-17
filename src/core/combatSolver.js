@@ -11,6 +11,7 @@
 const { evaluateBoard } = require("./tacticalEngine");
 const { getRemainingAttacks, unitDisplayName } = require("./boardSnapshot");
 const { detectHandSpellPowerLethal } = require("./handSpellPowerLethal");
+const { suggestCoordinatedTrades } = require("./multiUnitTradeSolver");
 
 const MAX_LETHAL_SUMMARY_CHARS = 45;
 const MAX_TRADE_SUMMARY_CHARS = 55;
@@ -282,8 +283,6 @@ function suggestBestTrades(state, { lethal = null, tactical = null } = {}) {
       if (trade) candidates.push({ ...trade, friend, enemy });
     }
   }
-  if (!candidates.length) return "";
-
   candidates.sort((a, b) => b.score - a.score);
   const usedFriends = new Set();
   const lines = [];
@@ -293,6 +292,20 @@ function suggestBestTrades(state, { lethal = null, tactical = null } = {}) {
     usedFriends.add(fKey);
     lines.push(c.text);
     if (lines.length >= MAX_TRADES) break;
+  }
+  // 多单位协同解场 / 破盾+AOE：单条交换解不掉时补位，去重且控制总条数。
+  let coordinated = [];
+  try {
+    coordinated = suggestCoordinatedTrades(state) || [];
+  } catch (_) {
+    coordinated = [];
+  }
+  const seen = new Set(lines);
+  for (const text of coordinated) {
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    lines.push(text);
+    if (lines.length >= MAX_TRADES + 1) break;
   }
   return lines.length ? clip(lines.join("；"), MAX_TRADE_SUMMARY_CHARS) : "";
 }

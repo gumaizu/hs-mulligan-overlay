@@ -135,7 +135,7 @@ async function testFullChain() {
     const rv = state.lastPostGameReview;
     assert(rv && rv.ok === true && rv.source === "gemini" && rv.status === "ready" && rv.reviewReason === "loss_postgame_review" && rv.oppArchetype === "快攻猎", "云端复盘应成功写入 state");
     assert(Array.isArray(rv.localIssues) && rv.localIssues.length === 0, "本局 strict_blunder 为空数组");
-    assert(spy.count("showTrackers") >= 1 && (spy.calls.setTrackerSideVisible || []).some((c) => c[0] === "player" && c[1] === true), "复盘生成后应重新显示玩家记牌窗");
+    assert(spy.count("showTrackers") === 0 && !(spy.calls.setTrackerSideVisible || []).some((c) => c[0] === "player" && c[1] === true), "复盘生成后不得拉起桌面小悬浮窗/抢焦点");
 
     const panelPushes = (spy.calls.sendTrackerSide || []).filter((c) => c[1] === "panel:state");
     const pr = panelPushes[panelPushes.length - 1][2].postGameReview;
@@ -147,22 +147,22 @@ async function testFullChain() {
 
     const { doc, els } = mkDoc();
     const view = createHindsightReviewView({ doc, syncHeight: () => {} });
-    assert(view.render(pr) === true && els.hindsightReviewCard.hidden === false && els.hindsightTitle.textContent === "赛后复盘 · Gemini", "Gemini 复盘卡片应展示");
-    assert(els.hindsightBody.textContent.includes("T5 没解场被抢血") && els.hindsightBody.textContent.includes("先解场保血"), "正文应含原因与改进建议");
+    assert(view.render(pr) === false && els.hindsightReviewCard.hidden === true, "桌面小悬浮复盘弹窗默认不得自动弹出");
+    assert(els.hindsightBody.textContent === "", "桌面小悬浮弹窗不得渲染内容");
 
     state.onSceneLeaveGameplay({ from: "GAMEPLAY", to: "HUB" });
     assert(state.lastPostGameReview === rv && spy.count("hideTrackers") === 1, "切回大厅不得清空复盘或收起窗口");
     assert((spy.calls.setTrackerSideVisible || []).some((c) => c[0] === "opponent" && c[1] === false), "只收起对手侧");
     const afterLeave = renderer.buildPanelState().postGameReview;
-    assert(afterLeave && afterLeave.key === "seed:card-chain-1" && view.render(afterLeave) === true && els.hindsightReviewCard.hidden === false, "切回大厅后卡片必须保持可见");
+    assert(afterLeave && afterLeave.key === "seed:card-chain-1" && view.render(afterLeave) === false && els.hindsightReviewCard.hidden === true, "切回大厅后主客户端复盘投影仍在且小弹窗保持隐藏");
 
     els.hindsightCloseBtn.click();
-    assert(els.hindsightReviewCard.hidden === true && view.render(afterLeave) === false && els.hindsightReviewCard.hidden === true, "手动关闭后同条不再弹");
+    assert(els.hindsightReviewCard.hidden === true && view.render(afterLeave) === false, "手动关闭后小弹窗仍保持隐藏");
     state.parser.emit("game:create");
     assert(state.gameSeq === 2 && state.lastPostGameReview === null, "新局应清空复盘");
     const panelAfterCreate = (spy.calls.sendTrackerSide || []).filter((c) => c[1] === "panel:state").pop()[2];
-    assert(panelAfterCreate.postGameReview === null && view.render(panelAfterCreate.postGameReview) === false && els.hindsightReviewCard.hidden === true, "新局卡片应自动收起");
-    assert(view.render(pr) === true && els.hindsightReviewCard.hidden === false, "清空后同 key 可重新展示");
+    assert(panelAfterCreate.postGameReview === null && view.render(panelAfterCreate.postGameReview) === false && els.hindsightReviewCard.hidden === true, "新局小弹窗保持隐藏");
+    assert(view.render(pr) === false && els.hindsightReviewCard.hidden === true, "清空后同 key 仍不得自动弹出");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -190,8 +190,7 @@ async function testLocalFallbacks() {
       assert(view && view.source === "local_fallback" && view.card.length > 0 && view.card.includes("本局定位"), `${label} 投影必须非空`);
       const { doc, els } = mkDoc();
       const hv = createHindsightReviewView({ doc, syncHeight: () => {} });
-      assert(hv.render(view) === true && els.hindsightReviewCard.hidden === false && els.hindsightTitle.textContent === "赛后复盘 · 本地兜底", `${label} 本地兜底卡片必须可见`);
-      assert(els.hindsightBody.textContent.includes("核心问题") && els.hindsightBody.textContent.includes("改进建议"), "本地兜底正文应含问题与建议");
+      assert(hv.render(view) === false && els.hindsightReviewCard.hidden === true, `${label} 本地兜底也不得弹出小悬浮窗`);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

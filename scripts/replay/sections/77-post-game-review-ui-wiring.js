@@ -13,7 +13,7 @@ const { createHindsightReviewView } = require("../../../src/renderer/hindsightRe
  * 77. 上帝视角赛后复盘接线（D97）：
  *   1) panel/tracker 状态投影只透出脱敏轻量字段（无 BattleTag / 本地路径 / 原始 prompt）；
  *   2) blunderWiring 云端异步完成后主动补推面板，新对局清空并推送，旧局晚到复盘作废；
- *   3) 前端独立卡片：gemini 结构化 points / local_fallback 兜底 card / × 关闭去重 / 新 key 重显。
+ *   3) 前端独立卡片：桌面小悬浮复盘弹窗已下线，render 恒隐藏不自动弹出。
  */
 const RENDERER_DIR = path.join(__dirname, "../../../src/renderer");
 
@@ -230,52 +230,21 @@ function testView() {
   const view = createHindsightReviewView({ doc, syncHeight: () => (synced += 1) });
   assert(els.hindsightReviewCard.hidden === true, "卡片默认隐藏");
 
-  // 1) Gemini 结构化 points：标题 / 摘要 / 总评 / 逐回合
+  // 桌面「赛后复盘 · Gemini」小悬浮弹窗已下线：任何复盘都不得自动弹出/写标题。
   const gemini = {
-    key: "g-1", ts: 1, source: "gemini", result: "loss", finalTurn: 8, oppArchetype: "快攻猎", hardMistakesCount: 0,
+    key: "g-1", ts: 1, source: "gemini", result: "loss", finalTurn: 8, oppArchetype: "快攻猎",
     summary: "关键伏笔在 T6 没解场",
-    points: [
-      { turn: 6, verdict: "关键伏笔", reason: "该回合没解场导致血量崩盘", lesson: "先保血再铺场" },
-      { turn: 8, verdict: "合理", reason: "殊死一搏", lesson: "" },
-    ],
-    card: "关键伏笔在 T6 没解场\nT6[关键伏笔]该回合没解场导致血量崩盘→先保血再铺场",
+    points: [{ turn: 6, verdict: "关键伏笔", reason: "该回合没解场导致血量崩盘", lesson: "先保血再铺场" }],
+    card: "关键伏笔在 T6 没解场",
   };
-  assert(view.render(gemini) === true && els.hindsightReviewCard.hidden === false, "Gemini 复盘应展示");
-  assert(els.hindsightTitle.textContent === "赛后复盘 · Gemini", "标题应标 Gemini");
-  const meta = els.hindsightMeta.textContent;
-  assert(meta.includes("负") && meta.includes("T8") && meta.includes("快攻猎"), "摘要应含胜负 / 回合 / 敌方形态");
-  const bodyText = els.hindsightBody.textContent;
-  assert(bodyText.includes("关键伏笔在 T6 没解场"), "正文应含总评");
-  assert(bodyText.includes("T6") && bodyText.includes("该回合没解场导致血量崩盘") && bodyText.includes("先保血再铺场"), "正文应结构化展示 points");
-  assert(bodyText.includes("T8") && bodyText.includes("殊死一搏") && els.hindsightBody.children.length >= 3, "多条 point 都要展示");
-
-  // 2) 全部 textContent 安全渲染：HTML 文本原样当纯文本，不写 innerHTML
-  view.render({ key: "g-xss", ts: 2, source: "gemini", result: "win", finalTurn: 5, oppArchetype: "法师", summary: "<img src=x onerror=alert(1)>", points: [], card: "" });
-  assert(els.hindsightBody.textContent.includes("<img src=x onerror=alert(1)>"), "HTML 文本应作为纯文本展示");
-  assert(!els.hindsightBody.innerHTML, "不得通过 innerHTML 拼接");
-
-  // 3) 本地兜底：标题标本地兜底，正文回退脱敏 card
-  const local = {
-    key: "l-1", ts: 3, source: "local_fallback", result: "loss", finalTurn: 7, oppArchetype: "", summary: "", points: [], hardMistakesCount: 1,
-    card: "赛后复盘（负·T7·本地）：未启用云端(not_configured)；硬失误：T5可斩未斩",
-  };
-  assert(view.render(local) === true, "本地兜底也应展示");
-  assert(els.hindsightTitle.textContent === "赛后复盘 · 本地兜底" && els.hindsightMeta.textContent.includes("硬失误 1"), "标题与摘要应标本地兜底");
-  assert(els.hindsightBody.textContent.includes("未启用云端") && els.hindsightBody.textContent.includes("T5可斩未斩"), "兜底应展示脱敏 card");
-
-  // 4) 点击 × 关闭：同 key 不再弹出，新 key 重新展示
-  els.hindsightCloseBtn.click();
-  assert(els.hindsightReviewCard.hidden === true && synced === 1, "点击关闭应隐藏卡片并重新量高");
-  assert(view.render(local) === false && els.hindsightReviewCard.hidden === true, "同一条复盘关闭后不再重复弹出");
-  const newer = Object.assign({}, local, { key: "l-2", card: "赛后复盘（负·T6·本地）：新一局" });
-  assert(view.render(newer) === true && els.hindsightReviewCard.hidden === false, "新 key 到来应重新展示");
-  assert(els.hindsightBody.textContent.includes("新一局"), "新复盘内容应更新");
-
-  // 5) postGameReview 清空 / 畸形输入：隐藏且不炸
-  assert(view.render(null) === false && els.hindsightReviewCard.hidden === true, "postGameReview 为空应隐藏");
-  assert(view.render({}) === false && els.hindsightReviewCard.hidden === true, "空对象不展示");
-  view.render(undefined);
-  assert(els.hindsightReviewCard.hidden === true, "undefined 保持隐藏");
+  assert(view.render(gemini) === false && els.hindsightReviewCard.hidden === true, "Gemini 复盘不得自动弹出小悬浮窗");
+  assert(els.hindsightTitle.textContent === "" && els.hindsightBody.textContent === "", "弹窗内容不得被渲染写入");
+  const local = { key: "l-1", ts: 3, source: "local_fallback", result: "loss", finalTurn: 7, card: "本地兜底" };
+  assert(view.render(local) === false && els.hindsightReviewCard.hidden === true, "本地兜底同样不得弹出");
+  view.dismiss();
+  assert(els.hindsightReviewCard.hidden === true && synced === 0, "未弹出时 dismiss 不改高度");
+  assert(view.getCurrentKey() === "" && view.isDismissed("g-1") === false, "未展示不产生关闭记忆");
+  assert(view.render(null) === false && view.render(undefined) === false && els.hindsightReviewCard.hidden === true, "空输入保持隐藏");
 }
 
 module.exports = async function testPostGameReviewUiWiring() {

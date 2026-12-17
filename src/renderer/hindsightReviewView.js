@@ -16,6 +16,8 @@
   else root.HsHindsightReviewView = exported;
 })(typeof globalThis !== "undefined" ? globalThis : this, function (root) {
   const RESULT_ZH = { win: "胜", loss: "负", tie: "平" };
+  // 桌面「赛后复盘 · Gemini」小悬浮弹窗已下线：仅保留后台复盘与主客户端复盘页，不再自动弹出/抢焦点。
+  const DESKTOP_POPUP_ENABLED = false;
 
   function createHindsightReviewView({ doc, syncHeight, onOpenHub } = {}) {
     const $ = (id) => (doc && typeof doc.getElementById === "function" ? doc.getElementById(id) : null);
@@ -97,6 +99,10 @@
 
     function render(review) {
       if (!els.card || !els.body) return false;
+      if (!DESKTOP_POPUP_ENABLED) {
+        hide();
+        return false;
+      }
       const hasPoints = Boolean(review && Array.isArray(review.points) && review.points.length);
       if (!review || typeof review !== "object" || (!review.card && !review.summary && !hasPoints)) {
         hide();
@@ -128,6 +134,7 @@
     if (els.closeBtn && typeof els.closeBtn.addEventListener === "function") {
       els.closeBtn.addEventListener("click", dismiss);
     }
+    if (els.card) els.card.hidden = true;
 
     return {
       render,

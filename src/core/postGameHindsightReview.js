@@ -5,6 +5,27 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 const clip = (s, m) => { const t = String(s == null ? "" : s).replace(/\s+/g, " ").trim(); return t.length <= m ? t : t.slice(0, m - 1) + "…"; };
 const label = (c) => (c == null ? "" : typeof c === "string" ? c.trim() : String(c.name || c.cardId || c.entityName || "").trim());
 const names = (arr) => (Array.isArray(arr) ? arr : []).map(label).filter(Boolean);
+const stripPlayVerb = (arr) => (Array.isArray(arr) ? arr : []).map((s) => String(s || "").replace(/^\s*打出\s*/, ""));
+const recPlaysOf = (t) => {
+  if (!t) return [];
+  if (Array.isArray(t.aiPlays)) return names(t.aiPlays);
+  const ps = t.playSuggestion || t.aiRecommendation;
+  if (!ps || typeof ps !== "object") return [];
+  const plan = ps.plan && Array.isArray(ps.plan.plays) ? ps.plan.plays : Array.isArray(ps.plays) ? ps.plays : null;
+  if (plan) return names(plan);
+  return names(stripPlayVerb(ps.steps));
+};
+const recSummaryOf = (t) => {
+  if (!t) return "";
+  if (t.aiSummary) return String(t.aiSummary);
+  const ps = t.playSuggestion || t.aiRecommendation;
+  return ps && typeof ps === "object" && ps.summary ? String(ps.summary) : "";
+};
+const isDivergentTurn = (t) => {
+  const ai = recPlaysOf(t);
+  if (!ai.length) return false;
+  return ai.join("|") !== names(t.myPlays).join("|");
+};
 const sumAtk = (ms) => (Array.isArray(ms) ? ms : []).reduce((s, m) => (m && (m.hp != null ? num(m.hp, 1) : m.health != null ? num(m.health) - num(m.damage) : 1) > 0 ? s + Math.max(0, num(m.atk)) : s), 0);
 const resultZh = (r) => (r === "win" ? "胜" : r === "loss" ? "负" : r === "tie" ? "平" : "未知");
 
@@ -13,15 +34,21 @@ function createHindsightCollector() {
   let oppSeen = new Map(), oppArch = "";
   const ensure = (turn) => {
     let r = turnMap.get(turn);
-    if (!r) { r = { turn, myHp: 30, oppHp: 30, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [] }; turnMap.set(turn, r); }
+    if (!r) { r = { turn, myHp: 30, oppHp: 30, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [], aiPlays: [], aiSummary: "" }; turnMap.set(turn, r); }
     return r;
   };
   const recordPlay = (play) => { const n = label(play); if (n) ensure(Math.max(1, Number(play.turn) || 1)).myPlays.push(n); };
-  const recordSnapshot = (snap) => {
+  const recordSnapshot = (snap, tactical = null) => {
     if (!snap || !snap.active || snap.phase !== "IN_GAME") return;
     const bs = snap.boardSnapshot;
     if (!bs || !bs.active) return;
     const r = ensure(Math.max(1, Number(bs.displayTurn || snap.displayTurn || bs.turn) || 1));
+    const ps = tactical && tactical.playSuggestion;
+    if (ps && typeof ps === "object") {
+      const ai = recPlaysOf({ playSuggestion: ps });
+      if (ai.length) r.aiPlays = ai;
+      if (ps.summary) r.aiSummary = String(ps.summary);
+    }
     const me = bs.me || {}, opp = bs.opp || {}, o = snap.opponent || {};
     r.myHp = Math.max(0, num(me.hp, 30)) + num(me.armor);
     r.oppHp = Math.max(0, num(opp.hp, 30)) + num(opp.armor);
@@ -36,7 +63,7 @@ function createHindsightCollector() {
     if (inf && inf.topArchetype && inf.topArchetype.name && num(inf.confidence) >= 0.4) oppArch = String(inf.topArchetype.name);
   };
   const buildGame = (payload, extra = {}) => {
-    const turns = Array.from(turnMap.values()).sort((a, b) => a.turn - b.turn).map((t) => ({ ...t, myHand: t.myHand.slice(), myPlays: t.myPlays.slice(), oppPlays: t.oppPlays.slice() }));
+    const turns = Array.from(turnMap.values()).sort((a, b) => a.turn - b.turn).map((t) => ({ ...t, myHand: t.myHand.slice(), myPlays: t.myPlays.slice(), oppPlays: t.oppPlays.slice(), aiPlays: (t.aiPlays || []).slice() }));
     const result = payload && payload.result ? String(payload.result) : "unknown", last = turns.length ? turns[turns.length - 1].turn : 0;
     return {
       key: String((payload && payload.fingerprint) || `game:${last}:${result}`), result,
@@ -75,6 +102,7 @@ function extractTurningPoints(game) {
   }
   const turns = Array.from(byTurn.values()).sort((a, b) => a.turn - b.turn);
   if (!turns.length) return [];
+  const recMode = turns.some((t) => recPlaysOf(t).length > 0);
   const cands = [];
   let prevScore = 0, prevMy = 30, prevOpp = 30;
   for (let i = 0; i < turns.length; i++) {
@@ -82,10 +110,13 @@ function extractTurningPoints(game) {
     const score = oppHp - myHp + (myAtk - oppAtk) * 2;
     const swing = Math.round(Math.abs(score - prevScore) + (Math.abs(oppHp - prevOpp) + Math.abs(myHp - prevMy)) * 0.5);
     prevScore = score; prevMy = myHp; prevOpp = oppHp;
-    cands.push({ index: i, turn: t.turn, swing, myHp, oppHp, myAtk, oppAtk, myPlays: names(t.myPlays), oppPlays: names(t.oppPlays) });
+    const aiPlays = recPlaysOf(t), divergent = isDivergentTurn(t);
+    if (recMode && !divergent) continue;
+    cands.push({ index: i, turn: t.turn, swing, myHp, oppHp, myAtk, oppAtk, myPlays: names(t.myPlays), oppPlays: names(t.oppPlays), aiPlays, aiSummary: recSummaryOf(t), divergent });
   }
-  const picked = cands.slice().sort((a, b) => b.swing - a.swing || b.turn - a.turn).slice(0, MAX_TURNING_POINTS)
-    .filter((c, i) => c.swing >= MIN_SWING || i === 0).sort((a, b) => a.turn - b.turn);
+  if (!cands.length) return [];
+  const ranked = cands.slice().sort((a, b) => b.swing - a.swing || b.turn - a.turn).slice(0, MAX_TURNING_POINTS);
+  const picked = (recMode ? ranked : ranked.filter((c, i) => c.swing >= MIN_SWING || i === 0)).sort((a, b) => a.turn - b.turn);
   const finalTurn = num(game && game.finalTurn, turns[turns.length - 1].turn);
   return picked.map((c) => ({
     ...c, nextDraw: nextDrawOf(turns, c.index), oppKeyCards: oppKeysOf(turns, c.index, game || {}),
@@ -102,11 +133,18 @@ function buildHindsightPrompt(game, points) {
     `【概况】${rz} T${finalTurn}｜我${g.myClassZh || "?"}/${g.myDeckName || "?"}｜敌${g.oppClassZh || "?"}/${arch || "未识别"}｜终局我${num(last && last.myHp, 30)}/敌${num(last && last.oppHp, 30)}`,
     "【转折点】",
   ];
-  pts.forEach((p, i) => lines.push(
-    `${i + 1}. T${p.turn} 我${p.myHp}血/攻${p.myAtk}，敌${p.oppHp}血/攻${p.oppAtk}；我出:${(p.myPlays || []).join("、") || "无"}；敌出:${(p.oppPlays || []).join("、") || "无"}。` +
-    `【事后】下回合抽:${(p.nextDraw || []).join("、") || "无"}；敌关键牌:${(p.oppKeyCards || []).join("、") || "无"}；敌最终形态:${arch || "未识别"}；结果:${rz}(T${finalTurn})。`
-  ));
+  pts.forEach((p, i) => {
+    const ai = Array.isArray(p.aiPlays) && p.aiPlays.length
+      ? `AI推荐:${p.aiPlays.join("、")}${p.aiSummary ? `（${p.aiSummary}）` : ""}；`
+      : "";
+    lines.push(
+      `${i + 1}. T${p.turn} 我${p.myHp}血/攻${p.myAtk}，敌${p.oppHp}血/攻${p.oppAtk}；${ai}实际出:${(p.myPlays || []).join("、") || "无"}；敌出:${(p.oppPlays || []).join("、") || "无"}。` +
+      `【事后】下回合抽:${(p.nextDraw || []).join("、") || "无"}；敌关键牌:${(p.oppKeyCards || []).join("、") || "无"}；敌最终形态:${arch || "未识别"}；结果:${rz}(T${finalTurn})。`
+    );
+  });
   lines.push(
+    "【纠错约束】玩家通常信任并采纳AI建议；一旦玩家放弃AI推荐改打其他打法，大概率是AI建议存在缺陷。",
+    "请仅聚焦上述分歧回合进行自我反思，排查是否漏看牌面机制、错判斩杀/解场或误卖核心组件，并提炼简短可复用的纠错教训；一致回合勿写逐回合“合理”评语。",
     "【要求】事后视角点评：区分「当时合理决策」与「真正导致输/险输的关键伏笔」，勿用事后信息苛责。只输出纯JSON：",
     '{"summary":"总评","points":[{"turn":1,"verdict":"合理/失误/关键伏笔","reason":"原因","lesson":"教训"}]}'
   );
@@ -135,6 +173,9 @@ const STATUS_ZH = { not_configured: "未启用云端", timeout: "云端超时", 
 
 function buildLocalFallback(res) {
   const rz = resultZh(res.result), ft = num(res.finalTurn), pts = Array.isArray(res.turningPoints) ? res.turningPoints : [];
+  if (res.status === "no_divergence") {
+    return sanitizePromptText(`赛后复盘（${rz}·T${ft}·无分歧）：AI推荐与玩家操作一致，本局无分歧回合`);
+  }
   const issues = Array.isArray(res.localIssues) ? res.localIssues.slice(0, 3) : [];
   const my = res.myClassZh || res.myDeckName || "我方", opp = res.oppArchetype || res.oppClassZh || "对手";
   const last = pts.length ? pts[pts.length - 1] : null;
@@ -180,6 +221,8 @@ async function runPostGameHindsightReview({ game = null, cloudClient = null, see
   const points = extractTurningPoints(g), prompt = buildHindsightPrompt(g, points);
   const base = { gameKey: key, result: String(g.result || "unknown"), finalTurn: num(g.finalTurn), myClassZh: String(g.myClassZh || ""), oppClassZh: String(g.oppClassZh || ""), myDeckName: String(g.myDeckName || ""), oppArchetype: String(g.oppArchetype || ""), turningPoints: points, prompt, localIssues: Array.isArray(g.localIssues) ? g.localIssues : [] };
   const finish = (patch) => { const out = { ...base, ...patch }; out.card = buildCard(out); return out; };
+  const hasRec = (Array.isArray(g.turns) ? g.turns : []).some((t) => recPlaysOf(t).length > 0);
+  if (!points.length && hasRec) return finish({ ok: false, source: "local", status: "no_divergence", review: null });
   const canCloud = cloudClient && typeof cloudClient.generatePostGameReview === "function" && Boolean(cloudClient.configured);
   if (!canCloud) return finish({ ok: false, source: "local", status: "not_configured", review: null });
   let res = null;

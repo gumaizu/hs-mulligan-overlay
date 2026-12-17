@@ -88,20 +88,8 @@ function createBlunderLoop({
     hindsight.reset();
   }
 
-  // 云端复盘晚于结算帧：写入 state 后补推面板与记牌态。
-  function pushReviewState(showWindow = false) {
-    if (showWindow && state && state.windowManager) {
-      try {
-        if (typeof state.windowManager.showTrackers === "function") {
-          state.windowManager.showTrackers({ inactive: true });
-        }
-        if (typeof state.windowManager.setTrackerSideVisible === "function") {
-          state.windowManager.setTrackerSideVisible("player", true);
-        }
-      } catch {
-        // 窗口显隐失败绝不能影响复盘推送
-      }
-    }
+  // 云端复盘晚于结算帧：写入 state 后补推面板与记牌态；桌面小悬浮复盘弹窗已下线，不拉起窗口/不抢焦点。
+  function pushReviewState() {
     try {
       if (typeof pushPanelState === "function") pushPanelState();
       else if (state && typeof state.pushPanelState === "function") state.pushPanelState();
@@ -120,7 +108,7 @@ function createBlunderLoop({
     resetGame();
     if (state && state.lastPostGameReview) {
       state.lastPostGameReview = null;
-      pushReviewState(false);
+      pushReviewState();
     }
   }
 
@@ -179,7 +167,7 @@ function createBlunderLoop({
 
   function onTrackerSnapshot(snapshot, tactical) {
     try {
-      hindsight.recordSnapshot(snapshot);
+      hindsight.recordSnapshot(snapshot, tactical);
     } catch {
       // ignore
     }
@@ -368,7 +356,7 @@ function createBlunderLoop({
               finalReview.reviewReason = reviewReason;
               state.lastPostGameReview = finalReview;
               recordGameReview({ state, rv: finalReview, game, payload, mySlug, oppSlug });
-              pushReviewState(true);
+              pushReviewState();
               emitLog(
                 `[hindsight] result=${finalReview.result} source=${finalReview.source} status=${finalReview.status} reason=${reviewReason || "none"} points=${(finalReview.turningPoints || []).length}`
               );
@@ -379,7 +367,7 @@ function createBlunderLoop({
               const fb = emergencyReview(game, reviewReason, err);
               state.lastPostGameReview = fb;
               recordGameReview({ state, rv: fb, game, payload, mySlug, oppSlug });
-              pushReviewState(true);
+              pushReviewState();
               emitLog(
                 `[hindsight] result=${fb.result} source=${fb.source} status=${fb.status} reason=${reviewReason || "none"} points=${(fb.turningPoints || []).length}`
               );

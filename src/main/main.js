@@ -306,17 +306,10 @@ function pushPanelState() {
 // D90：高频 update 走 100ms trailing 合并，显式事件仍同步推送。
 const schedulePanelState = trailingThrottle(() => pushPanelState(), 100);
 
-/**
- * 贴牌条落位：实现在 `./windowRestore`（D49）。
- * 这个包装只为保持 `main.js` 内部调用点不变，不承载任何业务判断。
- */
 function syncSlotStrip() {
   windowRestore.syncSlotStrip();
 }
 
-/**
- * 解析事件装配：实现在 `./parserEvents`（D50）。
- */
 function setupParserEvents() {
   setupParserEventsModule({
     state,
@@ -333,10 +326,6 @@ function setupParserEvents() {
   });
 }
 
-/**
- * 日志监听装配：实现在 `./logWatchers`（D49）。
- * 这里只负责把「当前该用哪个目录、轮转后要重算什么」告诉它。
- */
 function setupLogWatcher() {
   setupLogWatchers({
     state,
@@ -350,16 +339,10 @@ function setupLogWatcher() {
   });
 }
 
-/**
- * 全局热键：实现在 `./hotkeys`（D49）。
- */
 function registerHotkey() {
   registerHotkeys({ state, globalShortcut, flushTrackerPush });
 }
 
-/**
- * IPC 路由：实现在 `./ipcHandlers`（D50）。
- */
 function registerIpcHandlers() {
   registerIpcHandlersModule({
     ipcMain,

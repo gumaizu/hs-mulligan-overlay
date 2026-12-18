@@ -1,6 +1,7 @@
 "use strict";
 const {createOverlayIntelBridge:mk}=require("./overlayIntelBridge");
 const {createBlockStack:mkBs}=require("./blockStack");
+const {checkHandBuff:hb,checkHandDiscount:hd,handleCardMarkTag:ht}=require("./handMarkDetector");
 const COIN="GAME_005",LOCAL=1,OPP=2;
 const LN=/^D\s+\S+\s+GameState\.DebugPrintPower\(\)\s*-\s*(.*)$/;
 const TL=/^tag=(\w+)\s+value=(.+)$/;
@@ -8,7 +9,7 @@ const TC=/^TAG_CHANGE\s+Entity=(.+?)\s+tag=(\w+)\s+value=(.+)$/;
 const BR=/^\[.*?id=(\d+).*?zone=(\w+).*?cardId=(\w*).*?player=(\d+)/;
 const PL=/^Player\s+EntityID=(\d+)\s+PlayerID=(\d+)\b/;
 const FE=/^FULL_ENTITY\s+-\s+Creating\s+ID=(\d+)\s+CardID=(\S*)/;
-const SH=/^SHOW_ENTITY\s+-\s+Updating\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
+const SH=/^(?:SHOW|CHANGE)_ENTITY\s+-\s+Updating\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))\s+CardID=(\S*)/;
 const HI=/^HIDE_ENTITY\s+-\s+Entity=(?:\[.*?id=(\d+).*?\]|(\d+))/;
 const BL=/^BLOCK_START\b(.*)$/,BE=/^BLOCK_END\b/;
 function createLiveIntelAdapter(o={}){
@@ -67,19 +68,20 @@ if(c===OPP&&f==="PLAY"&&t==="GRAVEYARD"&&ty(e,cid)==="MINION")ge("OPP_MINION_DIE
 function fl(){
 const b=blk;if(!b)return;blk=null;
 if(b.k==="p")return;
-const t=b.t,e=E(b.id);
+const t=b.t,e=E(b.id),pc0=e.cost;
 if(t.CONTROLLER!=null)e.controller=+t.CONTROLLER;
 if(t.CARDTYPE)e.cardType=U(t.CARDTYPE);
 if(t.CLASS&&e.controller!=null)pc[e.controller]=U(t.CLASS);
 if(t.COST!=null&&isFinite(+t.COST))e.cost=+t.COST;
 if(t.CREATOR!=null)e.creator=+t.CREATOR||0;
+hb(e,t,es,OPP,em);
 const pos=t.ZONE_POSITION!=null?N(t.ZONE_POSITION):null;
 if(pos!=null&&e.zonePos!==pos){e.zonePos=pos;em("TAG_CHANGE",{entityId:e.id,tag:"ZONE_POSITION",value:pos});}
 const nz=t.ZONE?U(t.ZONE):"",to=nz||e.zone||"";
 if(!to)return;
 let f=e.zone||"";
 if(!f&&to==="HAND"&&e.controller===OPP)f=e.cardId===COIN?"GAME":e.creator?"SETASIDE":mul?"DECK":"SETASIDE";
-e.zone=f;zc(e,to,e.zonePos);
+e.zone=f;zc(e,to,e.zonePos);hd(e,pc0,db,OPP,em);
 }
 function reset(){
 es=new Map();blk=null;fid=null;turn=0;mul=false;secs=new Set();pc={};bs.reset();br=null;en();
@@ -105,6 +107,7 @@ x=SH.exec(b);
 if(x){
 const id=+(x[1]||x[2]),cid=(x[3]||"").trim(),e=E(id);
 if(cid){e.cardId=cid;em("REVEAL",{entityId:id,cardId:cid});if(secs.has(id)){secs.delete(id);em("SECRET_REVEALED",{entityId:id,cardId:cid});}}
+else if(b[0]==="C"){e.cardId="";em("HIDE",{entityId:id});}
 blk={k:"c",id,t:{}};return;
 }
 x=HI.exec(b);
@@ -117,18 +120,17 @@ const cdm=/Entity=.*?\bcardId=([A-Za-z0-9_]*)/.exec(r),cid=(cdm&&cdm[1])||(e&&e.
 if(e&&cid&&!e.cardId)e.cardId=cid;
 em("BLOCK_START",bs.push(type,id,cid));
 if(type==="ATTACK"&&e&&e.controller===LOCAL){
-const tm=/Target=.*?\bid=(\d+)/.exec(r),tt=tm?es.get(+tm[1]):null;
-const tc=/Target=.*?\bcardId=([A-Za-z0-9_]*)/.exec(r),tcid=tc?tc[1]:"";
-const hero=(tt&&ty(tt,tt.cardId)==="HERO")||/^HERO_/.test(tcid);
+const tm=/Target=.*?\bid=(\d+)/.exec(r),tt=tm?es.get(+tm[1]):null,tc=/Target=.*?\bcardId=(\w*)/.exec(r);
+const hero=(tt&&ty(tt,tt.cardId)==="HERO")||/^HERO_/.test(tc?tc[1]:"");
 ge(hero?(ty(e,e.cardId)==="MINION"?"ATTACK_HERO_BY_MINION":"ATTACK_HERO_BY_HERO"):"ATTACK_MINION");
 }
 return;
 }
 if(BE.test(b)){em("BLOCK_END",bs.pop());return;}
 x=TC.exec(b);if(!x)return;
-const raw=x[1].trim(),tag=x[2].toUpperCase(),val=x[3].trim(),tok=tk(raw);
+const raw=x[1].trim(),tag=U(x[2]),val=x[3].trim(),tok=tk(raw);
 if(/^(GameEntity|1)$/.test(raw)){
-if(tag==="STEP"){mul=val.toUpperCase()==="BEGIN_MULLIGAN";em("STEP",{step:val.toUpperCase()});}
+if(tag==="STEP"){const s=U(val);mul=s==="BEGIN_MULLIGAN";em("STEP",{step:s});}
 else if(tag==="TURN"){turn=+val||0;em("TURN",{turn});}
 return;
 }
@@ -138,16 +140,13 @@ const e=E(tok.i);
 if(tok.p&&e.controller==null)e.controller=tok.p;
 if(tok.c&&!e.cardId)e.cardId=tok.c;
 if(tag==="ZONE"){if(!e.zone&&tok.z)e.zone=tok.z;zc(e,val,e.zonePos);}
+else if(ht(e,tag,val,{local:LOCAL,opp:OPP,es,bs,em}))return;
 else if(tag==="ZONE_POSITION"){e.zonePos=N(val);em("TAG_CHANGE",{entityId:tok.i,tag,value:e.zonePos});}
 else if(tag==="FORGED")em("TAG_CHANGE",{entityId:tok.i,tag,value:val});
-else if(tag==="CLASS"){if(e.controller!=null)pc[e.controller]=val.toUpperCase();}
-else if(tag==="COST"){if(isFinite(+val))e.cost=+val;}
+else if(tag==="CLASS"&&e.controller!=null)pc[e.controller]=U(val);
 }catch(_){}
 }
-function getSnapshot(){
-try{fl();return en().getIntelSnapshot({currentTurn:turn});}
-catch(_){return{oppSecrets:[],oppHand:{handCount:0,slots:[]}};}
-}
+const getSnapshot=()=>{try{fl();return en().getIntelSnapshot({currentTurn:turn});}catch(_){return{oppSecrets:[],oppHand:{handCount:0,slots:[]}};}};
 reset();
 return{feedLine,getSnapshot,reset};
 }

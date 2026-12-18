@@ -97,10 +97,48 @@ function testNestedLogAttribution() {
   assert.strictEqual(ad.getSnapshot().oppHand.handCount, 0, "CREATE_GAME 后应清空手牌与块栈");
 }
 
+function testCardMarkLifecycle() {
+  const ad = createLiveIntelAdapter({
+    db: { cards: { CS2_029: { name: "火球术", type: "SPELL", cost: 4 }, CS2_024: { name: "寒冰箭", type: "SPELL", cost: 2 } } },
+    standardSets: ["CORE"],
+  });
+  const lines = [
+    L("CREATE_GAME"),
+    L("Player EntityID=2 PlayerID=1 GameAccountId=[hi=1 lo=1]"),
+    L("tag=FIRST_PLAYER value=1"),
+    L("Player EntityID=3 PlayerID=2 GameAccountId=[hi=1 lo=2]"),
+    L("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY"),
+    L("TAG_CHANGE Entity=GameEntity tag=TURN value=2"),
+    L("FULL_ENTITY - Creating ID=401 CardID=CS2_029"),
+    L("tag=CONTROLLER value=2"), L("tag=CARDTYPE value=SPELL"), L("tag=COST value=4"), L("tag=ZONE value=DECK"),
+    L("TAG_CHANGE Entity=[entityName=火球术 id=401 zone=DECK zonePos=0 cardId=CS2_029 player=2] tag=ZONE value=HAND"),
+    L("TAG_CHANGE Entity=[entityName=火球术 id=401 zone=HAND zonePos=1 cardId=CS2_029 player=2] tag=ZONE_POSITION value=1"),
+    L("TAG_CHANGE Entity=[entityName=火球术 id=401 zone=HAND zonePos=1 cardId=CS2_029 player=2] tag=COST value=2"),
+    L("FULL_ENTITY - Creating ID=499 CardID=BUFF_E"),
+    L("tag=CARDTYPE value=ENCHANTMENT"), L("tag=ATTACHED value=401"), L("tag=ZONE value=PLAY"),
+    L("FULL_ENTITY - Creating ID=402 CardID=CS2_029"),
+    L("tag=CONTROLLER value=1"), L("tag=CARDTYPE value=SPELL"), L("tag=ZONE value=HAND"), L("tag=ZONE_POSITION value=2"),
+    L("TAG_CHANGE Entity=[entityName=火球术 id=402 zone=HAND zonePos=2 cardId=CS2_029 player=1] tag=CONTROLLER value=2"),
+  ];
+  for (const line of lines) ad.feedLine(line);
+  let snap = ad.getSnapshot();
+  assert.strictEqual(snap.oppHand.handCount, 2);
+  const s1 = snap.oppHand.slots.find((s) => s.entityId === 401);
+  const s2 = snap.oppHand.slots.find((s) => s.entityId === 402);
+  assert(s1 && s1.badge.includes("减费") && s1.badge.includes("增益"), `应自动标减费与增益，实际 ${s1 && s1.badge}`);
+  assert(s2 && s2.origin === "STOLEN" && s2.badge === "[偷:火球术]", `偷牌角标不符：${s2 && s2.badge}`);
+
+  ad.feedLine(L("CHANGE_ENTITY - Updating Entity=401 CardID=CS2_024"));
+  ad.feedLine(L("tag=ZONE value=HAND"));
+  snap = ad.getSnapshot();
+  assert(snap.oppHand.slots.find((s) => s.entityId === 401).badge.includes("明:寒冰箭"), "CHANGE_ENTITY 变身应更新明牌");
+}
+
 module.exports = async function section139() {
   console.log("\n=== 139. blockStack 嵌套块栈与因果归属断言 ===");
   testSizeAndDeps();
   testBlockStackUnit();
   testNestedLogAttribution();
-  console.log("  [PASS] 嵌套 push/pop/root/parent + 实体表/父块回退 + liveIntelAdapter 端到端与 reset");
+  testCardMarkLifecycle();
+  console.log("  [PASS] 嵌套 push/pop/root/parent + 实体表/父块回退 + CardMark 减费/增益/偷牌/变身端到端");
 };

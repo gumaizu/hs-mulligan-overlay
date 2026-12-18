@@ -51,6 +51,8 @@ function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingS
         hand.onEntityZoneChange({
           entityId: d.entityId,
           controller: d.controller,
+          fromController: d.fromController,
+          stolen: d.stolen,
           fromZone: d.fromZone,
           toZone: d.toZone,
           zonePosition: d.zonePosition,
@@ -58,6 +60,8 @@ function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingS
           creatorEntityId: d.creatorEntityId,
           creatorCardId: d.creatorCardId,
           displayedCreatorCardId: d.displayedCreatorCardId,
+          parentCardId: d.parentCardId,
+          parentEntityId: d.parentEntityId,
           isCoin: d.isCoin,
         });
         return true;
@@ -69,6 +73,9 @@ function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingS
         return true;
       case "TAG_CHANGE":
         hand.onTagChange({ entityId: d.entityId, tag: d.tag, value: d.value });
+        return true;
+      case "HAND_TAG":
+        hand.markHandTag(d.tag, d.entityIds != null ? d.entityIds : d.entityId);
         return true;
       case "SECRET_PLAYED":
         secret.onSecretPlayed({

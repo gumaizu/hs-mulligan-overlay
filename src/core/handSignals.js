@@ -31,6 +31,10 @@ function formatHandSlotBadge(meta, { db } = {}) {
     if (m.creatorCardId) base = "衍:" + cardName(m.creatorCardId, db);
     else if (m.knownCardId) base = "明:" + cardName(m.knownCardId, db);
     else base = "衍";
+  } else if (m.origin === "STOLEN") {
+    if (m.knownCardId) base = "偷:" + cardName(m.knownCardId, db);
+    else if (m.creatorCardId) base = "偷:" + cardName(m.creatorCardId, db);
+    else base = "偷";
   } else if (m.knownCardId) {
     base = "明:" + cardName(m.knownCardId, db);
   } else if (m.origin === "MULLIGAN_KEPT") {

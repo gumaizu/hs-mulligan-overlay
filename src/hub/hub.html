@@ -53,16 +53,53 @@
 
     <div class="workspace">
       <aside class="sidebar">
+        <div class="stats-strip" aria-label="战绩概览">
+          <div class="stat-cell">
+            <div id="statTotal" class="stat-val mono">0</div>
+            <div class="stat-lbl">场次</div>
+          </div>
+          <div class="stat-cell">
+            <div id="statWinRate" class="stat-val mono">--</div>
+            <div class="stat-lbl">胜率</div>
+          </div>
+          <div class="stat-cell">
+            <div class="stat-val mono"><span id="statWins" class="stat-win">0</span><span class="stat-sep">/</span><span id="statLosses" class="stat-loss">0</span></div>
+            <div class="stat-lbl">胜/负</div>
+          </div>
+          <div class="stat-cell">
+            <div id="statReviewed" class="stat-val mono">0</div>
+            <div class="stat-lbl">已复盘</div>
+          </div>
+        </div>
         <nav class="tabs">
           <button id="tabAll" class="tab active" type="button">全部</button>
           <button id="tabLoss" class="tab" type="button">败局</button>
           <button id="tabReviewed" class="tab" type="button">含复盘</button>
         </nav>
+        <div class="sidebar-search">
+          <input id="historySearchInput" class="search-input" type="text" placeholder="筛选卡组或对手..." autocomplete="off" spellcheck="false" />
+        </div>
         <div id="historyList" class="history-list"></div>
       </aside>
 
       <main class="review-pane">
-        <div id="emptyState" class="empty-state">暂无对局记录 — 启动炉石传说对局后将自动记录并生成复盘</div>
+        <div id="emptyState" class="empty-state">
+          <svg class="empty-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="#c8a256" stroke-width="1.2" />
+            <line x1="12" y1="1.5" x2="12" y2="4" stroke="#c8a256" stroke-width="1" />
+            <line x1="12" y1="20" x2="12" y2="22.5" stroke="#c8a256" stroke-width="1" />
+            <line x1="1.5" y1="12" x2="4" y2="12" stroke="#c8a256" stroke-width="1" />
+            <line x1="20" y1="12" x2="22.5" y2="12" stroke="#c8a256" stroke-width="1" />
+            <polygon points="12,5 14,12 10,12" fill="#c8a256" />
+            <polygon points="12,19 14,12 10,12" fill="#5b5240" />
+          </svg>
+          <div class="empty-title">暂无对局记录 — 启动炉石传说对局后将自动记录并生成复盘</div>
+          <div class="empty-steps">
+            <span class="empty-step"><b class="mono">01</b> 连接 Power.log</span>
+            <span class="empty-step"><b class="mono">02</b> 实时记录对局</span>
+            <span class="empty-step"><b class="mono">03</b> 赛后生成复盘</span>
+          </div>
+        </div>
         <section id="reviewDetail" hidden>
           <div id="reviewHeader" class="review-header"></div>
           <div id="reviewSections"></div>

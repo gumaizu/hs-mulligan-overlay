@@ -213,6 +213,22 @@ function searchLethal(boardState, { cardIdIndex = null, cardTextIndex = null, op
   let nodes = 0;
   let aborted = null;
   const startedAt = Date.now();
+  const visited = new Set();
+
+  function stateKey(s) {
+    const atks = [];
+    for (const a of s.attackers) {
+      if (a.rem > 0) atks.push(`${a.atk}/${a.hp}/${a.rem}/${a.shield ? 1 : 0}${a.poisonous ? 1 : 0}${a.canHitFace ? 1 : 0}${a.isHero ? 1 : 0}${a.isRightmost ? 1 : 0}`);
+    }
+    atks.sort();
+    const ts = [];
+    for (const t of s.taunts) {
+      if (t.hp > 0) ts.push(`${t.atk}/${t.hp}/${t.shield ? 1 : 0}${t.poisonous ? 1 : 0}${t.reborn ? 1 : 0}`);
+    }
+    let um = "";
+    for (let i = 0; i < s.actions.length; i++) um += s.actions[i].used ? "1" : "0";
+    return `${s.oppHp}|${s.mana}|${s.slots}|${s.spellPower}|${s.rightmostCovered ? 1 : 0}|${atks.join(",")}|${ts.join(",")}|${um}`;
+  }
 
   function dfs(state) {
     nodes += 1;
@@ -227,6 +243,9 @@ function searchLethal(boardState, { cardIdIndex = null, cardTextIndex = null, op
     }
     if (state.oppHp <= 0) return state.steps;
     if (upperBound(state) < state.oppHp) return null;
+    const key = stateKey(state);
+    if (visited.has(key)) return null;
+    visited.add(key);
 
     const taunts = aliveTaunts(state);
 

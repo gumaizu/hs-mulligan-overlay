@@ -18,6 +18,7 @@ const { buildCoachPrompt } = require("../core/aiCoach");
 const { deriveBeatdown, buildBeatdownLine, nextMana } = require("../core/tacticalPosture");
 const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 const { speedFromText } = require("../core/deckProfile");
+const { analyzeOpponentThreats } = require("../core/oppThreatProfile");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
 const {
   JUDGE_JSON_SCHEMA,
@@ -138,14 +139,22 @@ function buildCoachSignals(ctx = {}) {
     oppDeckProfile: ctx.oppDeckProfile || null,
     cardTextIndex: ctx.cardTextIndex || null,
   });
-  // D81：2 层反推要的对手上下文（下回合法力 / 手牌数 / 原型速度 / D76 群解预警）。
+  // D81：2 层反推要的对手上下文（下回合法力 / 手牌数 / 剩余牌库 / 推断剩余群解与单解张数）。
   const snap = ctx.boardSnapshot || {};
+  const oppNextMana = nextMana(snap, "opp");
+  const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
+  const oppThreats = oppInference ? analyzeOpponentThreats(oppInference, { nextMana: oppNextMana, cardTextIndex: ctx.cardTextIndex || null }) : null;
+  const sumRemain = (list) => (Array.isArray(list) ? list.reduce((s, c) => s + (Number(c && c.remain) || 0), 0) : 0);
+  const aoeCopies = oppThreats ? sumRemain(oppThreats.byType && oppThreats.byType.aoe) : 0;
+  const removalCopies = oppThreats ? sumRemain(oppThreats.byType && oppThreats.byType.removal) : 0;
   const oppContext = {
-    oppNextMana: nextMana(snap, "opp"),
+    oppNextMana,
     oppHandCount: Number((snap.opp && snap.opp.handCount) || 0) || 0,
     oppDeckCount: Number((snap.opp && snap.opp.deckCount) || 0) || 0,
     oppSpeed: speedFromText(ctx.oppArchetype),
-    expectAoeThreat: Boolean(handRead && handRead.expectAoeThreat),
+    expectAoeThreat: Boolean((handRead && handRead.expectAoeThreat) || aoeCopies > 0),
+    ...(aoeCopies > 0 ? { aoeCopies } : {}),
+    ...(removalCopies > 0 ? { removalCopies } : {}),
   };
   return {
     beatdown,

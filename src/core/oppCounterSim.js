@@ -84,7 +84,14 @@ function estimateRemovalProb(oppContext) {
   const h = Math.max(0, num(oppContext.oppHandCount));
   if (h < 2) return 0;
   const speed = String(oppContext.oppSpeed || "");
-  const copies = speed === "control" || speed === "combo" ? 3 : speed === "aggro" ? 1 : 2;
+  const copies =
+    num(oppContext.removalCopies) > 0
+      ? num(oppContext.removalCopies)
+      : speed === "control" || speed === "combo"
+        ? 3
+        : speed === "aggro"
+          ? 1
+          : 2;
   return holdProb(h, oppContext.oppDeckCount || DEFAULT_OPP_DECK_SIZE, copies);
 }
 

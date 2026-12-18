@@ -7,6 +7,7 @@
 
 const { getDeathrattleEffect } = require("./standardDeathrattleEffects");
 const { getCardEffectText } = require("./cardTextIndex");
+const { holdProb } = require("./oppCounterSim");
 
 const LETHAL_PENALTY = 55;
 const NEAR_RATIO = 0.75;
@@ -99,25 +100,29 @@ function evaluateCandidateHorizon(snapshot, candidate, context = {}) {
     }
   }
 
-  // 2) 敌方疑余清场且下回合费用够 → 我方过度铺低血杂毛折价
-  const inf = ctx.oppDeckInference;
-  if (inf && Array.isArray(inf.remainingKeyCards) && inf.remainingKeyCards.length) {
-    const nextMana = ctx.oppNextMana != null ? num(ctx.oppNextMana) : Math.min(10, num(snap.mana && snap.mana.oppMax) + 1);
-    const clearCard = inf.remainingKeyCards.find((k) => k && num(k.remain, 1) > 0 && num(k.cost, 99) <= nextMana && (AOE_TEXT_RE.test(textOf(k, ctx)) || AOE_NAME_RE.test(String(k.name || ""))));
-    if (clearCard) {
-      const hand = Array.isArray(me.hand) ? me.hand : [];
-      const playedMins = [];
-      for (const p of Array.isArray(cand.plays) ? cand.plays : []) {
-        if (!p) continue;
-        const hc = hand.find((c) => c && ((p.cardId && c.cardId === p.cardId) || (p.name && c.name === p.name)));
-        if (hc && /^(M|MINION)$/i.test(String(hc.type || ""))) playedMins.push(hc);
+  // 2) 敌方疑余清场且下回合费用够 → 真实阈值/圣盾豁免/超几何概率折价
+  const inf=ctx.oppDeckInference;
+  if(inf&&Array.isArray(inf.remainingKeyCards)&&inf.remainingKeyCards.length){
+    const nm=ctx.oppNextMana!=null?num(ctx.oppNextMana):Math.min(10,num(snap.mana&&snap.mana.oppMax)+1);
+    let cc=null,cd=0;
+    for(const k of inf.remainingKeyCards){
+      if(!k||num(k.remain,1)<=0||num(k.cost,99)>nm)continue;
+      if(!AOE_TEXT_RE.test(textOf(k,ctx))&&!AOE_NAME_RE.test(String(k.name||"")))continue;
+      const d=aoeDmgOf(k,ctx)||3;if(!cc||d>cd){cc=k;cd=d;}
+    }
+    if(cc){
+      const hand=Array.isArray(me.hand)?me.hand:[],pm=[];
+      for(const p of Array.isArray(cand.plays)?cand.plays:[]){
+        if(!p)continue;const hc=hand.find((c)=>c&&((p.cardId&&c.cardId===p.cardId)||(p.name&&c.name===p.name)));
+        if(hc&&/^(M|MINION)$/i.test(String(hc.type||"")))pm.push(hc);
       }
-      const lowBefore = myBefore.filter((m) => num(m.hp, 1) <= 3).length;
-      const lowPlayed = playedMins.filter((c) => num(c.hp, 3) <= 3).length;
-      const lowHp = Math.min(lowBefore, Math.max(0, myCnt - playedMins.length)) + lowPlayed;
-      if (lowHp >= 2) {
-        aoeDisc = Math.min(AOE_MAX_DISCOUNT, 4 + (lowHp - 1) * 4);
-        tags.push(`防${String(clearCard.name || "AOE").slice(0, 6)}清场`);
+      const v=(m,dh)=>(cd>=99||!(m.shield||m.divineShield))&&num(m.hp,dh)<=cd;
+      const low=Math.min(myBefore.filter((m)=>v(m,1)).length,Math.max(0,myCnt-pm.length))+pm.filter((c)=>v(c,3)).length;
+      if(low>=2){
+        const od=num(ctx.oppDeckCount!=null?ctx.oppDeckCount:opp.deckCount,0),oh=num(ctx.oppHandCount!=null?ctx.oppHandCount:opp.handCount,0);
+        const ph=od>0?holdProb(oh,od+oh,Math.max(1,num(cc.remain,1))):1;
+        aoeDisc=Math.round(Math.min(AOE_MAX_DISCOUNT,4+(low-1)*4)*ph);
+        if(aoeDisc>0)tags.push(`防${String(cc.name||"AOE").slice(0,6)}清场${od>0?`(${Math.round(ph*100)}%)`:""}`);
       }
     }
   }

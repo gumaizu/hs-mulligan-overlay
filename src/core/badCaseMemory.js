@@ -40,6 +40,44 @@ function stepCard(st) {
   const name = clean(st.name || st.cardName || st.entityName || st.card || st.ref || st.cardId);
   return name ? { name, label: clean(st.text) || "打出 " + name } : null;
 }
+const CASE_CACHE = new Map();
+const MAX_CACHE = 120;
+const TAG_LABEL = {
+  poisonous: "剧毒",
+  taunt: "嘲讽",
+  shield: "圣盾",
+  secret: "奥秘",
+  lethal: "错斩",
+  defense: "漏防",
+  overflow: "爆牌",
+};
+function sceneTagsOf(state, extraText = "") {
+  const tags = new Set();
+  const snap = snapOf(state);
+  const me = snap.me && typeof snap.me === "object" ? snap.me : {};
+  const opp = snap.opp && typeof snap.opp === "object" ? snap.opp : {};
+  for (const m of arr(opp.minions)) {
+    if (!m || typeof m !== "object") continue;
+    if (m.poisonous) tags.add("poisonous");
+    if (m.taunt && !m.stealth && !m.dormant) tags.add("taunt");
+    if (m.shield || m.divineShield) tags.add("shield");
+  }
+  if (arr(opp.secrets).length > 0) tags.add("secret");
+  const myEffHp = (Number(me.hp) || 30) - (Number(me.damage) || 0) + (Number(me.armor) || 0);
+  if (myEffHp > 0 && myEffHp <= 12) tags.add("defense");
+  if (arr(me.hand).length >= 9) tags.add("overflow");
+  const t = clean(extraText);
+  if (t) {
+    if (/剧毒|poisonous/i.test(t)) tags.add("poisonous");
+    if (/嘲讽|taunt/i.test(t)) tags.add("taunt");
+    if (/圣盾|shield/i.test(t)) tags.add("shield");
+    if (/奥秘|secret/i.test(t)) tags.add("secret");
+    if (/错斩|可斩杀|missed_lethal|lethal/i.test(t)) tags.add("lethal");
+    if (/漏防|防斩杀|保命|missed_defense/i.test(t)) tags.add("defense");
+    if (/爆牌|满手|overflow/i.test(t)) tags.add("overflow");
+  }
+  return tags;
+}
 function parseCase(rec) {
   if (!rec || typeof rec !== "object") return null;
   const isAuto = rec.source === "auto_blunder";
@@ -69,27 +107,44 @@ function parseCase(rec) {
   const { turn, cls } = metaOf(rec.stateSnapshot);
   const type = clean(rec.blunderType || bl.kind || (isAuto ? "blunder" : ""));
   const sig = clean(rec.signature || bl.signature);
-  return { cards: hit.length ? hit : cards, warns, turn, cls, type, sig };
+  const tags = Array.from(sceneTagsOf(rec.stateSnapshot, `${type} ${tip} ${warns.join(" ")}`));
+  return { cards: hit.length ? hit : cards, warns, turn, cls, type, sig, tags };
 }
 const handHas = (hand, name) => hand.some((h) => h === name || h.includes(name) || name.includes(h));
-function scoreCase(c, hand, cur) {
+function scoreCase(c, hand, cur, curTags) {
   let hits = 0;
   for (const card of c.cards) if (handHas(hand, card.name)) hits++;
-  if (!hits) return 0;
-  let s = hits * 10;
+  const matchedTags = [];
+  if (curTags && c.tags && c.tags.length && (c.warns.length > 0)) {
+    for (const tag of c.tags) if (curTags.has(tag)) matchedTags.push(tag);
+  }
+  if (!hits && !matchedTags.length) return { score: 0, cardHit: false, matchedTags: [] };
+  let s = hits * 10 + matchedTags.length * 4;
   if (c.turn > 0 && c.turn <= 3 && cur.turn > 0 && cur.turn <= 3) s += 2;
   if (c.cls && cur.cls && c.cls === cur.cls) s += 3;
-  return s;
+  return { score: s, cardHit: hits > 0, matchedTags };
 }
 function listFiles(dir) {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!e || e.isDirectory() || !/\.json$/i.test(e.name || "")) continue;
     const full = path.join(dir, e.name);
-    try { out.push({ full, name: e.name, mtime: fs.statSync(full).mtimeMs || 0 }); } catch (_) {}
+    try {
+      const st = fs.statSync(full);
+      out.push({ full, name: e.name, mtime: st.mtimeMs || 0, size: st.size || 0 });
+    } catch (_) {}
   }
   out.sort((a, b) => b.mtime - a.mtime || String(b.name).localeCompare(String(a.name)));
   return out.slice(0, 30);
+}
+function readParsedCase(f) {
+  const cached = CASE_CACHE.get(f.full);
+  if (cached && cached.mtime === f.mtime && cached.size === f.size) return cached.parsed;
+  let parsed = null;
+  try { parsed = parseCase(JSON.parse(fs.readFileSync(f.full, "utf8"))); } catch (_) { parsed = null; }
+  if (CASE_CACHE.size >= MAX_CACHE) CASE_CACHE.delete(CASE_CACHE.keys().next().value);
+  CASE_CACHE.set(f.full, { mtime: f.mtime, size: f.size, parsed });
+  return parsed;
 }
 function formatBadCaseLessonsSnippet(state, opts = {}) {
   try {
@@ -103,34 +158,40 @@ function formatBadCaseLessonsSnippet(state, opts = {}) {
     const hand = handOf(state);
     if (!hand.length) return "";
     const cur = metaOf(state);
+    const curTags = sceneTagsOf(state);
     const dir = o.dir ? path.resolve(String(o.dir)) : resolveDefaultDir();
     let files;
     try { files = listFiles(dir); } catch (_) { return ""; }
     const sc = [];
     for (const f of files) {
-      let rec;
-      try { rec = JSON.parse(fs.readFileSync(f.full, "utf8")); } catch (_) { continue; }
-      const c = parseCase(rec);
-      const score = c ? scoreCase(c, hand, cur) : 0;
-      if (score > 0) sc.push({ score, c });
+      const c = readParsedCase(f);
+      if (!c) continue;
+      const res = scoreCase(c, hand, cur, curTags);
+      if (res.score > 0) sc.push({ ...res, c });
     }
     if (!sc.length) return "";
     sc.sort((a, b) => b.score - a.score);
     const its = [], seen = new Set();
-    for (const { c } of sc) {
+    for (const { c, cardHit, matchedTags } of sc) {
       if (its.length >= lim) break;
       const dk = c.type ? `${c.type}|${c.sig || c.cards.map((x) => x.name).join(",")}` : "";
       if (dk) { if (seen.has(dk)) continue; seen.add(dk); }
-      const m = c.cards.find((x) => handHas(hand, x.name)) || c.cards[0];
-      const w = c.warns.find((x) => x.includes(m.name)) || c.warns[0] || "";
-      let reason = w;
-      const cut = w.lastIndexOf("：");
-      if (cut > 0 && w.slice(cut + 1).includes(m.name)) reason = w.slice(0, cut);
       const who = (c.turn > 0 ? "T" + c.turn : "") + (c.cls ? "对" + c.cls : "");
-      const tail = reason ? "(" + clip(reason, 40) + ")" : "";
-      its.push(`${who}曾误荐「${clip(m.label || "打出 " + m.name, 24)}」${tail}，已被否定，同类局面严禁重犯，无合适牌可空过。`);
+      if (cardHit) {
+        const m = c.cards.find((x) => handHas(hand, x.name)) || c.cards[0];
+        const w = c.warns.find((x) => x.includes(m.name)) || c.warns[0] || "";
+        let reason = w;
+        const cut = w.lastIndexOf("：");
+        if (cut > 0 && w.slice(cut + 1).includes(m.name)) reason = w.slice(0, cut);
+        const tail = reason ? "(" + clip(reason, 40) + ")" : "";
+        its.push(`${who}曾误荐「${clip(m.label || "打出 " + m.name, 24)}」${tail}，已被否定，同类局面严禁重犯，无合适牌可空过。`);
+      } else {
+        const tagText = matchedTags.slice(0, 2).map((t) => TAG_LABEL[t] || t).join("/");
+        const reason = c.warns[0] || "";
+        its.push(`${who}曾犯[${tagText}]失误(${clip(reason, 40)})，同类局面先核对再操作。`);
+      }
     }
     return clip(pre + its.join("；"), cap);
   } catch (_) { return ""; }
 }
-module.exports = { formatBadCaseLessonsSnippet };
+module.exports = { formatBadCaseLessonsSnippet, sceneTagsOf };

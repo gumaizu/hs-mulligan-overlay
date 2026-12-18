@@ -9,6 +9,35 @@
  */
 
 const { enrichDiscoverCandidates, buildDiscoverPrompt } = require("../core/discoverCoach");
+const { scoreDiscoverOptions } = require("../core/discoverScorer");
+
+const LABEL_TO_TYPE = { 法术: "S", 随从: "M", 武器: "W", 英雄: "H", 地标: "L" };
+
+function evalLocalDiscover(active) {
+  const t0 = Date.now();
+  try {
+    const list = Array.isArray(active.candidates) ? active.candidates : [];
+    const res = scoreDiscoverOptions({
+      candidates: list.map((c) => ({
+        cardId: c.cardId,
+        name: c.name,
+        cost: c.cost === "?" ? null : c.cost,
+        type: LABEL_TO_TYPE[c.typeLabel] || c.typeLabel || "",
+        text: c.effect,
+        bonuses: c.bonuses,
+      })),
+      boardSnapshot: active.boardSnapshot,
+      cardTextIndex: active.cardTextIndex,
+    });
+    return {
+      localPick: res && res.bestIndex > 0 ? res.bestIndex : 0,
+      localSituation: (res && res.situation) || "",
+      localMs: Math.max(0, Date.now() - t0),
+    };
+  } catch {
+    return { localPick: 0, localSituation: "", localMs: Math.max(0, Date.now() - t0) };
+  }
+}
 
 function clientOf(ctrl) {
   return typeof ctrl._activeClient === "function" ? ctrl._activeClient() : ctrl.ollamaClient;
@@ -144,6 +173,10 @@ async function runDiscover(ctrl) {
   }
 
   const engine = localUsed || client === ctrl.ollamaClient ? "ollama" : "gemini";
+  const localCmp = evalLocalDiscover(active);
+  const finalPick = res.ok && res.advice ? Math.max(0, Math.floor(Number(res.advice.pick) || 0)) : 0;
+  const cloudPick = engine === "gemini" && finalPick > 0 ? finalPick : 0;
+  const agreed = localCmp.localPick > 0 && finalPick > 0 ? localCmp.localPick === finalPick : null;
   try {
     if (ctrl.telemetry && typeof ctrl.telemetry.logDiscover === "function") {
       ctrl.telemetry.logDiscover({
@@ -153,6 +186,13 @@ async function runDiscover(ctrl) {
         error: res.error || "",
         fellBack,
         latencyMs: res.latencyMs,
+        candidateCount: Array.isArray(active.candidates) ? active.candidates.length : 0,
+        pick: finalPick,
+        localPick: localCmp.localPick,
+        cloudPick,
+        localMs: localCmp.localMs,
+        localSituation: localCmp.localSituation,
+        agreed,
         usage: res.usage,
       });
     }

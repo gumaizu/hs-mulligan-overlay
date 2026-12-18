@@ -143,6 +143,13 @@ function createCoachTelemetry({
       error = "",
       fellBack = false,
       latencyMs = 0,
+      candidateCount = 0,
+      pick = 0,
+      localPick = 0,
+      cloudPick = 0,
+      localMs = 0,
+      localSituation = "",
+      agreed = null,
       usage = null,
     } = {}) {
       return write("discover", {
@@ -152,6 +159,13 @@ function createCoachTelemetry({
         error: sanitizeText(error, 120),
         fellBack: Boolean(fellBack),
         latencyMs: msValue(latencyMs),
+        candidateCount: Math.max(0, Math.floor(Number(candidateCount) || 0)),
+        pick: Math.max(0, Math.floor(Number(pick) || 0)),
+        localPick: Math.max(0, Math.floor(Number(localPick) || 0)),
+        cloudPick: Math.max(0, Math.floor(Number(cloudPick) || 0)),
+        localMs: msValue(localMs),
+        localSituation: sanitizeText(localSituation, 20),
+        agreed: agreed == null ? null : Boolean(agreed),
         ...usageFields(usage),
       });
     },

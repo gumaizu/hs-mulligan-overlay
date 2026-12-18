@@ -1,5 +1,6 @@
 "use strict";
 const {createOverlayIntelBridge:mk}=require("./overlayIntelBridge");
+const {createBlockStack:mkBs}=require("./blockStack");
 const COIN="GAME_005",LOCAL=1,OPP=2;
 const LN=/^D\s+\S+\s+GameState\.DebugPrintPower\(\)\s*-\s*(.*)$/;
 const TL=/^tag=(\w+)\s+value=(.+)$/;
@@ -13,7 +14,7 @@ const BL=/^BLOCK_START\b(.*)$/,BE=/^BLOCK_END\b/;
 function createLiveIntelAdapter(o={}){
 const {db,standardSets}=o||{};
 let br=null,sec=false,es=new Map(),blk=null,fid=null,turn=0,mul=false;
-let secs=new Set(),pc={};
+let secs=new Set(),pc={},bs=mkBs();
 const U=(v)=>String(v||"").toUpperCase(),N=(v)=>Number(v)||0;
 function en(){
 const s=fid===LOCAL;
@@ -54,9 +55,9 @@ const c=e.controller,cid=e.cardId||"";
 if(c===OPP){
 if(t==="SECRET"&&f!=="SECRET"){
 secs.add(e.id);
-em("SECRET_PLAYED",{entityId:e.id,secretClass:pc[OPP]||"",cost:e.cost,oppClass:pc[OPP]||null});
+em("SECRET_PLAYED",bs.meta({entityId:e.id,secretClass:pc[OPP]||"",cost:e.cost,oppClass:pc[OPP]||null}));
 }else if(f==="SECRET"&&t!=="SECRET"&&secs.has(e.id)){secs.delete(e.id);em("SECRET_REMOVED",{entityId:e.id});}
-if(t==="HAND"||f==="HAND")em("ZONE_CHANGE",{entityId:e.id,controller:OPP,fromZone:f,toZone:t,zonePosition:t==="HAND"?e.zonePos:0,cardId:cid,creatorEntityId:e.creator||undefined,isCoin:cid===COIN});
+if(t==="HAND"||f==="HAND")em("ZONE_CHANGE",bs.meta({entityId:e.id,controller:OPP,fromZone:f,toZone:t,zonePosition:t==="HAND"?e.zonePos:0,cardId:cid,isCoin:cid===COIN},es,e.creator));
 }else if(c===LOCAL&&f==="HAND"&&(t==="PLAY"||t==="SECRET")){
 const k=ty(e,cid);
 if(k==="MINION")ge("PLAY_MINION");else if(k==="SPELL")ge("PLAY_SPELL");
@@ -81,7 +82,7 @@ if(!f&&to==="HAND"&&e.controller===OPP)f=e.cardId===COIN?"GAME":e.creator?"SETAS
 e.zone=f;zc(e,to,e.zonePos);
 }
 function reset(){
-es=new Map();blk=null;fid=null;turn=0;mul=false;secs=new Set();pc={};br=null;en();
+es=new Map();blk=null;fid=null;turn=0;mul=false;secs=new Set();pc={};bs.reset();br=null;en();
 }
 function feedLine(line){
 try{
@@ -114,7 +115,7 @@ const r=x[1],bt=/BlockType=(\w+)/.exec(r),type=bt?bt[1].toUpperCase():"";
 const emt=/Entity=.*?\bid=(\d+)/.exec(r),id=emt?+emt[1]:0,e=id?E(id):null;
 const cdm=/Entity=.*?\bcardId=([A-Za-z0-9_]*)/.exec(r),cid=(cdm&&cdm[1])||(e&&e.cardId)||undefined;
 if(e&&cid&&!e.cardId)e.cardId=cid;
-em("BLOCK_START",{type,entityId:id||undefined,cardId:cid});
+em("BLOCK_START",bs.push(type,id,cid));
 if(type==="ATTACK"&&e&&e.controller===LOCAL){
 const tm=/Target=.*?\bid=(\d+)/.exec(r),tt=tm?es.get(+tm[1]):null;
 const tc=/Target=.*?\bcardId=([A-Za-z0-9_]*)/.exec(r),tcid=tc?tc[1]:"";
@@ -123,7 +124,7 @@ ge(hero?(ty(e,e.cardId)==="MINION"?"ATTACK_HERO_BY_MINION":"ATTACK_HERO_BY_HERO"
 }
 return;
 }
-if(BE.test(b)){em("BLOCK_END",{});return;}
+if(BE.test(b)){em("BLOCK_END",bs.pop());return;}
 x=TC.exec(b);if(!x)return;
 const raw=x[1].trim(),tag=x[2].toUpperCase(),val=x[3].trim(),tok=tk(raw);
 if(/^(GameEntity|1)$/.test(raw)){

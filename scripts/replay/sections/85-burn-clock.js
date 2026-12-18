@@ -83,6 +83,10 @@ function testLedgerAndActivation() {
   const noWeapon = evaluateBurnClock(snap({ opp: { weapon: { atk: 5, durability: 0 }, minions: [] } }), { cardTextIndex: textIndex });
   assert.strictEqual(noWeapon.oppBoardAttack, 0, "0 耐久武器不计场攻");
   assert.strictEqual(noWeapon.turnsToDie, 99, "敌方无场攻时存活回合为 99");
+  const oppWf = evaluateBurnClock(snap({ me: { hp: 8, armor: 0 }, opp: { weapon: null, minions: [{ atk: 4, hp: 4, windfury: true }, { atk: 5, hp: 5, frozen: true }] } }), { cardTextIndex: textIndex });
+  assert.strictEqual(oppWf.oppBoardAttack, 8, "敌方风怒按2倍算且冻结不计场攻");
+  assert.strictEqual(oppWf.turnsToDie, 1);
+  assert.strictEqual(oppWf.active, false, "敌方风怒下回合叫杀时禁启抢脸时钟");
 
   const boardSp = evaluateBurnClock(snap({ me: { spellPower: 2, minions: [{ name: "血法师萨尔诺斯", cardId: "CORE_EX1_012", atk: 0, hp: 1 }] } }), { cardTextIndex: textIndex });
   assert.strictEqual(boardSp.boardSpellPower, 2, "场上法强与快照法强取最大值");

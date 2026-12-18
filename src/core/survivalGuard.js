@@ -94,13 +94,13 @@ function assessSurvivalThreat(state, opts = {}) {
 
     const opp = snap.opp && typeof snap.opp === "object" ? snap.opp : {};
     let incomingDamage = 0;
-    let maxHit = 0;
+    let minHit = Infinity;
     for (const m of arr(opp.minions)) {
       const hit = attackerHit(m);
       if (!hit) continue;
       incomingDamage += hit;
       const base = unitAtk(m);
-      if (base > maxHit) maxHit = base;
+      if (base > 0 && base < minHit) minHit = base;
     }
     let heroHit = 0;
     if (!opp.frozen) {
@@ -112,13 +112,14 @@ function assessSurvivalThreat(state, opts = {}) {
       }
     }
     incomingDamage += heroHit;
-    if (heroHit > maxHit) maxHit = heroHit;
+    if (heroHit > 0 && heroHit < minHit) minHit = heroHit;
+    const shieldHit = Number.isFinite(minHit) ? minHit : 0;
 
     let tauntAbsorb = 0;
     for (const m of arr(me.minions)) {
-      if (isDead(m) || !m.taunt) continue;
+      if (isDead(m) || !m.taunt || m.stealth || m.dormant) continue;
       tauntAbsorb += unitHp(m);
-      if (m.shield || m.divineShield) tauntAbsorb += maxHit;
+      if (m.shield || m.divineShield) tauntAbsorb += shieldHit;
     }
 
     const o = opts && typeof opts === "object" ? opts : {};

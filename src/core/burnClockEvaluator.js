@@ -4,6 +4,7 @@ const { resolveHeroPowerAction, solveTauntClear, optimizeSpendableDamage } = req
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const hpOf = (m) => (m && m.hp != null ? num(m.hp) : num(m && m.health) - num(m && m.damage));
 const alive = (m) => Boolean(m && !m.dormant && hpOf(m) > 0);
+const wf = (m) => (m.megaWindfury || num(m.windfury) >= 3 ? 4 : m.windfury ? 2 : 1);
 const minionsOf = (me) => (Array.isArray(me.minions) && me.minions.length ? me.minions : Array.isArray(me.board) ? me.board : []);
 const isSpell = (c) => { const t = String((c && c.type) || "").toUpperCase(); return !t || /^(S|SPELL)$/.test(t); };
 const FW = 3, FC = 30, NF = -18, LB = 40, PG = -16;
@@ -11,7 +12,7 @@ function boardFaceDamage(me, mine, foes) {
   const atk = [];
   for (const m of mine) {
     if (num(m.atk) <= 0 || m.frozen || m.cantAttack || m.exhausted || m.canAttack === false || m.canHitFace === false || (m.rush && m.canHitFace !== true)) continue;
-    const rem = m.rem != null ? num(m.rem) : 1;
+    const rem = m.rem != null ? num(m.rem) : wf(m);
     if (rem > 0) atk.push({ atk: num(m.atk), rem, canHitFace: true });
   }
   const w = me.weapon, heroAtk = Math.max(num(me.atk), w && num(w.durability) > 0 ? num(w.atk) : 0);
@@ -81,37 +82,26 @@ function evaluateBurnClock(snapshot, context = {}) {
   const foes = (Array.isArray(opp.minions) ? opp.minions : []).filter(alive);
   const eHp = Math.max(0, num(opp.hp)) + Math.max(0, num(opp.armor));
   const sHp = Math.max(0, num(me.hp)) + Math.max(0, num(me.armor));
-  const oAtk = foes.reduce((sum, m) => sum + Math.max(0, num(m.atk)), 0) + (opp.weapon && num(opp.weapon.durability, 1) > 0 ? Math.max(0, num(opp.weapon.atk)) : 0);
+  const oAtk = foes.reduce((sum, m) => (m.frozen || m.cantAttack ? sum : sum + Math.max(0, num(m.atk)) * wf(m)), 0) + (!opp.frozen && opp.weapon && num(opp.weapon.durability, 1) > 0 ? Math.max(0, num(opp.weapon.atk)) : 0);
   const ttd = oAtk <= 0 ? 99 : Math.ceil(sHp / oAtk);
   const avail = Math.max(0, num(s.mana && s.mana.avail));
   const nm = Math.min(10, Math.max(0, num(s.mana && s.mana.max, avail)) + 1);
-
   let minionSp = 0;
   for (const m of mine) minionSp += extractSpellDamage(m, idx);
-  const snapSp = Math.max(num(me.spellPower), num(me.spellDamage), num(s.self && s.self.spellDamage));
-  const bsp = Math.max(0, snapSp, minionSp);
+  const bsp = Math.max(0, num(me.spellPower), num(me.spellDamage), num(s.self && s.self.spellDamage), minionSp);
   const hand = analyzeHand(me, idx, foes.length > 0);
   const bf = boardFaceDamage(me, mine, foes);
   const slots = Math.max(0, 7 - (mine.length + ((me.locations || []).length)));
   const hp = heroPowerOf(me);
   const rdy = hp && hp.ready && avail >= hp.cost ? 1 : 0;
   const thisTurnMaxFace = bf + bestHandDamage(hand, bsp, avail, slots, hp, rdy);
-  const hpUses = hp ? rdy + (nm >= hp.cost ? 1 : 0) : 0;
-  const twoTurnTotalDamage = bf + bestHandDamage(hand, bsp, avail + nm, slots, hp, hpUses);
-
+  const twoTurnTotalDamage = bf + bestHandDamage(hand, bsp, avail + nm, slots, hp, hp ? rdy + (nm >= hp.cost ? 1 : 0) : 0);
   const lethalNow = Boolean(ctx.lethal && (ctx.lethal.canLethal || ctx.lethal.lethal === true));
   const hasBurn = hand.burnBase >= 6 || hand.burnCount >= 2;
   const active = Boolean(s.active && s.isMyTurn !== false && eHp > 0 && !lethalNow && ttd >= 2 && hasBurn && twoTurnTotalDamage >= eHp);
   const arche = String((ctx.myDeck && ctx.myDeck.archetypeName) || ctx.myDeckName || ctx.archetypeName || "");
   const protectMode = Boolean(s.active && s.isMyTurn !== false && !lethalNow && ttd >= 3 && (/直伤|法师/.test(arche) || hand.burnCount >= 2));
-  let reason = "";
-  if (!active) {
-    if (lethalNow) reason = "本回合已可斩杀";
-    else if (ttd < 2) reason = "下回合会被场攻击杀";
-    else if (!hasBurn) reason = "手牌直伤不足";
-    else if (twoTurnTotalDamage < eHp) reason = "两回合伤害不够";
-    else reason = "未激活";
-  }
+  const reason = active ? "" : lethalNow ? "本回合已可斩杀" : ttd < 2 ? "下回合会被场攻击杀" : !hasBurn ? "手牌直伤不足" : twoTurnTotalDamage < eHp ? "两回合伤害不够" : "未激活";
   const out = {
     active, mode: active ? "FACE_RACE" : "NONE",
     enemyEffectiveHp: eHp, selfEffectiveHp: sHp, oppBoardAttack: oAtk, turnsToDie: ttd, thisTurnMaxFace, twoTurnTotalDamage,

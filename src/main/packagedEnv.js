@@ -63,10 +63,9 @@ function loadPackagedEnv(opts = {}) {
   return result;
 }
 
-function resolveFactsPath({ app = null, isPackaged, resourcesPath = "", repoRoot = REPO_ROOT, fsImpl = fs } = {}) {
+function resolveFactsPath({ app = null, isPackaged, resourcesPath = "", repoRoot = REPO_ROOT } = {}) {
   if (packed(app, isPackaged)) return path.join(resourcesPath || resourcesOf(app), "facts");
-  const sibling = path.join(repoRoot, "..", "HearthPilot", "fasterstone", "facts");
-  return fsImpl.existsSync(sibling) ? sibling : path.join(repoRoot, "data", "facts");
+  return path.join(repoRoot, "data", "facts");
 }
 
 /** 只读资源：优先 app.asar 内文件，再退回 resources/ 与仓库根。 */

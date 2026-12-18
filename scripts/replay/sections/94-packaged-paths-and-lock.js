@@ -42,8 +42,7 @@ function testResourceFallback() {
     const a = P.resolveAssetPath("assets/lightcompass.ico", { isPackaged: true, resourcesPath: res, fsImpl: fakeFs });
     ok(a === ico, "asar read-only asset");
     ok(P.resolveFactsPath({ isPackaged: true, resourcesPath: res, repoRoot: repo, fsImpl: fs }) === path.join(res, "facts"), "resources/facts fallback");
-    const sibling = path.resolve(repo, "..", "HearthPilot", "fasterstone", "facts");
-    ok(P.resolveFactsPath({ isPackaged: false, repoRoot: repo, fsImpl: fs }) === (fs.existsSync(sibling) ? sibling : path.join(repo, "data", "facts")), "dev facts path");
+    ok(P.resolveFactsPath({ isPackaged: false, repoRoot: repo, fsImpl: fs }) === path.join(repo, "data", "facts"), "dev facts path");
     const penv = rd("src/main/packagedEnv.js");
     ok(!/writeFileSync|appendFileSync|mkdirSync/.test(penv.slice(0, penv.indexOf("function prepareUserData"))), "path helper is read-only");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
@@ -70,8 +69,9 @@ function testSingleInstance() {
 
 function testBuilderConfig() {
   const yml = rd("electron-builder.yml"), pkg = JSON.parse(rd("package.json")), gi = rd(".gitignore"), sz = rd("scripts/check-size.mjs");
-  for (const s of ["appId: com.lightcompass.hs", "productName: 圣光罗盘", "output: dist", "icon: assets/lightcompass.ico", "target: portable", "artifactName: 圣光罗盘.exe", "src/**/*", "assets/**/*", "data/**/*", "scripts/smoke/**/*", '!**/.env.local', '!**/*.env*', '!scripts/replay/**', '!docs/**', '!*.bat', 'facts/violet-hold-2026-09.json', 'facts/violet-hold-2026-09.zhCN.json']) ok(yml.includes(s), s);
+  for (const s of ["appId: com.lightcompass.hs", "productName: 圣光罗盘", "output: dist", "icon: assets/lightcompass.ico", "target: portable", "artifactName: 圣光罗盘.exe", "src/**/*", "assets/**/*", "data/**/*", "scripts/smoke/**/*", '!**/.env.local', '!**/*.env*', '!scripts/replay/**', '!docs/**', '!*.bat']) ok(yml.includes(s), s);
   ok(!/AIza[0-9A-Za-z_-]{20,}|GEMINI_API_KEY\s*=/.test(yml), "no key in builder config");
+  ok(!yml.includes("../") && !yml.includes("HearthPilot"), "no external sibling path in builder config");
   ok(pkg.scripts["build:exe"] === "electron-builder --win portable", "build:exe script");
   ok(pkg.devDependencies["electron-builder"], "builder devDependency");
   for (const d of ["dist/", "release/", "out/"]) ok(gi.includes(d) && sz.includes(`"${d}"`), d + " ignored");
@@ -98,7 +98,7 @@ function testArtifact() {
   } finally { fs.closeSync(fd); }
   ok(!keyFound && !envAssignment, "no plain API key in portable exe");
   const yml = rd("electron-builder.yml");
-  ok(yml.includes("extraResources") && yml.includes("../HearthPilot/fasterstone/facts/"), "facts copied read-only");
+  ok(!yml.includes("../"), "builder config self-contained");
 }
 
 module.exports = async function testPackagedPathsAndLock() {

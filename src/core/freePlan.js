@@ -31,7 +31,7 @@ const {
 } = require("./freePlanFormat");
 
 const FREE_PLAN_TIMEOUT_MS = 10000;
-const FREE_PLAN_TOTAL_BUDGET_MS = 18000;
+const FREE_PLAN_TOTAL_BUDGET_MS = 12000;
 const FREE_PLAN_MIN_RETRY_MS = 1800;
 const FREE_PLAN_REASONING_EFFORT = "low";
 const MAX_FREE_PROMPT_CHARS = 2800;
@@ -174,7 +174,7 @@ function buildFreePlanPrompt({
     ...enriched.lines,
     ...(arith ? [`【算术】${arith}`] : []),
     ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
-    `【协议】steps≤${MAX_ACTIONS}；play填id/name(币useCoin:true)；attack填id/name+target(id/name|"face")；hero_power填name:"英雄技能"。标注不可攻时禁止安排英雄攻击；嘲讽禁打脸/非嘲讽；禁指潜行；新怪无冲锋/突袭禁攻。`,
+    `【协议】steps≤${MAX_ACTIONS}；play填id/name(币useCoin:true，指向牌必写target)；attack填id/name+target(id/name|"face")；hero_power填name:"英雄技能"(指向技能必写target)。${hasCoinInHand(snap) ? "币仅在总耗>当前可用法力时用；" : ""}标注不可攻时禁止安排英雄攻击；嘲讽禁打脸/非嘲讽；禁指潜行；新怪无冲锋/突袭禁攻。`,
     ORDER_RULE,
     DEFENSE_RULE,
     ...(String(correction || "").trim()

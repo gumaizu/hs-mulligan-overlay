@@ -174,6 +174,8 @@ async function runDiscover(ctrl) {
 
   const engine = localUsed || client === ctrl.ollamaClient ? "ollama" : "gemini";
   const localCmp = evalLocalDiscover(active);
+  const cands = Array.isArray(active.candidates) ? active.candidates : [];
+  const cardIdAt = (idx) => (idx > 0 && cands[idx - 1] && cands[idx - 1].cardId) || "";
   const finalPick = res.ok && res.advice ? Math.max(0, Math.floor(Number(res.advice.pick) || 0)) : 0;
   const cloudPick = engine === "gemini" && finalPick > 0 ? finalPick : 0;
   const agreed = localCmp.localPick > 0 && finalPick > 0 ? localCmp.localPick === finalPick : null;
@@ -186,10 +188,13 @@ async function runDiscover(ctrl) {
         error: res.error || "",
         fellBack,
         latencyMs: res.latencyMs,
-        candidateCount: Array.isArray(active.candidates) ? active.candidates.length : 0,
+        candidateCount: cands.length,
         pick: finalPick,
         localPick: localCmp.localPick,
         cloudPick,
+        localCardId: cardIdAt(localCmp.localPick),
+        cloudCardId: cardIdAt(cloudPick),
+        candidates: cands.slice(0, 4).map((c) => (c && c.cardId) || ""),
         localMs: localCmp.localMs,
         localSituation: localCmp.localSituation,
         agreed,

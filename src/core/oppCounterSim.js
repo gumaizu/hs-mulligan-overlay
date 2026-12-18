@@ -28,12 +28,64 @@ const AOE_PER_MINION = 8;
 const SINGLE_CORE_BASE = 8;
 /** 铺满（≥3 只）+ 打空手牌（≤1 张）时的放大倍数。 */
 const ALL_IN_MULTIPLIER = 1.5;
-const AOE_FEAR_HIGH = 0.65;
-const AOE_FEAR_BASE = 0.25;
+const DEFAULT_OPP_DECK_SIZE = 20;
 
 function num(v, d = 0) {
   const n = Number(v);
   return Number.isFinite(n) ? n : d;
+}
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, num(v, 0)));
+}
+
+/**
+ * 超几何分布近似：已知对手手牌数 h、剩余牌池总量 D（含手牌）、关键牌张数 c，
+ * 计算对手手牌中至少持有 1 张的概率（单调平滑，绝不硬跳档）。
+ */
+function holdProb(handCount, deckTotal, copies) {
+  const h = Math.max(0, Math.floor(num(handCount)));
+  const c = Math.max(0, num(copies));
+  if (h === 0 || c === 0) return 0;
+  const total = Math.max(h + c, Math.round(num(deckTotal, DEFAULT_OPP_DECK_SIZE)));
+  let miss = 1;
+  for (let i = 0; i < h; i++) {
+    const denom = total - i;
+    if (denom <= 0) break;
+    miss *= Math.max(0, denom - c) / denom;
+  }
+  return clamp01(1 - miss);
+}
+
+function estimateAoeProb(oppContext) {
+  if (oppContext.aoeProb != null && Number.isFinite(Number(oppContext.aoeProb))) {
+    return clamp01(oppContext.aoeProb);
+  }
+  const h = Math.max(0, num(oppContext.oppHandCount));
+  if (h < 2) return 0;
+  const speed = String(oppContext.oppSpeed || "");
+  const copies =
+    num(oppContext.aoeCopies) > 0
+      ? num(oppContext.aoeCopies)
+      : oppContext.expectAoeThreat
+        ? 3.2
+        : speed === "control" || speed === "combo"
+          ? 2.6
+          : speed === "aggro"
+            ? 0.8
+            : 1.4;
+  return holdProb(h, oppContext.oppDeckCount || DEFAULT_OPP_DECK_SIZE, copies);
+}
+
+function estimateRemovalProb(oppContext) {
+  if (oppContext.singleRemovalProb != null && Number.isFinite(Number(oppContext.singleRemovalProb))) {
+    return clamp01(oppContext.singleRemovalProb);
+  }
+  const h = Math.max(0, num(oppContext.oppHandCount));
+  if (h < 2) return 0;
+  const speed = String(oppContext.oppSpeed || "");
+  const copies = speed === "control" || speed === "combo" ? 3 : speed === "aggro" ? 1 : 2;
+  return holdProb(h, oppContext.oppDeckCount || DEFAULT_OPP_DECK_SIZE, copies);
 }
 
 function alive(list) {
@@ -62,10 +114,6 @@ function burstBuffer(oppSpeed, oppHandCount) {
 
 /**
  * 下回合敌方明面进攻（供 Prompt 层复用，不参与评分）。
- *
- * 复用 `incoming` 口径，但额外给出攻击频率与墙数：Prompt 要判断的是
- * 「墙能不能挡住多频率围殴」，不是「墙的血量能不能吸收伤害」——
- * 0/2 嘲讽只挡 1 次攻击，挡不住 3 只怪的 3 次频率。
  */
 function oppIncomingThreat({
   myMinions = [],
@@ -98,8 +146,7 @@ function emptyResult() {
 
 /**
  * @param {object} post 我方走完这条线后的盘面
- *   `{ meHp, oppHp, myMinions:[{atk,hp,taunt}], oppMinions:[{atk,hp}], handLeft, manaLeft, lethal }`
- * @param {object} oppContext `{ oppNextMana, oppHandCount, oppSpeed, expectAoeThreat }`
+ * @param {object} oppContext `{ oppNextMana, oppHandCount, oppDeckCount, oppSpeed, expectAoeThreat, aoeProb, aoeCopies, aoeDmgOverride, singleRemovalProb }`
  * @param {object} weights 该原型桶权重（缺省读 `weightStore`）
  */
 function simulateOppCounter(post = {}, oppContext = null, weights = null) {
@@ -115,14 +162,14 @@ function simulateOppCounter(post = {}, oppContext = null, weights = null) {
   const oppHandCount = Math.max(0, num(oppContext.oppHandCount));
   const oppSpeed = String(oppContext.oppSpeed || "");
 
-  // ---- 反手 A：下回合被反杀 ----
+  // ---- 反手 A：下回合被反杀（铁律，不吃系数） ----
   const tauntHp = myMinions.filter((m) => m && m.taunt).reduce((s, m) => s + num(m.hp), 0);
   const oppAtk = oppMinions.reduce((s, m) => s + num(m.atk), 0);
   const incoming = oppAtk + burstBuffer(oppSpeed, oppHandCount);
   const throughTaunt = Math.max(0, incoming - tauntHp);
   const lethalRisk = myHp > 0 && throughTaunt >= myHp ? LETHAL_RISK_BASE + throughTaunt - myHp : 0;
 
-  // ---- 反手 A2：白吃交换（对手怪吃掉我方怪且自身存活） ----
+  // ---- 反手 A2：白吃交换 ----
   let tradeValue = 0;
   for (const foe of oppMinions) {
     let best = 0;
@@ -134,27 +181,26 @@ function simulateOppCounter(post = {}, oppContext = null, weights = null) {
   }
   const tradeLoss = Math.round(tradeValue * TRADE_VALUE_RATE * counterRate);
 
-  // ---- 反手 B：AOE 清场预期 ----
+  // ---- 反手 B：概率加权 AOE 预期损失（替换原 0.65 / 0.25 硬分档） ----
   let aoeLoss = 0;
-  const aoeDmg = virtualAoeDamage(oppNextMana);
-  if (aoeDmg > 0 && oppHandCount >= 2 && myMinions.length > 0) {
+  const aoeDmg = num(oppContext.aoeDmgOverride) > 0 ? num(oppContext.aoeDmgOverride) : virtualAoeDamage(oppNextMana);
+  if (aoeDmg > 0 && myMinions.length > 0) {
     const killed = myMinions.filter((m) => num(m.hp) <= aoeDmg);
     if (killed.length) {
-      const highRisk =
-        Boolean(oppContext.expectAoeThreat) || oppSpeed === "control" || oppSpeed === "combo";
-      let rate = (highRisk ? AOE_FEAR_HIGH : AOE_FEAR_BASE) * aoeFear;
+      const pAoe = estimateAoeProb(oppContext);
+      let rate = pAoe * aoeFear;
       if (myMinions.length >= 3 && num(post.handLeft) <= 1) rate *= ALL_IN_MULTIPLIER;
       const lost = killed.reduce((s, m) => s + minionValue(m), 0);
       aoeLoss = Math.round((killed.length * AOE_PER_MINION + lost) * rate * counterRate);
     }
   }
 
-  // ---- 反手 C：单核折损（全部资源压在一只高费/高攻随从上） ----
+  // ---- 反手 C：概率加权单核折损 ----
   let singleLoss = 0;
   const core = myMinions.length === 1 ? myMinions[0] : null;
-  if (core && num(core.atk) >= 5 && oppNextMana >= 3 && oppHandCount >= 2) {
-    const rate = oppSpeed === "control" || oppSpeed === "combo" ? 1.3 : 1;
-    singleLoss = Math.round(SINGLE_CORE_BASE * rate * counterRate);
+  if (core && num(core.atk) >= 5 && oppNextMana >= 3) {
+    const pRemoval = estimateRemovalProb(oppContext);
+    singleLoss = Math.round(SINGLE_CORE_BASE * pRemoval * counterRate);
   }
 
   const counterPenalty = Math.min(
@@ -173,6 +219,7 @@ function simulateOppCounter(post = {}, oppContext = null, weights = null) {
 
 module.exports = {
   virtualAoeDamage,
+  holdProb,
   oppIncomingThreat,
   simulateOppCounter,
 };

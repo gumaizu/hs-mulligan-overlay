@@ -143,6 +143,7 @@ function buildCoachSignals(ctx = {}) {
   const oppContext = {
     oppNextMana: nextMana(snap, "opp"),
     oppHandCount: Number((snap.opp && snap.opp.handCount) || 0) || 0,
+    oppDeckCount: Number((snap.opp && snap.opp.deckCount) || 0) || 0,
     oppSpeed: speedFromText(ctx.oppArchetype),
     expectAoeThreat: Boolean(handRead && handRead.expectAoeThreat),
   };

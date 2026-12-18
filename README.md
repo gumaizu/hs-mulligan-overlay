@@ -75,13 +75,13 @@ Windows PC 端炉石传说本地对局辅助悬浮窗（Electron + 纯 JS）。
 
 | 来源 | 位置 | 说明 |
 |---|---|---|
-| 本地 | 兄弟仓库 `hearthstone-firestone-scraper/deploy/output/mulligan_data.js` | 自带每套卡组的留牌明细，命中后**不再请求任何分片** |
+| 本地 | 自定义本地数据目录（`config.json` 的 `localDataDir`） | 自带每套卡组的留牌明细，命中后**不再请求任何分片** |
 | 云端 | `hs-mulligan.pages.dev`（含 ETag 磁盘缓存） | 本地缺失/损坏/较旧时使用 |
 
-- **只读消费**：全程不写入兄弟仓库任何文件。
-- **自动刷新**：每 5 秒探测本地文件 mtime+size（纯 stat，不发网络请求），抓取脚本写完后自动重新载入并刷新界面，无需重启。
+- **只读消费**：全程不写入本地数据源目录内的任何文件。
+- **自动刷新**：每 5 秒探测本地文件 mtime+size（纯 stat，不发网络请求），本地数据更新后自动重新载入并刷新界面，无需重启。
 - **静默降级**：本地目录不存在、文件损坏、字段缺失 → 自动回退云端，不阻断启动。
-- 自定义路径：`config.json` 的 `localDataDir` 留空表示自动探测默认兄弟仓库位置。
+- 自定义路径：在 `config.json` 中设置 `localDataDir` 即可指向本地静态数据目录。
 - 底部状态栏会标出当前数据来源与数据日期，例如 `70 套卡组 · 本地 12-04 · 同步 16:20`。
 
 ## 界面与快捷键
@@ -175,3 +175,10 @@ scripts/       离线回归（replay/）+ 规格表生成器（gen-*.js）
 ## 开发约束
 
 改动前请先读 `AGENTS.md`，其中定义了不可破坏的架构边界（`src/core/` 禁止引入 Electron 依赖、禁止随意新增独立窗口）与验收红线（先设计后编码、双测试必须通过、新逻辑必须补 `scripts/replay/sections/` 用例）。本轮进度与待办见 `HANDOFF.md`。
+
+## 开源协议与免责声明
+
+- **开源协议**：本项目源代码采用 [MIT License](./LICENSE) 开源。
+- **商标与非官方声明**：本项目为独立开发的非官方开源社区工具，与 Blizzard Entertainment, Inc.（暴雪娱乐）无任何关联，亦未获得其授权、赞助或背书。Hearthstone（炉石传说）及相关名称与标识均为 Blizzard Entertainment, Inc. 在美国和/或其他国家/地区的商标或注册商标。
+- **合规边界**：本项目仅只读解析客户端本地生成的文本日志文件，不读取或修改游戏内存、不注入游戏进程、不模拟任何键鼠自动化操作。
+- **第三方开源数据声明**：`data/cards-open.json` 来自 [HearthstoneJSON](https://hearthstonejson.com/)，遵循 [CC0 1.0 公共领域贡献协议](https://creativecommons.org/publicdomain/zero/1.0/)；项目内的应用图标均为脚本原创生成，不包含任何受版权保护的游戏原画或官方美术素材。

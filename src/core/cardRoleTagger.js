@@ -54,7 +54,7 @@ const CHEAP_SPELL_MAX_COST = 2;
 const AOE_RE =
   /对所有(敌方)?随从|对所有敌人|所有其他随从|所有其他敌人|其他所有随从|其他所有敌人|全场|每个(敌方)?随从|所有角色|消灭所有(敌方)?随从|消灭全部/;
 const SURVIVE_RE =
-  /恢复\s*\d+\s*点生命|获得\s*\d+\s*点护甲|免疫|冻结所有(敌方)?随从|冻结所有敌人|生命值变为/;
+  /恢复\s*\d+\s*点生命|获得\s*\d+\s*点护甲|免疫|吸血|冻结所有(敌方)?随从|冻结所有敌人|生命值变为/;
 const TAUNT_RE = /嘲讽|突袭/;
 const VALUE_RE =
   /发现|抽[^。；，]{0,6}张牌|抽牌|复制|召唤|置入[^。；，]{0,6}手牌|加入[^。；，]{0,4}手牌|洗入|获得一张|获取一张/;
@@ -166,10 +166,10 @@ function splitChooseOneBranches(text) {
 function tagCard({ cardId = "", cost = null, type = "", text = "", flags = null } = {}) {
   const body = String(text || "");
   const tags = [];
-  if (hasFaceDamage(body)) tags.push(TAG_FACE_DMG);
+  if (hasFaceDamage(body) || /冲锋/.test(body) || (flags && flags.charge)) tags.push(TAG_FACE_DMG);
   if (AOE_RE.test(body)) tags.push(TAG_AOE);
   if (hasRemoval(body)) tags.push(TAG_REMOVAL);
-  if (SURVIVE_RE.test(body) || isFullFreeze(body)) tags.push(TAG_SURVIVE);
+  if (SURVIVE_RE.test(body) || isFullFreeze(body) || (flags && flags.lifesteal)) tags.push(TAG_SURVIVE);
   if (TAUNT_RE.test(body) || (flags && (flags.taunt || flags.rush))) tags.push(TAG_TAUNT);
   if (VALUE_RE.test(body)) tags.push(TAG_VALUE_CHAIN);
   const numCost = toCost(cost);

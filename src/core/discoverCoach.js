@@ -122,6 +122,21 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
       effectOf: (id) => stripCardText(getCardEffectText(id, cardTextIndex), 36),
     });
 
+    const atk =
+      entity && Number.isFinite(Number(entity.atk))
+        ? Number(entity.atk)
+        : meta && meta.atk != null && Number.isFinite(Number(meta.atk))
+          ? Number(meta.atk)
+          : null;
+    const flags = entity
+      ? {
+          taunt: Boolean(entity.taunt),
+          rush: Boolean(entity.rush),
+          charge: Boolean(entity.charge),
+          lifesteal: Boolean(entity.lifesteal),
+        }
+      : null;
+
     return {
       index: idx + 1,
       cardId,
@@ -133,6 +148,8 @@ function enrichDiscoverCandidates(rawCards, { cardIdIndex = null, entities = nul
       statsLabel,
       bonusLabel,
       bonuses,
+      atk,
+      flags,
       effect,
     };
   });

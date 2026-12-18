@@ -200,4 +200,17 @@ module.exports = async function runSection41() {
 
     assert(maxDamage("造成2点伤害，并对英雄造成4点伤害。") === 4, "多段伤害应取最大值");
   }
+
+  // 8) 冲锋 / 吸血（文本与实体词条均生效）
+  {
+    const grom = tagCard({ cardId: "CORE_EX1_414", cost: 8, type: "M", text: "冲锋，激怒：+6攻击力。" });
+    assert(grom.tags.includes(TAG_FACE_DMG), "文本冲锋应标直伤");
+    const chargeFlag = tagCard({ cardId: "TST_CHG", cost: 4, type: "M", text: "", flags: { charge: true } });
+    assert(chargeFlag.tags.includes(TAG_FACE_DMG), "实体 charge 应标直伤");
+    const lsText = tagCard({ cardId: "TST_LS1", cost: 3, type: "M", text: "吸血" });
+    assert(lsText.tags.includes(TAG_SURVIVE), "文本吸血应标保命");
+    assert(!isTrueSave("吸血"), "纯吸血随从不应误判为即刻救命");
+    const lsFlag = tagCard({ cardId: "TST_LS2", cost: 3, type: "M", text: "", flags: { lifesteal: true } });
+    assert(lsFlag.tags.includes(TAG_SURVIVE), "实体 lifesteal 应标保命");
+  }
 };

@@ -24,6 +24,8 @@ function evalLocalDiscover(active) {
         cost: c.cost === "?" ? null : c.cost,
         type: LABEL_TO_TYPE[c.typeLabel] || c.typeLabel || "",
         text: c.effect,
+        atk: c.atk,
+        flags: c.flags || null,
         bonuses: c.bonuses,
       })),
       boardSnapshot: active.boardSnapshot,

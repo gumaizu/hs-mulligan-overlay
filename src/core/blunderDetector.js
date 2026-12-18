@@ -272,19 +272,23 @@ function detectGameBlunder(gameRecord, opts = {}) {
     const oppWeaponAtk = num(t.oppWeaponAtk || (snap.opp && snap.opp.weapon && snap.opp.weapon.atk));
     if (diedNextTurn && isDeadToVisibleBoard(endSnap, oppWeaponAtk)) {
       let saveLine = null;
+      let saveScore = -Infinity;
       for (const cand of candidates) {
         const candEnd = evalLineEndState(snap, cand.plays, cand.attack || "trade", opts);
-        if (!isDeadToVisibleBoard(candEnd.state, oppWeaponAtk)) {
+        if (!isDeadToVisibleBoard(candEnd.state, oppWeaponAtk) && candEnd.score > saveScore) {
           saveLine = cand;
-          break;
+          saveScore = candEnd.score;
         }
       }
       if (saveLine) {
+        const defGap = Number.isFinite(saveScore) && Number.isFinite(actualEval.score)
+          ? Math.max(1000, Math.round(saveScore - actualEval.score))
+          : 1000;
         findings.push({
           turn,
           kind: "missed_defense",
           severity: SEVERITY.missed_defense,
-          scoreGap: 1000,
+          scoreGap: defGap,
           boardSummary: summarizeBoard(snap, turn),
           actualPlay: formatPlayList(actualPlays),
           bestPlay: formatPlayList(saveLine.plays),

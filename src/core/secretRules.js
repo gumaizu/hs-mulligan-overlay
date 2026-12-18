@@ -16,7 +16,7 @@ const EV = {
   OPP_START: "OPP_TURN_START",
 };
 const R = (events, requires) => (requires ? { events, requires } : { events });
-const { MINION, SPELL, HERO_MINION, HERO_HERO, ATK_MINION, OPP_START } = EV;
+const { MINION, SPELL, HERO_MINION, HERO_HERO, ATK_MINION, DIED, HP, END, OPP_START } = EV;
 
 const SECRET_TRIGGER_RULES = {
   // 法师
@@ -29,9 +29,10 @@ const SECRET_TRIGGER_RULES = {
   MAW_006: R([MINION]), CORE_MAW_006: R([MINION]),
   ULD_239: R([HERO_MINION]),
   UNG_024: R([SPELL]),
-  BAR_812: R([HERO_MINION]), CORE_BAR_812: R([HERO_MINION]),
+  BAR_812: R([ATK_MINION], { oppBoardNotFull: true }), CORE_BAR_812: R([ATK_MINION], { oppBoardNotFull: true }),
   BT_003: R([SPELL]),
   CFM_620: R([MINION]),
+  FP1_018: R([DIED], { oppHandNotFull: true }),
   tt_010: R([SPELL]), VAN_tt_010: R([SPELL]),
   REV_516: R([HERO_MINION]), CORE_REV_516: R([HERO_MINION]),
   // 猎人
@@ -44,16 +45,20 @@ const SECRET_TRIGGER_RULES = {
   KAR_004: R([SPELL]), CORE_KAR_004: R([SPELL]),
   LOOT_079: R([HERO_MINION]), CORE_LOOT_079: R([HERO_MINION]),
   ULD_152: R([SPELL]), CORE_ULD_152: R([SPELL]),
+  LOE_021: R([HP]),
   // 圣骑士
-  EX1_130: R([HERO_MINION, ATK_MINION]), CORE_EX1_130: R([HERO_MINION, ATK_MINION]), VAN_EX1_130: R([HERO_MINION, ATK_MINION]),
+  EX1_130: R([HERO_MINION, HERO_HERO, ATK_MINION], { oppBoardNotFull: true }), CORE_EX1_130: R([HERO_MINION, HERO_HERO, ATK_MINION], { oppBoardNotFull: true }), VAN_EX1_130: R([HERO_MINION, HERO_HERO, ATK_MINION], { oppBoardNotFull: true }),
+  EX1_136: R([DIED], { oppBoardNotFull: true }), VAN_EX1_136: R([DIED], { oppBoardNotFull: true }),
+  FP1_020: R([DIED], { otherOppMinionAlive: true }), CORE_FP1_020: R([DIED], { otherOppMinionAlive: true }),
   EX1_379: R([MINION]), VAN_EX1_379: R([MINION]),
   DMF_236: R([SPELL]),
-  AT_073: R([OPP_START]),
+  AT_073: R([OPP_START], { otherOppMinionAlive: true }),
   // 潜行者
   BT_707: R([MINION]), CORE_BT_707: R([MINION]),
   REV_828: R([MINION]), CORE_REV_828: R([MINION]),
   REV_827: R([SPELL]), CORE_REV_827: R([SPELL]),
   LOOT_210: R([HERO_MINION]),
+  SCH_706: R([END], { oppHandNotFull: true }),
 };
 
 function normClass(cardClass) {

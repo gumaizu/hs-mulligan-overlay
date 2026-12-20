@@ -320,14 +320,22 @@ function createBlunderLoop({
           oppArchetype: (state && state.lastOppArchetype) || "",
           localIssues: blunder
             ? [
-                {
-                  type: blunder.kind,
-                  turn: blunder.turn,
-                  actualPlay: blunder.actualPlay || "",
-                  bestPlay: blunder.bestPlay || "",
-                  tip: blunder.tip || "",
-                  detail: `${blunder.actualPlay || ""} → ${blunder.bestPlay || ""}${blunder.tip ? "；" + blunder.tip : ""}`,
-                },
+                (() => {
+                  const mRec = turnRecords.get(blunder.turn);
+                  const mn = mRec && mRec.boardSnapshot && mRec.boardSnapshot.me && mRec.boardSnapshot.me.mana;
+                  const issue = {
+                    type: blunder.kind,
+                    turn: blunder.turn,
+                    actualPlay: blunder.actualPlay || "",
+                    bestPlay: blunder.bestPlay || "",
+                    tip: blunder.tip || "",
+                    detail: `${blunder.actualPlay || ""} → ${blunder.bestPlay || ""}${blunder.tip ? "；" + blunder.tip : ""}`,
+                  };
+                  if (mn && (Number.isFinite(Number(mn.avail)) || Number.isFinite(Number(mn.max)))) {
+                    issue.mana = { avail: Number(mn.avail) || 0, max: Number(mn.max) || 0 };
+                  }
+                  return issue;
+                })(),
               ]
             : [],
         });

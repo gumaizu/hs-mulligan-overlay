@@ -113,9 +113,11 @@ module.exports = async function testAutoBlunderMemory() {
     eq(bl7.bestPlay, "迅猛龙先锋→符文宝珠", "best not polluted by actual");
     eq(bl7.tip, "5费优先打迅猛龙先锋→符文宝珠保命防反杀", "tip kept");
     const dir8 = path.join(tmp, "s8");
-    autoCapturePostGameBlunders({ gameKey: "g-struct", localIssues: [{ ...multi, detail: "乱码 → 乱码", actualPlay: "波涛形塑→拉维兹", bestPlay: "膨水鳐→阿穆纳伊", tip: "保命" }] }, { dir: dir8 });
-    const bl8 = readAll(dir8)[0].blunder;
+    autoCapturePostGameBlunders({ gameKey: "g-struct", localIssues: [{ ...multi, detail: "乱码 → 乱码", actualPlay: "波涛形塑→拉维兹", bestPlay: "膨水鳐→阿穆纳伊", tip: "保命", mana: { avail: 10, max: 6 } }] }, { dir: dir8 });
+    const rec8 = readAll(dir8)[0];
+    const bl8 = rec8.blunder;
     ok(bl8.actualPlay === "波涛形塑→拉维兹" && bl8.bestPlay === "膨水鳐→阿穆纳伊" && bl8.tip === "保命", "structured fields win");
+    ok(rec8.stateSnapshot.me.mana && rec8.stateSnapshot.me.mana.avail === 10 && rec8.stateSnapshot.me.mana.max === 6, "mana recorded in snapshot");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

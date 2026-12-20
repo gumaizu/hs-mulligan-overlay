@@ -31,8 +31,10 @@ function normalize(raw, ctx) {
   const gameKey = clean(raw.gameKey || raw.matchKey || raw.key || raw.fingerprint || ctx.gameKey);
   const sigIn = clean(raw.signature || raw.dedupeKey), hasKey = Boolean(gameKey && turn > 0);
   if (!hasKey && !sigIn) return null;
+  const mn = raw.mana && typeof raw.mana === "object" ? raw.mana : null;
+  const mana = mn && (Number.isFinite(Number(mn.avail)) || Number.isFinite(Number(mn.max))) ? { avail: num(mn.avail), max: num(mn.max) } : null;
   return {
-    type, severity: Number.isFinite(sv) ? sv : 0, turn, gameKey, actualPlay, bestPlay, tip,
+    type, severity: Number.isFinite(sv) ? sv : 0, turn, gameKey, actualPlay, bestPlay, tip, mana,
     signature: sigIn || hash16(`${gameKey}|${turn}|${type}`),
     oppCls: clean(raw.oppCls || raw.classZh || raw.oppClassZh || ctx.oppCls),
     cards: cardsOf(raw, bestPlay, actualPlay),
@@ -74,7 +76,7 @@ function toRecord(b, now) {
   return {
     timestamp: now.toISOString(), source: "auto_blunder", blunderType: b.type, severity: b.severity,
     signature: b.signature, gameKey: b.gameKey, turn: b.turn,
-    stateSnapshot: { displayTurn: b.turn, turn: b.turn, me: { hand: b.cards.map((name) => ({ name })) }, opp: { classZh: b.oppCls } },
+    stateSnapshot: { displayTurn: b.turn, turn: b.turn, me: { hand: b.cards.map((name) => ({ name })), ...(b.mana ? { mana: b.mana } : {}) }, opp: { classZh: b.oppCls } },
     coachPlan: { status: "auto_blunder", steps: b.cards.map((name) => ({ kind: "play", name, text: "打出 " + name })) },
     guardAudit: { severity: "warn", warnings: [b.cards.length ? `${b.tip}：${b.cards[0]}` : b.tip] },
     note: b.tip,

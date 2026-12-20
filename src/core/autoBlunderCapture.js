@@ -23,7 +23,9 @@ function normalize(raw, ctx) {
   if (!type) return null;
   const sv = raw.severity != null ? Number(raw.severity) : SEVERITY[type];
   const turn = Math.max(0, Math.floor(num(raw.turn != null ? raw.turn : raw.displayTurn)));
-  const parts = clean(raw.detail || "").split(/\s*[；;]\s*/), ab = (parts[0] || "").split(/\s*(?:→|->)\s*/);
+  const parts = clean(raw.detail || "").split(/\s*[；;]\s*/), head = parts[0] || "";
+  // 实际/最优之间用带空格的 " → "，多张牌内部用无空格 "→"，优先按前者拆，避免实际出牌混进最优线
+  const ab = /\s(?:→|->)\s/.test(head) ? head.split(/\s+(?:→|->)\s+/) : head.split(/\s*(?:→|->)\s*/);
   const actualPlay = clean(raw.actualPlay) || clean(ab[0]), bestPlay = clean(raw.bestPlay) || clean(ab.slice(1).join("→"));
   const tip = clean(raw.tip || raw.note || parts.slice(1).join("；")) || TIP[type] || "高危失误";
   const gameKey = clean(raw.gameKey || raw.matchKey || raw.key || raw.fingerprint || ctx.gameKey);

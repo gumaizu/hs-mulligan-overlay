@@ -323,6 +323,9 @@ function createBlunderLoop({
                 {
                   type: blunder.kind,
                   turn: blunder.turn,
+                  actualPlay: blunder.actualPlay || "",
+                  bestPlay: blunder.bestPlay || "",
+                  tip: blunder.tip || "",
                   detail: `${blunder.actualPlay || ""} → ${blunder.bestPlay || ""}${blunder.tip ? "；" + blunder.tip : ""}`,
                 },
               ]

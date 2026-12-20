@@ -102,6 +102,19 @@ module.exports = async function testAutoBlunderMemory() {
       ok(Array.isArray(rr.files) && rr.files.length === 0, "malformed files empty");
     }
     eq(autoCapturePostGameBlunders({ blunders: [{ kind: "missed_lethal", severity: 3 }] }, { dir: path.join(tmp, "bad2") }).captured, 0, "missing key skipped");
+
+    // ⑦ 多张实际出牌：detail 不得把实际出牌并进 bestPlay；结构化字段优先
+    const dir7 = path.join(tmp, "s7");
+    const multi = { type: "missed_defense", turn: 5, detail: "符文宝珠→石丘防御者 → 迅猛龙先锋→符文宝珠；5费优先打迅猛龙先锋→符文宝珠保命防反杀" };
+    eq(autoCapturePostGameBlunders({ gameKey: "g-multi", localIssues: [multi] }, { dir: dir7 }).captured, 1, "multi captured");
+    const bl7 = readAll(dir7)[0].blunder;
+    eq(bl7.actualPlay, "符文宝珠→石丘防御者", "actual keeps all played cards");
+    eq(bl7.bestPlay, "迅猛龙先锋→符文宝珠", "best not polluted by actual");
+    eq(bl7.tip, "5费优先打迅猛龙先锋→符文宝珠保命防反杀", "tip kept");
+    const dir8 = path.join(tmp, "s8");
+    autoCapturePostGameBlunders({ gameKey: "g-struct", localIssues: [{ ...multi, detail: "乱码 → 乱码", actualPlay: "波涛形塑→拉维兹", bestPlay: "膨水鳐→阿穆纳伊", tip: "保命" }] }, { dir: dir8 });
+    const bl8 = readAll(dir8)[0].blunder;
+    ok(bl8.actualPlay === "波涛形塑→拉维兹" && bl8.bestPlay === "膨水鳐→阿穆纳伊" && bl8.tip === "保命", "structured fields win");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

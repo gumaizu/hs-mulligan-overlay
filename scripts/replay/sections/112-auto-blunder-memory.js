@@ -75,7 +75,8 @@ module.exports = async function testAutoBlunderMemory() {
     dupRec("a.json", "2026-12-17T10:00:00.000Z");
     dupRec("b.json", "2026-12-17T10:00:01.000Z");
     const snip2 = formatBadCaseLessonsSnippet(hitState, { dir: dir4, maxItems: 5 });
-    eq((snip2.match(/曾误荐/g) || []).length, 1, `deduped snippet ${snip2}`);
+    eq((snip2.match(/曾有高危失误|曾漏打最优解/g) || []).length, 1, `deduped snippet ${snip2}`);
+    ok(!snip.includes("严禁重犯") && snip.includes("曾漏打最优解"), `auto recall not inverted: ${snip}`);
 
     // ⑤ 复盘端到端安全触发且不改返回值
     const dir5 = path.join(tmp, "s5");

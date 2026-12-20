@@ -108,7 +108,7 @@ function parseCase(rec) {
   const type = clean(rec.blunderType || bl.kind || (isAuto ? "blunder" : ""));
   const sig = clean(rec.signature || bl.signature);
   const tags = Array.from(sceneTagsOf(rec.stateSnapshot, `${type} ${tip} ${warns.join(" ")}`));
-  return { cards: hit.length ? hit : cards, warns, turn, cls, type, sig, tags };
+  return { isAuto, bestPlay: clean(bl.bestPlay || rec.bestPlay), actualPlay: clean(bl.actualPlay || rec.actualPlay), cards: hit.length ? hit : cards, warns, turn, cls, type, sig, tags };
 }
 const handHas = (hand, name) => hand.some((h) => h === name || h.includes(name) || name.includes(h));
 function scoreCase(c, hand, cur, curTags) {
@@ -184,7 +184,13 @@ function formatBadCaseLessonsSnippet(state, opts = {}) {
         const cut = w.lastIndexOf("：");
         if (cut > 0 && w.slice(cut + 1).includes(m.name)) reason = w.slice(0, cut);
         const tail = reason ? "(" + clip(reason, 40) + ")" : "";
-        its.push(`${who}曾误荐「${clip(m.label || "打出 " + m.name, 24)}」${tail}，已被否定，同类局面严禁重犯，无合适牌可空过。`);
+        if (c.isAuto) {
+          its.push(c.bestPlay
+            ? `${who}曾漏打最优解「${clip(c.bestPlay, 28)}」${tail}，同类局面优先考虑。`
+            : `${who}曾有高危失误涉及「${clip(m.label || "打出 " + m.name, 24)}」${tail}，同类局面先核对再操作。`);
+        } else {
+          its.push(`${who}曾误荐「${clip(m.label || "打出 " + m.name, 24)}」${tail}，已被否定，同类局面严禁重犯，无合适牌可空过。`);
+        }
       } else {
         const tagText = matchedTags.slice(0, 2).map((t) => TAG_LABEL[t] || t).join("/");
         const reason = c.warns[0] || "";

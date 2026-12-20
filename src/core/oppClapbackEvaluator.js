@@ -8,6 +8,7 @@
 const { getDeathrattleEffect } = require("./standardDeathrattleEffects");
 const { getCardEffectText } = require("./cardTextIndex");
 const { holdProb } = require("./oppCounterSim");
+const { hpOf, isAlive, hasShield } = require("./unitState");
 
 const LETHAL_PENALTY = 55;
 const NEAR_RATIO = 0.75;
@@ -19,8 +20,8 @@ const AOE_TEXT_RE = /对所有(?:敌方)?(?:随从|角色|敌人)造成|消灭�
 const AOE_NAME_RE = /烈焰风暴|地狱烈焰|暴风雪|奉献|横扫|绝命乱斗|斗|闪电风暴|亵渎|扭曲虚空|烈焰轰击|魔爆术|火山爆发|灭世/;
 
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
-const alive = (l) => (Array.isArray(l) ? l : []).filter((m) => m && num(m.hp, 1) > 0);
-const mVal = (m) => num(m && m.atk) + Math.min(num(m && m.hp, 1), 6) * 0.5;
+const alive = (l) => (Array.isArray(l) ? l : []).filter(isAlive);
+const mVal = (m) => num(m && m.atk) + Math.min(hpOf(m, 1), 6) * 0.5;
 const textOf = (c, ctx) => (c ? `${c.text || ""} ${getCardEffectText(String(c.cardId || ""), ctx && ctx.cardTextIndex)}`.trim() : "");
 
 function aoeDmgOf(card, ctx) {
@@ -116,7 +117,7 @@ function evaluateCandidateHorizon(snapshot, candidate, context = {}) {
         if(!p)continue;const hc=hand.find((c)=>c&&((p.cardId&&c.cardId===p.cardId)||(p.name&&c.name===p.name)));
         if(hc&&/^(M|MINION)$/i.test(String(hc.type||"")))pm.push(hc);
       }
-      const v=(m,dh)=>(cd>=99||!(m.shield||m.divineShield))&&num(m.hp,dh)<=cd;
+      const v=(m,dh)=>(cd>=99||!hasShield(m))&&hpOf(m,dh)<=cd;
       const low=Math.min(myBefore.filter((m)=>v(m,1)).length,Math.max(0,myCnt-pm.length))+pm.filter((c)=>v(c,3)).length;
       if(low>=2){
         const od=num(ctx.oppDeckCount!=null?ctx.oppDeckCount:opp.deckCount,0),oh=num(ctx.oppHandCount!=null?ctx.oppHandCount:opp.handCount,0);
@@ -138,7 +139,7 @@ function evaluateCandidateHorizon(snapshot, candidate, context = {}) {
   };
   const chainOf = (eff) => {
     const d = num(eff.aoeDamage, 0);
-    const hit = d > 0 ? surviving.filter((x) => num(x.hp, 1) <= d) : [];
+    const hit = d > 0 ? surviving.filter((x) => hpOf(x, 1) <= d) : [];
     return hit.length ? { bonus: Math.min(CHAIN_MAX_BONUS, hit.reduce((s, x) => s + Math.max(4, Math.round(mVal(x) * 3)), 0)), count: hit.length } : null;
   };
   for (const m of killed) {

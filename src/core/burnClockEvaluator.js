@@ -1,25 +1,24 @@
 "use strict";
 const { stripCorePrefix, extractSpellDamage, extractDirectSpellDamage, isFissionCopyCard } = require("./cardNormalize");
 const { resolveHeroPowerAction, solveTauntClear, optimizeSpendableDamage } = require("./lethalSolver");
+const { hpOf, isAlive, hasShield, isActiveTaunt, attackCount, canUnitAttackNow } = require("./unitState");
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
-const hpOf = (m) => (m && m.hp != null ? num(m.hp) : num(m && m.health) - num(m && m.damage));
-const alive = (m) => Boolean(m && !m.dormant && hpOf(m) > 0);
-const wf = (m) => (m.megaWindfury || num(m.windfury) >= 3 ? 4 : m.windfury ? 2 : 1);
+const alive = (m) => isAlive(m) && !m.dormant;
 const minionsOf = (me) => (Array.isArray(me.minions) && me.minions.length ? me.minions : Array.isArray(me.board) ? me.board : []);
 const isSpell = (c) => { const t = String((c && c.type) || "").toUpperCase(); return !t || /^(S|SPELL)$/.test(t); };
 const FW = 3, FC = 30, NF = -18, LB = 40, PG = -16;
 function boardFaceDamage(me, mine, foes) {
   const atk = [];
   for (const m of mine) {
-    if (num(m.atk) <= 0 || m.frozen || m.cantAttack || m.exhausted || m.canAttack === false || m.canHitFace === false || (m.rush && m.canHitFace !== true)) continue;
-    const rem = m.rem != null ? num(m.rem) : wf(m);
+    if (!canUnitAttackNow(m) || m.canHitFace === false || (m.rush && m.canHitFace !== true)) continue;
+    const rem = m.rem != null ? num(m.rem) : attackCount(m);
     if (rem > 0) atk.push({ atk: num(m.atk), rem, canHitFace: true });
   }
   const w = me.weapon, heroAtk = Math.max(num(me.atk), w && num(w.durability) > 0 ? num(w.atk) : 0);
-  if (num(me.rem) > 0 && heroAtk > 0 && me.canAttack !== false && !me.frozen && !me.dormant && !me.cantAttack && !me.cantAttackHeroes && !me.exhausted) {
+  if (num(me.rem) > 0 && !me.cantAttackHeroes && canUnitAttackNow({ ...me, hp: 1, dead: false, atk: heroAtk })) {
     atk.push({ atk: heroAtk, rem: num(me.rem), canHitFace: true, isHero: true });
   }
-  const taunts = foes.filter((m) => m.taunt && !m.stealth).map((m) => ({ atk: num(m.atk), hp: hpOf(m), shield: Boolean(m.divineShield || m.shield), poisonous: Boolean(m.poisonous), reborn: Boolean(m.reborn) }));
+  const taunts = foes.filter(isActiveTaunt).map((m) => ({ atk: num(m.atk), hp: hpOf(m), shield: hasShield(m), poisonous: Boolean(m.poisonous), reborn: Boolean(m.reborn) }));
   if (!taunts.length) return atk.reduce((s, a) => s + a.atk * a.rem, 0);
   const cl = solveTauntClear(atk, taunts);
   return cl.cleared ? cl.faceDamage || 0 : 0;
@@ -82,7 +81,7 @@ function evaluateBurnClock(snapshot, context = {}) {
   const foes = (Array.isArray(opp.minions) ? opp.minions : []).filter(alive);
   const eHp = Math.max(0, num(opp.hp)) + Math.max(0, num(opp.armor));
   const sHp = Math.max(0, num(me.hp)) + Math.max(0, num(me.armor));
-  const oAtk = foes.reduce((sum, m) => (m.frozen || m.cantAttack ? sum : sum + Math.max(0, num(m.atk)) * wf(m)), 0) + (!opp.frozen && opp.weapon && num(opp.weapon.durability, 1) > 0 ? Math.max(0, num(opp.weapon.atk)) : 0);
+  const oAtk = foes.reduce((sum, m) => (canUnitAttackNow({ ...m, exhausted: false, canAttack: true }) ? sum + Math.max(0, num(m.atk)) * attackCount(m) : sum), 0) + (!opp.frozen && opp.weapon && num(opp.weapon.durability, 1) > 0 ? Math.max(0, num(opp.weapon.atk)) : 0);
   const ttd = oAtk <= 0 ? 99 : Math.ceil(sHp / oAtk);
   const avail = Math.max(0, num(s.mana && s.mana.avail));
   const nm = Math.min(10, Math.max(0, num(s.mana && s.mana.max, avail)) + 1);

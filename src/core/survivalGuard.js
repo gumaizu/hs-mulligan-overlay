@@ -2,6 +2,7 @@
 
 // 局内实时保命防线：把赛后漏防检测前移到当前回合的明牌叫杀评估。
 const openCardDb = require("./openCardDb");
+const { hpOf, isAlive, hasShield, isActiveTaunt, attackCount, canUnitAttackNow } = require("./unitState");
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const num = (v) => {
@@ -26,27 +27,9 @@ function unitAtk(m) {
   return Math.max(0, num(m && (m.atk != null ? m.atk : m.attack)));
 }
 
-function unitHp(m) {
-  if (!m || typeof m !== "object") return 0;
-  if (m.hp != null) return Math.max(0, num(m.hp));
-  if (m.health != null) return Math.max(0, num(m.health) - num(m.damage));
-  return 0;
-}
-
-function isDead(m) {
-  if (!m || typeof m !== "object" || m.dead === true) return true;
-  if (m.hp != null && num(m.hp) <= 0) return true;
-  if (m.hp == null && m.health != null && unitHp(m) <= 0) return true;
-  return false;
-}
-
 function attackerHit(m) {
-  if (isDead(m) || m.frozen || m.dormant || m.cantAttack) return 0;
-  const atk = unitAtk(m);
-  if (atk <= 0) return 0;
-  if (m.megaWindfury || num(m.windfury) >= 3) return atk * 4;
-  if (m.windfury) return atk * 2;
-  return atk;
+  if (!isAlive(m) || !canUnitAttackNow({ ...m, exhausted: false, canAttack: true })) return 0;
+  return unitAtk(m) * attackCount(m);
 }
 
 function collectDefenseHints(me, snap, db) {
@@ -117,9 +100,9 @@ function assessSurvivalThreat(state, opts = {}) {
 
     let tauntAbsorb = 0;
     for (const m of arr(me.minions)) {
-      if (isDead(m) || !m.taunt || m.stealth || m.dormant) continue;
-      tauntAbsorb += unitHp(m);
-      if (m.shield || m.divineShield) tauntAbsorb += shieldHit;
+      if (!isAlive(m) || !isActiveTaunt(m)) continue;
+      tauntAbsorb += hpOf(m);
+      if (hasShield(m)) tauntAbsorb += shieldHit;
     }
 
     const o = opts && typeof opts === "object" ? opts : {};

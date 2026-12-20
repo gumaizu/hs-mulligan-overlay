@@ -31,8 +31,8 @@
       </div>
       <div class="toolbar">
         <button id="deckBtn" class="tool-btn" type="button">导入卡组</button>
-        <button id="overlayBtn" class="tool-btn" type="button">悬浮窗</button>
         <button id="settingsBtn" class="tool-btn" type="button">设置</button>
+        <button id="overlayBtn" class="tool-btn tool-btn-primary" type="button">悬浮窗</button>
         <div class="window-controls" aria-label="窗口控制">
           <button id="winFullscreenBtn" class="window-btn" type="button" title="无边框全屏 (F11)" aria-label="无边框全屏 (F11)">
             <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1 4V1h3M8 1h3v3M11 8v3H8M4 11H1V8" fill="none" stroke="currentColor" stroke-width="1" /></svg>
@@ -84,21 +84,7 @@
 
       <main class="review-pane">
         <div id="emptyState" class="empty-state">
-          <svg class="empty-mark" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" fill="none" stroke="#c8a256" stroke-width="1.2" />
-            <line x1="12" y1="1.5" x2="12" y2="4" stroke="#c8a256" stroke-width="1" />
-            <line x1="12" y1="20" x2="12" y2="22.5" stroke="#c8a256" stroke-width="1" />
-            <line x1="1.5" y1="12" x2="4" y2="12" stroke="#c8a256" stroke-width="1" />
-            <line x1="20" y1="12" x2="22.5" y2="12" stroke="#c8a256" stroke-width="1" />
-            <polygon points="12,5 14,12 10,12" fill="#c8a256" />
-            <polygon points="12,19 14,12 10,12" fill="#5b5240" />
-          </svg>
           <div class="empty-title">暂无对局记录 — 启动炉石传说对局后将自动记录并生成复盘</div>
-          <div class="empty-steps">
-            <span class="empty-step"><b class="mono">01</b> 连接 Power.log</span>
-            <span class="empty-step"><b class="mono">02</b> 实时记录对局</span>
-            <span class="empty-step"><b class="mono">03</b> 赛后生成复盘</span>
-          </div>
         </div>
         <section id="reviewDetail" hidden>
           <div id="reviewHeader" class="review-header"></div>
@@ -118,20 +104,20 @@
         <label class="field-label" for="deckCodeInput">卡组代码</label>
         <input id="deckCodeInput" class="field-input mono" type="text" placeholder="粘贴 AAEBA... 卡组代码" autocomplete="off" spellcheck="false" />
         <div class="field-actions">
-          <button id="deckImportBtn" class="tool-btn" type="button">导入</button>
+          <button id="deckImportBtn" class="tool-btn tool-btn-primary" type="button">导入</button>
         </div>
         <div id="deckStatus" class="form-status"></div>
-        <div class="form-note">导入后同步到局内牌库概率与留牌建议；卡组代码只保存在本机。</div>
+        <div class="form-note">仅保存在本机，用于局内牌库概率与留牌计算。</div>
       </div>
       <div id="settingsPanel" hidden>
         <label class="field-label" for="apiKeyInput">Gemini API Key</label>
         <input id="apiKeyInput" class="field-input mono" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false" />
         <div class="field-actions">
-          <button id="apiKeySaveBtn" class="tool-btn" type="button">保存</button>
+          <button id="apiKeySaveBtn" class="tool-btn tool-btn-primary" type="button">保存</button>
         </div>
         <div id="apiKeyMasked" class="form-status"></div>
         <div id="apiStatus" class="form-status"></div>
-        <div class="form-note">密钥写入本机用户数据目录 .env.local，界面仅回显脱敏后的前后四位。</div>
+        <div class="form-note">写入本机 .env.local，界面仅回显脱敏首尾字符。</div>
       </div>
     </aside>
   </div>

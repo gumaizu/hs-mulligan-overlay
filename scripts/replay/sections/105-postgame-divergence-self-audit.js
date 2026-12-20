@@ -70,10 +70,15 @@ async function testDivergenceFilterAndPrompt() {
       return { ok: true, status: "ready", advice: { summary: "T5 AI误判", points: [{ turn: 5, verdict: "失误", reason: "AI漏看AOE", lesson: "先算清场" }] } };
     },
   };
-  const r = await runPostGameHindsightReview({ game, cloudClient: cloud });
-  assert(calls === 1 && captured === r.prompt, "分歧局应只发 1 次云端请求且 Prompt 一致");
-  assert(r.ok === true && r.source === "gemini" && r.review.points[0].turn === 5, "原有 JSON 结构应保持兼容");
-  assert(r.card.includes("先算清场") && r.turningPoints.length === 1, "卡片与转折点结构保持兼容");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-div-bc1-"));
+  try {
+    const r = await runPostGameHindsightReview({ game, cloudClient: cloud, badCasesDir: tmp });
+    assert(calls === 1 && captured === r.prompt, "分歧局应只发 1 次云端请求且 Prompt 一致");
+    assert(r.ok === true && r.source === "gemini" && r.review.points[0].turn === 5, "原有 JSON 结构应保持兼容");
+    assert(r.card.includes("先算清场") && r.turningPoints.length === 1, "卡片与转折点结构保持兼容");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 async function testNoDivergenceMinimalArchive() {
@@ -81,10 +86,15 @@ async function testNoDivergenceMinimalArchive() {
   assert(extractTurningPoints(game).length === 0, "全场无分歧应筛出 0 个复盘重点");
   let calls = 0;
   const cloud = { configured: true, async generatePostGameReview() { calls += 1; return { ok: true, status: "ready", advice: { summary: "不应调用", points: [] } }; } };
-  const r = await runPostGameHindsightReview({ game, cloudClient: cloud });
-  assert(calls === 0, "无分歧不得消耗云端 Token");
-  assert(r.ok === false && r.source === "local" && r.status === "no_divergence", `无分歧应走极简归档，实际 ${r.status}`);
-  assert(r.review === null && r.turningPoints.length === 0 && r.card.includes("无分歧") && r.card.split("\n").length === 1, "无分歧仅单句归档");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-div-bc2-"));
+  try {
+    const r = await runPostGameHindsightReview({ game, cloudClient: cloud, badCasesDir: tmp });
+    assert(calls === 0, "无分歧不得消耗云端 Token");
+    assert(r.ok === false && r.source === "local" && r.status === "no_divergence", `无分歧应走极简归档，实际 ${r.status}`);
+    assert(r.review === null && r.turningPoints.length === 0 && r.card.includes("无分歧") && r.card.split("\n").length === 1, "无分歧仅单句归档");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 function mkDoc() {

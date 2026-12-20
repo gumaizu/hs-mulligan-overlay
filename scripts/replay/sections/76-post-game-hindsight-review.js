@@ -122,46 +122,53 @@ async function testEndToEndHindsight() {
   assert(prompt.includes("玩家") && prompt.includes("[路径]"), "脱敏后应替换为玩家/[路径]");
   assert(prompt.includes("快攻猎") && prompt.includes("T5"), "Prompt 应含敌方最终形态与转折回合");
 
-  // 单次云端请求 + 去重
-  let calls = 0;
-  let captured = "";
-  const cloud = {
-    configured: true,
-    async generatePostGameReview(p) {
-      calls += 1;
-      captured = p;
-      return {
-        ok: true,
-        status: "ready",
-        model: "gemini-test",
-        advice: { summary: "关键伏笔在 T6 没解场", points: [{ turn: 6, verdict: "关键伏笔", reason: "该回合没解场导致血量崩盘", lesson: "先保血再铺场" }] },
-      };
-    },
-  };
-  const seen = new Set();
-  const r1 = await runPostGameHindsightReview({ game, cloudClient: cloud, seenKeys: seen });
-  assert(calls === 1, `每局只允许 1 次云端请求，实际 ${calls}`);
-  assert(captured === r1.prompt, "云端收到的应是脱敏后的结构化 Prompt");
-  assert(r1.ok === true && r1.source === "gemini" && r1.status === "ready", `云端复盘应成功，实际 ${JSON.stringify(r1.status)}`);
-  assert(r1.review.summary.includes("关键伏笔") && r1.review.points[0].turn === 6, "应解析结构化复盘结论");
-  assert(r1.card.includes("关键伏笔") && r1.card.includes("先保血再铺场"), "复盘卡片应含结论与教训");
+  // 单次云端请求 + 去重（自动错题落盘隔离到 os.tmpdir()，结束后清理）
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-hindsight-bc-"));
+  try {
+    let calls = 0;
+    let captured = "";
+    const cloud = {
+      configured: true,
+      async generatePostGameReview(p) {
+        calls += 1;
+        captured = p;
+        return {
+          ok: true,
+          status: "ready",
+          model: "gemini-test",
+          advice: { summary: "关键伏笔在 T6 没解场", points: [{ turn: 6, verdict: "关键伏笔", reason: "该回合没解场导致血量崩盘", lesson: "先保血再铺场" }] },
+        };
+      },
+    };
+    const seen = new Set();
+    const r1 = await runPostGameHindsightReview({ game, cloudClient: cloud, seenKeys: seen, badCasesDir: tmp });
+    assert(calls === 1, `每局只允许 1 次云端请求，实际 ${calls}`);
+    assert(captured === r1.prompt, "云端收到的应是脱敏后的结构化 Prompt");
+    assert(r1.ok === true && r1.source === "gemini" && r1.status === "ready", `云端复盘应成功，实际 ${JSON.stringify(r1.status)}`);
+    assert(r1.review.summary.includes("关键伏笔") && r1.review.points[0].turn === 6, "应解析结构化复盘结论");
+    assert(r1.card.includes("关键伏笔") && r1.card.includes("先保血再铺场"), "复盘卡片应含结论与教训");
 
-  const r2 = await runPostGameHindsightReview({ game, cloudClient: cloud, seenKeys: seen });
-  assert(calls === 1 && r2.status === "already_reviewed", "同一局重复触发不得再次请求云端");
+    const r2 = await runPostGameHindsightReview({ game, cloudClient: cloud, seenKeys: seen, badCasesDir: tmp });
+    assert(calls === 1 && r2.status === "already_reviewed", "同一局重复触发不得再次请求云端");
 
-  // 无 Key 静默降级本地硬失误清单
-  const r3 = await runPostGameHindsightReview({ game, cloudClient: null });
-  assert(r3.ok === false && r3.source === "local" && r3.status === "not_configured", "无 Key 应降级本地");
-  assert(r3.turningPoints.length === pts.length, "降级后仍保留转折点");
-  assert(r3.card.includes("本地") && r3.card.includes("可斩") && r3.card.includes("12 血"), "降级卡片应列本地硬失误");
-  const rNoKey = await runPostGameHindsightReview({ game, cloudClient: { configured: false } });
-  assert(rNoKey.source === "local" && rNoKey.status === "not_configured", "未配置云端也走本地");
+    // 无 Key 静默降级本地硬失误清单
+    const r3 = await runPostGameHindsightReview({ game, cloudClient: null, badCasesDir: tmp });
+    assert(r3.ok === false && r3.source === "local" && r3.status === "not_configured", "无 Key 应降级本地");
+    assert(r3.turningPoints.length === pts.length, "降级后仍保留转折点");
+    assert(r3.card.includes("本地") && r3.card.includes("可斩") && r3.card.includes("12 血"), "降级卡片应列本地硬失误");
+    const rNoKey = await runPostGameHindsightReview({ game, cloudClient: { configured: false }, badCasesDir: tmp });
+    assert(rNoKey.source === "local" && rNoKey.status === "not_configured", "未配置云端也走本地");
 
-  // 网络异常静默降级
-  const broken = { configured: true, async generatePostGameReview() { throw new Error("network down"); } };
-  const r4 = await runPostGameHindsightReview({ game, cloudClient: broken });
-  assert(r4.ok === false && r4.source === "local" && r4.status === "error", "网络异常应静默降级本地");
-  assert(r4.card.includes("本地"), "异常降级仍输出本地卡片");
+    // 网络异常静默降级
+    const broken = { configured: true, async generatePostGameReview() { throw new Error("network down"); } };
+    const r4 = await runPostGameHindsightReview({ game, cloudClient: broken, badCasesDir: tmp });
+    assert(r4.ok === false && r4.source === "local" && r4.status === "error", "网络异常应静默降级本地");
+    assert(r4.card.includes("本地"), "异常降级仍输出本地卡片");
+    assert(fs.readdirSync(tmp).some((f) => f.endsWith(".json")), "自动错题应落盘至临时目录");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  assert(!fs.existsSync(tmp), "复盘测试临时错题目录应已清理");
 
   // 解析器：fenced JSON 可解析，垃圾返回 null
   const parsed = parseHindsightResponse('```json\n{"summary":"ok","points":[{"turn":3,"verdict":"合理","reason":"r","lesson":"l"}]}\n```');

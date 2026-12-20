@@ -72,6 +72,7 @@ function testClassification() {
   assert.strictEqual(missiles.isRandomSplitDamage, true, "奥术飞弹应标记为随机分配");
   assert.strictEqual(missiles.randomSplit, true);
   assert.strictEqual(missiles.needsEmptyBoard, true);
+  assert.strictEqual(extractDirectSpellDamage({ cardId: "EX1_277", name: "奥术飞弹", type: "S" }, null).randomSplit, true);
 
   const blizzard = dd("CS2_028");
   assert.deepStrictEqual([blizzard.baseDamage, blizzard.isAoeDamage, blizzard.aoeDamage, blizzard.canFace], [2, true, 2, false]);

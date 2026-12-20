@@ -80,7 +80,7 @@ function extractDirectSpellDamage(card, ix = null) {
   if (!baseDamage) return empty;
   const tp = String(card.type || "").toUpperCase();
   if (tp && !/^(S|SPELL)$/.test(tp)) return empty;
-  const isRandomSplitDamage = /随机分配|randomly (?:split|divided)|随机对[^。；]*?(?:发射|飞弹)/i.test(clean);
+  const isRandomSplitDamage = id === "EX1_277" || cname(card) === "奥术飞弹" || /随机分配|randomly (?:split|divided)|随机对[^。；]*?(?:发射|飞弹)/i.test(clean);
   const randomSplit = isRandomSplitDamage;
   const minionOnly = !/所有(?:敌方)?(?:角色|敌人)|all enemies|all characters/i.test(clean) && /对所有(?:敌方|其他)?随从|所有随从|all minions/i.test(first);
   const singleMinion = /对一个(?:敌方)?随从造成|deal\s+\d+\s+damage\s+to\s+a\s+minion/i.test(first) && !/角色|英雄|enemy hero|any target/i.test(first);

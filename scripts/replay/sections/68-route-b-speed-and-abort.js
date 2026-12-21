@@ -129,8 +129,11 @@ async function testRouteBBaselineAndUi() {
 
     const cardEl2 = mkEl();
     const fk2 = render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: base, lastFlashKey: "" });
-    render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: { ...confirmed, steps: ["打出 火球术"], verdict: "revised", agreed: false, reason: "抢血", tradeoff: "抢脸" }, lastFlashKey: fk2 });
+    render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: { ...confirmed, steps: ["打出 火球术"], verdict: "revised", agreed: false, reason: "抢血", tradeoff: "抢脸", watchOut: "防6费暴风雪" }, lastFlashKey: fk2 });
     assert(cardEl2.innerHTML.includes("云端改判") && cardEl2.className.includes("revised") && cardEl2.classList.has("flash"));
+    assert(cardEl2.innerHTML.includes("coach-watch-out") && cardEl2.innerHTML.includes("防6费暴风雪"), "云端结果应渲染 watchOut 预警行");
+    render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: { ...base, watchOut: "不应显示" }, lastFlashKey: fk2 });
+    assert(!cardEl2.innerHTML.includes("coach-watch-out"), "local_baseline 不应渲染云端专属预警");
 
     assert(comparePlans(["打出 奥卓克希昂", "全员走脸"], ["打出 奥卓克希昂", "怪A 攻击 脸", "怪B 攻击 脸"]).agreed === true);
     assert(comparePlans(["打出 奥术智慧"], ["打出 火球术"]).agreed === false);

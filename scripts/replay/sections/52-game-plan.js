@@ -176,14 +176,25 @@ module.exports = async function runSection52() {
     assert(prompt.includes("【牌库】剩7"), "应带台账");
     assert(prompt.includes("【当前锚点】铺场抢血"), "应带当前锚点");
     assert(prompt.includes("next_turn_plan"), "应要求下回合计划");
+    assert(prompt.includes("watch_out"), "前瞻 Prompt 应要求可选 watch_out");
     assert(prompt.length <= MAX_LOOKAHEAD_PROMPT_CHARS, `前瞻 Prompt 不得超 ${MAX_LOOKAHEAD_PROMPT_CHARS}`);
 
-    const parsed = parseLookaheadResponse('{"next_turn_plan":"先解场再铺","critical_triggers":["对手到7费"]}');
-    assert(parsed.nextTurnPlan === "先解场再铺" && parsed.triggers.length === 1, "前瞻解析不符");
+    const parsed = parseLookaheadResponse('{"next_turn_plan":"先解场再铺","critical_triggers":["对手到7费"],"watch_out":"防5费乱斗"}');
+    assert(parsed.nextTurnPlan === "先解场再铺" && parsed.triggers.length === 1 && parsed.watchOut === "防5费乱斗", "前瞻解析不符");
     assert(parsed.anchor === "", "没回锚点就是空串");
+    assert(parseLookaheadResponse('{"watch_out":"防下回合直伤"}').watchOut === "防下回合直伤", "仅回 watch_out 也应有效");
+    assert(parseLookaheadResponse('{"watch_out":"' + "防".repeat(60) + '"}').watchOut.length === 32, "watch_out 应截断到 32 字");
     assert(parseLookaheadResponse("{}") === null, "全空应判废");
     assert(parseLookaheadResponse(null) === null, "null 应判废");
     assert(parseLookaheadResponse('{"next_turn_plan":"' + "长".repeat(80) + '"}').nextTurnPlan.length === MAX_PLAN_CHARS, "前瞻应截断");
-    console.log("  [PASS] 前瞻 Prompt 与解析：台账 + 当前锚点 / 三字段归一 / 全空判废");
+
+    const { createGamePlan } = require("../../../src/core/gamePlan");
+    const gp = createGamePlan();
+    assert(gp.applyLookahead({ watchOut: "防6费暴风雪" }, { turn: 5 }) === true, "applyLookahead 应写入 watchOut");
+    assert(gp.snapshot().watchOut === "防6费暴风雪", "snapshot 应包含 watchOut");
+    assert(gp.promptText().includes("【防什么】防6费暴风雪"), "promptText 应包含【防什么】");
+    gp.reset();
+    assert(gp.snapshot().watchOut === "", "reset 应清空 watchOut");
+    console.log("  [PASS] 前瞻 Prompt 与解析：台账 + 当前锚点 / 三字段归一 / watch_out / 全空判废");
   }
 };

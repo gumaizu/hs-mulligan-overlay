@@ -21,6 +21,7 @@ const { formatMetaPromptLine } = require("./metaFeedClient");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
+  MAX_WATCH_OUT_CHARS,
   clipPlanText,
   normalizeTriggers,
 } = require("./gamePlan");
@@ -59,6 +60,7 @@ const LOOKAHEAD_JSON_SCHEMA = {
     game_plan_anchor: { type: "string" },
     critical_triggers: { type: "array", items: { type: "string" } },
     next_turn_plan: { type: "string" },
+    watch_out: { type: "string" },
   },
   required: ["next_turn_plan"],
 };
@@ -287,7 +289,7 @@ function buildLookaheadPrompt({
     ...(ledger ? [ledger] : []),
     ...(anchor ? [`【当前锚点】${anchor}`] : []),
     ...(triggers.length ? [`【当前触发器】${triggers.join(" / ")}`] : []),
-    `只输出JSON：{"game_plan_anchor":"${MAX_ANCHOR_CHARS}字内，局势没变就原样返回","critical_triggers":["条件"],"next_turn_plan":"${MAX_PLAN_CHARS}字内"}。别写解释，别改这回合的出牌。`,
+    `只输出JSON：{"game_plan_anchor":"${MAX_ANCHOR_CHARS}字内，不变原样返回","critical_triggers":["条件"],"next_turn_plan":"${MAX_PLAN_CHARS}字内","watch_out":"下回合防什么(${MAX_WATCH_OUT_CHARS}字内，没把握留空)"}。别写解释，别改出牌。`,
     "",
   ].join("\n");
 
@@ -296,7 +298,7 @@ function buildLookaheadPrompt({
     : `${lines.slice(0, MAX_LOOKAHEAD_PROMPT_CHARS - 1)}…`;
 }
 
-/** 解析前瞻结果：三样都空就返回 null（等价于「没想法」，不写状态）。 */
+/** 解析前瞻结果：四样都空就返回 null（等价于「没想法」，不写状态）。 */
 function parseLookaheadResponse(rawInput) {
   const obj = extractJson(rawInput);
   if (!obj) return null;
@@ -306,8 +308,9 @@ function parseLookaheadResponse(rawInput) {
     obj.next_turn_plan || obj.nextTurnPlan || obj.plan,
     MAX_PLAN_CHARS
   );
-  if (!anchor && !triggers.length && !nextTurnPlan) return null;
-  return { anchor, triggers, nextTurnPlan };
+  const watchOut = clipPlanText(obj.watch_out || obj.watchOut, MAX_WATCH_OUT_CHARS);
+  if (!anchor && !triggers.length && !nextTurnPlan && !watchOut) return null;
+  return { anchor, triggers, nextTurnPlan, watchOut };
 }
 
 module.exports = {

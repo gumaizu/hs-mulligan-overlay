@@ -14,6 +14,7 @@
 
 const MAX_ANCHOR_CHARS = 60;
 const MAX_PLAN_CHARS = 40;
+const MAX_WATCH_OUT_CHARS = 32;
 const MAX_TRIGGERS = 4;
 const MAX_TRIGGER_CHARS = 24;
 
@@ -52,6 +53,7 @@ function createGamePlan() {
     _anchor: "",
     _triggers: [],
     _nextTurnPlan: "",
+    _watchOut: "",
     _updatedTurn: 0,
     _lastTurn: 0,
     _source: "",
@@ -60,6 +62,7 @@ function createGamePlan() {
       this._anchor = "";
       this._triggers = [];
       this._nextTurnPlan = "";
+      this._watchOut = "";
       this._updatedTurn = 0;
       this._lastTurn = 0;
       this._source = "";
@@ -89,10 +92,11 @@ function createGamePlan() {
      * 后台前瞻的结果：空字段不覆盖旧值（模型有时只回前瞻、不回锚点）。
      * 返回是否真的写进了东西。
      */
-    applyLookahead({ anchor = "", triggers = [], nextTurnPlan = "" } = {}, { turn = 0 } = {}) {
+    applyLookahead({ anchor = "", triggers = [], nextTurnPlan = "", watchOut = "" } = {}, { turn = 0 } = {}) {
       const nextAnchor = clipPlanText(anchor, MAX_ANCHOR_CHARS);
       const nextTriggers = normalizeTriggers(triggers);
       const nextPlan = clipPlanText(nextTurnPlan, MAX_PLAN_CHARS);
+      const nextWatch = clipPlanText(watchOut, MAX_WATCH_OUT_CHARS);
       let changed = false;
       if (nextAnchor) {
         this._anchor = nextAnchor;
@@ -104,6 +108,10 @@ function createGamePlan() {
       }
       if (nextPlan) {
         this._nextTurnPlan = nextPlan;
+        changed = true;
+      }
+      if (nextWatch) {
+        this._watchOut = nextWatch;
         changed = true;
       }
       if (changed) {
@@ -118,6 +126,7 @@ function createGamePlan() {
       const lines = [];
       if (this._anchor) lines.push(`【锚点】${this._anchor}`);
       if (this._nextTurnPlan) lines.push(`【前瞻】${this._nextTurnPlan}`);
+      if (this._watchOut) lines.push(`【防什么】${this._watchOut}`);
       return lines.join("\n");
     },
 
@@ -126,6 +135,7 @@ function createGamePlan() {
         anchor: this._anchor,
         triggers: [...this._triggers],
         nextTurnPlan: this._nextTurnPlan,
+        watchOut: this._watchOut,
         updatedTurn: this._updatedTurn,
         source: this._source,
       };
@@ -136,6 +146,7 @@ function createGamePlan() {
 module.exports = {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
+  MAX_WATCH_OUT_CHARS,
   MAX_TRIGGERS,
   MAX_TRIGGER_CHARS,
   clipPlanText,

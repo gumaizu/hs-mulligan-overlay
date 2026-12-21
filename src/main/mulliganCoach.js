@@ -188,6 +188,7 @@ function maybeLookahead(ctrl, ctx) {
         turn,
         refreshedAnchor: Boolean(after.anchor && after.anchor !== before.anchor),
         refreshedNextTurn: Boolean(after.nextTurnPlan && after.nextTurnPlan !== before.nextTurnPlan),
+        refreshedWatchOut: Boolean(after.watchOut && after.watchOut !== before.watchOut),
         refreshedTriggers: JSON.stringify(after.triggers || []) !== JSON.stringify(before.triggers || []),
         reason: "",
         latencyMs,

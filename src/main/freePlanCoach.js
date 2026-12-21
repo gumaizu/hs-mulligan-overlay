@@ -101,7 +101,7 @@ async function maybeRunFreePlan({
   });
   if (!reasons.length) return false;
 
-  // D91：同一 displayTurn 只发一笔全价请求，避免防抖重排烧双倍 API。
+  // D91：同回合只发一次。
   const planTurn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   if (planTurn && ctrl._freePlanTurn === planTurn) return false;
   if (planTurn) ctrl._freePlanTurn = planTurn;
@@ -322,6 +322,7 @@ async function maybeRunFreePlan({
       pick: "C",
       steps: check.steps,
       reason: advice.reason || "自由规划",
+      watchOut: advice.watchOut || "",
       tradeoff: !diff.agreed && lineCompare && lineCompare.fallbackTradeoff ? lineCompare.fallbackTradeoff : "",
       freePlan: true,
       retried,

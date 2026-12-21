@@ -6,7 +6,7 @@
 
 const { trimEllipsis } = require("./coachContext");
 const { extractJson } = require("./planCoach");
-const { MAX_TRIGGER_CHARS } = require("./gamePlan");
+const { MAX_TRIGGER_CHARS, MAX_WATCH_OUT_CHARS, clipPlanText } = require("./gamePlan");
 const { MAX_ACTIONS } = require("./planValidator");
 const { oppSecretBrief } = require("./oppEffect");
 const { formatMetaPromptLine } = require("./metaFeedClient");
@@ -77,6 +77,7 @@ const FREE_PLAN_JSON_SCHEMA = {
       },
     },
     reason: { type: "string" },
+    watch_out: { type: "string" },
   },
   required: ["steps", "reason"],
 };
@@ -180,7 +181,7 @@ function buildFreePlanPrompt({
     ...(String(correction || "").trim()
       ? [`【上次错误】${clip(correction, 60)}。请整份重出，避开这条错误。`]
       : []),
-    `仅输出JSON(空字段省略)：{"steps":[{"kind":"play","name":"牌名","entityId":"id"}],"reason":"20字内"}，step.reason仅关键序写(≤8字)`,
+    `仅输出JSON(空省)：{"steps":[{"kind":"play","name":"牌名","entityId":"id"}],"reason":"≤20字","watch_out":"防什么≤${MAX_WATCH_OUT_CHARS}字/可空"}，step.reason≤8字`,
     "",
   ].join("\n");
 
@@ -199,7 +200,8 @@ function parseFreePlanResponse(rawInput) {
     .slice(0, MAX_ACTIONS);
   if (!steps.length) return null;
   const think = obj.think != null ? clip(obj.think, MAX_THINK_CHARS) : "";
-  return { steps, reason: clip(obj.reason || obj.summary, MAX_FREE_REASON_CHARS), think };
+  const watchOut = clipPlanText(obj.watch_out || obj.watchOut, MAX_WATCH_OUT_CHARS);
+  return { steps, reason: clip(obj.reason || obj.summary, MAX_FREE_REASON_CHARS), think, watchOut };
 }
 
 module.exports = {
@@ -210,6 +212,7 @@ module.exports = {
   MAX_FREE_PROMPT_CHARS,
   MAX_FREE_REASON_CHARS,
   MAX_THINK_CHARS,
+  MAX_WATCH_OUT_CHARS,
   ORDER_RULE,
   FREE_PLAN_JSON_SCHEMA,
   buildFreePlanPrompt,

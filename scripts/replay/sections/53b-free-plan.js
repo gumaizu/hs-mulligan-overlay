@@ -1,28 +1,22 @@
 "use strict";
-
 const { assert } = require("../helpers");
 const {
   MAX_FREE_PROMPT_CHARS,
   MAX_THINK_CHARS,
-  ORDER_RULE,
   buildFreePlanPrompt,
   parseFreePlanResponse,
 } = require("../../../src/core/freePlan");
 const { HERO_POWER_BRIEF } = require("../../../src/core/heroPowerBrief");
 const { maybeRunFreePlan } = require("../../../src/main/freePlanCoach");
 const { validatePlan } = require("../../../src/core/planValidator");
-
 /** 53b. D87 下半：自由规划 Prompt / 纠错重试 / 超时降级。全程 mock，零真实网络。 */
-
 const CFG = {
   model: "gemini-4-hydrogen",
   provider: { provider: "gemini", configured: true },
 };
-
 function card(id, name, cost, extra = {}) {
   return { id, cardId: `CARD_${id}`, name, cost, type: "S", ...extra };
 }
-
 function snap({ hp = 10, mana = 5, hand = [card(1, "奥术智慧", 2)], opp = [], oppMax = 4 } = {}) {
   return {
     active: true,
@@ -34,7 +28,6 @@ function snap({ hp = 10, mana = 5, hand = [card(1, "奥术智慧", 2)], opp = []
     opp: { hp: 30, armor: 0, minions: opp, max: oppMax, classZh: "法师" },
   };
 }
-
 function stubCtrl(responses, { triggers = ["对手到5费"] } = {}) {
   const prompts = [];
   const states = [];
@@ -71,7 +64,6 @@ function stubCtrl(responses, { triggers = ["对手到5费"] } = {}) {
   };
   return { ctrl, prompts, states, calls: () => prompts.length };
 }
-
 const ok = (steps, reason = "自由规划") => ({
   ok: true,
   status: "ready",
@@ -79,13 +71,11 @@ const ok = (steps, reason = "自由规划") => ({
   latencyMs: 90,
   model: "gemini-4-hydrogen",
 });
-
 const legal = [playStep()];
 function playStep() {
   return { kind: "play", name: "奥术智慧", entityId: 1 };
 }
 const invalid = [{ kind: "play", name: "火球术", entityId: 999 }];
-
 async function run(args) {
   return maybeRunFreePlan({
     cfg: CFG,
@@ -97,9 +87,7 @@ async function run(args) {
     ...args,
   });
 }
-
 module.exports = async function testFreePlan() {
-  // 1) Prompt 完整性：场面 / 手牌 id / 台账 / 锚点 / 嘲讽潜行 / 纠错
   {
     const board = snap({
       mana: 6,
@@ -124,14 +112,12 @@ module.exports = async function testFreePlan() {
     assert(prompt.includes("我方英雄 攻0，不可攻"), "无攻击力时必须明确标注英雄不可攻");
     assert(prompt.includes("标注不可攻时禁止安排英雄攻击"), "协议必须禁止不可攻时安排英雄攻击");
     assert(prompt.length <= MAX_FREE_PROMPT_CHARS, `Prompt 超预算：${prompt.length}`);
-
     const armed = snap();
     armed.me.atk = 2;
     armed.me.rem = 1;
     const armedPrompt = buildFreePlanPrompt({ boardSnapshot: armed });
     assert(armedPrompt.includes("我方英雄 攻2，可攻1"), "必须透出英雄剩余攻击次数");
     assert(armedPrompt.length <= MAX_FREE_PROMPT_CHARS, `武装态 Prompt 超预算：${armedPrompt.length}`);
-
     const fix = buildFreePlanPrompt({
       boardSnapshot: board,
       correction: "第2步费用不足：剩余2费无法打出3费奥术智慧",
@@ -139,8 +125,6 @@ module.exports = async function testFreePlan() {
     assert(fix.includes("【上次错误】") && fix.includes("费用不足"), "纠错 Prompt 必须带精确中文原因");
     console.log("  [PASS] 自由规划 Prompt：台账 / 实体 id / 词条 / 锚点 / 纠错块齐全");
   }
-
-  // 2) JSON 解析：围栏 / 空对象 / 步骤上限
   {
     const parsed = parseFreePlanResponse(
       '```json\n{"steps":[{"kind":"play","name":"奥术智慧","entityId":1}],"reason":"先过牌"}\n```'
@@ -153,8 +137,6 @@ module.exports = async function testFreePlan() {
     assert(many && many.steps.length === 6, "步骤数上限应与校验器一致");
     console.log("  [PASS] 自由规划 JSON：围栏解析 / 空判废 / 6 步上限");
   }
-
-  // 3) 首次合法通过：一次请求、一次提交、无重试
   {
     const { ctrl, prompts, states, calls } = stubCtrl([ok(legal)]);
     const handled = await run({ ctrl, ctx: { boardSnapshot: snap(), ledgerLines: "【牌库】剩10" } });
@@ -168,8 +150,6 @@ module.exports = async function testFreePlan() {
     assert(ctrl._cache.has("sig-1"), "结果应进缓存，避免同签名重复请求");
     console.log("  [PASS] 决胜档：首次合法一次通过，low 推理 + 10s 超时 + 中文步骤 + 缓存");
   }
-
-  // 4) 首次失败 → 带报错重试 1 次成功
   {
     const { ctrl, prompts, states, calls } = stubCtrl([ok(invalid), ok(legal)]);
     const handled = await run({ ctrl, ctx: { boardSnapshot: snap() } });
@@ -182,28 +162,22 @@ module.exports = async function testFreePlan() {
     assert(ready.steps.length === 1 && ready.steps[0] === "打出 奥术智慧", "重试结果才允许提交");
     console.log("  [PASS] 纠错重试：首次非法 → 中文报错回灌 → 第二次合法才提交");
   }
-
-  // 5) 重试仍失败 / 超时 / 异常 → 交回 D83，绝不提交半成品
   {
     const bad = stubCtrl([ok(invalid), ok(invalid)]);
     const badHandled = await run({ ctrl: bad.ctrl, ctx: { boardSnapshot: snap() } });
     assert(badHandled === false, "重试仍非法必须降级回 D83");
     assert(bad.calls() === 2, "仍应只重试一次");
     assert(!bad.states.some((s) => s.status === "ready"), "非法方案不得提交任何 ready 状态");
-
     const timeout = stubCtrl([{ __timeout: 8000 }]);
     const timeoutHandled = await run({ ctrl: timeout.ctrl, ctx: { boardSnapshot: snap() } });
     assert(timeoutHandled === false, "超时必须降级回 D83");
     assert(timeout.calls() === 1, "网络超时不应在客户端层重试");
-
     const crash = stubCtrl([new Error("boom")]);
     const crashHandled = await run({ ctrl: crash.ctrl, ctx: { boardSnapshot: snap() } });
     assert(crashHandled === false, "接口异常必须降级回 D83");
     assert(!crash.states.some((s) => s.status === "ready"), "异常路径不得提交状态");
     console.log("  [PASS] 降级三连：重试仍非法 / 超时 / 接口异常全部交回 D83");
   }
-
-  // 6) 非关键回合零请求；老响应在换令牌后一个字都不写
   {
     const quiet = stubCtrl([ok(legal)], { triggers: [] });
     const quietHandled = await run({
@@ -213,7 +187,6 @@ module.exports = async function testFreePlan() {
     assert(quietHandled === false, "非关键回合必须原路走 D83");
     assert(quiet.calls() === 0, "非关键回合不得发自由规划请求");
     assert(quiet.states.length === 0, "非关键回合不得推 loading");
-
     const stale = stubCtrl([ok(legal)]);
     const task = run({ ctrl: stale.ctrl, ctx: { boardSnapshot: snap() } });
     stale.ctrl._runToken += 1;
@@ -224,8 +197,6 @@ module.exports = async function testFreePlan() {
     assert(!stale.states.some((s) => s.status === "loading"), "stale 必须静默丢弃，不得反向覆盖为 loading");
     console.log("  [PASS] 守门：非关键零请求 / 换令牌后迟到响应作废");
   }
-
-  // 7) 局内风怒法术放行两次攻击并拦截第三次，通配风怒只给一个随从
   {
     const windfuryBoard = {
       active: true,
@@ -273,8 +244,6 @@ module.exports = async function testFreePlan() {
     assert(!noShare.ok && noShare.reason.includes("重复攻击"), "单体风怒被101消耗后不应让102也攻两次");
     console.log("  [PASS] PlanValidator：局内风怒双打放行与单目标绑定");
   }
-
-  // 8) G3 T13：先解光嘲讽再打脸应放行；没解完/只破盾/只打残仍拦截
   {
     const board = {
       active: true,
@@ -307,7 +276,6 @@ module.exports = async function testFreePlan() {
     });
     assert(cleared.ok, `解光两个嘲讽后打脸应通过：${cleared.reason}`);
     assert(JSON.stringify(board.opp.minions) === before, "校验不得污染原始快照");
-
     const half = validatePlan({
       boardSnapshot: board,
       actions: [
@@ -316,7 +284,6 @@ module.exports = async function testFreePlan() {
       ],
     });
     assert(!half.ok && half.reason.includes("嘲讽"), "只解一个嘲讽时打脸仍应拦截");
-
     const shielded = {
       ...board,
       opp: { hp: 18, armor: 0, minions: [{ id: 77, name: "圣盾嘲讽", atk: 3, health: 9, damage: 0, taunt: true, divineShield: true }] },
@@ -329,7 +296,6 @@ module.exports = async function testFreePlan() {
       ],
     });
     assert(!shieldOnly.ok && shieldOnly.reason.includes("嘲讽"), "只破圣盾未击杀时打脸仍应拦截");
-
     const wounded = {
       ...board,
       opp: { hp: 18, armor: 0, minions: [{ id: 88, name: "高血嘲讽", atk: 3, health: 9, damage: 0, taunt: true }] },
@@ -344,8 +310,6 @@ module.exports = async function testFreePlan() {
     assert(!hurtOnly.ok && hurtOnly.reason.includes("嘲讽"), "打残未击杀时打脸仍应拦截");
     console.log("  [PASS] PlanValidator：解光嘲讽放行 / 半解·破盾·打残仍拦截");
   }
-
-  // 9) D91：牌序铁律 + 本地算术/交换喂饭 + think 草稿字段
   {
     const board = snap({
       mana: 8,
@@ -356,7 +320,6 @@ module.exports = async function testFreePlan() {
       ],
     });
     board.opp.hp = 20;
-    // 4/4 不能打脸的兵解 9/4 嘲讽：本地 boardTrades 会判为「解威胁」并产出交换参考。
     board.me.minions = [
       { id: 11, name: "奥拉基尔的士兵", atk: 4, hp: 4, rem: 1, canHitFace: false },
     ];
@@ -383,15 +346,11 @@ module.exports = async function testFreePlan() {
       "交换参考行必须带本地白吃结论");
     assert(!withFeed.includes('"think":'), "瘦身模板不应再要求模型输出 think");
     assert(withFeed.length <= MAX_FREE_PROMPT_CHARS, `喂饭后 Prompt 超预算：${withFeed.length}`);
-
-    // 无 tactical / 无可解交换时这两行整行不出现（零字数）
     const bareBoard = snap({ hand: [card(1, "奥术智慧", 2)] });
     const bare = buildFreePlanPrompt({ boardSnapshot: bareBoard });
     assert(!bare.includes("【算术】") && !bare.includes("【交换参考】"),
       "缺本地算术与可解交换时不得输出空壳行");
     assert(bare.includes("【牌序】"), "牌序铁律是静态规矩，任何回合都要带");
-
-    // think 解析：正常透传 + 超长截断 + 缺字段兼容
     const thought = parseFreePlanResponse(
       JSON.stringify({ think: "先比解场与抢脸两条线", steps: [playStep()], reason: "先过牌" })
     );
@@ -407,8 +366,6 @@ module.exports = async function testFreePlan() {
     assert(noThink && noThink.think === "", "缺 think 时不得判废整份方案");
     console.log("  [PASS] D91：牌序铁律 / 算术·交换喂饭 / think 前置草稿解析");
   }
-
-  // 10) D91b：技能简表（含兹伊的力量）透出名称/费用/效果
   {
     assert(HERO_POWER_BRIEF["兹伊的力量"] && HERO_POWER_BRIEF["兹伊的力量"].includes("第5张随从双倍战吼"),
       "HERO_POWER_BRIEF 必须收录兹伊的力量被动说明");

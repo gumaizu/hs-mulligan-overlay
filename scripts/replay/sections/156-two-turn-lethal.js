@@ -6,6 +6,8 @@ const {
   buildTwoTurnLethalLine,
 } = require("../../../src/core/twoTurnLethal");
 const { planCoachRequest, MODE_JUDGE, MODE_FULL } = require("../../../src/main/coachDispatch");
+const { MAX_JUDGE_PROMPT } = require("../../../src/core/judgeMode");
+const { MAX_PROMPT_CHARS } = require("../../../src/core/aiCoach");
 
 /** 156. 二段斩杀（两回合叫杀）确定性估算：稳叫杀/嘲讽/武器耐久/差血联动牌库/零注入/接线。 */
 
@@ -165,6 +167,8 @@ function testWiring() {
   assert(judged.prompt.includes(expected), "f) judge 模式应注入 twoTurnLine");
   assert(judged.prompt.includes("跨回合关键点"), "f) judge Prompt 应含跨回合检查准则");
   assert(judged.prompt.includes("watch_out"), "f) judge Prompt 应保留 watch_out 协议");
+  assert(judged.prompt.includes("对手视角") && judged.prompt.length <= MAX_JUDGE_PROMPT, `f) judge Prompt 应含对手视角且不超预算: ${judged.prompt.length}/${MAX_JUDGE_PROMPT}`);
+  assert(full.prompt.includes("对手视角") && full.prompt.length <= MAX_PROMPT_CHARS, `f) coach Prompt 应含对手视角且不超预算: ${full.prompt.length}/${MAX_PROMPT_CHARS}`);
 }
 
 module.exports = async function testTwoTurnLethal() {

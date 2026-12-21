@@ -156,7 +156,7 @@ function buildJudgePrompt({
     ...(lesson ? [lesson] : []),
     String((lineCompare && lineCompare.promptBlock) || "").trim(),
     `【局面】法力 ${Number(mana.avail) || 0}/${Number(mana.max) || 0} | 血甲 ${hp} vs ${oppHp}`,
-    '只选一条线，steps 由本地引擎给，你别改。优先替易走神/新手玩家核查跨回合关键点(二段斩杀/保底线、嘲讽与单解损耗、下回合定向抽牌/残刀/费用衔接、对手反制)，遇【组合技】/【防爆牌】按多回合计划防破坏/防爆，缺核心组件切Plan B，并在 watch_out 点破下回合最易漏算那一步。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选[对方做法]，因为…（35字内，禁写A/B）","watch_out":"防什么（28字内，无明显威胁留空）"}',
+    '只选一条线，steps 由本地引擎给，你别改。优先核查跨回合关键点(二段斩杀/保底线、嘲讽与单解损耗、下回合定向抽牌/残刀/费用衔接、对手反制)，遇【组合技】/【防爆牌】按多回合计划防破坏/防爆，缺核心组件切Plan B；切换对手视角自检「若我是对手，下回合手握当前法力/手牌最想怎么解场、破坏或反杀」，优先选让对手最难受的路线，并把该punish点写入 watch_out。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选[对方做法]，因为…（35字内，禁写A/B）","watch_out":"防什么（28字内，无明显威胁留空）"}',
   ].filter(Boolean);
   const raw = lines.join("\n");
   if (raw.length <= maxChars) return raw;

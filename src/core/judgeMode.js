@@ -156,7 +156,7 @@ function buildJudgePrompt({
     ...(lesson ? [lesson] : []),
     String((lineCompare && lineCompare.promptBlock) || "").trim(),
     `【局面】法力 ${Number(mana.avail) || 0}/${Number(mana.max) || 0} | 血甲 ${hp} vs ${oppHp}`,
-    '只选一条线，steps 由本地引擎给，你别改。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选…，因为…（35字内）","watch_out":"防什么（28字内，无明显威胁留空）"}',
+    '只选一条线，steps 由本地引擎给，你别改。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选[对方做法]，因为…（35字内，禁写A/B）","watch_out":"防什么（28字内，无明显威胁留空）"}',
   ].filter(Boolean);
   const raw = lines.join("\n");
   if (raw.length <= maxChars) return raw;

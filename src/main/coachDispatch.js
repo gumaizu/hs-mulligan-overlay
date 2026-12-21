@@ -118,19 +118,39 @@ function judgeRequestOptions() {
  * 裁判模式：`steps` 100% 复用选定路线（A 或 B）的精确牌名与交换目标；
  * 该路线取不到步骤时退回 Line A；再取不到返回 `null`，由控制器保留错误态。
  */
+const MAX_TRADEOFF_CHARS = 40;
+
+/** 把取舍句里模型漏出的「不选B / 不选方案A」换成人能看懂的对方意图标签。 */
+function humanizeTradeoff(text, rejected) {
+  const raw = String(text || "");
+  if (!raw) return "";
+  let replaced = false;
+  const label = rejected && rejected.intentLabel ? `不选${rejected.intentLabel}` : "不选另一条线";
+  const out = raw.replace(/不选\s*(?:方案|路线|Line\s*)?[ABab](?=$|[，,；;：:。、\s])/g, () => {
+    replaced = true;
+    return label;
+  });
+  if (replaced && out.length > MAX_TRADEOFF_CHARS) {
+    return `${out.slice(0, MAX_TRADEOFF_CHARS - 1)}…`;
+  }
+  return out;
+}
+
 function resolveAdvice({ mode = MODE_FULL, advice = null, lineCompare = null, turnSim = null, tactical = null, fallbackTradeoff = "" } = {}) {
   const base = advice || {};
-  const tradeoff = base.tradeoff || fallbackTradeoff || "";
+  const rawTradeoff = base.tradeoff || fallbackTradeoff || "";
   if (mode !== MODE_JUDGE) {
     return {
       pick: base.pick,
       steps: base.steps,
       reason: base.reason,
-      tradeoff,
+      tradeoff: rawTradeoff,
       judge: false,
     };
   }
   const picked = base.pick === "B" && lineCompare ? lineCompare.alternative : lineCompare && lineCompare.primary;
+  const rejected = lineCompare ? (base.pick === "B" ? lineCompare.primary : lineCompare.alternative) : null;
+  const tradeoff = humanizeTradeoff(rawTradeoff, rejected);
   let steps = buildFallbackSteps(turnSim, tactical, picked && picked.id);
   let pick = base.pick || "A";
   if (!steps.length) {

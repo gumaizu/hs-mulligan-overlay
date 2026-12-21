@@ -82,8 +82,9 @@ return{id:String(e.id||""),result,resultText:rzh(result),title,turnsText:`T${pad
 function createHubApp({doc=null,bridge=null}={}){
 if(!doc)return null;
 const $=(id)=>(doc.getElementById?doc.getElementById(id):null),E={};
-for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus".split(" "))E[k]=$(k);
+for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus historyDigest".split(" "))E[k]=$(k);
 const CV=(typeof require==="function")?require("./hubCloudView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassCloudView:null);
+const DV=(typeof require==="function")?require("./hubDigestView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassDigestView:null);
 let ents=[],filter="all",query="",sel="",st={};
 const mk=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
 const add=(p,c)=>(p.appendChild(c),c);
@@ -100,6 +101,7 @@ if(E.statWinRate)E.statWinRate.textContent=s.winRate;
 if(E.statWins)E.statWins.textContent=String(s.wins);
 if(E.statLosses)E.statLosses.textContent=String(s.losses);
 if(E.statReviewed)E.statReviewed.textContent=String(s.reviewed);
+if(DV&&DV.renderReviewDigest)call("getHistoryDigest").then((r)=>{DV.renderReviewDigest(E.historyDigest,r&&r.digest);},()=>{});
 }
 function visibleEntries(){
 const list=filterHistory(ents,filter),q=query.trim().toLowerCase();

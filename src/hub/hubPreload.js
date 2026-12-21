@@ -15,6 +15,7 @@ function on(channel, listener) {
 contextBridge.exposeInMainWorld("lightCompass", {
   getStatus: () => invoke("hub:status"),
   listHistory: () => invoke("hub:history:list"),
+  getHistoryDigest: (opts) => invoke("hub:history:digest", opts),
   getHistory: (id) => invoke("hub:history:get", id),
   deleteHistory: (id) => invoke("hub:history:delete", id),
   importDeck: (code) => invoke("hub:import-deck", code),

@@ -75,7 +75,7 @@ async function testIpc() {
 			selectDeckByCode: async () => ({ "卡组原型": "任务牧" }), flushTrackerPush: () => { c.f += 1; },
 		});
 		const chs = ["hub:status", "hub:history:list", "hub:history:get", "hub:history:delete", "hub:import-deck", "hub:toggle-overlay", "hub:focus-match", "hub:save-api-key"];
-		ok(Object.keys(h).length === 14 && chs.every((k) => typeof h[k] === "function"), "8 channels");
+		ok(Object.keys(h).length === 15 && chs.every((k) => typeof h[k] === "function"), "9 channels");
 		const s = h["hub:status"]();
 		ok(s.logs.listening && s.api.configured && s.api.masked === "AIza...5678" && s.overlay.visible && s.deck.name === "直伤法", "status");
 		ok(h["hub:history:list"]().entries[0].review === undefined && h["hub:history:get"](null, "m1").entry.review.card.includes("本局定位"), "list/get");
@@ -94,7 +94,7 @@ function testBoot() {
 	try {
 		const h = {}, state = { selectedDeckFull: null, coachController: { syncConfig() {} } };
 		const hb = setupHub({ app: null, ipcMain: { handle: (ch, fn) => { h[ch] = fn; } }, state, userDataDir: tmp, smokeTest: true });
-		ok(hb.window === null && state.hub === hb && state.reviewHistory === hb.store && Object.keys(h).length === 14, "smoke boot");
+		ok(hb.window === null && state.hub === hb && state.reviewHistory === hb.store && Object.keys(h).length === 15, "smoke boot");
 		disposeHub(state); disposeHub(state); hb.dispose();
 		const cr = { w: 0, t: 0, d: 0, n: [] };
 		const fw = { createWindow() { cr.w += 1; }, createTray() { cr.t += 1; }, notifyHistory(e) { cr.n.push(e.id); return true; }, refreshTrayMenu() {}, focusMatch() {}, show() {}, destroy() { cr.d += 1; } };

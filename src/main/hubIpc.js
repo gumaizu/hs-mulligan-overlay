@@ -7,6 +7,7 @@ const path = require("path");
 const { parseEnvText } = require("../core/envLocal");
 const { isUsableKey, resolveProviderConfig } = require("../core/coachProvider");
 const { buildCloudStatus, refreshCloudClients } = require("./hubCloudStatus");
+const { buildReviewDigest } = require("../core/reviewDigest");
 
 const REPO_ENV_PATH = path.join(__dirname, "../../.env.local");
 
@@ -157,6 +158,8 @@ function registerHubIpc({
 		"hub:win-state": () => ({ ok: true, ...winState() }),
 
 		"hub:history:list": () => ({ ok: true, entries: history ? history.summaries() : [] }),
+
+		"hub:history:digest": (_ev, opts) => ({ ok: true, digest: buildReviewDigest(history ? history.list() : [], opts || {}) }),
 
 		"hub:history:get": (_ev, id) => ({ ok: true, entry: history ? history.get(id) : null }),
 

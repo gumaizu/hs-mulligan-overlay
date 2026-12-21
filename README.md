@@ -9,6 +9,23 @@
 
 ## 功能总览
 
+### v0.3.0 新增（云端 AI 教练）
+
+- **通用 OpenAI 兼容通道**：支持 DeepSeek / 通义 Qwen / 硅基流动 / OpenRouter，自动补 `/chat/completions`，非 Gemini 默认省略 `reasoning_effort`。
+- **Hub 设置页直连配置**：切换通道并填写 Base URL / 模型 / API Key，写入本机 `.env.local`（界面仅回显脱敏首尾字符）。
+- **云端一键测速**：连通性自检当场回显耗时与状态码。
+- **赛后复盘闭环**：跨局弱点摘要 + 按当前对局自动浓缩 1 行错题提醒，注入留牌 / 裁判 Prompt。
+- **云端 Token 用量账本**：Hub 设置页显示今日 / 7 日调用次数与入 / 出 Token。
+
+最小 `.env.local` 示例：
+
+```dotenv
+COACH_PROVIDER=openai
+COACH_BASE_URL=https://api.deepseek.com/v1
+COACH_API_KEY=sk-你的密钥
+COACH_MODEL=deepseek-chat
+```
+
 ### 1. 环境自检与日志接管
 
 - 自动定位 `%LOCALAPPDATA%\Blizzard\Hearthstone\log.config`，**保留原有其他节**、自动备份 `.bak` 后写入 `[Power]` 配置（`LogLevel=1`、`FilePrinting=true`、`Verbose=true`）。

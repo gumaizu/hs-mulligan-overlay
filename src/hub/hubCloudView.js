@@ -36,6 +36,20 @@
     return parts.join(" · ");
   }
 
+  function fmtTok(n) {
+    const v = Math.max(0, Number(n) || 0);
+    if (v >= 1000) return `${(v / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+    return String(Math.round(v));
+  }
+
+  function formatUsage(b) {
+    const calls = Math.max(0, Math.floor(Number(b && b.calls) || 0));
+    if (calls <= 0) return "0次";
+    const inTok = Number(b && b.inTok) || 0;
+    const outTok = Number(b && b.outTok) || 0;
+    return `${calls}次 · ${fmtTok(inTok)}/${fmtTok(outTok)}`;
+  }
+
   function applyCloudStatus(E, st, { api, formatTime, num }) {
     const cl = st && st.cloud && typeof st.cloud === "object" ? st.cloud : null;
     const gm = cl && cl.gemini ? cl.gemini : null;
@@ -71,10 +85,14 @@
           : "未配置";
       setTone(E.cloudGeminiStatus, gs === "ready", gErr, gWarn);
     }
+    if (cl.usage) {
+      if (E.cloudUsageToday) E.cloudUsageToday.textContent = formatUsage(cl.usage.today);
+      if (E.cloudUsageWeek) E.cloudUsageWeek.textContent = formatUsage(cl.usage.week);
+    }
     if (E.cloudRefreshStatus && !cl.refreshing && cl.lastRefreshAt && typeof formatTime === "function") {
       E.cloudRefreshStatus.textContent = `上次刷新 ${formatTime(cl.lastRefreshAt)} · 每 15 分钟静默校验`;
     }
   }
 
-  return { SRC_ZH, GEM_ZH, formatFeed, applyCloudStatus };
+  return { SRC_ZH, GEM_ZH, formatFeed, formatUsage, applyCloudStatus };
 });

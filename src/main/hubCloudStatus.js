@@ -4,6 +4,9 @@
  * Hub 云端状态聚合、低频静默刷新（复用 ETag/304）与手动触发辅助模块（零 Electron 依赖）。
  */
 
+const fs = require("fs");
+const { summarizeUsageLines } = require("../core/usageLedger");
+
 const DEFAULT_CLOUD_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 
 const GEMINI_STATUS_LABELS = {
@@ -77,6 +80,21 @@ function readGeminiStatus(state) {
   };
 }
 
+function readUsageStatus(state) {
+  try {
+    const s = state || {};
+    const filePath =
+      (s.coachController && s.coachController.telemetry && s.coachController.telemetry.filePath) ||
+      (s.coachTelemetry && s.coachTelemetry.filePath) ||
+      s.telemetryFilePath;
+    if (!filePath || typeof filePath !== "string") return summarizeUsageLines("");
+    if (!fs.existsSync(filePath)) return summarizeUsageLines("");
+    return summarizeUsageLines(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return summarizeUsageLines("");
+  }
+}
+
 function buildCloudStatus(state) {
   const s = state || {};
   return {
@@ -84,6 +102,7 @@ function buildCloudStatus(state) {
     opponentRadar: readFeedStatus(s.opponentRadarClient),
     blunderSync: readBlunderStatus(s),
     gemini: readGeminiStatus(s),
+    usage: readUsageStatus(s),
     refreshing: Boolean(s._hubCloudRefreshing),
     lastRefreshAt: s._hubCloudLastRefreshAt || null,
   };
@@ -199,6 +218,7 @@ module.exports = {
   DEFAULT_CLOUD_REFRESH_INTERVAL_MS,
   GEMINI_STATUS_LABELS,
   buildCloudStatus,
+  readUsageStatus,
   refreshCloudClients,
   createCloudRefresher,
 };

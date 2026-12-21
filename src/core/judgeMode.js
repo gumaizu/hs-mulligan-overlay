@@ -17,6 +17,7 @@
 const { normalizeTradeoff } = require("./tradeoffLine");
 const { isCoinCard } = require("./constants");
 const { getCardEffectText } = require("./cardTextIndex");
+const { isAlive, hasShield, isActiveTaunt, canUnitAttackNow } = require("./unitState");
 
 const MAX_JUDGE_REASON = 25;
 const MAX_JUDGE_PROMPT = 520;
@@ -89,6 +90,23 @@ function shouldGuardStrategicBypass({ boardSnapshot = null, turnSim = null, card
   return distinctCards >= 2 || distinctSimLines >= 2;
 }
 
+const isPoisonous = (m) => Boolean(m && (m.poisonous || m.venomous));
+
+/** 剧毒/节奏盘面防短路守卫：双方有随从交战且含剧毒，或双边多单位（>=2 vs >=2 且可攻击）带嘲讽/圣盾或总人数 >=5 时禁止短路。 */
+function shouldGuardContestedBoard({ boardSnapshot = null } = {}) {
+  const snap = boardSnapshot || {};
+  if (!snap.active || !snap.isMyTurn) return false;
+  const myAlive = ((snap.me && snap.me.minions) || []).filter(isAlive);
+  const oppAlive = ((snap.opp && snap.opp.minions) || []).filter(isAlive);
+  if (!myAlive.length || !oppAlive.length) return false;
+  if (myAlive.some(isPoisonous) || oppAlive.some(isPoisonous)) return true;
+  if (myAlive.length >= 2 && oppAlive.length >= 2 && myAlive.some(canUnitAttackNow)) {
+    if (oppAlive.some((m) => isActiveTaunt(m) || hasShield(m))) return true;
+    if (myAlive.length + oppAlive.length >= 5) return true;
+  }
+  return false;
+}
+
 /** 短路判定：返回 "" 表示需要模型；否则返回原因码。 */
 function shortCircuitReason({
   tactical = null,
@@ -100,6 +118,7 @@ function shortCircuitReason({
   if (tactical && tactical.hasLethal) return "lethal";
   if (!lineCompare || !lineCompare.alternative) {
     if (shouldGuardStrategicBypass({ boardSnapshot, turnSim, cardTextIndex })) return "";
+    if (shouldGuardContestedBoard({ boardSnapshot })) return "";
     return "no_divergence";
   }
   if (!hasPlayableHandCard(boardSnapshot)) return "no_playable";
@@ -162,6 +181,7 @@ function parseJudgeResponse(rawInput) {
 module.exports = {
   MAX_JUDGE_PROMPT,
   JUDGE_JSON_SCHEMA,
+  shouldGuardContestedBoard,
   shortCircuitReason,
   buildJudgePrompt,
   parseJudgeResponse,

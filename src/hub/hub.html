@@ -118,10 +118,22 @@
         <div id="apiKeyMasked" class="form-status"></div>
         <div id="apiStatus" class="form-status"></div>
         <div class="form-note">写入本机 .env.local，界面仅回显脱敏首尾字符。</div>
+        <div class="cloud-section">
+          <div class="cloud-head">
+            <span class="field-label cloud-title">云端状态</span>
+            <button id="cloudRefreshBtn" class="tool-btn cloud-refresh-btn" type="button">刷新云端</button>
+          </div>
+          <div class="cloud-row"><span class="cloud-lbl">环境数据</span><span id="cloudMetaStatus" class="cloud-val mono">--</span></div>
+          <div class="cloud-row"><span class="cloud-lbl">对手雷达</span><span id="cloudRadarStatus" class="cloud-val mono">--</span></div>
+          <div class="cloud-row"><span class="cloud-lbl">错斩队列</span><span id="cloudBlunderStatus" class="cloud-val mono">--</span></div>
+          <div class="cloud-row"><span class="cloud-lbl">云端模型</span><span id="cloudGeminiStatus" class="cloud-val mono">--</span></div>
+          <div id="cloudRefreshStatus" class="form-note cloud-refresh-status">每 15 分钟静默校验（ETag/304）</div>
+        </div>
       </div>
     </aside>
   </div>
 
+  <script src="./hubCloudView.js"></script>
   <script src="./hub.js"></script>
   <script src="./hubWindowControls.js"></script>
 </body>

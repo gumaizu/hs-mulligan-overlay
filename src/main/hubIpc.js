@@ -6,6 +6,7 @@ const fs = require("fs");
 const path = require("path");
 const { parseEnvText } = require("../core/envLocal");
 const { isUsableKey, resolveProviderConfig } = require("../core/coachProvider");
+const { buildCloudStatus, refreshCloudClients } = require("./hubCloudStatus");
 
 const REPO_ENV_PATH = path.join(__dirname, "../../.env.local");
 
@@ -88,6 +89,7 @@ function buildHubStatus(state, opts = {}) {
 		apiReady: configured,
 		logWatching: listening,
 		overlay: { visible: overlayVisible },
+		cloud: buildCloudStatus(s),
 		deck: {
 			code: s.myDeckCode || (s.configStore && typeof s.configStore.get === "function" ? s.configStore.get("selectedDeckCode") : "") || "",
 			name: (deck && (deck["卡组原型"] || deck["卡组名称"])) || (s.autoMatch && s.autoMatch.archetype) || "",
@@ -142,6 +144,11 @@ function registerHubIpc({
 	};
 	const handlers = {
 		"hub:status": () => ({ ok: true, ...getStatus() }),
+		"hub:refresh-cloud": async (_ev, opts) => {
+			const r = await refreshCloudClients(state, { force: Boolean(opts && opts.force), flushBlunders: true });
+			pushStatus();
+			return { ...r, status: getStatus() };
+		},
 
 		"hub:win-minimize": () => winCall("minimizeHub"),
 		"hub:win-toggle-maximize": () => winCall("toggleMaximizeHub"),

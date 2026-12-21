@@ -64,6 +64,28 @@ class GeminiClient {
     this._fetch = fetchImpl || globalThis.fetch;
     this._activeController = null;
     this._seq = 0;
+    this.lastStatus = null;
+  }
+
+  _recordStatus(res) {
+    if (!res || res.status === "cancelled") return res;
+    this.lastStatus = {
+      ok: Boolean(res.ok),
+      status: String(res.status || "error"),
+      error: res.error ? redactSecret(String(res.error), this.apiKey) : null,
+      latencyMs: Number.isFinite(Number(res.latencyMs)) ? Number(res.latencyMs) : 0,
+      model: String(res.model || this.model || ""),
+      at: new Date().toISOString(),
+    };
+    return res;
+  }
+
+  getStatus() {
+    return {
+      configured: this.configured,
+      model: this.model,
+      lastStatus: this.lastStatus,
+    };
   }
 
   configure({ apiKey, model, timeoutMs } = {}) {
@@ -208,7 +230,7 @@ class GeminiClient {
       Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Number(timeoutMs) : this.timeoutMs;
     const fetchFn = this._fetch;
     if (typeof fetchFn !== "function") {
-      return { ok: false, status: "offline", error: "fetch unavailable", latencyMs: 0, model: this.model, engine: "gemini" };
+      return this._recordStatus({ ok: false, status: "offline", error: "fetch unavailable", latencyMs: 0, model: this.model, engine: "gemini" });
     }
 
     const req = buildGeminiRequest({
@@ -253,29 +275,29 @@ class GeminiClient {
               : httpStatus >= 500
                 ? "server_error"
                 : "error";
-        return {
+        return this._recordStatus({
           ok: false,
           status: mappedStatus,
           error: `HTTP ${httpStatus || "error"}`,
           latencyMs,
           model: this.model,
           engine: "gemini",
-        };
+        });
       }
       const data = await res.json();
       const advice = parseFn(extractGeminiContent(data));
       if (!advice) {
-        return {
+        return this._recordStatus({
           ok: false,
           status: "invalid_format",
           error: "invalid coach JSON",
           latencyMs,
           model: this.model,
           engine: "gemini",
-        };
+        });
       }
       // D96：只被动记录 Token 用量，不参与任何分支判断。
-      return {
+      return this._recordStatus({
         ok: true,
         status: "ready",
         advice,
@@ -283,30 +305,30 @@ class GeminiClient {
         model: this.model,
         engine: "gemini",
         usage: extractUsage(data),
-      };
+      });
     } catch (err) {
       const latencyMs = Date.now() - startedAt;
       if (timedOut) {
-        return {
+        return this._recordStatus({
           ok: false,
           status: "timeout",
           error: `timeout after ${limitMs}ms`,
           latencyMs,
           model: this.model,
           engine: "gemini",
-        };
+        });
       }
       if ((err && err.name === "AbortError") || (!detached && seq !== this._seq)) {
         return { ok: false, status: "cancelled", latencyMs, model: this.model, engine: "gemini" };
       }
-      return {
+      return this._recordStatus({
         ok: false,
         status: "offline",
         error: formatFetchError(err, this.apiKey),
         latencyMs,
         model: this.model,
         engine: "gemini",
-      };
+      });
     } finally {
       clearTimeout(timer);
       if (this._activeController === controller) {

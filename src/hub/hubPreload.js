@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld("lightCompass", {
   importDeck: (code) => invoke("hub:import-deck", code),
   toggleOverlay: () => invoke("hub:toggle-overlay"),
   saveApiKey: (key) => invoke("hub:save-api-key", key),
+  refreshCloud: (opts) => invoke("hub:refresh-cloud", opts),
   focusMatch: (id) => invoke("hub:focus-match", id),
   minimizeHub: () => invoke("hub:win-minimize"),
   toggleMaximizeHub: () => invoke("hub:win-toggle-maximize"),

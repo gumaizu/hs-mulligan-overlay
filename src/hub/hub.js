@@ -82,7 +82,8 @@ return{id:String(e.id||""),result,resultText:rzh(result),title,turnsText:`T${pad
 function createHubApp({doc=null,bridge=null}={}){
 if(!doc)return null;
 const $=(id)=>(doc.getElementById?doc.getElementById(id):null),E={};
-for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus".split(" "))E[k]=$(k);
+for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus".split(" "))E[k]=$(k);
+const CV=(typeof require==="function")?require("./hubCloudView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassCloudView:null);
 let ents=[],filter="all",query="",sel="",st={};
 const mk=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
 const add=(p,c)=>(p.appendChild(c),c);
@@ -108,7 +109,8 @@ function setStatus(s){
 st=s&&typeof s==="object"?s:{};
 const li=Boolean((st.logs&&(st.logs.listening||st.logs.watching))||st.logWatching);
 const api=Boolean((st.api&&(st.api.configured||st.api.ready))||st.apiReady);
-tog(E.statusLogsDot,"on",li);tog(E.statusApiDot,"on",api);
+tog(E.statusLogsDot,"on",li);
+if(CV&&CV.applyCloudStatus)CV.applyCloudStatus(E,st,{api,formatTime,num});else tog(E.statusApiDot,"on",api);
 if(E.statusLogsText)E.statusLogsText.textContent="日志监听";
 if(E.statusApiText)E.statusApiText.textContent="云端模型";
 if(E.apiKeyMasked)E.apiKeyMasked.textContent=api&&st.api&&st.api.masked?`当前密钥：${st.api.masked}`:"尚未配置密钥";
@@ -220,6 +222,15 @@ call("saveApiKey",key).then((r)=>{
 if(E.apiKeyMasked)E.apiKeyMasked.textContent=(r&&r.masked?`当前密钥：${r.masked}`:"")||(r&&r.message)||"";
 if(E.apiKeyInput)E.apiKeyInput.value="";
 if(r&&r.ok)refreshStatus();
+});
+});
+on(E.cloudRefreshBtn,"click",()=>{
+if(E.cloudRefreshBtn)E.cloudRefreshBtn.disabled=true;
+if(E.cloudRefreshStatus)E.cloudRefreshStatus.textContent="正在刷新云端…";
+call("refreshCloud").then((r)=>{
+if(E.cloudRefreshBtn)E.cloudRefreshBtn.disabled=false;
+if(r&&r.status)setStatus(r.status);else refreshStatus();
+if(E.cloudRefreshStatus&&!(r&&r.status&&r.status.cloud&&r.status.cloud.lastRefreshAt))E.cloudRefreshStatus.textContent=r&&r.ok?"已完成刷新":"刷新失败";
 });
 });
 }

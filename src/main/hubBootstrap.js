@@ -15,6 +15,7 @@ const { backfillHistory } = require("./historyBackfill");
 const { loadEnvFile } = require("../core/envLocal");
 const { resolveEnvCandidates, resolveAssetPath } = require("./packagedEnv");
 const { resolveBootLogsDir, scanActiveGame } = require("./logsBootstrap");
+const { createCloudRefresher } = require("./hubCloudStatus");
 
 function setupHub({
   app = null,
@@ -164,11 +165,15 @@ function setupHub({
     }
   }
 
+  const cloudRefresher = createCloudRefresher({ state, smokeTest, onUpdated: () => pushStatus() });
+  cloudRefresher.start();
+
   const hub = {
     store,
     window: hubWindow,
     envApplied,
     backfill,
+    cloudRefresher,
     pushStatus,
     notifyHistory(entry) {
       if (!hubWindow || typeof hubWindow.notifyHistory !== "function") return false;
@@ -185,6 +190,7 @@ function setupHub({
       if (hubWindow && typeof hubWindow.show === "function") hubWindow.show();
     },
     dispose() {
+      cloudRefresher.stop();
       try {
         if (hubWindow && typeof hubWindow.destroy === "function") hubWindow.destroy();
       } catch {

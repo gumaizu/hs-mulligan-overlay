@@ -213,6 +213,14 @@ function setupParserEvents(ctx) {
           "",
         // D86：本局锚点 / 下回合前瞻（还没定调时是空串）
         anchorLines: planLines(),
+        // 对手视角闭环：剩余牌推断 + 已出牌（含发现牌），供发现三选一情报层使用
+        oppInference: (trackerSnapshot && trackerSnapshot.oppDeckInference) || null,
+        oppPlayed:
+          (trackerSnapshot &&
+            trackerSnapshot.boardSnapshot &&
+            trackerSnapshot.boardSnapshot.opp &&
+            trackerSnapshot.boardSnapshot.opp.playedCards) ||
+          null,
       });
     } catch {
       // Discover coach failure must never break overlay

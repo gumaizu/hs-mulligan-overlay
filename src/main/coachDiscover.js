@@ -63,6 +63,9 @@ function startDiscover(
     playbookHint = "",
     ledgerLines = "",
     anchorLines = "",
+    oppInference = null,
+    oppPlayed = null,
+    db = null,
   } = {}
 ) {
   ctrl._clearDebounce();
@@ -101,6 +104,10 @@ function startDiscover(
     ledgerLines,
     // D86：本局锚点 / 下回合前瞻，同样空串即省略
     anchorLines,
+    // 对手视角闭环：对手剩余牌推断 / 已出牌（含发现牌），供发现侧情报层使用
+    oppInference,
+    oppPlayed,
+    db,
   };
   ctrl._discoverState = {
     mode: "discover",

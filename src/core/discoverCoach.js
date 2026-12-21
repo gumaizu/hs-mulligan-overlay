@@ -27,8 +27,9 @@ const {
   buildSourceLine,
   parseDiscoverResponse,
 } = require("./discoverCoachFormat");
+const di = require("./discoverIntel");
 
-const MAX_DISCOVER_PROMPT_CHARS = 2400;
+const MAX_DISCOVER_PROMPT_CHARS = 2600;
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
 const MAX_PLAYBOOK_CHARS = 35;
 const TYPE_LABEL_MAP = {
@@ -170,6 +171,13 @@ function buildDiscoverPrompt({
   playbookHint = "",
   ledgerLines = "",
   anchorLines = "",
+  oppInference = null,
+  oppPlayed = null,
+  db = null,
+  oppLine = "",
+  ruleLine = "",
+  oppWarnLine = "",
+  candTags = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -192,12 +200,15 @@ function buildDiscoverPrompt({
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
 
+  const tags = candTags || di.annotateCandidates(candidates, snap, { oppInference, cardTextIndex });
+  const tagAt = (i) => (Array.isArray(tags) ? tags[i] : (tags && tags[i + 1]) || "") || "";
   const candLines = candidates
     .slice(0, 4)
     .map((c, idx) => {
       const typePart = c.statsLabel ? `${c.typeLabel} ${c.statsLabel}` : c.typeLabel;
       const bonusPart = c.bonusLabel ? ` ${c.bonusLabel}` : "";
-      return `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${typePart})${bonusPart}：${c.effect}`;
+      const tag = tagAt(idx);
+      return `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${typePart})${bonusPart}：${c.effect}${tag ? ` ${tag}` : ""}`;
     })
     .join("\n");
   const sourceLine = buildSourceLine(source, cardTextIndex);
@@ -222,6 +233,8 @@ function buildDiscoverPrompt({
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype });
   const postureLine = posture ? buildPostureLine(posture) : "";
   const oppEffectLine = buildOppEffectLine({ boardSnapshot: snap, cardTextIndex });
+  const ex = di.buildDiscoverExtras(snap, { source, oppInference, oppPlayed, cardTextIndex, db, oppLine, oppWarnLine, ruleLine });
+  const oppLineText = ex.opp, oppWarn = ex.warn, ruleText = ex.rule;
   // D59：只有命中攻略卡且有 winCondition 时才有这一行；core 已保证 ≤35 字，这里再挡一道。
   const playbookLine = String(playbookHint || "").trim()
     ? `【卡组思路】${trimEllipsis(String(playbookHint).trim(), MAX_PLAYBOOK_CHARS)}`
@@ -260,14 +273,21 @@ function buildDiscoverPrompt({
     ...(String(anchorLines || "").trim() ? [String(anchorLines).trim()] : []),
     // D46 敌方持续效果：三选一时对面挂着的奥秘同样影响「该拿什么」
     `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
-    // D85 对局台账：剩余牌库 + 双方已交牌，三选一同样要知道「还有没有解」。
-    // 空串时一个字都不加，无数据不占这 1000 字预算。
+    ...(oppLineText ? [oppLineText] : []),
+    ...(oppWarn ? [oppWarn] : []),
+    // D85 对局台账：剩余牌库 + 双方已交牌（空串即省略）
     ...(String(ledgerLines || "").trim() ? [String(ledgerLines).trim()] : []),
     ...(killBlock ? [killBlock] : []),
-    `【候选】\n${candLines}`,
+    ...(ruleText ? [ruleText] : []),
   ].join("\n");
 
-  return clipText(header + body, MAX_DISCOVER_PROMPT_CHARS);
+  // 【候选】放最后但必须保完整：超预算先压前面的上下文，绝不截候选行。
+  const candBlock = `【候选】\n${candLines}`;
+  const head = header + body;
+  const full = `${head}\n${candBlock}`;
+  if (full.length <= MAX_DISCOVER_PROMPT_CHARS) return full;
+  const room = MAX_DISCOVER_PROMPT_CHARS - candBlock.length - 1;
+  return room > 1 ? `${clipText(head, room)}\n${candBlock}` : clipText(candBlock, MAX_DISCOVER_PROMPT_CHARS);
 }
 
 module.exports = {

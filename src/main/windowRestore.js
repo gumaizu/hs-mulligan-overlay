@@ -121,8 +121,6 @@ function createWindowRestore(ctx) {
       const frame = computeCounterFrame({
         gameRect: display.bounds,
         itemCount: data.items.length,
-        offsetX: Number(offset.dx) || 0,
-        offsetY: Number(offset.dy) || 0,
       });
       if (!frame) {
         hide();

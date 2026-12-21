@@ -109,7 +109,7 @@ function computeCounterFrame({
   if (w <= 0 || h <= 0) return null;
 
   const count = Math.max(1, Math.round(Number(itemCount) || 1));
-  const width = Math.min(Math.round(w * 0.65), Math.max(240, count * 116 + 24));
+  const width = Math.min(Math.round(w * 0.92), Math.max(240, count * 116 + 24));
   const maxHeight = Math.max(24, Math.round(Number(height) || COUNTER_STRIP_HEIGHT));
   const x = Math.round(gameRect.x + (w - width) / 2 + (Number(offsetX) || 0));
   const bottom = Math.round(gameRect.y + (Number(topGap) || 0) + maxHeight + (Number(offsetY) || 0));

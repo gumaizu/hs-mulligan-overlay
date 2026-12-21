@@ -84,6 +84,39 @@ function testDataAndGeometry() {
   eq(frame.bottom - frame.maxHeight, COUNTER_TOP_GAP);
   eq(Math.round(frame.x + frame.width / 2), 960, "应在屏幕水平居中");
   eq(computeCounterFrame({ gameRect: null }), null);
+
+  // 窄屏多项目标放宽（0.92）+ counter 忽略 offsetY
+  const narrow = computeCounterFrame({ gameRect: { x: 0, y: 0, width: 800, height: 600 }, itemCount: 10 });
+  eq(narrow.width, Math.round(800 * 0.92), "窄屏多项目标宽度应放宽到 0.92w");
+  const mkOff = (dy) => {
+    const calls = [];
+    const state = {
+      parser: { getState: () => ({ phase: "IN_GAME", discoverCards: [] }) },
+      configStore: {
+        get: (k) => {
+          if (k === "slotStripEnabled" || k === "counterStripEnabled") return true;
+          if (k === "slotStripOffset") return { dx: 40, dy };
+          return [];
+        },
+      },
+      dataClient: null, selectedDeckFull: null, mulliganAdvice: null,
+      slotStripKey: null, slotStripKind: null,
+      windowManager: { showSlotStrip: (f) => calls.push(f), hideSlotStrip: () => {} },
+    };
+    createWindowRestore({
+      state,
+      screen: { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 800, height: 600 } }) },
+      buildStripData: ({ kind }) => ({ kind, slots: [] }),
+      getTrackerSnapshot: () => snap,
+      layoutFor, computeStripFrame, clampFrameToBounds, COMPACT_STRIP_HEIGHT,
+    });
+    state._syncSlotStrip(snap);
+    return calls[0];
+  };
+  const f0 = mkOff(0);
+  const f120 = mkOff(120);
+  eq(f0.x, f120.x, "counter 应忽略 slotStripOffset.dx");
+  eq(f0.bottom, f120.bottom, "counter 应忽略 slotStripOffset.dy");
 }
 
 function testWindowRestorePriority() {

@@ -169,4 +169,4 @@ function buildDrawOddsLine(boardSnapshot, { myDeck = null, db = openCardDb, card
   }
 }
 
-module.exports = { buildDrawOddsLine };
+module.exports = { buildDrawOddsLine, classify, lookupMeta, remainOf };

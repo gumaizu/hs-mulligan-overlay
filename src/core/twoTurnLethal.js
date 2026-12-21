@@ -316,4 +316,11 @@ function buildTwoTurnLethalLine(boardSnapshot, opts = {}, maxChars = 72) {
   return line.length <= cap ? line : `${line.slice(0, cap - 1)}…`;
 }
 
-module.exports = { analyzeTwoTurnLethal, buildTwoTurnLethalLine };
+module.exports = {
+  analyzeTwoTurnLethal,
+  buildTwoTurnLethalLine,
+  spellFaceDamage,
+  isCharge,
+  minCover,
+  getMeta,
+};

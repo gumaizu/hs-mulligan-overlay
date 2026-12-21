@@ -259,5 +259,6 @@ function buildTutorPromptLine(boardSnapshot, { myDeck = null, db = openCardDb, c
 
 module.exports = {
   parseTutorFilter,
+  matchesFilter,
   buildTutorPromptLine,
 };

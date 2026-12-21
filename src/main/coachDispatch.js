@@ -27,6 +27,7 @@ const { buildTwoTurnLethalLine } = require("../core/twoTurnLethal");
 const { buildDrawOddsLine } = require("../core/drawOdds");
 const { buildComboGuardLine } = require("../core/comboGuard");
 const { buildOppThreatLine } = require("../core/oppThreatGuard");
+const { buildOppPerspectiveLine } = require("../core/oppPerspective");
 const {
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
@@ -42,12 +43,12 @@ const MODE_FULL = "full";
  * 多条情报按优先级装入总字数预算：前排高危预警优先保留，后排装不下即止。
  * `sep` 由调用方决定（judge 用 `；`，full 用 `\n`）。
  */
-function packIntelLines(lines, maxTotalChars = 220, sep = "\n") {
+function packIntelLines(lines, maxTotalChars = 280, sep = "\n") {
   const list = (Array.isArray(lines) ? lines : [lines])
     .map((s) => String(s == null ? "" : s).trim())
     .filter(Boolean);
   const rawMax = Number(maxTotalChars);
-  const cap = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 220;
+  const cap = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 280;
   const out = [];
   let used = 0;
   for (const line of list) {
@@ -121,9 +122,30 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     playedCards: ctx.playedCards || (ctx.myPlayedCards || []),
   });
   const oppThreatLine = buildOppThreatLine(ctx.boardSnapshot);
-  const packedIntelLines = [oppThreatLine, comboLine, twoTurnLine, tutorLine, drawOddsLine];
-  const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
+  const snap = ctx.boardSnapshot || {};
+  const oppNextMana = nextMana(snap, "opp");
   const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
+  const oppDb = ctx.db || ctx.cardDb || null;
+  const oppThreats = oppInference
+    ? analyzeOpponentThreats(oppInference, { nextMana: oppNextMana, cardTextIndex: ctx.cardTextIndex || null, db: oppDb })
+    : null;
+  const oppPlanLine = (oppThreats && oppThreats.judgeLine) || "";
+  const oppPerspLine = buildOppPerspectiveLine(ctx.boardSnapshot, {
+    oppInference,
+    oppNextMana,
+    db: oppDb,
+    cardTextIndex: ctx.cardTextIndex || null,
+  });
+  const packedIntelLines = [
+    oppThreatLine,
+    oppPlanLine,
+    oppPerspLine,
+    comboLine,
+    twoTurnLine,
+    tutorLine,
+    drawOddsLine,
+  ];
+  const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
   let lessonLine = "";
   if (judge) {
@@ -144,7 +166,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
           formatCoachIntelSnippet(
             ctx.overlayIntel || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null
           ),
-          packIntelLines(packedIntelLines, 220, "；"),
+          packIntelLines(packedIntelLines, 280, "；"),
         ]
           .filter(Boolean)
           .join("；"),
@@ -154,7 +176,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     : buildCoachPrompt({
         ...ctx,
         myDeck,
-        tutorLine: packIntelLines(packedIntelLines, 220, "\n"),
+        tutorLine: packIntelLines(packedIntelLines, 280, "\n"),
         oppSecrets,
         oppInference,
         turnSim,

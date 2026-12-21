@@ -9,7 +9,7 @@ const {EMPTY_TEXT,TABS,num,formatTime,parseCardSections,buildHistoryRow,filterHi
 function createHubApp({doc=null,bridge=null}={}){
 if(!doc)return null;
 const $=(id)=>(doc.getElementById?doc.getElementById(id):null),E={};
-for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus historyDigest".split(" "))E[k]=$(k);
+for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus providerSelect baseUrlRow baseUrlInput modelInput apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus historyDigest".split(" "))E[k]=$(k);
 const CV=(typeof require==="function")?require("./hubCloudView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassCloudView:null);
 const DV=(typeof require==="function")?require("./hubDigestView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassDigestView:null);
 let ents=[],filter="all",query="",sel="",st={};
@@ -19,6 +19,12 @@ const call=(name,...a)=>{if(!bridge||typeof bridge[name]!=="function")return Pro
 const on=(el,evt,fn)=>{if(el&&typeof el.addEventListener==="function")el.addEventListener(evt,fn);};
 const tog=(el,cls,flag)=>{if(el&&el.classList&&typeof el.classList.toggle==="function")el.classList.toggle(cls,Boolean(flag));};
 const hide=(el,h)=>{if(el)el.hidden=h;};
+const focused=(el)=>Boolean(el&&doc&&doc.activeElement&&doc.activeElement===el);
+const syncProvider=()=>{
+const open=Boolean(E.providerSelect&&E.providerSelect.value==="openai");
+hide(E.baseUrlRow,!open);
+if(E.apiKeyInput)E.apiKeyInput.placeholder=open?"sk-...":"AIza...";
+};
 const setTabs=()=>{tog(E.tabAll,"active",filter==="all");tog(E.tabLoss,"active",filter==="loss");tog(E.tabReviewed,"active",filter==="reviewed");};
 const setFilter=(n)=>{filter=TABS.includes(n)?n:"all";setTabs();};
 function renderSummary(){
@@ -44,6 +50,13 @@ if(E.statusLogsText)E.statusLogsText.textContent="日志监听";
 if(E.statusApiText)E.statusApiText.textContent="云端模型";
 if(E.apiKeyMasked)E.apiKeyMasked.textContent=api&&st.api&&st.api.masked?`当前密钥：${st.api.masked}`:"尚未配置密钥";
 if(E.apiStatus)E.apiStatus.textContent=api?`云端已就绪${st.api&&st.api.model?` · ${st.api.model}`:""}`:"云端未启用，复盘将回退本地摘要";
+const ai=st.api&&typeof st.api==="object"?st.api:null;
+if(ai){
+if(E.providerSelect&&!focused(E.providerSelect))E.providerSelect.value=ai.provider==="openai"?"openai":"gemini";
+if(E.baseUrlInput&&!focused(E.baseUrlInput))E.baseUrlInput.value=ai.baseUrl||"";
+if(E.modelInput&&!focused(E.modelInput))E.modelInput.value=ai.model||"";
+}
+syncProvider();
 }
 function renderList(){
 if(!E.historyList)return;E.historyList.textContent="";
@@ -144,12 +157,17 @@ if(E.deckStatus)E.deckStatus.textContent=(r&&r.message)||(r&&r.ok?"已导入":"�
 if(r&&r.ok){if(E.deckCodeInput)E.deckCodeInput.value="";refreshStatus();}
 });
 });
+on(E.providerSelect,"change",syncProvider);
 on(E.apiKeySaveBtn,"click",()=>{
-const key=E.apiKeyInput?String(E.apiKeyInput.value||"").trim():"";
-if(!key){if(E.apiKeyMasked)E.apiKeyMasked.textContent="请输入 Gemini API Key";return;}
-call("saveApiKey",key).then((r)=>{
+const payload={
+provider:E.providerSelect&&E.providerSelect.value==="openai"?"openai":"gemini",
+baseUrl:E.baseUrlInput?String(E.baseUrlInput.value||"").trim():"",
+apiKey:E.apiKeyInput?String(E.apiKeyInput.value||"").trim():"",
+model:E.modelInput?String(E.modelInput.value||"").trim():"",
+};
+call("saveApiKey",payload).then((r)=>{
 if(E.apiKeyMasked)E.apiKeyMasked.textContent=(r&&r.masked?`当前密钥：${r.masked}`:"")||(r&&r.message)||"";
-if(E.apiKeyInput)E.apiKeyInput.value="";
+if(E.apiKeyInput&&r&&r.ok)E.apiKeyInput.value="";
 if(r&&r.ok)refreshStatus();
 });
 });

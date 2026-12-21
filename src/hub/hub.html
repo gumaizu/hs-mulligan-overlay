@@ -111,6 +111,17 @@
         <div class="form-note">仅保存在本机，用于局内牌库概率与留牌计算。</div>
       </div>
       <div id="settingsPanel" hidden>
+        <label class="field-label" for="providerSelect">模型通道</label>
+        <select id="providerSelect" class="field-input">
+          <option value="gemini">Gemini 官方</option>
+          <option value="openai">OpenAI 兼容</option>
+        </select>
+        <div id="baseUrlRow" hidden>
+          <label class="field-label" for="baseUrlInput">端点 Base URL</label>
+          <input id="baseUrlInput" class="field-input mono" type="text" placeholder="https://api.deepseek.com/v1" autocomplete="off" spellcheck="false" />
+        </div>
+        <label class="field-label" for="modelInput">模型（可选）</label>
+        <input id="modelInput" class="field-input mono" type="text" placeholder="可选，如 deepseek-chat" autocomplete="off" spellcheck="false" />
         <label class="field-label" for="apiKeyInput">Gemini API Key</label>
         <input id="apiKeyInput" class="field-input mono" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false" />
         <div class="field-actions">

@@ -1,7 +1,7 @@
 "use strict";
 /** 圣光罗盘主进程 IPC（零 Electron 依赖，依赖注入便于单测）。 */
 const fs=require("fs");
-const{isUsableKey,resolveProviderConfig}=require("../core/coachProvider");
+const{isUsableKey,resolveProviderConfig,normalizeChatCompletionsUrl}=require("../core/coachProvider");
 const{buildCloudStatus,refreshCloudClients}=require("./hubCloudStatus");
 const{buildReviewDigest}=require("../core/reviewDigest");
 const{REPO_ENV_PATH,maskKey,upsertEnvFile,readEnvFile}=require("./hubEnv");
@@ -9,9 +9,11 @@ function buildHubStatus(state,opts={}){
 const s=state||{},env=opts.env||process.env,cloud=s.cloudClient||null,provider=resolveProviderConfig(env);
 const repoEnvPath=opts.repoEnvPath===undefined?REPO_ENV_PATH:opts.repoEnvPath;
 const envPaths=Array.isArray(s._hubEnvPaths)&&s._hubEnvPaths.length?s._hubEnvPaths:[repoEnvPath,opts.envFilePath||s._hubEnvFilePath||""];
+const prov=String(env.COACH_PROVIDER||"").trim().toLowerCase()==="openai"?"openai":"gemini";
+const keyOrder=prov==="openai"?["COACH_API_KEY","GEMINI_API_KEY"]:["GEMINI_API_KEY","COACH_API_KEY"];
 const files=envPaths.map((p)=>readEnvFile(p));
 let key="";
-for(const c of[cloud&&cloud.configured?cloud.apiKey:"",env.GEMINI_API_KEY,...files.map((e)=>e&&e.GEMINI_API_KEY)]){
+for(const c of[cloud&&cloud.configured?cloud.apiKey:"",...keyOrder.map((k)=>env[k]),...files.flatMap((e)=>e?keyOrder.map((k)=>e[k]):[])]){
 if(isUsableKey(c)){key=String(c).trim();break;}
 }
 const configured=Boolean((cloud&&cloud.configured)||provider.configured||key);
@@ -27,7 +29,7 @@ overlayVisible=false;
 const deck=s.selectedDeckFull||null,model=(cloud&&cloud.model)||provider.model||env.COACH_MODEL||"";
 return{
 logs:{status:logsStatus,listening,watching:listening,logsDir:ws.logsDir||ws.filePath||""},
-api:{configured,ready:configured,model,masked:key?maskKey(key):""},
+api:{configured,ready:configured,model,masked:key?maskKey(key):"",provider:prov,baseUrl:String(env.COACH_BASE_URL||"").trim()},
 apiReady:configured,
 logWatching:listening,
 overlay:{visible:overlayVisible},
@@ -150,30 +152,55 @@ if(typeof hubWindow.focusMatch==="function")hubWindow.focusMatch(id);
 else if(typeof hubWindow.show==="function")hubWindow.show();
 return{ok:true,id};
 },
-"hub:save-api-key":(_ev,rawKey)=>{
-const key=String(rawKey==null?"":rawKey).replace(/\s+/g,"").trim().slice(0,300);
-if(!key)return{ok:false,configured:false,masked:"",message:"请输入 Gemini API Key"};
-const updates={COACH_PROVIDER:"gemini",GEMINI_API_KEY:key};
+"hub:save-api-key":(_ev,raw)=>{
+const obj=raw&&typeof raw==="object";
+const src=obj?raw:{apiKey:raw};
+const prov=obj&&String(src.provider||"").trim().toLowerCase()==="openai"?"openai":"gemini";
+const base=obj?String(src.baseUrl==null?"":src.baseUrl).trim().slice(0,300):"";
+const key=String(src.apiKey==null?"":src.apiKey).replace(/\s+/g,"").trim().slice(0,300);
+const model=obj?String(src.model==null?"":src.model).trim().slice(0,120):"";
+if(!obj&&!key)return{ok:false,configured:false,masked:"",message:"请输入 Gemini API Key"};
+const normBase=base?normalizeChatCompletionsUrl(base):"";
+if(prov==="openai"&&base&&!normBase)return{ok:false,configured:false,masked:"",message:"端点 URL 非法（须以 http:// 或 https:// 开头）"};
+let exist="";
+if(obj&&!key){
+const files=[envFilePath,repoEnvPath===undefined?REPO_ENV_PATH:repoEnvPath].map((p)=>readEnvFile(p));
+const order=prov==="openai"?["COACH_API_KEY","GEMINI_API_KEY"]:["GEMINI_API_KEY","COACH_API_KEY"];
+for(const c of[...order.map((k)=>process.env[k]),...files.flatMap((e)=>e?order.map((k)=>e[k]):[])]){
+if(isUsableKey(c)){exist=String(c).trim();break;}
+}
+if(!exist)return{ok:false,configured:false,masked:"",message:prov==="openai"?"请输入 API Key":"请输入 Gemini API Key"};
+}
+const updates=obj?(prov==="openai"?{COACH_PROVIDER:"openai",COACH_BASE_URL:normBase}:{COACH_PROVIDER:"gemini",COACH_BASE_URL:""}):{COACH_PROVIDER:"gemini",GEMINI_API_KEY:key};
+if(obj){
+if(model)updates.COACH_MODEL=model;
+if(key)updates[prov==="openai"?"COACH_API_KEY":"GEMINI_API_KEY"]=key;
+}
 try{
 if(envFilePath)upsertEnvFile(fsImpl,envFilePath,updates);
 }catch{
 return{ok:false,configured:false,masked:"",message:"写入配置失败"};
 }
-process.env.COACH_PROVIDER="gemini";
-process.env.GEMINI_API_KEY=key;
+process.env.COACH_PROVIDER=updates.COACH_PROVIDER;
+if(obj){
+if(prov==="openai"&&normBase)process.env.COACH_BASE_URL=normBase;else delete process.env.COACH_BASE_URL;
+if(model)process.env.COACH_MODEL=model;
+}
+if(key)process.env[obj&&prov==="openai"?"COACH_API_KEY":"GEMINI_API_KEY"]=key;
+const effKey=key||exist;
 let configured=false;
 try{
 if(state&&state.coachController&&typeof state.coachController.syncConfig==="function"){
 state.coachController.syncConfig();
 }else if(state&&state.cloudClient&&typeof state.cloudClient.configure==="function"){
-state.cloudClient.configure({apiKey:key});
+state.cloudClient.configure({apiKey:effKey});
 }
 configured=Boolean(state&&state.cloudClient&&state.cloudClient.configured);
 }catch{
 configured=false;
 }
 pushStatus();
-const masked=maskKey(key);
+const masked=maskKey(effKey);
 return{
 ok:true,
 configured,

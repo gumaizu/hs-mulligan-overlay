@@ -105,6 +105,7 @@ function buildCoachPrompt({
   ledgerLines = "",
   anchorLines = "",
   myDeck = null,
+  tutorLine = "",
   oppSecrets = [], oppThreats = "", oppInference = null,
 } = {}) {
   const snap = boardSnapshot || {};
@@ -174,6 +175,14 @@ function buildCoachPrompt({
   const discountHint = buildDiscountHint(snap, cardTextIndex);
 
   let header = buildCoachHeader({ anchorBlock, beatdownLine, handReadLine, lineCompareBlock, postureLine, guardTip, combatLine, simLine, playbookLine, questRule, requireTradeoff, oppMinionCount, watchLine });
+  // 定向检索：有命中才插一行，空串零字符变化。
+  const tutorBlock = String(tutorLine || "").trim();
+  if (tutorBlock) {
+    const hLines = header.split("\n");
+    const cut = hLines.length && hLines[hLines.length - 1] === "" ? hLines.length - 1 : hLines.length;
+    hLines.splice(cut, 0, tutorBlock);
+    header = hLines.join("\n");
+  }
 
   // D85 对局台账：剩余牌库 + 双方已交牌。空串时一个字都不加（无数据不占预算）。
   let ledgerBlock = String(ledgerLines || "").trim();

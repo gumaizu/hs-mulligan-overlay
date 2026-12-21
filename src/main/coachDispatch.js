@@ -22,6 +22,7 @@ const { analyzeOpponentThreats } = require("../core/oppThreatProfile");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
 const { formatCoachIntelSnippet } = require("../core/decisionIntelFormat");
 const { buildCoachLessonLine } = require("../core/reviewDigest");
+const { buildTutorPromptLine } = require("../core/tutorPredictor");
 const {
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
@@ -68,6 +69,10 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
 
   // D88：full 模式补齐 myDeck 透传（上游把 myDeck 装在 turnIntelligence 里）
   const myDeck = ctx.myDeck || (ctx.turnIntelligence && ctx.turnIntelligence.myDeck) || null;
+  const tutorLine = buildTutorPromptLine(ctx.boardSnapshot, {
+    myDeck,
+    cardTextIndex: ctx.cardTextIndex || null,
+  });
   const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
   const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
@@ -86,15 +91,21 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
         boardSnapshot: ctx.boardSnapshot,
         beatdownLine,
         handReadLine,
-        intelSnippet: formatCoachIntelSnippet(
-          ctx.overlayIntel || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null
-        ),
+        intelSnippet: [
+          formatCoachIntelSnippet(
+            ctx.overlayIntel || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null
+          ),
+          tutorLine,
+        ]
+          .filter(Boolean)
+          .join("；"),
         lineCompare,
         lessonLine,
       })
     : buildCoachPrompt({
         ...ctx,
         myDeck,
+        tutorLine,
         oppSecrets,
         oppInference,
         turnSim,

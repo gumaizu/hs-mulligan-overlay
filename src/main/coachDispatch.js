@@ -25,6 +25,7 @@ const { buildCoachLessonLine } = require("../core/reviewDigest");
 const { buildTutorPromptLine } = require("../core/tutorPredictor");
 const { buildTwoTurnLethalLine } = require("../core/twoTurnLethal");
 const { buildDrawOddsLine } = require("../core/drawOdds");
+const { buildComboGuardLine } = require("../core/comboGuard");
 const {
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
@@ -86,6 +87,13 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     ...(ctx.db || ctx.cardDb ? { db: ctx.db || ctx.cardDb } : {}),
     cardTextIndex: ctx.cardTextIndex || null,
   });
+  const comboLine = buildComboGuardLine(ctx.boardSnapshot, {
+    myDeck,
+    keyCards: ctx.keyCards || (ctx.deckProfile && ctx.deckProfile.keyCards) || [],
+    deckProfile: ctx.deckProfile || null,
+    oppArchetype: ctx.oppArchetype || "",
+    playedCards: ctx.playedCards || (ctx.myPlayedCards || []),
+  });
   const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
   const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
@@ -111,6 +119,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
           tutorLine,
           twoTurnLine,
           drawOddsLine,
+          comboLine,
         ]
           .filter(Boolean)
           .join("；"),
@@ -120,7 +129,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     : buildCoachPrompt({
         ...ctx,
         myDeck,
-        tutorLine: [tutorLine, twoTurnLine, drawOddsLine].filter(Boolean).join("\n"),
+        tutorLine: [tutorLine, twoTurnLine, drawOddsLine, comboLine].filter(Boolean).join("\n"),
         oppSecrets,
         oppInference,
         turnSim,

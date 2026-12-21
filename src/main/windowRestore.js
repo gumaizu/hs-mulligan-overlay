@@ -14,6 +14,7 @@
  */
 
 const { mergeAiMulligan } = require("../core/planCoach");
+const { buildCounterStripData, computeCounterFrame } = require("../core/counterStrip");
 
 /**
  * @param {object} ctx
@@ -38,20 +39,24 @@ function createWindowRestore(ctx) {
     COMPACT_STRIP_HEIGHT,
   } = ctx;
 
+  function safeSnapshot() {
+    if (typeof getTrackerSnapshot !== "function") return null;
+    try {
+      return getTrackerSnapshot();
+    } catch {
+      return null;
+    }
+  }
+
   /**
-   * 当前该贴什么：发现优先于起手（发现只在游戏内出现，两者不会同时成立）。
+   * 当前该贴什么：发现 > 起手 > 极简置顶计数器（对局中无弹窗时）。
    * 返回 null 表示「不该贴」。
    */
-  function resolveSlotStripData() {
+  function resolveSlotStripData(precomputedSnap = null) {
     const game = state.parser.getState();
     if (game.discoverCards && game.discoverCards.length) {
       // D75：发现推荐要看局势（血线/场面/法力），快照取不到就退化成「只贴牌不推荐」。
-      let snap = null;
-      try {
-        snap = typeof getTrackerSnapshot === "function" ? getTrackerSnapshot() : null;
-      } catch {
-        snap = null;
-      }
+      const snap = precomputedSnap || safeSnapshot();
       const oppBest =
         snap && snap.opponent && snap.opponent.prediction ? snap.opponent.prediction.best : null;
       return buildStripData({
@@ -77,13 +82,17 @@ function createWindowRestore(ctx) {
         mulliganAdvice: mergeAiMulligan(state.mulliganAdvice, state.mulliganAi),
       });
     }
+    if (!state.configStore || state.configStore.get("counterStripEnabled") !== false) {
+      const snap = precomputedSnap || safeSnapshot();
+      if (snap) return buildCounterStripData(snap);
+    }
     return null;
   }
 
   /**
    * 贴牌条的唯一同步点。幂等：位置与内容都没变就直接返回，不重复 `showSlotStrip`。
    */
-  function syncSlotStrip() {
+  function syncSlotStrip(precomputedSnap = null) {
     const wm = state.windowManager;
     if (!wm) return;
 
@@ -99,9 +108,39 @@ function createWindowRestore(ctx) {
       return;
     }
 
-    const data = resolveSlotStripData();
+    const data = resolveSlotStripData(precomputedSnap);
     if (!data) {
       hide();
+      return;
+    }
+
+    const display = screen.getPrimaryDisplay();
+    const offset = state.configStore.get("slotStripOffset") || {};
+
+    if (data.kind === "counter") {
+      const frame = computeCounterFrame({
+        gameRect: display.bounds,
+        itemCount: data.items.length,
+        offsetX: Number(offset.dx) || 0,
+        offsetY: Number(offset.dy) || 0,
+      });
+      if (!frame) {
+        hide();
+        return;
+      }
+      const clamped = clampFrameToBounds(frame, display.bounds);
+      const key = [
+        "counter",
+        clamped.x,
+        clamped.bottom,
+        clamped.width,
+        clamped.maxHeight,
+        JSON.stringify(data.items),
+      ].join("|");
+      if (key === state.slotStripKey) return;
+      state.slotStripKey = key;
+      state.slotStripKind = "counter";
+      wm.showSlotStrip(clamped, { kind: "counter", items: data.items, compact: false });
       return;
     }
 
@@ -111,8 +150,6 @@ function createWindowRestore(ctx) {
       return;
     }
 
-    const display = screen.getPrimaryDisplay();
-    const offset = state.configStore.get("slotStripOffset") || {};
     const frame = computeStripFrame({
       gameRect: display.bounds,
       layout,
@@ -150,6 +187,11 @@ function createWindowRestore(ctx) {
       slots,
       compact: clamped.maxHeight < COMPACT_STRIP_HEIGHT,
     });
+  }
+
+  // 供 trackerPush 在 100ms 刷新时直推计数器快照，无需改动受保护的 main.js。
+  if (state && typeof state === "object") {
+    state._syncSlotStrip = syncSlotStrip;
   }
 
   return { resolveSlotStripData, syncSlotStrip };

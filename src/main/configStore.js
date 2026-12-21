@@ -25,6 +25,8 @@ const DEFAULT_CONFIG = {
   focusCards: [],
   // 起手/发现的贴牌条（D24）。关掉就完全退回面板里的展示方式。
   slotStripEnabled: true,
+  // 极简置顶计数器（复用 slotStrip 窗口，仅在无起手/发现条时显示）。
+  counterStripEnabled: true,
   // 贴牌条校准偏移（DIP）：炉石不是无边框全屏时，卡片实际位置会和屏幕比例有偏差，
   // 用这两个值微调，改完下一局生效。
   slotStripOffset: { dx: 0, dy: 0 },

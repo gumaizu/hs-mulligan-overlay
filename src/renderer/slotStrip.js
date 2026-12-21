@@ -80,7 +80,35 @@ function slotHtml(slot) {
   return `<div class="slot" style="left:${left}px;width:${width}px">${inner}</div>`;
 }
 
+/** 极简置顶计数器（复用 slotStrip 窗口）。 */
+function counterBarHtml(items) {
+  const pills = items.map((it) => {
+    const tone = esc(it.tone || "neutral");
+    return `<span class="counter-pill tone-${tone}"><span class="counter-label">${esc(
+      it.label
+    )}</span><span class="counter-val">${esc(it.value)}</span></span>`;
+  });
+  return `<div class="counter-bar">${pills.join("")}</div>`;
+}
+
 function render(payload) {
+  const isCounter = Boolean(payload && payload.kind === "counter");
+  strip.classList.toggle("counter-mode", isCounter);
+  if (isCounter) {
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    strip.classList.remove("compact");
+    if (!items.length) {
+      strip.innerHTML = "";
+      lastKey = "";
+      return;
+    }
+    const key = `counter|${JSON.stringify(items)}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    strip.innerHTML = counterBarHtml(items);
+    return;
+  }
+
   const slots = payload && Array.isArray(payload.slots) ? payload.slots : [];
   // 高 DPI 缩放下可用高度不足时主进程会下发 compact，换回小字号，避免第二行被窗口裁掉。
   strip.classList.toggle("compact", Boolean(payload && payload.compact));

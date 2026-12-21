@@ -266,3 +266,81 @@ body {
   padding-bottom: 0;
   border-bottom-width: 1px;
 }
+
+/* ---- 极简置顶计数器（复用 slotStrip，零阴影）---- */
+.strip.counter-mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.counter-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(9, 13, 22, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  white-space: nowrap;
+}
+
+.counter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.counter-label {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.counter-val {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.counter-pill.tone-good {
+  background: rgba(20, 83, 45, 0.88);
+  border-color: rgba(74, 222, 128, 0.55);
+}
+
+.counter-pill.tone-good .counter-val {
+  color: #86efac;
+}
+
+.counter-pill.tone-danger {
+  background: rgba(127, 29, 29, 0.9);
+  border-color: rgba(248, 113, 113, 0.6);
+}
+
+.counter-pill.tone-danger .counter-val {
+  color: #fca5a5;
+}
+
+.counter-pill.tone-warn {
+  background: rgba(120, 53, 15, 0.88);
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+.counter-pill.tone-warn .counter-val {
+  color: #fde68a;
+}
+
+.counter-pill.tone-info {
+  background: rgba(30, 58, 138, 0.85);
+  border-color: rgba(96, 165, 250, 0.45);
+}
+
+.counter-pill.tone-info .counter-val {
+  color: #bfdbfe;
+}

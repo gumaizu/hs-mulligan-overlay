@@ -248,6 +248,13 @@ function createTrackerPush(ctx) {
       // D73：只发玩家侧记牌窗（主窗已下线），AI 教练卡仍靠这份 tactical。
       state.windowManager.sendTrackerSide("player", "tactical:state", tactical);
     }
+    if (typeof state._syncSlotStrip === "function") {
+      try {
+        state._syncSlotStrip(trackerSnapshot);
+      } catch {
+        // counter strip must never block tracker push
+      }
+    }
   }
 
   /**

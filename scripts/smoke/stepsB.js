@@ -85,11 +85,19 @@ module.exports = async function stepsB(ctx) {
       )} frame=${JSON.stringify(stripFrame)}`
     );
   }
-  // 选完就收起，不能留在屏幕上
+  // 选完发现牌：收起发现槽位（对局中开启计数器时允许无缝切到置顶计数器）
   state.parser.feedLine("D 11:48:05.0000000 GameState.SendChoices() - id=9 ChoiceType=GENERAL");
   await new Promise((r) => setTimeout(r, 150));
   if (stripWin.isVisible()) {
-    throw new Error("Slot strip should be hidden after discover ends");
+    const afterDiscoverDom = await stripWin.webContents.executeJavaScript(`({
+      slotCount: document.querySelectorAll('#strip .slot').length,
+      counterMode: document.getElementById('strip').classList.contains('counter-mode'),
+    })`);
+    if (state.slotStripKind !== "counter" || afterDiscoverDom.slotCount !== 0 || !afterDiscoverDom.counterMode) {
+      throw new Error(
+        `Slot strip should hide or switch to counter after discover ends (kind=${state.slotStripKind}, dom=${JSON.stringify(afterDiscoverDom)})`
+      );
+    }
   }
 
   // 5d. 小样本档（30~99 次 → `发现 52%·38`）+ 回溯刷新（复用实体 ID 后刷新成火球术）
@@ -163,7 +171,15 @@ module.exports = async function stepsB(ctx) {
   state.parser.feedLine("D 11:48:09.0000000 GameState.SendChoices() - id=10 ChoiceType=GENERAL");
   await new Promise((r) => setTimeout(r, 150));
   if (stripWin.isVisible()) {
-    throw new Error("Slot strip should be hidden after rewind discover ends");
+    const afterRewindDom = await stripWin.webContents.executeJavaScript(`({
+      slotCount: document.querySelectorAll('#strip .slot').length,
+      counterMode: document.getElementById('strip').classList.contains('counter-mode'),
+    })`);
+    if (state.slotStripKind !== "counter" || afterRewindDom.slotCount !== 0 || !afterRewindDom.counterMode) {
+      throw new Error(
+        `Slot strip should hide or switch to counter after rewind discover ends (kind=${state.slotStripKind}, dom=${JSON.stringify(afterRewindDom)})`
+      );
+    }
   }
 
   // Inject non-lethal my-turn state with playable Quest first to verify 💡 playSuggestion UI

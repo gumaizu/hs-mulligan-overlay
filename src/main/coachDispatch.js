@@ -23,6 +23,7 @@ const { buildFallbackSteps } = require("../core/fallbackSteps");
 const { formatCoachIntelSnippet } = require("../core/decisionIntelFormat");
 const { buildCoachLessonLine } = require("../core/reviewDigest");
 const { buildTutorPromptLine } = require("../core/tutorPredictor");
+const { buildTwoTurnLethalLine } = require("../core/twoTurnLethal");
 const {
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
@@ -73,6 +74,12 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     myDeck,
     cardTextIndex: ctx.cardTextIndex || null,
   });
+  const twoTurnLine = buildTwoTurnLethalLine(ctx.boardSnapshot, {
+    myDeck,
+    db: ctx.db || ctx.cardDb || ctx.cardDbIndex || null,
+    cardTextIndex: ctx.cardTextIndex || null,
+    tactical: ctx.tactical || null,
+  });
   const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
   const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
@@ -96,6 +103,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
             ctx.overlayIntel || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null
           ),
           tutorLine,
+          twoTurnLine,
         ]
           .filter(Boolean)
           .join("；"),
@@ -105,7 +113,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     : buildCoachPrompt({
         ...ctx,
         myDeck,
-        tutorLine,
+        tutorLine: [tutorLine, twoTurnLine].filter(Boolean).join("\n"),
         oppSecrets,
         oppInference,
         turnSim,

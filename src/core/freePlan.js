@@ -10,6 +10,7 @@ const { MAX_TRIGGER_CHARS, MAX_WATCH_OUT_CHARS, clipPlanText } = require("./game
 const { MAX_ACTIONS } = require("./planValidator");
 const { oppSecretBrief } = require("./oppEffect");
 const { formatMetaPromptLine } = require("./metaFeedClient");
+const { buildOppLethalWatchLine } = require("./reviewDigest");
 const { packEnrichedPromptBlocks } = require("./promptContextPacker");
 const {
   buildActiveQuestLine,
@@ -98,6 +99,7 @@ function buildFreePlanPrompt({
   correction = "",
   tactical = null,
   metaMatch = null,
+  reviewEntries = null,
   extraContext = null,
 } = {}) {
   const snap = boardSnapshot || {};
@@ -154,12 +156,19 @@ function buildFreePlanPrompt({
   const arith = arithmeticLine(snap, tactical, cardTextIndex);
   const tradeHint = tradeHintLine(snap);
   const metaLine = formatMetaPromptLine(metaMatch, opp.classZh);
+  // 赛后复盘回流：同对手历史上被意外斩杀 → 提示 watch_out 优先防直伤。
+  const lethalWatchLine = buildOppLethalWatchLine(reviewEntries, {
+    oppArchetype,
+    oppClassZh: opp.classZh || "",
+    myDeckName: deckName,
+  });
   const lines = [
     "炉石老哥：规划本回合出牌序列。",
     GROUNDING_RULE,
     ...(hasCoinInHand(snap) ? [COIN_DISCIPLINE_RULE] : []),
     `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费`,
     ...(intelSnippet && [intelSnippet]),
+    ...(lethalWatchLine ? [lethalWatchLine] : []),
     ...(metaLine ? [metaLine] : []),
     ...(questLine ? [questLine] : []),
     ...(questRule ? [questRule] : []),
@@ -185,9 +194,15 @@ function buildFreePlanPrompt({
     "",
   ].join("\n");
 
-  return lines.length <= MAX_FREE_PROMPT_CHARS
-    ? lines
-    : `${lines.slice(0, MAX_FREE_PROMPT_CHARS - 1)}…`;
+  if (lines.length <= MAX_FREE_PROMPT_CHARS) return lines;
+  // 超预算保尾部 JSON 协议行，只压前面的上下文。
+  const body = lines.slice(0, -1);
+  const idx = body.lastIndexOf("\n");
+  const tail = body.slice(idx + 1);
+  const tailPart = `${tail}\n`;
+  const room = MAX_FREE_PROMPT_CHARS - tailPart.length;
+  if (room <= 1) return `${tailPart.slice(0, MAX_FREE_PROMPT_CHARS - 1)}…`;
+  return `${body.slice(0, idx).slice(0, room - 1)}…\n${tail}`;
 }
 
 /** 解析自由规划 JSON：步骤数上限与校验器同源，空 / 废 JSON 一律返回 null。 */

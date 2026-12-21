@@ -144,6 +144,7 @@ async function maybeRunFreePlan({
     cardTextIndex: ctx.cardTextIndex || null,
     tactical: ctx.tactical || null,
     metaMatch: ctx.metaMatch || null,
+    reviewEntries: ctx.reviewEntries || null,
     extraContext: {
       simResult: turnSim || null,
       overlayIntel: (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null,
@@ -161,7 +162,7 @@ async function maybeRunFreePlan({
     },
   };
   emitLoading(ctrl, { signature, cfg, silent });
-  // D96：每轮重置，避免上一局的 Token 数串到本轮的失败行里。
+  // D96：每轮重置 Token 计数，避免串到下一轮
   ctrl._lastUsage = null;
 
   const first = await requestPlan(client, buildFreePlanPrompt(promptArgs), FREE_PLAN_TIMEOUT_MS);

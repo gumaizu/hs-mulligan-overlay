@@ -230,6 +230,8 @@ function createTrackerPush(ctx) {
                   oppArchetype,
                 })
               : "",
+          // 赛后复盘回流：历史复盘条目供意外斩杀 / 复盘提醒注入
+          reviewEntries: state.reviewHistory ? state.reviewHistory.list() : null,
         };
         // D98：运行时由 logWatchers 挂上动画尾门控（安静 280ms 才推最终盘面给教练）；
         // 单测 / 冒烟没有这层门控时保持同步直推。

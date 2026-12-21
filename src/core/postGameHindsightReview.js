@@ -87,6 +87,15 @@ function createHindsightCollector() {
   const buildGame = (payload, extra = {}) => {
     const turns = Array.from(turnMap.values()).sort((a, b) => a.turn - b.turn).map((t) => ({ ...t, myHand: t.myHand.slice(), myPlays: t.myPlays.slice(), oppPlays: t.oppPlays.slice(), aiPlays: (t.aiPlays || []).slice() }));
     const result = payload && payload.result ? String(payload.result) : "unknown", last = turns.length ? turns[turns.length - 1].turn : 0;
+    const oppLethalTrace = [];
+    for (let i = 1; i < turns.length; i++) {
+      const prev = turns[i - 1], cur = turns[i], before = num(prev.myHp, 30), after = num(cur.myHp, before);
+      if (after < before) oppLethalTrace.push({ turn: cur.turn, myHpBefore: before, myHpAfter: after, oppVisibleAtk: num(prev.oppAtk), oppPlays: (cur.oppPlays || []).slice(0, 5) });
+    }
+    if (!oppLethalTrace.length && turns.length) {
+      const t0 = turns[0], hp = num(t0.myHp, 30);
+      if (hp < 30) oppLethalTrace.push({ turn: t0.turn, myHpBefore: 30, myHpAfter: hp, oppVisibleAtk: 0, oppPlays: (t0.oppPlays || []).slice(0, 5) });
+    }
     return {
       key: String((payload && payload.fingerprint) || `game:${last}:${result}`), result,
       finalTurn: Math.max(0, num(payload && payload.turns, last) || last),
@@ -94,7 +103,7 @@ function createHindsightCollector() {
       oppClassZh: String((payload && payload.oppClassZh) || extra.oppClassZh || ""),
       myDeckName: String(extra.myDeckName || ""), oppArchetype: String(extra.oppArchetype || oppArch || ""),
       oppRevealed: Array.from(oppSeen.values()),
-      localIssues: Array.isArray(extra.localIssues) ? extra.localIssues.slice(0, 6) : [], turns,
+      localIssues: Array.isArray(extra.localIssues) ? extra.localIssues.slice(0, 6) : [], turns, oppLethalTrace,
     };
   };
   return { recordPlay, recordSnapshot, buildGame, reset: () => { turnMap.clear(); oppSeen = new Map(); oppArch = ""; } };
@@ -198,7 +207,7 @@ async function runPostGameHindsightReview({ game = null, cloudClient = null, see
     seenKeys.add(key);
   }
   const points = extractTurningPoints(g), prompt = buildHindsightPrompt(g, points);
-  const base = { gameKey: key, result: String(g.result || "unknown"), finalTurn: num(g.finalTurn), myClassZh: String(g.myClassZh || ""), oppClassZh: String(g.oppClassZh || ""), myDeckName: String(g.myDeckName || ""), oppArchetype: String(g.oppArchetype || ""), turningPoints: points, prompt, localIssues: Array.isArray(g.localIssues) ? g.localIssues : [] };
+  const base = { gameKey: key, result: String(g.result || "unknown"), finalTurn: num(g.finalTurn), myClassZh: String(g.myClassZh || ""), oppClassZh: String(g.oppClassZh || ""), myDeckName: String(g.myDeckName || ""), oppArchetype: String(g.oppArchetype || ""), turningPoints: points, prompt, localIssues: Array.isArray(g.localIssues) ? g.localIssues : [], oppLethalTrace: Array.isArray(g.oppLethalTrace) ? g.oppLethalTrace.slice(0, 20) : [] };
   const finish = (patch) => {
     const out = { ...base, ...patch };
     out.card = buildCard(out);

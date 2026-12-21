@@ -178,6 +178,7 @@ function maybeLookahead(ctrl, ctx) {
     deckName: ctx.deckName,
     oppArchetype: ctx.oppArchetype,
     metaMatch: ctx.metaMatch || null,
+    reviewEntries: ctx.reviewEntries || null,
   });
 
   const startedAt = Date.now();

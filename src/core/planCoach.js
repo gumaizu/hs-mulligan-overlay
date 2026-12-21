@@ -18,6 +18,7 @@ const { oppIncomingThreat } = require("./oppCounterSim");
 const { oppSecretBrief } = require("./oppEffect");
 const { heroPowerBrief } = require("./heroPowerBrief");
 const { formatMetaPromptLine } = require("./metaFeedClient");
+const { buildOppLethalWatchLine } = require("./reviewDigest");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
@@ -254,6 +255,7 @@ function buildLookaheadPrompt({
   deckName = "",
   oppArchetype = "",
   metaMatch = null,
+  reviewEntries = null,
 } = {}) {
   const snap = boardSnapshot || {};
   const opp = snap.opp || {};
@@ -283,22 +285,31 @@ function buildLookaheadPrompt({
     maxKeep: 2,
     includeGain: false,
   });
+  // 赛后复盘回流：同对手历史上被意外斩杀（超出明面场攻）→ 优先写进 watch_out。
+  const reviewLine = buildOppLethalWatchLine(reviewEntries, {
+    oppArchetype: oppArchetype || opp.archetype || "",
+    oppClassZh: opp.classZh || "",
+    myDeckName: deckName,
+  });
 
-  const lines = [
+  const ctxLines = [
     `你是${COACH_PERSONA}。这回合本地已经直接给出最优线，你只做两件事：① 推演对手下回合最可能的动作；② 给我方下回合的节奏安排。`,
     `【局面】${boardBrief(snap)} | ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 14)}`,
     ...(metaLine ? [metaLine] : []),
     ...(threatLine ? [threatLine] : []),
+    ...(reviewLine ? [reviewLine] : []),
     ...(ledger ? [ledger] : []),
     ...(anchor ? [`【当前锚点】${anchor}`] : []),
     ...(triggers.length ? [`【当前触发器】${triggers.join(" / ")}`] : []),
-    `只输出JSON：{"game_plan_anchor":"${MAX_ANCHOR_CHARS}字内，不变原样返回","critical_triggers":["条件"],"next_turn_plan":"${MAX_PLAN_CHARS}字内","watch_out":"下回合防什么(${MAX_WATCH_OUT_CHARS}字内，没把握留空)"}。别写解释，别改出牌。`,
-    "",
-  ].join("\n");
-
-  return lines.length <= MAX_LOOKAHEAD_PROMPT_CHARS
-    ? lines
-    : `${lines.slice(0, MAX_LOOKAHEAD_PROMPT_CHARS - 1)}…`;
+  ];
+  const tail = `只输出JSON：{"game_plan_anchor":"${MAX_ANCHOR_CHARS}字内，不变原样返回","critical_triggers":["条件"],"next_turn_plan":"${MAX_PLAN_CHARS}字内","watch_out":"下回合防什么(${MAX_WATCH_OUT_CHARS}字内，没把握留空)"}。别写解释，别改出牌。有【防意外斩杀】优先写进 watch_out。`;
+  const full = `${ctxLines.join("\n")}\n${tail}\n`;
+  if (full.length <= MAX_LOOKAHEAD_PROMPT_CHARS) return full;
+  // 超预算时保尾部 JSON 指令，只压缩前面的上下文，避免截断协议行。
+  const tailPart = `${tail}\n`;
+  const room = MAX_LOOKAHEAD_PROMPT_CHARS - tailPart.length;
+  if (room <= 1) return `${tailPart.slice(0, MAX_LOOKAHEAD_PROMPT_CHARS - 1)}…`;
+  return `${ctxLines.join("\n").slice(0, room - 1)}…\n${tail}`;
 }
 
 /** 解析前瞻结果：四样都空就返回 null（等价于「没想法」，不写状态）。 */

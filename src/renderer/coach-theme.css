@@ -431,6 +431,32 @@ body {
   color: var(--sd-paper) !important;
 }
 
+.intel-gy .gy-tag {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 1px solid var(--sd-hair-2);
+  border-radius: 0;
+  color: var(--sd-gray);
+  font-size: var(--sd-fs-note);
+  line-height: 1.3;
+}
+
+.intel-gy .gy-count {
+  flex: 0 0 auto;
+  color: var(--sd-cyan);
+  font-family: var(--sd-mono);
+  font-size: var(--sd-fs-note);
+  font-variant-numeric: tabular-nums;
+}
+
+.intel-gy .gy-cands {
+  color: var(--sd-paper);
+  font-size: var(--sd-fs-note);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .card-tile,
 .deck-row,
 .stats-kpi,

@@ -109,6 +109,27 @@ function testBridgeAndAdapter() {
   assert(tipMulti.includes("敌复活池:冰风雪人x2/狗头人地卜师"), `multi=${tipMulti}`);
   assert(formatCoachIntelSnippet({ oppHand: { handCount: 1, slots: [{ badge: "[回:火球术]" }] } }).includes("明:火球术"));
 
+  const { buildIntelHtml } = require("../../../src/renderer/intelStrip");
+  const emptyGy = buildIntelHtml({ graveyard: { opp: { minionCount: 0, resurrectPool: [] } } });
+  eq(emptyGy.visible, false);
+  const gyHtml = buildIntelHtml({
+    graveyard: {
+      opp: {
+        minionCount: 5,
+        resurrectPool: [
+          { cardId: YETI, name: "冰风雪人", count: 2 },
+          { cardId: KOB, name: "狗头人地卜师", count: 1 },
+          { cardId: "A", name: "甲", count: 1 },
+          { cardId: "B", name: "乙", count: 1 },
+        ],
+      },
+    },
+  });
+  eq(gyHtml.visible, true);
+  assert(gyHtml.html.includes("intel-gy") && gyHtml.html.includes("坟场") && gyHtml.html.includes(">5<"));
+  assert(gyHtml.html.includes("冰风雪人×2 · 狗头人地卜师 · 甲 +1"));
+  assert(gyHtml.html.includes("敌方复活池：冰风雪人×2 / 狗头人地卜师 / 甲 / 乙"));
+
   ad.feedLine(L("CREATE_GAME"));
   eq(ad.getSnapshot().graveyard.opp.minionCount, 0);
 }
@@ -117,5 +138,5 @@ module.exports = async function section144() {
   testGuards();
   testTracker();
   testBridgeAndAdapter();
-  console.log("  [PASS] graveyardTracker + bridge + liveIntelAdapter + decisionIntelFormat 端到端回归通过");
+  console.log("  [PASS] graveyardTracker + bridge + liveIntelAdapter + decisionIntelFormat + intelStrip 端到端回归通过");
 };

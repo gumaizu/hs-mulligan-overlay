@@ -9,7 +9,7 @@ const {EMPTY_TEXT,TABS,num,formatTime,parseCardSections,buildHistoryRow,filterHi
 function createHubApp({doc=null,bridge=null}={}){
 if(!doc)return null;
 const $=(id)=>(doc.getElementById?doc.getElementById(id):null),E={};
-for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus providerSelect baseUrlRow baseUrlInput modelInput apiKeyInput apiKeySaveBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus historyDigest".split(" "))E[k]=$(k);
+for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus providerSelect baseUrlRow baseUrlInput modelInput apiKeyInput apiKeySaveBtn cloudProbeBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudRefreshBtn cloudRefreshStatus historyDigest".split(" "))E[k]=$(k);
 const CV=(typeof require==="function")?require("./hubCloudView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassCloudView:null);
 const DV=(typeof require==="function")?require("./hubDigestView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassDigestView:null);
 let ents=[],filter="all",query="",sel="",st={};
@@ -169,6 +169,17 @@ call("saveApiKey",payload).then((r)=>{
 if(E.apiKeyMasked)E.apiKeyMasked.textContent=(r&&r.masked?`当前密钥：${r.masked}`:"")||(r&&r.message)||"";
 if(E.apiKeyInput&&r&&r.ok)E.apiKeyInput.value="";
 if(r&&r.ok)refreshStatus();
+});
+});
+on(E.cloudProbeBtn,"click",()=>{
+if(E.cloudProbeBtn)E.cloudProbeBtn.disabled=true;
+if(E.apiStatus)E.apiStatus.textContent="正在测速…";
+call("refreshCloud",{force:false,probe:true}).then((r)=>{
+if(E.cloudProbeBtn)E.cloudProbeBtn.disabled=false;
+if(r&&r.status)setStatus(r.status);
+const p=r&&r.results&&r.results.geminiProbe;
+if(p&&p.ok){if(E.apiStatus)E.apiStatus.textContent=`连通正常 · ${Number(p.latencyMs)||0}ms${p.model?` · ${p.model}`:""}`;}
+else{if(E.apiStatus)E.apiStatus.textContent=`测速失败：${(p&&p.status)||"error"}${p&&p.error?` (${p.error})`:""}`;}
 });
 });
 on(E.cloudRefreshBtn,"click",()=>{

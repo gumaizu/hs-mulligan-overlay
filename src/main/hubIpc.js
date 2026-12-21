@@ -87,7 +87,7 @@ return{ok:false};
 const handlers={
 "hub:status":()=>({ok:true,...getStatus()}),
 "hub:refresh-cloud":async(_ev,opts)=>{
-const r=await refreshCloudClients(state,{force:Boolean(opts&&opts.force),flushBlunders:true});
+const r=await refreshCloudClients(state,{force:Boolean(opts&&opts.force),flushBlunders:true,probeCloud:Boolean(opts&&opts.probe)});
 pushStatus();
 return{...r,status:getStatus()};
 },

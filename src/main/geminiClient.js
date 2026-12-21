@@ -219,6 +219,20 @@ class GeminiClient {
     });
   }
 
+  async probe({ timeoutMs = 5000 } = {}) {
+    if (!this.configured) {
+      return { ok: false, status: "not_configured", error: "missing_key", latencyMs: 0, model: this.model, engine: "gemini" };
+    }
+    return this._requestJson({
+      prompt: '仅输出JSON：{"ok":true}',
+      format: null,
+      reasoningEffort: "low",
+      timeoutMs,
+      detached: true,
+      parseFn: (raw) => (String(raw || "").trim() ? { ok: true } : null),
+    });
+  }
+
   async checkHealth({ timeoutMs = 1500 } = {}) {
     return this.configured
       ? { ok: true, status: "online", latencyMs: 0, model: this.model }

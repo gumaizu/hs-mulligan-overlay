@@ -97,14 +97,14 @@ async function safeRun(fn) {
   }
 }
 
-async function refreshCloudClients(state, { force = false, flushBlunders = true } = {}) {
+async function refreshCloudClients(state, { force = false, flushBlunders = true, probeCloud = false } = {}) {
   const s = state || {};
   if (s._hubCloudRefreshPromise) {
     return s._hubCloudRefreshPromise;
   }
   const task = (async () => {
     s._hubCloudRefreshing = true;
-    const results = { metaFeed: null, opponentRadar: null, blunderSync: null };
+    const results = { metaFeed: null, opponentRadar: null, blunderSync: null, geminiProbe: null };
     const jobs = [];
 
     if (s.metaFeedClient && typeof s.metaFeedClient.load === "function") {
@@ -133,6 +133,14 @@ async function refreshCloudClients(state, { force = false, flushBlunders = true 
       jobs.push(
         safeRun(() => sync.flushQueue()).then((r) => {
           results.blunderSync = r || null;
+        })
+      );
+    }
+
+    if (probeCloud && s.cloudClient && typeof s.cloudClient.probe === "function") {
+      jobs.push(
+        safeRun(() => s.cloudClient.probe()).then((r) => {
+          results.geminiProbe = r || null;
         })
       );
     }

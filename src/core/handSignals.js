@@ -35,6 +35,8 @@ function formatHandSlotBadge(meta, { db } = {}) {
     if (m.knownCardId) base = "偷:" + cardName(m.knownCardId, db);
     else if (m.creatorCardId) base = "偷:" + cardName(m.creatorCardId, db);
     else base = "偷";
+  } else if (m.origin === "RETURNED") {
+    base = m.knownCardId ? "回:" + cardName(m.knownCardId, db) : "回";
   } else if (m.knownCardId) {
     base = "明:" + cardName(m.knownCardId, db);
   } else if (m.origin === "MULLIGAN_KEPT") {
@@ -58,6 +60,7 @@ function buildOpponentHandSignals(handList, { currentTurn = 1, staleTurns = 4, d
   const cur = Number(currentTurn);
   const stale = Number(staleTurns);
   let keptCount = 0;
+  let returnedCount = 0;
   let staleHoldCount = 0;
   let hasCoin = false;
   const knownCards = [];
@@ -67,6 +70,7 @@ function buildOpponentHandSignals(handList, { currentTurn = 1, staleTurns = 4, d
   for (const meta of list) {
     const isCoin = meta.origin === "COIN" || meta.knownCardId === "GAME_005";
     if (isCoin) hasCoin = true;
+    if (meta.origin === "RETURNED") returnedCount++;
     if (meta.origin === "MULLIGAN_KEPT") {
       keptCount++;
       const entered = Number(meta.enteredTurn);
@@ -102,6 +106,7 @@ function buildOpponentHandSignals(handList, { currentTurn = 1, staleTurns = 4, d
 
   const parts = [`对手手牌${list.length}张`];
   if (keptCount) parts.push(`留${keptCount}`);
+  if (returnedCount) parts.push(`回${returnedCount}`);
   if (staleHoldCount) parts.push(`滞留${staleHoldCount}`);
   if (hasCoin) parts.push("有币");
   if (knownCards.length) parts.push("明:" + knownCards.map((c) => c.name).join("/"));
@@ -115,7 +120,7 @@ function buildOpponentHandSignals(handList, { currentTurn = 1, staleTurns = 4, d
   }
   const summaryText = parts.join(" | ");
 
-  return { handCount: list.length, keptCount, staleHoldCount, hasCoin, knownCards, createdCards, slots, summaryText };
+  return { handCount: list.length, keptCount, returnedCount, staleHoldCount, hasCoin, knownCards, createdCards, slots, summaryText };
 }
 
 module.exports = { formatHandSlotBadge, buildOpponentHandSignals };

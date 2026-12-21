@@ -411,6 +411,26 @@ body {
   font-weight: 400 !important;
 }
 
+.hand-pill.kept {
+  border-color: var(--sd-cyan) !important;
+  color: var(--sd-cyan) !important;
+}
+
+.hand-pill.redraw {
+  border-color: var(--sd-hair-2) !important;
+  color: var(--sd-paper) !important;
+}
+
+.hand-pill.returned {
+  border-color: var(--sd-red) !important;
+  color: var(--sd-red) !important;
+}
+
+.hand-pill.returned.revealed {
+  border-color: var(--sd-red) !important;
+  color: var(--sd-paper) !important;
+}
+
 .card-tile,
 .deck-row,
 .stats-kpi,

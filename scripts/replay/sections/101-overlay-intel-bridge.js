@@ -103,7 +103,7 @@ function testFlow() {
   deep([s.oppHand.handCount, s.oppHand.keptCount, s.oppHand.staleHoldCount, s.oppHand.hasCoin], [7, 2, 2, true]);
   deep(s.oppHand.slots.map((x) => [x.entityId, x.zonePosition, x.badge]), [
     [101, 1, "[留]"], [105, 2, "[换]"], [103, 3, "[留]"],
-    [301, 4, "[衍:狗头人地卜师]"], [299, 5, "[币]"], [302, 6, "[明:火球术]"], [303, 7, "[T3·锻造]"],
+    [301, 4, "[衍:狗头人地卜师]"], [299, 5, "[币]"], [302, 6, "[回:火球术]"], [303, 7, "[T3·锻造]"],
   ]);
   assert(s.oppHand.summaryText.includes("滞留2") && s.oppHand.summaryText.includes("有币"));
 
@@ -116,7 +116,7 @@ function testFlow() {
   assert(cands.includes("法术反制") && cands.includes("镜像实体") && cands.includes("扰咒术"));
   assert(cands.includes("+2") && !cands.includes("蒸发"));
   eq(view.render(s), true);
-  const badges = ["[留]", "[换]", "[衍:狗头人地卜师]", "[币]", "[明:火球术]", "[T3·锻造]"].map((x) => el.innerHTML.indexOf(x));
+  const badges = ["[留]", "[换]", "[衍:狗头人地卜师]", "[币]", "[回:火球术]", "[T3·锻造]"].map((x) => el.innerHTML.indexOf(x));
   assert(badges.every((v, i) => v >= 0 && (i === 0 || v > badges[i - 1])), "角标顺序错");
   assert(el.innerHTML.includes("滞留2"));
   eq(view.render({ oppSecrets: [], oppHand: { handCount: 0, slots: [] } }), false);

@@ -31,28 +31,33 @@
     );
   }
 
-  function handHtml(h) {
-    if (!h || typeof h !== "object") return "";
-    const slots = Array.isArray(h.slots) ? h.slots : [];
-    if (!(Number(h.handCount) > 0) && slots.length === 0) return "";
-    const pills = slots.map((slot) => {
-      const badge = esc((slot && slot.badge) || "");
-      const origin = String((slot && slot.origin) || "").toUpperCase();
-      const cls = origin === "COIN" ? "coin" : origin === "CREATED" ? "created" : badge.includes("明:") ? "revealed" : "";
-      return `<span class="hand-pill intel-slot ${cls}" title="${esc(origin)}"><span class="pill-text">${badge}</span></span>`;
+  const ORIGIN_ZH={COIN:"幸运币",MULLIGAN_KEPT:"起手保留",MULLIGAN_REDRAW:"起手换入",DRAWN:"牌库抽取",CREATED:"衍生牌",STOLEN:"窃取牌",RETURNED:"回手牌"};
+
+  function handHtml(h){
+    if(!h||typeof h!=="object") return "";
+    const slots=Array.isArray(h.slots)?h.slots:[];
+    if(!(Number(h.handCount)>0)&&slots.length===0) return "";
+    const pills=slots.map((s)=>{
+      const badge=esc((s&&s.badge)||""),o=String((s&&s.origin)||"").toUpperCase();
+      const rev=Boolean((s&&s.knownCardId)||badge.includes("明:")||badge.includes("回:"));
+      const c=[];
+      if(o==="COIN") c.push("coin");
+      else if(o==="CREATED") c.push("created");
+      else if(o==="MULLIGAN_KEPT") c.push("kept");
+      else if(o==="MULLIGAN_REDRAW") c.push("redraw");
+      else if(o==="RETURNED"){c.push("returned");if(rev) c.push("revealed");}
+      else if(rev) c.push("revealed");
+      const tp=[ORIGIN_ZH[o]||o||"未知来源"];
+      if(o==="RETURNED"&&rev) tp.push("明牌");
+      const et=s&&s.enteredTurn;
+      if(et!=null&&Number.isFinite(Number(et))) tp.push(`第${Number(et)}回合入`);
+      return `<span class="hand-pill intel-slot${c.length?" "+c.join(" "):""}" title="${esc(tp.join(" · "))}"><span class="pill-text">${badge}</span></span>`;
     });
-    if (h.hasCoin && !slots.some((x) => String((x && x.badge) || "").includes("币"))) {
+    if(h.hasCoin&&!slots.some((x)=>String((x&&x.badge)||"").includes("币")))
       pills.push(`<span class="hand-pill coin intel-slot"><span class="pill-text">[币]</span></span>`);
-    }
-    const stale = Number(h.staleHoldCount) > 0
-      ? `<span class="hand-pill secret-count intel-stale" title="起手留牌滞留 ≥4 回合">滞留${esc(h.staleHoldCount)}</span>`
-      : "";
-    return (
-      `<div class="opp-hand-bar intel-hand" title="${esc(h.summaryText || "")}">` +
-      pills.join("") +
-      stale +
-      `</div>`
-    );
+    const stale=Number(h.staleHoldCount)>0
+      ?`<span class="hand-pill secret-count intel-stale" title="起手留牌滞留 ≥4 回合">滞留${esc(h.staleHoldCount)}</span>`:"";
+    return `<div class="opp-hand-bar intel-hand" title="${esc(h.summaryText||"")}">${pills.join("")}${stale}</div>`;
   }
 
   function buildIntelHtml(snapshot) {

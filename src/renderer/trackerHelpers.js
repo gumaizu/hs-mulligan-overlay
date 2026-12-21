@@ -64,20 +64,18 @@
     const list = hand || [];
     const sc = Number(secretCount || 0);
     if (list.length === 0 && sc <= 0) return "";
-    const pillsHtml = list
-      .map((h) => {
-        const cls = h.isCoin ? "coin" : h.isCreated ? "created" : h.name ? "revealed" : "";
-        const label = h.isCoin
-          ? "币"
-          : h.name
-            ? h.name
-            : h.isCreated
-              ? `${h.turnLabel}·衍`
-              : h.turnLabel;
-        const title = h.name ? `${h.name} (${h.turnLabel})` : `${h.turnLabel}${h.isCreated ? " (衍生)" : ""}`;
-        return `<span class="hand-pill ${cls}" title="${esc(title)}"><span class="pill-text">${esc(label)}</span></span>`;
-      })
-      .join("");
+    const pillsHtml = list.map((h) => {
+      const isRet = Boolean(h.isReturned || h.origin === "RETURNED");
+      const c = [];
+      if (h.isCoin) c.push("coin");
+      else if (h.isCreated) c.push("created");
+      else if (isRet) { c.push("returned"); if (h.name) c.push("revealed"); }
+      else { if (h.fromMulligan) c.push("kept"); if (h.name) c.push("revealed"); }
+      const label = h.isCoin ? "币" : h.name ? h.name : h.isCreated ? `${h.turnLabel}·衍` : h.turnLabel;
+      const tag = h.isCreated ? " (衍生)" : isRet ? " (回手)" : h.fromMulligan ? " (起手)" : "";
+      const title = h.name ? `${h.name} (${h.turnLabel})${tag}` : `${h.turnLabel}${tag}`;
+      return `<span class="hand-pill ${c.join(" ")}" title="${esc(title)}"><span class="pill-text">${esc(label)}</span></span>`;
+    }).join("");
     const secretHtml =
       sc > 0
         ? `<span class="hand-pill secret-count" title="对手挂着 ${sc} 个奥秘，身份未知">奥秘 ${esc(sc)}</span>`

@@ -87,7 +87,7 @@ eq(s.oppSecrets[0].secretClass,"MAGE");
 deep(s.oppSecrets[0].candidates.map((c)=>[c.cardId,c.name]),[[IB,"寒冰屏障"]]);
 deep([s.oppHand.handCount,s.oppHand.keptCount,s.oppHand.staleHoldCount,s.oppHand.hasCoin],[7,3,3,true]);
 deep(s.oppHand.slots.map((x)=>x.entityId),[101,105,103,104,68,402,403]);
-deep(s.oppHand.slots.map((x)=>x.badge),["[留]","[换]","[留]","[留]","[币]","[衍:狗头人地卜师]","[明:火球术]"]);
+deep(s.oppHand.slots.map((x)=>x.badge),["[留]","[换]","[留]","[留]","[币]","[衍:狗头人地卜师]","[回:火球术]"]);
 assert(s.oppHand.summaryText.includes("有币")&&s.oppHand.summaryText.includes("衍:狗头人地卜师"));
 // 奥秘揭晓后清空
 ad.feedLine(L("SHOW_ENTITY - Updating Entity=201 CardID=CORE_EX1_295"));

@@ -123,14 +123,18 @@ function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingS
       zonePosition: m.zonePosition,
       badge: signals.slots[i],
       origin: m.origin,
+      knownCardId: m.knownCardId || null,
+      enteredTurn: m.enteredTurn != null ? m.enteredTurn : null,
     }));
     return {
       oppSecrets,
       oppHand: {
         handCount: signals.handCount,
         keptCount: signals.keptCount,
+        returnedCount: signals.returnedCount,
         staleHoldCount: signals.staleHoldCount,
         hasCoin: signals.hasCoin,
+        knownCards: signals.knownCards,
         slots,
         summaryText: signals.summaryText,
       },

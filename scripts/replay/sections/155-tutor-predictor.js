@@ -43,6 +43,9 @@ function testParse() {
   assert(ty.kind === "type" && ty.cardType === "WEAPON", "应识别类别约束");
   assert(parseTutorFilter("造成6点伤害。") === null, "非抽牌文本应返回 null");
   assert(parseTutorFilter("抽一张牌，使其法力值消耗为（1）点。") === null, "改费句不应误判为费用定向");
+  assert(parseTutorFilter("抽一张牌。消灭一个2点攻击力的随从。") === null, "跨句「点攻击力」不应误判为攻击力定向");
+  const atk0 = parseTutorFilter("抽一张0点攻击力的随从。");
+  assert(atk0 && atk0.kind === "attack" && atk0.attack === 0, "「抽一张0点攻击力的随从」应识别为攻击力 0 定向");
 }
 
 function testAttackTutor() {

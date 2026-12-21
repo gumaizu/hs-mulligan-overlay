@@ -40,7 +40,7 @@ const QTY = "(?:[一两三四五六七八九十\\d]+)?(?:张)?";
 const CLAUSE = "(?:(?!使其)[^。；;！!?？])*?";
 
 const ATTACK_RE = new RegExp(`${DRAW}${QTY}${CLAUSE}攻击力为\\s*(\\d+)\\s*的?(随从)?`);
-const ATTACK_POINT_RE = /(\d+)\s*点?攻击力的随从/;
+const ATTACK_POINT_RE = new RegExp(`${DRAW}${QTY}${CLAUSE}(\\d+)\\s*点?攻击力的随从`);
 const COST_RE = new RegExp(
   `${DRAW}${QTY}${CLAUSE}法力值消耗\\s*(小于或等于|不高于|小于|大于或等于|不低于|大于|为|等于)?\\s*\\(?\\s*(\\d+)\\s*\\)?\\s*(?:点)?\\s*(或以下|或以上)?\\s*的?\\s*(随从|法术|武器|地标|牌)?`
 );

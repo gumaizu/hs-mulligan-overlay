@@ -244,10 +244,19 @@ class GeminiClient {
         return { ok: false, status: "cancelled", latencyMs, model: this.model, engine: "gemini" };
       }
       if (!res || !res.ok) {
+        const httpStatus = res ? Number(res.status) || 0 : 0;
+        const mappedStatus =
+          httpStatus === 401 || httpStatus === 403
+            ? "auth_error"
+            : httpStatus === 429
+              ? "rate_limited"
+              : httpStatus >= 500
+                ? "server_error"
+                : "error";
         return {
           ok: false,
-          status: "error",
-          error: `HTTP ${res ? res.status : "error"}`,
+          status: mappedStatus,
+          error: `HTTP ${httpStatus || "error"}`,
           latencyMs,
           model: this.model,
           engine: "gemini",

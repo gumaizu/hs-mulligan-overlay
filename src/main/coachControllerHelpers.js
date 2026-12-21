@@ -28,17 +28,15 @@ function resolveActiveEngine(provider, hasCloudClient) {
 }
 
 function buildCoachStateSnapshot(activeState, cfg, activeEngine, boardSnapshot) {
+  const s = activeState || {};
+  const pm = cfg.provider && cfg.provider.model;
+  const cloud = s.engine === ENGINE_GEMINI || (!s.model && activeEngine === ENGINE_GEMINI);
+  const model = cloud && pm && (!s.model || s.model === cfg.model) ? pm : s.model || cfg.model;
   return {
     ...activeState,
-    enabled: cfg.enabled,
-    autoTrigger: cfg.autoTrigger,
-    url: cfg.url,
-    model: cfg.model,
-    hotkey: cfg.hotkey,
-    provider: cfg.provider.provider,
-    cloudReady: Boolean(cfg.provider.configured),
-    cloudReason: cfg.provider.reason || "",
-    engineLabel: engineLabel(activeEngine),
+    enabled: cfg.enabled, autoTrigger: cfg.autoTrigger, url: cfg.url, model, hotkey: cfg.hotkey,
+    provider: cfg.provider.provider, cloudReady: Boolean(cfg.provider.configured),
+    cloudReason: cfg.provider.reason || "", engineLabel: engineLabel(activeEngine),
     guardAudit: auditCoachPlan(activeState, boardSnapshot || null),
   };
 }

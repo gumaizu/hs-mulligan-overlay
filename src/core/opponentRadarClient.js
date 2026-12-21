@@ -142,65 +142,125 @@ class OpponentRadarClient {
     }
   }
 
-  _writeCache(rawText) {
+  _metaFile() {
+    return this.cacheFile ? `${this.cacheFile}.meta.json` : null;
+  }
+
+  _readEtag() {
+    const metaPath = this._metaFile();
+    if (!metaPath) return null;
+    try {
+      if (!fs.existsSync(metaPath)) return null;
+      const meta = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+      return meta && meta.etag ? String(meta.etag) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _writeCache(rawText, etag = null) {
     if (!this.cacheFile || !rawText) return;
     try {
       fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
       fs.writeFileSync(this.cacheFile, rawText, "utf8");
+      const metaPath = this._metaFile();
+      if (metaPath) {
+        fs.writeFileSync(
+          metaPath,
+          JSON.stringify({ etag: etag || null, savedAt: new Date().toISOString() }),
+          "utf8"
+        );
+      }
     } catch {
       // 缓存写失败不阻断主流程
     }
   }
 
-  async load({ timeoutMs } = {}) {
+  async load({ timeoutMs, force = false, retries = 1 } = {}) {
     const ms =
       Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
         ? Number(timeoutMs)
         : this.timeoutMs;
-    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), ms) : null;
-
-    try {
-      if (typeof this.fetchImpl !== "function") {
-        throw new Error("fetch unavailable");
-      }
-      const res = await this.fetchImpl(this.url, {
-        method: "GET",
-        headers: { "User-Agent": "hs-mulligan-overlay/0.1.0" },
-        signal: controller ? controller.signal : undefined,
-      });
-      if (!res || !res.ok) {
-        throw new Error(`HTTP ${(res && res.status) || 0}`);
-      }
-      const text = await res.text();
-      const parsed = parseOpponentRadar(text);
-      if (!parsed) {
-        throw new Error("invalid opponent-radar payload");
-      }
-      this._applyParsed(parsed, "remote");
-      this.lastError = null;
-      this._writeCache(text);
-      return {
-        ok: true,
-        source: "remote",
-        deckCount: parsed.decks.length,
-        updatedAt: parsed.updatedAt,
-        error: null,
-      };
-    } catch (err) {
-      const msg = (err && err.message) || String(err || "fetch failed");
-      this.lastError = msg;
-      if (!this.data) this.hydrateFromCache();
-      return {
-        ok: Boolean(this.data),
-        source: this.data ? this.source || "cache" : null,
-        deckCount: this.data ? this.data.decks.length : 0,
-        updatedAt: this.data ? this.data.updatedAt : null,
-        error: msg,
-      };
-    } finally {
-      if (timer) clearTimeout(timer);
+    const maxRetries = Number.isInteger(retries) && retries >= 0 ? retries : 1;
+    const headers = { "User-Agent": "hs-mulligan-overlay/0.1.0" };
+    if (!force && this.cacheFile) {
+      const etag = this._readEtag();
+      if (etag) headers["If-None-Match"] = etag;
     }
+
+    let lastErr = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), ms) : null;
+      try {
+        if (typeof this.fetchImpl !== "function") {
+          throw new Error("fetch unavailable");
+        }
+        const res = await this.fetchImpl(this.url, {
+          method: "GET",
+          headers,
+          signal: controller ? controller.signal : undefined,
+        });
+        if (res && res.status === 304) {
+          if (!this.data) this.hydrateFromCache();
+          if (this.data) {
+            this.lastError = null;
+            return {
+              ok: true,
+              source: this.source || "cache",
+              notModified: true,
+              deckCount: this.data.decks.length,
+              updatedAt: this.data.updatedAt,
+              error: null,
+            };
+          }
+        }
+        if (!res || !res.ok) {
+          const httpErr = new Error(`HTTP ${(res && res.status) || 0}`);
+          httpErr.status = res ? Number(res.status) || 0 : 0;
+          throw httpErr;
+        }
+        const text = await res.text();
+        const parsed = parseOpponentRadar(text);
+        if (!parsed) {
+          throw new Error("invalid opponent-radar payload");
+        }
+        const etag =
+          res.headers && typeof res.headers.get === "function" ? res.headers.get("etag") : null;
+        this._applyParsed(parsed, "remote");
+        this.lastError = null;
+        this._writeCache(text, etag);
+        return {
+          ok: true,
+          source: "remote",
+          deckCount: parsed.decks.length,
+          updatedAt: parsed.updatedAt,
+          error: null,
+        };
+      } catch (err) {
+        lastErr = err;
+        const status = err && typeof err.status === "number" ? err.status : 0;
+        const retryable = !status || status === 408 || status === 429 || status >= 500;
+        if (retryable && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          continue;
+        }
+        break;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    const msg = (lastErr && lastErr.message) || String(lastErr || "fetch failed");
+    this.lastError = msg;
+    if (!this.data) this.hydrateFromCache();
+    return {
+      ok: Boolean(this.data),
+      source: this.data ? this.source || "cache" : null,
+      deckCount: this.data ? this.data.decks.length : 0,
+      updatedAt: this.data ? this.data.updatedAt : null,
+      error: msg,
+    };
   }
 
   seedOfflineData(raw) {

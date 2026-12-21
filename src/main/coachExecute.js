@@ -269,7 +269,12 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
   if (ctrl._state.status === "ready" && Array.isArray(ctrl._state.steps) && ctrl._state.steps.length > 0) {
     ctrl._emitState({ ...ctrl._state, refreshing: true });
   } else if (!silent) {
-    ctrl._emitState({ status: "loading", signature, model: cfg.model, engine: ctrl._activeEngine() });
+    const activeEngine = ctrl._activeEngine();
+    const activeModel =
+      activeEngine === "gemini" && cfg.provider && cfg.provider.model
+        ? cfg.provider.model
+        : cfg.model;
+    ctrl._emitState({ status: "loading", signature, model: activeModel, engine: activeEngine });
   }
 
   // D83：云端优先（已配密钥时），超时 / 报错一律走下面的本地兜底，绝不卡住悬浮窗。

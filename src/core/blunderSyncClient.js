@@ -149,6 +149,8 @@ class BlunderSyncClient {
     const nextPending = [];
     let sent = 0;
 
+    let dropped = 0;
+
     for (let i = 0; i < this.pending.length; i++) {
       const item = this.pending[i];
       try {
@@ -160,8 +162,12 @@ class BlunderSyncClient {
           },
           body: JSON.stringify(item),
         });
+        const status = res ? Number(res.status) || 0 : 0;
         if (res && res.ok) {
           sent += 1;
+        } else if (status === 400 || status === 404 || status === 413 || status === 422) {
+          // 服务端明确拒绝的坏记录直接丢弃，防止永久卡死待传队列
+          dropped += 1;
         } else {
           nextPending.push(item);
         }
@@ -173,7 +179,7 @@ class BlunderSyncClient {
 
     this.pending = nextPending.slice(-MAX_QUEUE_SIZE);
     safeWriteJson(this.queueFile, this.pending);
-    return { ok: this.pending.length === 0, sent, remaining: this.pending.length };
+    return { ok: this.pending.length === 0, sent, dropped, remaining: this.pending.length };
   }
 
   getLocalMatchupBlunders(mySlug, oppSlug, limit = 6) {

@@ -21,6 +21,7 @@ const { speedFromText } = require("../core/deckProfile");
 const { analyzeOpponentThreats } = require("../core/oppThreatProfile");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
 const { formatCoachIntelSnippet } = require("../core/decisionIntelFormat");
+const { buildCoachLessonLine } = require("../core/reviewDigest");
 const {
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
@@ -70,6 +71,16 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
   const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
   const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
+  let lessonLine = "";
+  if (judge) {
+    lessonLine = String(ctx.lessonLine || "").replace(/\s+/g, " ").trim();
+    if (!lessonLine && Array.isArray(ctx.reviewEntries)) {
+      lessonLine = buildCoachLessonLine(ctx.reviewEntries, {
+        deckName: ctx.deckName,
+        oppArchetype: ctx.oppArchetype,
+      });
+    }
+  }
   const prompt = judge
     ? buildJudgePrompt({
         boardSnapshot: ctx.boardSnapshot,
@@ -79,6 +90,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
           ctx.overlayIntel || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null
         ),
         lineCompare,
+        lessonLine,
       })
     : buildCoachPrompt({
         ...ctx,

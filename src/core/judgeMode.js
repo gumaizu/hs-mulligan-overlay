@@ -138,9 +138,11 @@ function buildJudgePrompt({
   intelSnippet = "",
   lineCompare = null,
   maxChars = MAX_JUDGE_PROMPT,
+  lessonLine = "",
 } = {}) {
   const snap = boardSnapshot || {};
   const intel = String(intelSnippet || "").replace(/\s+/g, " ").trim();
+  const lesson = clip(lessonLine, 64);
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
@@ -151,11 +153,18 @@ function buildJudgePrompt({
     ...(beatdownLine ? [beatdownLine] : []),
     ...(handReadLine ? [handReadLine] : []),
     ...(intel ? [intel] : []),
+    ...(lesson ? [lesson] : []),
     String((lineCompare && lineCompare.promptBlock) || "").trim(),
     `【局面】法力 ${Number(mana.avail) || 0}/${Number(mana.max) || 0} | 血甲 ${hp} vs ${oppHp}`,
     '只选一条线，steps 由本地引擎给，你别改。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选…，因为…（35字内）","watch_out":"防什么（28字内，无明显威胁留空）"}',
   ].filter(Boolean);
-  return clip(lines.join("\n"), maxChars);
+  const raw = lines.join("\n");
+  if (raw.length <= maxChars) return raw;
+  // 超预算时保留尾部 JSON 指令，只压缩前面的上下文，避免截断协议行
+  const tail = lines[lines.length - 1];
+  const room = maxChars - tail.length - 1;
+  if (room <= 1) return clip(tail, maxChars);
+  return `${clip(lines.slice(0, -1).join("\n"), room)}\n${tail}`;
 }
 
 /** 裁判响应解析：只认 A/B + 一句理由 + 一句取舍；格式不对返回 null。 */

@@ -133,6 +133,7 @@ function buildMulliganPrompt({
   cardTextIndex = null,
   stats = null,
   metaMatch = null,
+  lessonLine = "",
 } = {}) {
   const list = Array.isArray(cards) ? cards.slice(0, 5) : [];
   const statMap = new Map();
@@ -149,11 +150,13 @@ function buildMulliganPrompt({
     .join("\n");
 
   const metaLine = formatMetaPromptLine(metaMatch, opponentClassZh);
+  const lesson = String(lessonLine || "").replace(/\s+/g, " ").trim();
 
   const header = [
     `你是${COACH_PERSONA}。现在是起手换牌，逐张告诉我留还是换。`,
     `【开局】${sideLabel(isCoin)} | 我方 ${trimEllipsis(myDesc, 16)} | 对手 ${trimEllipsis(oppDesc, 16)}`,
     ...(metaLine ? [metaLine] : []),
+    ...(lesson ? [lesson] : []),
     "【手牌】",
     handLines || "（无手牌数据）",
     "留牌规矩：1~2 费能站住或能解的优先留；高费且前三回合打不出的换掉；同名牌只留用得上的张数；对快攻多留低费解，对控制留资源与关键组件。",

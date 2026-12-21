@@ -119,4 +119,61 @@ function buildReviewDigest(entries, { limit = 20 } = {}) {
   };
 }
 
-module.exports = { buildReviewDigest };
+/** 把近期复盘浓缩成 1 行教练提醒（空数据 / 无可提炼内容返回 ""）。 */
+function buildCoachLessonLine(entries, opts) {
+  try {
+    const { deckName = "", oppArchetype = "", limit = 20, maxChars = 64 } =
+      opts && typeof opts === "object" ? opts : {};
+    const n = Math.max(0, Math.floor(num(limit, 20)));
+    const max = Math.max(1, Math.floor(num(maxChars, 64)));
+    if (!Array.isArray(entries) || n <= 0) return "";
+    const valid = entries
+      .filter((e) => e && typeof e === "object" && !(!reviewOf(e) && resOf(e) === "unknown"))
+      .slice(0, n);
+    if (!valid.length) return "";
+
+    const wantOpp = clean(oppArchetype).toLowerCase();
+    const wantDeck = clean(deckName).toLowerCase();
+    const deckOf = (e) => {
+      const rev = reviewOf(e);
+      return clean(
+        (e && (e.deckName || e.myDeckName || e.myDeck)) ||
+          (rev && (rev.deckName || rev.myDeckName || rev.myDeck)) ||
+          ""
+      ).toLowerCase();
+    };
+
+    let picked = null;
+    if (wantOpp) {
+      const sameOpp = valid.filter((e) => oppOf(e, reviewOf(e)).toLowerCase() === wantOpp);
+      if (sameOpp.length >= 2) picked = sameOpp;
+    }
+    if (!picked && wantDeck) {
+      const sameDeck = valid.filter((e) => deckOf(e) === wantDeck);
+      if (sameDeck.length >= 2) picked = sameDeck;
+    }
+
+    const digest = buildReviewDigest(picked || valid, { limit: n });
+    const lesson = clean(digest.recentLessons[0] || "");
+    const matchup = digest.worstMatchups[0] || null;
+    const verdict = digest.topVerdicts[0] || null;
+    if (!lesson && !matchup && !verdict) return "";
+
+    const parts = [];
+    if (matchup) {
+      parts.push(
+        `对${clean(matchup.name)} ${matchup.wins}胜${matchup.losses}负(${matchup.winRate}%)`
+      );
+    } else if (verdict) {
+      parts.push(`高频：${clean(verdict.verdict)}`);
+    }
+    if (lesson) parts.push(`教训：${lesson}`);
+    let line = `【复盘提醒】${parts.join("；")}`;
+    if (line.length > max) line = `${line.slice(0, Math.max(1, max - 1))}…`;
+    return line;
+  } catch {
+    return "";
+  }
+}
+
+module.exports = { buildReviewDigest, buildCoachLessonLine };

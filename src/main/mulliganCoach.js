@@ -13,6 +13,7 @@
  */
 
 const { buildMulliganPrompt, buildLookaheadPrompt } = require("../core/planCoach");
+const { buildCoachLessonLine } = require("../core/reviewDigest");
 
 function emitLog(ctrl, method, payload) {
   try {
@@ -52,7 +53,26 @@ function startMulligan(ctrl, args = {}) {
   }
 
   const startedAt = Date.now();
-  const prompt = buildMulliganPrompt({ ...args, cards });
+  let lessonLine = String(args.lessonLine || "").replace(/\s+/g, " ").trim();
+  if (!lessonLine) {
+    let entries = null;
+    if (typeof ctrl.getReviewEntries === "function") {
+      try {
+        const got = ctrl.getReviewEntries();
+        if (Array.isArray(got)) entries = got;
+      } catch {
+        // 复盘数据读取失败时静默跳过注入
+      }
+    }
+    if (!entries && Array.isArray(args.reviewEntries)) entries = args.reviewEntries;
+    if (entries) {
+      lessonLine = buildCoachLessonLine(entries, {
+        deckName: args.deckName,
+        oppArchetype: args.oppArchetype,
+      });
+    }
+  }
+  const prompt = buildMulliganPrompt({ ...args, cards, lessonLine });
   const task = Promise.resolve(
     client.generateMulliganAdvice(prompt, { cardCount: cards.length })
   )

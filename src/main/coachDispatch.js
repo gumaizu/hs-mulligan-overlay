@@ -20,6 +20,7 @@ const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 const { speedFromText } = require("../core/deckProfile");
 const { analyzeOpponentThreats } = require("../core/oppThreatProfile");
 const { buildFallbackSteps } = require("../core/fallbackSteps");
+const { formatCoachIntelSnippet } = require("../core/decisionIntelFormat");
 const {
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
@@ -74,6 +75,9 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
         boardSnapshot: ctx.boardSnapshot,
         beatdownLine,
         handReadLine,
+        intelSnippet: formatCoachIntelSnippet(
+          ctx.overlayIntel || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel) || null
+        ),
         lineCompare,
       })
     : buildCoachPrompt({
@@ -122,7 +126,7 @@ function resolveAdvice({ mode = MODE_FULL, advice = null, lineCompare = null, tu
     pick = "A";
   }
   if (!steps.length) return null;
-  return { pick, steps, reason: base.reason, tradeoff, judge: true };
+  return { pick, steps, reason: base.reason, tradeoff, watchOut: base.watchOut || "", judge: true };
 }
 
 /** 攻防定位 + 读牌（D75/D76）：纯计算，放在这里让控制器只留调度。 */

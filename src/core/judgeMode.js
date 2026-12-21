@@ -20,6 +20,7 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { isAlive, hasShield, isActiveTaunt, canUnitAttackNow } = require("./unitState");
 
 const MAX_JUDGE_REASON = 25;
+const MAX_JUDGE_WATCH_OUT = 28;
 const MAX_JUDGE_PROMPT = 520;
 const STRATEGIC_EFFECT_RE =
   /(?:法力水晶|跳费|法力值上限|抽[^。；]{0,6}张牌|抽牌|发现|任务|地标|免疫|奥秘|下回合|本局对战|法力值消耗减少|费用减少|额外回合|休眠)/;
@@ -31,6 +32,7 @@ const JUDGE_JSON_SCHEMA = {
     pick: { type: "string", enum: ["A", "B"] },
     reason: { type: "string" },
     tradeoff: { type: "string" },
+    watch_out: { type: "string" },
   },
   required: ["pick", "reason"],
 };
@@ -133,10 +135,12 @@ function buildJudgePrompt({
   boardSnapshot = null,
   beatdownLine = "",
   handReadLine = "",
+  intelSnippet = "",
   lineCompare = null,
   maxChars = MAX_JUDGE_PROMPT,
 } = {}) {
   const snap = boardSnapshot || {};
+  const intel = String(intelSnippet || "").replace(/\s+/g, " ").trim();
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
@@ -146,9 +150,10 @@ function buildJudgePrompt({
   const lines = [
     ...(beatdownLine ? [beatdownLine] : []),
     ...(handReadLine ? [handReadLine] : []),
+    ...(intel ? [intel] : []),
     String((lineCompare && lineCompare.promptBlock) || "").trim(),
     `【局面】法力 ${Number(mana.avail) || 0}/${Number(mana.max) || 0} | 血甲 ${hp} vs ${oppHp}`,
-    '只选一条线，steps 由本地引擎给，你别改。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选…，因为…（35字内）"}',
+    '只选一条线，steps 由本地引擎给，你别改。仅输出JSON：{"pick":"A"|"B","reason":"25字内","tradeoff":"取舍：不选…，因为…（35字内）","watch_out":"防什么（28字内，无明显威胁留空）"}',
   ].filter(Boolean);
   return clip(lines.join("\n"), maxChars);
 }
@@ -175,7 +180,12 @@ function parseJudgeResponse(rawInput) {
   if (pick !== "A" && pick !== "B") return null;
   const reason = clip(obj.reason, MAX_JUDGE_REASON);
   if (!reason) return null;
-  return { pick, reason, tradeoff: normalizeTradeoff(obj.tradeoff) };
+  return {
+    pick,
+    reason,
+    tradeoff: normalizeTradeoff(obj.tradeoff),
+    watchOut: clip(obj.watch_out || obj.watchOut, MAX_JUDGE_WATCH_OUT),
+  };
 }
 
 module.exports = {

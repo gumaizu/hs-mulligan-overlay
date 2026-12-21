@@ -1,6 +1,6 @@
 {
   "name": "hs-mulligan-overlay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "description": "Standalone Hearthstone mulligan overlay consuming hs-mulligan.pages.dev live data",
   "main": "src/main/main.js",

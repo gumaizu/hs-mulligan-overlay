@@ -13,6 +13,8 @@
 const {
   CLOUD_TIMEOUT_MS,
   DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_URL,
+  normalizeChatCompletionsUrl,
   buildGeminiRequest,
   extractGeminiContent,
   extractUsage,
@@ -56,9 +58,11 @@ function formatFetchError(err, apiKey) {
 }
 
 class GeminiClient {
-  constructor({ apiKey = "", model = DEFAULT_GEMINI_MODEL, timeoutMs = CLOUD_TIMEOUT_MS, fetchImpl = null } = {}) {
+  constructor({ apiKey = "", model = DEFAULT_GEMINI_MODEL, timeoutMs = CLOUD_TIMEOUT_MS, fetchImpl = null, url = DEFAULT_GEMINI_URL } = {}) {
     this.apiKey = String(apiKey || "").trim();
     this.model = String(model || "").trim() || DEFAULT_GEMINI_MODEL;
+    // 自定义 OpenAI 兼容端点；非法/空地址回退官方 Gemini，绝不把密钥发往错误主机。
+    this.url = normalizeChatCompletionsUrl(url) || DEFAULT_GEMINI_URL;
     this.timeoutMs =
       Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0 ? Number(timeoutMs) : CLOUD_TIMEOUT_MS;
     this._fetch = fetchImpl || globalThis.fetch;
@@ -88,9 +92,10 @@ class GeminiClient {
     };
   }
 
-  configure({ apiKey, model, timeoutMs } = {}) {
+  configure({ apiKey, model, timeoutMs, url } = {}) {
     if (apiKey !== undefined) this.apiKey = String(apiKey || "").trim();
     if (model !== undefined) this.model = String(model || "").trim() || DEFAULT_GEMINI_MODEL;
+    if (url !== undefined) this.url = normalizeChatCompletionsUrl(url) || DEFAULT_GEMINI_URL;
     if (timeoutMs !== undefined) {
       const n = Number(timeoutMs);
       if (Number.isFinite(n) && n > 0) this.timeoutMs = n;
@@ -237,6 +242,7 @@ class GeminiClient {
       prompt,
       model: this.model,
       apiKey: this.apiKey,
+      url: this.url,
       reasoningEffort,
     });
     // 裁判用的精简 schema 云端不吃 JSON schema，只要求「纯 JSON」——已在 Prompt 里写死。

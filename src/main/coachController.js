@@ -131,6 +131,7 @@ class CoachController {
       apiKey: cfg.provider.apiKey,
       model: cfg.provider.model,
       timeoutMs: cfg.provider.timeoutMs,
+      url: cfg.provider.url,
     };
     for (const client of [this.cloudClient, this.backgroundClient, this.mulliganClient]) {
       if (client && typeof client.configure === "function") {

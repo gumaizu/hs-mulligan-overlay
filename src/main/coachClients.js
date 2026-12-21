@@ -31,6 +31,7 @@ function createCoachClients({ configStore = null, smokeTest = false, cloudFetch 
     apiKey: provider.apiKey,
     model: provider.model,
     timeoutMs: provider.timeoutMs,
+    url: provider.url,
     fetchImpl: cloudFetchImpl,
   });
   // D86：后台前瞻必须用独立实例——GeminiClient 是单飞的（每次请求先 cancelInFlight），
@@ -39,6 +40,7 @@ function createCoachClients({ configStore = null, smokeTest = false, cloudFetch 
     apiKey: provider.apiKey,
     model: provider.model,
     timeoutMs: provider.timeoutMs,
+    url: provider.url,
     fetchImpl: cloudFetchImpl,
   });
   // 留牌同样必须独立：`mulligan:start` 同一次事件里会立刻 flushTrackerPush，
@@ -48,6 +50,7 @@ function createCoachClients({ configStore = null, smokeTest = false, cloudFetch 
     apiKey: provider.apiKey,
     model: provider.model,
     timeoutMs: provider.timeoutMs,
+    url: provider.url,
     fetchImpl: cloudFetchImpl,
   });
   return { ollamaClient, cloudClient, backgroundClient, mulliganClient, provider };

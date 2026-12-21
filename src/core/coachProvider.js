@@ -33,22 +33,49 @@ function isUsableKey(key) {
 }
 
 /**
+ * 规范化 OpenAI 兼容的 chat/completions 地址：
+ *   - 空值 → 官方 Gemini 端点；
+ *   - 去尾部斜杠；非 http(s) 协议 → ""（非法，绝不静默回退，防密钥泄露）；
+ *   - 已有 `/chat/completions` 结尾则保留，否则补齐。
+ */
+function normalizeChatCompletionsUrl(rawUrl) {
+  const raw = String(rawUrl == null ? "" : rawUrl).trim();
+  if (!raw) return DEFAULT_GEMINI_URL;
+  const base = raw.replace(/\/+$/, "");
+  if (!/^https?:\/\//i.test(base)) return "";
+  if (/\/chat\/completions$/i.test(base)) return base;
+  return `${base}/chat/completions`;
+}
+
+const CLOUD_PROVIDERS = new Set([PROVIDER_GEMINI, "openai", "openai-compatible", "custom"]);
+const INVALID_URL_REASON = "invalid_url";
+
+/**
  * 解析通道配置。任何异常一律降级成本地，不抛错：
- *   `{ provider, requested, configured, reason, apiKey, model, url, timeoutMs }`
+ *   `{ provider, requested, configured, reason, apiKey, model, url, timeoutMs, isCustomUrl }`
  * `apiKey` 只在 `configured === true` 时才有值，避免把无效密钥带进后续链路。
+ * 兼容 DeepSeek / Qwen / SiliconFlow / OpenRouter 等 OpenAI 兼容端点（COACH_BASE_URL）。
  */
 function resolveProviderConfig(env = process.env) {
   const source = env || {};
   const requested = String(source.COACH_PROVIDER || "").trim().toLowerCase() || PROVIDER_LOCAL;
-  const rawKey = String(source.GEMINI_API_KEY || "").trim();
+  const rawBaseUrl = String(source.COACH_BASE_URL || "").trim();
   const model = String(source.COACH_MODEL || "").trim() || DEFAULT_GEMINI_MODEL;
-  const wantGemini = requested === PROVIDER_GEMINI;
-  const configured = wantGemini && isUsableKey(rawKey);
+  const wantCloud = CLOUD_PROVIDERS.has(requested);
+  const url = rawBaseUrl ? normalizeChatCompletionsUrl(rawBaseUrl) : DEFAULT_GEMINI_URL;
+  const invalidUrl = Boolean(rawBaseUrl) && !url;
+  // 自定义端点优先 COACH_API_KEY，缺省再回退 GEMINI_API_KEY；否则反之。
+  const rawKey = rawBaseUrl
+    ? String(source.COACH_API_KEY || source.GEMINI_API_KEY || "").trim()
+    : String(source.GEMINI_API_KEY || source.COACH_API_KEY || "").trim();
+  const configured = wantCloud && !invalidUrl && isUsableKey(rawKey);
   let reason = "provider_local";
-  if (wantGemini) {
-    if (configured) reason = "";
+  if (wantCloud) {
+    if (invalidUrl) reason = INVALID_URL_REASON;
+    else if (configured) reason = "";
     else reason = rawKey ? "placeholder_key" : "missing_key";
   }
+  const finalUrl = invalidUrl ? "" : url;
   return {
     provider: configured ? PROVIDER_GEMINI : PROVIDER_LOCAL,
     requested,
@@ -56,33 +83,39 @@ function resolveProviderConfig(env = process.env) {
     reason,
     apiKey: configured ? rawKey : "",
     model,
-    url: DEFAULT_GEMINI_URL,
+    url: finalUrl,
     timeoutMs: CLOUD_TIMEOUT_MS,
+    isCustomUrl: Boolean(finalUrl) && finalUrl !== DEFAULT_GEMINI_URL,
   };
 }
 
-/** 拼 Gemini 请求：OpenAI 兼容体 + 低推理档（省 token、压延迟）。 */
+/** 拼 Gemini / OpenAI 兼容请求：低推理档仅发 Gemini，自定义端点省略以防 HTTP 400。 */
 function buildGeminiRequest({
   prompt = "",
   model = DEFAULT_GEMINI_MODEL,
   apiKey = "",
+  url = DEFAULT_GEMINI_URL,
   reasoningEffort = "low",
   temperature = 0.35,
 } = {}) {
+  const endpoint = normalizeChatCompletionsUrl(url) || DEFAULT_GEMINI_URL;
+  const isGeminiEndpoint =
+    endpoint === DEFAULT_GEMINI_URL || endpoint.includes("generativelanguage.googleapis.com");
+  const body = {
+    model: String(model || "").trim() || DEFAULT_GEMINI_MODEL,
+    messages: [{ role: "user", content: String(prompt || "") }],
+    temperature,
+    response_format: { type: "json_object" },
+  };
+  // D83：裁判只做 A/B 取舍，不需要长思维链（仅 Gemini 识别该字段）
+  if (isGeminiEndpoint) body.reasoning_effort = String(reasoningEffort || "low");
   return {
-    url: DEFAULT_GEMINI_URL,
+    url: endpoint,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${String(apiKey || "").trim()}`,
     },
-    body: {
-      model: String(model || "").trim() || DEFAULT_GEMINI_MODEL,
-      messages: [{ role: "user", content: String(prompt || "") }],
-      temperature,
-      // D83：裁判只做 A/B 取舍，不需要长思维链
-      reasoning_effort: String(reasoningEffort || "low"),
-      response_format: { type: "json_object" },
-    },
+    body,
   };
 }
 
@@ -139,6 +172,7 @@ module.exports = {
   DEFAULT_GEMINI_MODEL,
   CLOUD_TIMEOUT_MS,
   isUsableKey,
+  normalizeChatCompletionsUrl,
   resolveProviderConfig,
   buildGeminiRequest,
   extractGeminiContent,

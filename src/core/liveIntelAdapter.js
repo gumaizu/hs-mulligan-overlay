@@ -55,7 +55,7 @@ if(t==="HAND"||f==="HAND")em("ZONE_CHANGE",bs.meta({entityId:e.id,controller:OPP
 const k=ty(e,cid);
 if(k==="MINION")ge("PLAY_MINION");else if(k==="SPELL")ge("PLAY_SPELL");
 }
-if(c===OPP&&f==="PLAY"&&t==="GRAVEYARD"&&ty(e,cid)==="MINION")ge("OPP_MINION_DIED");
+if(t==="GRAVEYARD"&&f!=="GRAVEYARD"&&cid&&(c===LOCAL||c===OPP)){const k=ty(e,cid);em("GRAVEYARD_ADD",{entityId:e.id,controller:c,cardId:cid,cardType:k,fromZone:f,turn});if(c===OPP&&f==="PLAY"&&k==="MINION")ge("OPP_MINION_DIED");}
 }
 function fl(){
 const b=blk;if(!b)return;blk=null;

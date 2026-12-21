@@ -47,7 +47,7 @@ function formatCoachIntelSnippet(overlayIntel) {
       if (!known.length) {
         for (const slot of arr(hand.slots)) {
           const badge = clean(slot && (slot.badge || slot));
-          const m = /^\[明:([^·\]]+)/.exec(badge);
+          const m = /^\[(?:明|回):([^·\]]+)/.exec(badge);
           if (m && !known.includes(m[1])) known.push(m[1]);
         }
       }
@@ -68,6 +68,18 @@ function formatCoachIntelSnippet(overlayIntel) {
       if (coin && !base.includes("币")) bits.push("有币");
       if (known.length && !base.includes("明:")) bits.push("明:" + known.slice(0, 3).join("/"));
       if (bits.length) parts.push(bits.join(" | "));
+    }
+    const gyOpp = o.graveyard && o.graveyard.opp && typeof o.graveyard.opp === "object" ? o.graveyard.opp : null;
+    const pool = gyOpp ? arr(gyOpp.resurrectPool).filter((x) => x && typeof x === "object") : [];
+    if (pool.length) {
+      const items = [];
+      for (const p of pool.slice(0, 3)) {
+        const name = clean(p.name || p.cardId);
+        if (!name) continue;
+        const cnt = Math.max(1, Math.floor(num(p.count) || 1));
+        items.push(cnt > 1 ? `${name}x${cnt}` : name);
+      }
+      if (items.length) parts.push("敌复活池:" + items.join("/"));
     }
     if (!parts.length) return "";
     return clip(clean("【对手情报】" + parts.join("；")), MAX_SNIPPET_CHARS);

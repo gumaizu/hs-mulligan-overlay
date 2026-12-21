@@ -4,11 +4,13 @@
 // 并输出渲染层可直接消费的紧凑快照。纯 Node，不依赖 Electron。
 const { createSecretTracker } = require("./secretTracker");
 const { createHandMetaTracker } = require("./handMetaTracker");
+const { createGraveyardTracker } = require("./graveyardTracker");
 const { buildOpponentHandSignals } = require("./handSignals");
 
 function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingSecond = false } = {}) {
   const secret = createSecretTracker({ db, standardSets });
   const hand = createHandMetaTracker({ oppPlayerId, oppGoingSecond });
+  const gy = createGraveyardTracker({ db, localPlayerId: oppPlayerId === 1 ? 2 : 1, oppPlayerId });
   let lastTurn = 0;
 
   function fieldsOf(evt) {
@@ -100,6 +102,9 @@ function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingS
         secret.onGameEvent(String(eventType), ctx);
         return true;
       }
+      case "GRAVEYARD_ADD":
+      case "MINION_DIED":
+        return gy.onEnteredGraveyard({ entityId: d.entityId, controller: d.controller, cardId: d.cardId, cardType: d.cardType, fromZone: d.fromZone, turn: d.turn != null ? d.turn : lastTurn });
       default:
         return false;
     }
@@ -138,12 +143,14 @@ function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingS
         slots,
         summaryText: signals.summaryText,
       },
+      graveyard: gy.getSnapshot(),
     };
   }
 
   function reset() {
     secret.reset();
     hand.reset();
+    gy.reset();
     lastTurn = 0;
   }
 

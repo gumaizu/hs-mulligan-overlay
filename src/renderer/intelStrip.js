@@ -1,5 +1,5 @@
 "use strict";
-// 对手情报条：奥秘候选 + 手牌角标 + 敌方复活池（无数据自动隐藏）。
+// 对手情报条：奥秘候选 + 手牌角标（无数据自动隐藏）。
 (function(root,factory){
 const exp=factory(root);
 if(typeof module==="object"&&module.exports)module.exports=exp;
@@ -40,20 +40,10 @@ pills.push(`<span class="hand-pill coin intel-slot"><span class="pill-text">[币
 const stale=Number(h.staleHoldCount)>0?`<span class="hand-pill secret-count intel-stale" title="起手留牌滞留 ≥4 回合">滞留${esc(h.staleHoldCount)}</span>`:"";
 return `<div class="opp-hand-bar intel-hand" title="${esc(h.summaryText||"")}">${pills.join("")}${stale}</div>`;
 }
-function graveyardHtml(gy){
-const opp=gy&&typeof gy==="object"&&gy.opp&&typeof gy.opp==="object"?gy.opp:null;
-const pool=opp&&Array.isArray(opp.resurrectPool)?opp.resurrectPool.filter(Boolean):[];
-if(!pool.length)return "";
-const total=Number(opp.minionCount)||pool.reduce((a,x)=>a+(Number(x.count)||1),0);
-const fmt=(x)=>esc(x.name||x.cardId||"?")+(Number(x.count)>1?`×${esc(x.count)}`:"");
-const names=pool.slice(0,MAX).map(fmt).join(" · ")+(pool.length>MAX?` +${pool.length-MAX}`:"");
-const tip=`敌方复活池：${pool.map((x)=>`${x.name||x.cardId||"?"}${Number(x.count)>1?`×${x.count}`:""}`).join(" / ")}`;
-return `<div class="secret-row intel-gy" title="${esc(tip)}"><span class="gy-tag">坟场</span><span class="gy-count">${esc(total)}</span><span class="gy-cands">${names}</span></div>`;
-}
 function buildIntelHtml(snapshot){
 const s=snapshot&&typeof snapshot==="object"?snapshot:{};
 const secs=(Array.isArray(s.oppSecrets)?s.oppSecrets.filter(Boolean):[]).map(secretRowHtml).join("");
-const html=secs+handHtml(s.oppHand)+graveyardHtml(s.graveyard);
+const html=secs+handHtml(s.oppHand);
 return{visible:Boolean(html),html};
 }
 function createIntelStrip({doc,el}={}){

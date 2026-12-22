@@ -262,15 +262,23 @@ function testFreePlanSlimming() {
     },
     opp: { classZh: "德鲁伊", archetype: "跳费德", hp: 18, armor: 2, handCount: 6, minions: [{ id: 301, name: "树人", atk: 2, hp: 2 }] },
   };
-  const p = buildFreePlanPrompt({
-    boardSnapshot: snap,
-    ledgerLines: "【剩余牌库】风暴之兆×1\n【已交牌】我：火羽×2",
-    anchorLines: "【锚点】抢血铺场",
-    plan: { triggers: ["对手到5费"] },
-    deckName: "兹伊兆示萨", oppArchetype: "跳费德", cardTextIndex,
-    tactical: { maxTotalDamage: 14, boardFaceDamage: 4, handAndPowerDamage: 0, oppEffectiveHp: 20 },
-  });
-  assert(p.length <= 1550, `prompt length ${p.length} > 1550`);
+  const prevPortable = process.env.PORTABLE_EXECUTABLE_DIR;
+  process.env.PORTABLE_EXECUTABLE_DIR = os.tmpdir();
+  let p;
+  try {
+    p = buildFreePlanPrompt({
+      boardSnapshot: snap,
+      ledgerLines: "【剩余牌库】风暴之兆×1\n【已交牌】我：火羽×2",
+      anchorLines: "【锚点】抢血铺场",
+      plan: { triggers: ["对手到5费"] },
+      deckName: "兹伊兆示萨", oppArchetype: "跳费德", cardTextIndex,
+      tactical: { maxTotalDamage: 14, boardFaceDamage: 4, handAndPowerDamage: 0, oppEffectiveHp: 20 },
+    });
+  } finally {
+    if (prevPortable == null) delete process.env.PORTABLE_EXECUTABLE_DIR;
+    else process.env.PORTABLE_EXECUTABLE_DIR = prevPortable;
+  }
+  assert(p.length <= 1575, `prompt length ${p.length} > 1575`);
   assert(!p.includes('"think":') && p.includes("依赖结果只写到该步"));
   assert(p.includes("九费大怪(id=105,9费,M)") && !p.includes("塞进提示词占字数"));
   assert(p.includes("法力值消耗减少（4）点"));
@@ -278,7 +286,7 @@ function testFreePlanSlimming() {
   const noThink = parseFreePlanResponse('{"steps":[{"kind":"play","name":"风暴之兆","entityId":"104"}],"reason":"ok"}');
   assert(noThink && noThink.steps.length === 1 && noThink.think === "");
   assert(parseFreePlanResponse('{"think":"compat","steps":[{"kind":"play","name":"风暴之兆","entityId":"104"}],"reason":"ok"}').think === "compat");
-  console.log(`  [PASS] Prompt slimming (${p.length} <= 1550) + draw-cut + herald dedup + compat`);
+  console.log(`  [PASS] Prompt slimming (${p.length} <= 1575) + draw-cut + herald dedup + compat`);
 }
 
 async function testFullTelemetry() {

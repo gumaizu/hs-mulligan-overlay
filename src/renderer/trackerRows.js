@@ -106,5 +106,31 @@
       .join("");
   }
 
-  return { esc, renderCardRows, renderThreatRows };
+  function renderGraveyardRows(pool) {
+    const rows = Array.isArray(pool) ? pool.filter(Boolean) : [];
+    if (rows.length === 0) {
+      return `<div class="tracker-empty opp-list-empty">暂无阵亡随从</div>`;
+    }
+    return rows
+      .map((c) => {
+        const name = c.name || c.cardId || "";
+        const hasCost = c.cost !== null && c.cost !== undefined && c.cost !== "";
+        const cost = hasCost ? c.cost : "•";
+        const n = Number(c.count);
+        const countDisplay = n > 1 ? `×${n}` : "1";
+        const artHtml = c.artUrl
+          ? `<img class="row-art" src="${esc(c.artUrl)}" alt="" loading="lazy" />`
+          : "";
+        return `<div class="tracker-card-row" title="${esc(name)} (${esc(c.cardId || "")})">
+          ${artHtml}
+          <div class="row-shade"></div>
+          <span class="row-cost">${esc(cost)}</span>
+          <span class="row-name">${esc(name)}</span>
+          <span class="row-count">${esc(countDisplay)}</span>
+        </div>`;
+      })
+      .join("");
+  }
+
+  return { esc, renderCardRows, renderThreatRows, renderGraveyardRows };
 });

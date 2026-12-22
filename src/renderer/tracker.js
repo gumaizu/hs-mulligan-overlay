@@ -23,9 +23,7 @@
     oppPredictBar: $("oppPredictBar"),
     oppSecretBar: $("oppSecretBar"),
     list: $("trackerList"),
-    oppPlayedBar: $("oppPlayedBar"),
-    oppPlayedTitle: $("oppPlayedTitle"),
-    oppPlayedCaret: $("oppPlayedCaret"),
+    oppListTabs: $("oppListTabs"),
     oppThreatsPanel: $("oppThreatsPanel"),
     oppThreatsToggle: $("oppThreatsToggle"),
     oppThreatsTitle: $("oppThreatsTitle"),
@@ -36,8 +34,14 @@
     viewNav: $("trackerViewNav"),
   };
 
+  els.root.dataset.side = side;
+
+  const oppTabs = window.HsOppListTabs.createOppListTabs({
+    doc: document,
+    onChange: () => syncHeight(),
+  });
+
   let threatsCollapsed = false;
-  let playedCollapsed = true;
   let latestTactical = null;
   let latestAiCoach = null;
   let latestBoardSnapshot = null;
@@ -81,7 +85,7 @@
     }
   }
 
-  const { esc, renderCardRows, renderThreatRows } = window.HsTrackerRows;
+  const { esc, renderCardRows, renderThreatRows, renderGraveyardRows } = window.HsTrackerRows;
   const {
     buildSecretsHtml,
     buildOppHandBarHtml,
@@ -162,9 +166,11 @@
     const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
     const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
     const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
-    const playedBarH = els.oppPlayedBar.hidden ? 0 : els.oppPlayedBar.offsetHeight || 0;
-    const listScrollH = els.list.hidden ? 0 : els.list.scrollHeight || 60;
-    return sumH + coachH + metaH + handH + predictH + secretH + threatsH + playedBarH + Math.min(listScrollH + 8, 900);
+    const tabsH = els.oppListTabs && !els.oppListTabs.hidden ? els.oppListTabs.offsetHeight || 0 : 0;
+    const activeList = side === "opponent" ? oppTabs.activeList() : els.list;
+    const listScrollH = activeList && !activeList.hidden ? activeList.scrollHeight || 60 : 0;
+    const listCap = side === "opponent" ? 220 : 900;
+    return sumH + coachH + metaH + radarH + handH + predictH + secretH + threatsH + tabsH + Math.min(listScrollH + 8, listCap);
   }
 
   function syncHeight() {
@@ -204,8 +210,7 @@
       els.oppPredictBar.hidden = true;
       els.oppSecretBar.hidden = true;
       els.oppThreatsPanel.hidden = true;
-      els.oppPlayedBar.hidden = true;
-      els.list.hidden = false;
+      oppTabs.hide();
 
       if (!st.active) {
         els.summary.hidden = true;
@@ -239,8 +244,7 @@
         els.oppPredictBar.hidden = true;
         els.oppSecretBar.hidden = true;
         els.oppThreatsPanel.hidden = true;
-        els.oppPlayedBar.hidden = true;
-        els.list.hidden = false;
+        oppTabs.hide();
         els.list.innerHTML = `<div class="tracker-empty">对局开始后展示对手记录</div>`;
         els.modeTag.textContent = "";
       } else {
@@ -257,20 +261,7 @@
           els.oppHandBar.hidden = true;
         }
 
-        const played = o.playedCards || [];
-        const playedTotal = played.reduce((sum, c) => sum + (Number(c.count) || 0), 0);
-        if (played.length > 0) {
-          els.oppPlayedBar.hidden = false;
-          els.oppPlayedTitle.textContent = `已出 ${played.length} 种 · ${playedTotal} 张`;
-          els.oppPlayedCaret.textContent = playedCollapsed ? "▸" : "▾";
-          els.oppPlayedBar.classList.toggle("expanded", !playedCollapsed);
-          els.list.hidden = playedCollapsed;
-        } else {
-          els.oppPlayedBar.hidden = true;
-          els.list.hidden = false;
-        }
-
-        els.list.innerHTML = renderCardRows(played, false);
+        oppTabs.update(o, st, renderCardRows, renderGraveyardRows);
         renderRadarBar(o.radar);
         renderPrediction(o.prediction, o);
         renderSecrets(o.secrets);
@@ -291,16 +282,6 @@
       threatsCollapsed = !threatsCollapsed;
       els.oppThreatsBody.hidden = threatsCollapsed;
       els.oppThreatsCaret.textContent = threatsCollapsed ? "展开" : "收起";
-      syncHeight();
-    });
-  }
-
-  if (els.oppPlayedBar) {
-    els.oppPlayedBar.addEventListener("click", () => {
-      playedCollapsed = !playedCollapsed;
-      els.list.hidden = playedCollapsed;
-      els.oppPlayedCaret.textContent = playedCollapsed ? "▸" : "▾";
-      els.oppPlayedBar.classList.toggle("expanded", !playedCollapsed);
       syncHeight();
     });
   }

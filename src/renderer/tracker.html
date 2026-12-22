@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./tracker.css" />
   <!-- D73：战绩 / 设置 / 卡组面板样式独立成表，必须排在 coach-theme.css 之前 -->
   <link rel="stylesheet" href="./tracker-panels.css" />
+  <link rel="stylesheet" href="./tracker-tabs.css" />
   <link rel="stylesheet" href="./coach-theme.css" />
 </head>
 <body>
@@ -83,7 +84,14 @@
         <span id="oppPlayedCaret" class="opp-played-caret">▸</span>
       </button>
 
-      <div id="trackerList" class="tracker-list"></div>
+      <!-- 对手侧常驻切换条：已出牌 / 墓地（默认隐藏，仅 opponent 侧显示） -->
+      <nav id="oppListTabs" class="opp-list-tabs no-drag" hidden>
+        <button id="oppTabPlayed" class="opp-tab active" type="button" aria-selected="true">已出牌 (0)</button>
+        <button id="oppTabGraveyard" class="opp-tab" type="button" aria-selected="false">墓地 (0)</button>
+      </nav>
+
+      <div id="trackerList" class="tracker-list opp-list-scroll"></div>
+      <div id="oppGraveyardList" class="tracker-list opp-list-scroll" hidden></div>
 
       <section id="oppThreatsPanel" class="opp-threats-panel no-drag" hidden>
         <button id="oppThreatsToggle" class="opp-threats-header" type="button">
@@ -205,6 +213,7 @@
   <script src="./trackerPanels.js"></script>
   <script src="./myDeckOddsView.js"></script>
   <script src="./intelStrip.js"></script>
+  <script src="./oppListTabs.js"></script>
   <script src="./hudBadge.js"></script>
   <script src="./tracker.js"></script>
 </body>

@@ -183,9 +183,11 @@ module.exports = async function stepsA(ctx) {
     predictVisible: !document.getElementById('oppPredictBar')?.hidden,
     predictText: document.getElementById('oppPredictBar')?.textContent?.trim() || '',
     threatsVisible: !document.getElementById('oppThreatsPanel')?.hidden,
-    playedBarVisible: !document.getElementById('oppPlayedBar')?.hidden,
-    playedBarText: document.getElementById('oppPlayedBar')?.textContent?.trim() || '',
-    listCollapsed: document.getElementById('trackerList')?.hidden === true,
+    tabsVisible: !document.getElementById('oppListTabs')?.hidden,
+    tabPlayedText: document.getElementById('oppTabPlayed')?.textContent?.trim() || '',
+    tabGraveyardText: document.getElementById('oppTabGraveyard')?.textContent?.trim() || '',
+    graveyardHidden: document.getElementById('oppGraveyardList')?.hidden === true,
+    listVisible: !document.getElementById('trackerList')?.hidden,
     threatRows: Array.from(document.querySelectorAll('#oppThreatsBody .threat-row')).map(el => ({
       name: el.querySelector('.row-name')?.textContent?.trim() || '',
       count: el.querySelector('.row-count')?.textContent?.trim() || '',
@@ -204,9 +206,11 @@ module.exports = async function stepsA(ctx) {
     !oppDom.predictText.includes("推测") ||
     !oppDom.threatsVisible ||
     oppDom.threatRows.length < 3 ||
-    !oppDom.playedBarVisible ||
-    !oppDom.playedBarText.includes("已出") ||
-    !oppDom.listCollapsed
+    !oppDom.tabsVisible ||
+    !oppDom.tabPlayedText.includes("已出牌") ||
+    !oppDom.tabGraveyardText.includes("墓地") ||
+    !oppDom.graveyardHidden ||
+    !oppDom.listVisible
   ) {
     throw new Error(
       `Tracker DOM mismatch: player=${JSON.stringify(playerDom)}, opp=${JSON.stringify(oppDom)}`

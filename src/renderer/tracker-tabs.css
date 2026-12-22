@@ -1,0 +1,81 @@
+/* 对手侧「已出牌 / 墓地」常驻 Tab + 卡牌条固定高度内部滚动（HDT 风格） */
+.opp-list-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: stretch;
+  margin: 3px 4px 2px;
+  background: rgba(11, 13, 16, .72);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, .06));
+  border-radius: var(--radius-inner, 3px);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.opp-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, #78808f);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color .15s ease, background-color .15s ease;
+}
+.opp-tab + .opp-tab {
+  border-left: 1px solid var(--border-subtle, rgba(255, 255, 255, .06));
+}
+.opp-tab:hover {
+  color: var(--text-sub, #b4bcc8);
+  background: rgba(255, 255, 255, .04);
+}
+.opp-tab.active {
+  color: var(--text-main, #f1f3f5);
+  background: rgba(255, 255, 255, .06);
+}
+.opp-tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: #3b82f6;
+  box-shadow: 0 0 6px rgba(59, 130, 246, .55);
+}
+.opp-list-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .18) transparent;
+}
+.opp-list-scroll::-webkit-scrollbar {
+  width: 4px;
+}
+.opp-list-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.opp-list-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .16);
+  border-radius: 2px;
+}
+.opp-list-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, .28);
+}
+/* 我方牌库沿用自适应高度，不受对手侧 220px 上限约束 */
+.tracker-shell[data-side="player"] .opp-list-scroll {
+  max-height: none;
+}
+.opp-list-empty {
+  padding: 16px 8px;
+  text-align: center;
+  color: var(--text-muted, #78808f);
+  font-size: 11.5px;
+}

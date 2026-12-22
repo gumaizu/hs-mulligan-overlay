@@ -154,7 +154,7 @@ function buildJudgePrompt({
   // 超预算时按优先级装配：保尾 JSON 指令 + 对比块 + 【局面】+ intel 核心，
   // 再装定位/读牌/教训；低优背景先裁，情报核心不再被它们挤掉。
   const tail =
-    '只选一条线，steps本地给别改。核查跨回合关键点(二段斩杀/保底、嘲讽单解、下回合抽牌/费用)，【组合技】【防爆牌】按多回合防，防破坏缺核心切Plan B；换位对手视角，选让对手最难受、最怕被反制/推断斩杀的线。【防斩杀】=明面，【敌…】=推断上限勿当确定。watch_out写具体牌名，无威胁留空。仅输出JSON：{"pick":"A"|"B","reason":"≤25字","tradeoff":"不选[对方做法]+原因(≤35字,禁写A/B)","watch_out":"防什么(≤28字)"}';
+    '只选一条线，steps本地给别改。核查跨回合关键点(二段斩杀/保底、嘲讽单解、下回合抽牌/费用)，组合技/防爆牌多回合防，防破坏缺核心切Plan B；换位对手视角，选让对手最难受、最怕被反制/推断斩杀的线。【防斩杀】=明面，【敌…】=推断上限勿当确定。watch_out写具体牌名，无威胁留空。仅输出JSON：{"pick":"A"|"B","reason":"≤25字","tradeoff":"不选[对方做法]+原因(≤35字,禁写A/B)","watch_out":"防什么(≤28字)"}';
   let room = maxChars - tail.length - 1;
   if (room <= 1) return clip(tail, maxChars);
   let blockPart = block;

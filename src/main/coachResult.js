@@ -30,6 +30,19 @@ function engineLabel(engine) {
   return ENGINE_LABELS[String(engine || "")] || "";
 }
 
+const GATE_REASON_LABELS = {
+  over_budget: "云端步骤超费",
+  unknown_cost: "云端步骤费用未知",
+  full_hallucination: "云端步骤无法执行",
+};
+
+/** 步骤被闸门换成本地兜底线时，理由同步改口，不再沿用云端原路线的说法。 */
+function fallbackReasonOf(gateReason) {
+  const key = String(gateReason || "").trim();
+  const label = GATE_REASON_LABELS[key];
+  return label ? `本地兜底 · ${label}` : "本地兜底 · 已切本地合法线";
+}
+
 /**
  * 当前可用法力。两种盘面形态都要认（推演用 `snap.mana.avail`，日志解析用 `me.mana.avail`）；
  * 都取不到时返回 `null` —— 没法验算就别硬拦，本地推演自己已经按预算算过一遍了。
@@ -141,16 +154,18 @@ function applyCoachResult({
       enforceCost: activeEngine === ENGINE_GEMINI,
     });
     if (guard.blocked && !guard.steps.length) return null;
+    const blocked = Boolean(guard.blocked);
     return {
       status: "ready",
       signature,
       pick: guard.pick,
       steps: guard.steps,
-      reason: resolved.reason,
+      reason: blocked ? fallbackReasonOf(guard.reason) : resolved.reason,
       tradeoff: resolved.tradeoff,
       judge: Boolean(resolved.judge),
-      gateBlocked: Boolean(guard.blocked),
+      gateBlocked: blocked,
       gateReason: guard.reason || "",
+      ...(blocked ? { fallback: true } : {}),
       engine: activeEngine,
       latencyMs: res.latencyMs,
       model: res.model,

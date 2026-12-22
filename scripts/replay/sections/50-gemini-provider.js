@@ -18,6 +18,7 @@ const {
 } = require("../../../src/core/coachProvider");
 const { GeminiClient } = require("../../../src/main/geminiClient");
 const { applyCoachResult } = require("../../../src/main/coachResult");
+const { resolveAdvice } = require("../../../src/main/coachDispatch");
 const { CoachController } = require("../../../src/main/coachController");
 
 /**
@@ -217,6 +218,11 @@ function testManaGate() {
     `闸门: 必须换成本地 Top-1 合法线（实际 ${JSON.stringify(over.steps)}）`
   );
   assert(over.engine === "gemini", "闸门: 拦截不改变引擎标记（来源仍是云端）");
+  // 脱敏回归：步骤换成本地兜底后，reason 必须同步改口并标注已切本地兜底
+  assert(
+    over.reason === "本地兜底 · 云端步骤超费" && over.fallback === true,
+    `闸门: reason 应与本地步骤同源（实际 ${over.reason}）`
+  );
 
   // 合法方案放行
   const legal = applyCoachResult({
@@ -238,6 +244,19 @@ function testManaGate() {
   });
   assert(legal && legal.gateBlocked === false, "闸门: 合法方案不许误伤");
   assert(legal.steps[0].indexOf("寒冰箭") >= 0, "闸门: 合法方案保留原步骤");
+  assert(legal.reason === "解场", "闸门: 合法方案保留云端理由");
+
+  // 裁判选 B 但无 B 线 → 退回 A 本地线时 reason 同步改口
+  const judge = resolveAdvice({
+    mode: "judge",
+    advice: { pick: "B", reason: "抢脸" },
+    lineCompare: { primary: { id: "A" }, alternative: { id: "B" } },
+    turnSim: { bestLine: LEGAL_LINE, lines: [LEGAL_LINE] },
+  });
+  assert(
+    judge.pick === "A" && judge.reason === "本地兜底 · 方案B无可用步骤，改用A",
+    `闸门: 裁判兜底理由（实际 ${judge.reason}）`
+  );
 
   // 超时 → 本地硬算兜底
   const timeout = applyCoachResult({

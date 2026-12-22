@@ -233,14 +233,21 @@ function resolveAdvice({ mode = MODE_FULL, advice = null, lineCompare = null, tu
   const picked = base.pick === "B" && lineCompare ? lineCompare.alternative : lineCompare && lineCompare.primary;
   const rejected = lineCompare ? (base.pick === "B" ? lineCompare.primary : lineCompare.alternative) : null;
   const tradeoff = humanizeTradeoff(rawTradeoff, rejected);
-  let steps = buildFallbackSteps(turnSim, tactical, picked && picked.id);
+  const wantB = String(base.pick || "").toUpperCase() === "B";
+  const lines = turnSim && Array.isArray(turnSim.lines) ? turnSim.lines : [];
+  const pickedId = picked && picked.id;
+  // 选了 B 但推演里没有 B 线时，buildFallbackSteps 会退回 bestLine（A），必须同步改回 A 并改口。
+  const bMissing = wantB && (!pickedId || !lines.some((l) => l && String(l.id) === String(pickedId)));
+  let steps = bMissing ? [] : buildFallbackSteps(turnSim, tactical, pickedId);
   let pick = base.pick || "A";
+  let reason = base.reason;
   if (!steps.length) {
     steps = buildFallbackSteps(turnSim, tactical);
     pick = "A";
+    if (wantB) reason = "本地兜底 · 方案B无可用步骤，改用A";
   }
   if (!steps.length) return null;
-  return { pick, steps, reason: base.reason, tradeoff, watchOut: base.watchOut || "", judge: true };
+  return { pick, steps, reason, tradeoff, watchOut: base.watchOut || "", judge: true };
 }
 
 /** 攻防定位 + 读牌（D75/D76）：纯计算，放在这里让控制器只留调度。 */

@@ -138,6 +138,74 @@ function checkBadCaseInvariants(rec, opts = {}) {
     }
   }
 
+  // D. 发现模式与对手视角对抗不变量（discoverCase 存在时校验）
+  if (rec.discoverCase && typeof rec.discoverCase === "object") {
+    const dc = rec.discoverCase;
+    const { buildDiscoverPrompt, MAX_DISCOVER_PROMPT_CHARS } = require("../../src/core/discoverCoach");
+    const { analyzeOppPerspective } = require("../../src/core/oppPerspective");
+
+    // 1. discover 模式提示词尾部 JSON / 锚点完整闭合
+    const p = buildDiscoverPrompt({
+      boardSnapshot: ss,
+      candidates: dc.candidates || [],
+      deckName: dc.deckName || "我方",
+      source: dc.source || null,
+      cardTextIndex: opts.cardTextIndex,
+      oppInference: dc.oppInference || null,
+      anchorLines: dc.anchorLines || "【锚点】稳住节奏，优先选择护脸或解场。",
+      db: opts.db,
+    });
+    if (!p.includes('仅输出JSON：{"pick":') || !p.includes('"reason"')) {
+      errors.push("DISCOVER_PROMPT_JSON_CLOSURE_MISSING: discover prompt lacks valid JSON instruction");
+    }
+    if (dc.anchorLines && !p.includes("【锚点】")) {
+      errors.push("DISCOVER_ANCHOR_DROPPED: anchorLines dropped unexpectedly");
+    }
+
+    // 2. oppPerspective 对手视角不出现伪 ≥ 不等式
+    const oppAnal = analyzeOppPerspective(ss, {
+      oppInference: dc.oppInference || null,
+      oppNextMana: dc.oppNextMana,
+      oppThreat: dc.oppThreat,
+      db: opts.db,
+      cardTextIndex: opts.cardTextIndex,
+    });
+    const lethal = String(oppAnal.lethalLine || "");
+    if (lethal) {
+      const m = lethal.match(/=(\d+)(≥|差\d+)我(\d+)/);
+      if (m) {
+        const total = Number(m[1]), op = m[2], myEff = Number(m[3]);
+        if (op === "≥" && total < myEff) {
+          errors.push(`PSEUDO_INEQUALITY_DETECTED: total(${total}) < myEff(${myEff}) but displayed '≥'`);
+        }
+        if (op.startsWith("差") && total >= myEff) {
+          errors.push(`PSEUDO_INEQUALITY_DETECTED: total(${total}) >= myEff(${myEff}) but displayed '${op}'`);
+        }
+      }
+    }
+
+    // 3. 触发截断时优先丢弃低威胁描述，核心候选卡牌列表完整保留
+    const overPrompt = buildDiscoverPrompt({
+      boardSnapshot: ss,
+      candidates: dc.candidates || [],
+      deckName: dc.deckName || "我方",
+      source: dc.source || null,
+      cardTextIndex: opts.cardTextIndex,
+      oppInference: dc.oppInference || null,
+      ledgerLines: "【对局台账】" + "低威胁描述牌名".repeat(400),
+      anchorLines: dc.anchorLines || "【锚点】测试锚点".repeat(200),
+      db: opts.db,
+    });
+    if (overPrompt.length > MAX_DISCOVER_PROMPT_CHARS) {
+      errors.push(`DISCOVER_TRUNCATION_OVERFLOW: ${overPrompt.length} > ${MAX_DISCOVER_PROMPT_CHARS}`);
+    }
+    for (const cand of (dc.candidates || [])) {
+      if (cand && cand.name && !overPrompt.includes(cand.name)) {
+        errors.push(`DISCOVER_CANDIDATE_DROPPED_UNDER_TRUNCATION: candidate ${cand.name} was truncated`);
+      }
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 

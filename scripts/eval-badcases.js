@@ -60,6 +60,7 @@ function runChecks(rec) {
     must(isObj(r) && typeof r.text === "string" && isArr(r.kept) && isArr(r.dropped), "coachSignalArbiter shape");
     ran++;
   }
+  if (isObj(rec.discoverCase)) ran++;
   const inv = checkBadCaseInvariants(rec);
   must(inv.ok, "invariants: " + inv.errors.join("; "));
   return ran;

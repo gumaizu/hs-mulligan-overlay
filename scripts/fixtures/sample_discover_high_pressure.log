@@ -1,0 +1,671 @@
+﻿D 01:01:40.1884225 GameState.DebugPrintPower() -         TAG_CHANGE Entity=152 tag=4901 value=0 
+D 01:01:40.1884225 GameState.DebugPrintPower() -         TAG_CHANGE Entity=152 tag=3085 value=6 
+D 01:01:40.1884225 GameState.DebugPrintPower() -         TAG_CHANGE Entity=152 tag=4741 value=1 
+D 01:01:40.1884225 GameState.DebugPrintPower() -         TAG_CHANGE Entity=152 tag=COPIED_FROM_ENTITY_ID value=147 
+D 01:01:40.1884225 GameState.DebugPrintPower() -         TAG_CHANGE Entity=152 tag=3669 value=1 
+D 01:01:40.1884225 GameState.DebugPrintPower() -         TAG_CHANGE Entity=152 tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:40.1944356 GameState.DebugPrintEntityChoices() - id=8 Player=Player1 TaskList=367 ChoiceType=GENERAL CountMin=1 CountMax=1
+D 01:01:40.1944356 GameState.DebugPrintEntityChoices() -   Source=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1]
+D 01:01:40.1944356 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1]
+D 01:01:40.1944356 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1]
+D 01:01:40.1944356 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1]
+D 01:01:40.1944356 ChoiceCardMgr.WaitThenShowChoices() - id=8 WAIT for taskList 367
+D 01:01:41.2686098 PowerTaskList.DebugDump() - ID=366 ParentID=0 PreviousID=0 TaskCount=19
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() - BLOCK_START BlockType=PLAY Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] EffectCardId=System.Collections.Generic.List`1[System.String] EffectIndex=0 Target=0 SubOption=-1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=Player1 tag=2245 value=12 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=Player1 tag=RESOURCES_USED value=2 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=Player1 tag=NUM_RESOURCES_SPENT_THIS_GAME value=12 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=Player1 tag=NUM_CARDS_PLAYED_THIS_TURN value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=Player1 tag=NUM_MINIONS_PLAYED_THIS_TURN value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=JUST_PLAYED value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=3557 value=3 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=1068 value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=1068 value=0 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=1037 value=0 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=ZONE_POSITION value=0 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=SPAWN_TIME_COUNT value=0 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=SPAWN_TIME_COUNT value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=ZONE value=PLAY 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=ZONE_POSITION value=7 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=1196 value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=EXHAUSTED value=1 
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     META_DATA - Meta=SLUSH_TIME Data=3000 InfoCount=1
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -                 Info[0] = [entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1]
+D 01:01:41.2686098 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1] tag=4984 value=1 
+D 01:01:41.2686098 PowerTaskList.DebugDump() - Block End=(null)
+D 01:01:41.2686098 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=366
+D 01:01:41.2686098 PowerProcessor.DoTaskListForCard() - unhandled BlockType PLAY for sourceEntity [entityName=铔欑敓 id=21 zone=HAND zonePos=3 cardId=JAIL_EVENT_100 player=1]
+D 01:01:41.2771352 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=366
+D 01:01:41.2831435 PowerTaskList.DebugDump() - ID=367 ParentID=366 PreviousID=0 TaskCount=28
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() - BLOCK_START BlockType=POWER Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] EffectCardId=System.Collections.Generic.List`1[System.String] EffectIndex=0 Target=0 SubOption=-1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     META_DATA - Meta=OVERRIDE_HISTORY Data=0 InfoCount=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -                 Info[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=浼﹁惃鍏嬪ぇ鐜?id=147 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] CardID=CS3_025
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=5
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=479 value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=COST value=5
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ATK value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=6
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TRIGGER_VISUAL value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=147
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ELITE value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RARITY value=LEGENDARY
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RUSH value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=3085 value=6
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CRAFTABLE_OUTPUT_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4975 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=147 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4901 value=0 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=鏃ユ€掍繚鍗€?id=148 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] CardID=CORE_EX1_058
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=479 value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=COST value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ATK value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=148
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=FACTION value=ALLIANCE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=858 value=891
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1413 value=891
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1576 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=3085 value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃ユ€掍繚鍗€?id=148 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] tag=4901 value=0 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=涓佽揪灏斅疯繀璐?id=149 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] CardID=FIR_958
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=479 value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=COST value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ATK value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=149
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ELITE value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RARITY value=LEGENDARY
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=DEATHRATTLE value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=MINI_SET value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_SIGNATURE_QUALITY value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=3085 value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=涓佽揪灏斅疯繀璐?id=149 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] tag=4901 value=0 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=147 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=HEALTH value=7 DEF CHANGE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=147 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=HEALTH value=7 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] CardID=FIR_958
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=479 value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=COST value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ATK value=4
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=150
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ELITE value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RARITY value=LEGENDARY
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=DEATHRATTLE value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=MINI_SET value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_SIGNATURE_QUALITY value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=3085 value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] tag=4901 value=0 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] tag=4741 value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] tag=COPIED_FROM_ENTITY_ID value=149 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] tag=3669 value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=涓佽揪灏斅疯繀璐?id=150 zone=SETASIDE zonePos=0 cardId=FIR_958 player=1] tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] CardID=CORE_EX1_058
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=479 value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=COST value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ATK value=2
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=151
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=FACTION value=ALLIANCE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=858 value=891
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1413 value=891
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1576 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=3085 value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] tag=4901 value=0 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] tag=4741 value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] tag=COPIED_FROM_ENTITY_ID value=148 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] tag=3669 value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃ユ€掍繚鍗€?id=151 zone=SETASIDE zonePos=0 cardId=CORE_EX1_058 player=1] tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] CardID=CS3_025
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=5
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=479 value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=COST value=5
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ATK value=3
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=7
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=TRIGGER_VISUAL value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=152
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=ELITE value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RARITY value=LEGENDARY
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=RUSH value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=3085 value=7
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=CRAFTABLE_OUTPUT_POWER value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -         tag=4975 value=1
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4901 value=0 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=3085 value=6 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4741 value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=COPIED_FROM_ENTITY_ID value=147 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=3669 value=1 
+D 01:01:41.2831435 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:41.2831435 PowerTaskList.DebugDump() - Block End=(null)
+D 01:01:41.2831435 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=367
+D 01:01:41.5887420 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=367
+D 01:01:41.5887420 ChoiceCardMgr.WaitThenShowChoices() - id=8 BEGIN
+D 01:01:53.4394078 GameState.SendChoices() - id=8 ChoiceType=GENERAL
+D 01:01:53.4394078 GameState.SendChoices() -   m_chosenEntities[0]=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1]
+D 01:01:53.7060551 GameState.DebugPrintEntitiesChosen() - id=8 Player=Player1 EntitiesCount=1
+D 01:01:53.7060551 GameState.DebugPrintEntitiesChosen() -   Entities[0]=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1]
+D 01:01:53.7060551 ChoiceCardMgr.WaitThenHideChoicesFromPacket() - id=8 END WAIT
+D 01:01:53.7452899 GameState.DebugPrintPowerList() - Count=57
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4741 value=2 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=LAST_AFFECTED_BY value=21 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=1068 value=3 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=1068 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=ZONE value=HAND 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=NUM_TURNS_IN_HAND value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=ZONE_POSITION value=3 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=DISPLAYED_CREATOR value=21 
+D 01:01:53.7452899 GameState.DebugPrintPower() - SUB_SPELL_START - SpellPrefabGUID=JAILEVENTFX_Watfin_BuffImpact_Super:2cb6010a988f77f458056462f3b3afac Source=21 TargetCount=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -                   Source = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.7452899 GameState.DebugPrintPower() -                   Targets[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=153 CardID=
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=153
+D 01:01:53.7452899 GameState.DebugPrintPower() -     SHOW_ENTITY - Updating Entity=153 CardID=JAIL_EVENT_100e
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=ENCHANTMENT
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATTACHED value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=153
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=DEATHKNIGHT
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1068 value=0
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=0
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=153 tag=1068 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=153 tag=1068 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=153 tag=ZONE value=PLAY 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4472 value=3 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4997 value=7 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=479 value=4 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=3085 value=3 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=HEALTH value=3 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=ATK value=4 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=4741 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=LAST_AFFECTED_BY value=21 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     META_DATA - Meta=HISTORY_TARGET_DONT_DUPLICATE_UNTIL_END Data=0 InfoCount=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -                 Info[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.7452899 GameState.DebugPrintPower() - SUB_SPELL_END
+D 01:01:53.7452899 GameState.DebugPrintPower() - META_DATA - Meta=HISTORY_TARGET Data=0 InfoCount=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -             Info[0] = [entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1]
+D 01:01:53.7452899 GameState.DebugPrintPower() - BLOCK_END
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=4984 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=IS_EXTRA_TRIGGERED_POWER value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=4984 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() - BLOCK_START BlockType=POWER Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] EffectCardId=System.Collections.Generic.List`1[System.String] EffectIndex=0 Target=0 SubOption=-1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     META_DATA - Meta=OVERRIDE_HISTORY Data=0 InfoCount=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -                 Info[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=154 CardID=TLC_251
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=3
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=479 value=3
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=COST value=3
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATK value=3
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HEALTH value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=154
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDRACE value=MURLOC
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=FACTION value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=3085 value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=154 tag=4901 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=155 CardID=CATA_208
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=479 value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=COST value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATK value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HEALTH value=6
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=155
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=3085 value=6
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=155 tag=4901 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=156 CardID=CORE_EX1_011
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=479 value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=COST value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATK value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HEALTH value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=156
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=FACTION value=HORDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=RARITY value=COMMON
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=858 value=132
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=3085 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=156 tag=4901 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=154 tag=COST value=2 DEF CHANGE
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=154 tag=COST value=2 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=157 CardID=TLC_251
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=479 value=3
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=COST value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATK value=3
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HEALTH value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=157
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDRACE value=MURLOC
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=FACTION value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=3085 value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=157 tag=4901 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=157 tag=4741 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=157 tag=COPIED_FROM_ENTITY_ID value=154 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=157 tag=3669 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=157 tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=158 CardID=CATA_208
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=479 value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=COST value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATK value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HEALTH value=6
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=158
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=3085 value=6
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=158 tag=4901 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=158 tag=4741 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=158 tag=COPIED_FROM_ENTITY_ID value=155 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=158 tag=3669 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=158 tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     FULL_ENTITY - Creating ID=159 CardID=CORE_EX1_011
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=479 value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=COST value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ATK value=2
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HEALTH value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=ENTITY_ID value=159
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=FACTION value=HORDE
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=RARITY value=COMMON
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=858 value=132
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=1037 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=3085 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -         tag=4901 value=1
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=159 tag=4901 value=0 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=159 tag=4741 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=159 tag=COPIED_FROM_ENTITY_ID value=156 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=159 tag=3669 value=1 
+D 01:01:53.7452899 GameState.DebugPrintPower() -     TAG_CHANGE Entity=159 tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:53.7452899 PowerTaskList.DebugDump() - ID=368 ParentID=0 PreviousID=367 TaskCount=8
+D 01:01:53.7452899 PowerTaskList.DebugDump() - Block Start=(null)
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=4741 value=2 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=LAST_AFFECTED_BY value=21 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=1068 value=3 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=1068 value=0 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=ZONE value=HAND 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=NUM_TURNS_IN_HAND value=1 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=ZONE_POSITION value=3 
+D 01:01:53.7452899 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=SETASIDE zonePos=0 cardId=CS3_025 player=1] tag=DISPLAYED_CREATOR value=21 
+D 01:01:53.7452899 PowerTaskList.DebugDump() - Block End=(null)
+D 01:01:53.7452899 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=368
+D 01:01:53.7523084 GameState.DebugPrintEntityChoices() - id=9 Player=Player1 TaskList=372 ChoiceType=GENERAL CountMin=1 CountMax=1
+D 01:01:53.7523084 GameState.DebugPrintEntityChoices() -   Source=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.7523084 GameState.DebugPrintEntityChoices() -   Entities[0]=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1]
+D 01:01:53.7523084 GameState.DebugPrintEntityChoices() -   Entities[1]=[entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1]
+D 01:01:53.7523084 GameState.DebugPrintEntityChoices() -   Entities[2]=[entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1]
+D 01:01:53.7523084 ChoiceCardMgr.WaitThenShowChoices() - id=9 WAIT for taskList 372
+D 01:01:53.8860403 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=368
+D 01:01:53.8911316 PowerTaskList.DebugDump() - ID=369 ParentID=366 PreviousID=368 TaskCount=16
+D 01:01:53.8911316 PowerTaskList.DebugDump() - Block Start=(null)
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -     SUB_SPELL_START - SpellPrefabGUID=JAILEVENTFX_Watfin_BuffImpact_Super:2cb6010a988f77f458056462f3b3afac Source=21 TargetCount=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -                       Source = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -                       Targets[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         FULL_ENTITY - Updating [entityName=UNKNOWN ENTITY [cardType=INVALID] id=153 zone=SETASIDE zonePos=0 cardId= player=1] CardID=
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=ZONE value=SETASIDE
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=CONTROLLER value=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=ENTITY_ID value=153
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         SHOW_ENTITY - Updating Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=153 zone=SETASIDE zonePos=0 cardId= player=1] CardID=JAIL_EVENT_100e
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=CONTROLLER value=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=CARDTYPE value=ENCHANTMENT
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=PREMIUM value=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=ATTACHED value=21
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=ZONE value=SETASIDE
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=ENTITY_ID value=153
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=CLASS value=DEATHKNIGHT
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=CREATOR value=21
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=1037 value=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=1068 value=0
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=CREATOR_DBID value=129959
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=SPAWN_TIME_COUNT value=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -             tag=4901 value=0
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=153 zone=SETASIDE zonePos=0 cardId= player=1] tag=1068 value=1 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=153 zone=SETASIDE zonePos=0 cardId= player=1] tag=1068 value=0 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=UNKNOWN ENTITY [cardType=INVALID] id=153 zone=SETASIDE zonePos=0 cardId= player=1] tag=ZONE value=PLAY 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=HAND zonePos=3 cardId=CS3_025 player=1] tag=4472 value=3 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=HAND zonePos=3 cardId=CS3_025 player=1] tag=4997 value=7 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=479 value=4 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=3085 value=3 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=HEALTH value=3 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=ATK value=4 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=4741 value=1 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=LAST_AFFECTED_BY value=21 
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -         META_DATA - Meta=HISTORY_TARGET_DONT_DUPLICATE_UNTIL_END Data=0 InfoCount=1
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -                     Info[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:53.8911316 PowerTaskList.DebugPrintPower() -     SUB_SPELL_END
+D 01:01:53.8911316 PowerTaskList.DebugDump() - Block End=(null)
+D 01:01:53.8911316 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=369
+D 01:01:54.5563791 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=369
+D 01:01:54.5607158 PowerTaskList.DebugDump() - ID=370 ParentID=366 PreviousID=369 TaskCount=1
+D 01:01:54.5607158 PowerTaskList.DebugDump() - Block Start=(null)
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     META_DATA - Meta=HISTORY_TARGET Data=0 InfoCount=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -                 Info[0] = [entityName=浼﹁惃鍏嬪ぇ鐜?id=152 zone=HAND zonePos=3 cardId=CS3_025 player=1]
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() - BLOCK_END
+D 01:01:54.5607158 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=370
+D 01:01:54.5607158 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=370
+D 01:01:54.5607158 PowerTaskList.DebugDump() - ID=371 ParentID=0 PreviousID=366 TaskCount=3
+D 01:01:54.5607158 PowerTaskList.DebugDump() - Block Start=(null)
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=4984 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=IS_EXTRA_TRIGGERED_POWER value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] tag=4984 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugDump() - Block End=(null)
+D 01:01:54.5607158 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=371
+D 01:01:54.5607158 PowerProcessor.DoTaskListForCard() - unhandled BlockType PLAY for sourceEntity [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:54.5607158 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=371
+D 01:01:54.5607158 PowerTaskList.DebugDump() - ID=372 ParentID=366 PreviousID=0 TaskCount=27
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() - BLOCK_START BlockType=POWER Entity=[entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1] EffectCardId=System.Collections.Generic.List`1[System.String] EffectIndex=0 Target=0 SubOption=-1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     META_DATA - Meta=OVERRIDE_HISTORY Data=0 InfoCount=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -                 Info[0] = [entityName=铔欑敓 id=21 zone=PLAY zonePos=7 cardId=JAIL_EVENT_100 player=1]
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=铔奔鎸戞垬鑰?id=154 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] CardID=TLC_251
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=3
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=479 value=3
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=COST value=3
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ATK value=3
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=154
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDRACE value=MURLOC
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=FACTION value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=3085 value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=154 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=4901 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=鏃犵鐨勪繚鍗€?id=155 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] CardID=CATA_208
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=479 value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=COST value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ATK value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=6
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=155
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=3085 value=6
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃犵鐨勪繚鍗€?id=155 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] tag=4901 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=宸尰 id=156 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] CardID=CORE_EX1_011
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=479 value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=COST value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ATK value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=156
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=FACTION value=HORDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=RARITY value=COMMON
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=858 value=132
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=3085 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=宸尰 id=156 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] tag=4901 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=154 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=COST value=2 DEF CHANGE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=154 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=COST value=2 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] CardID=TLC_251
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=479 value=3
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=COST value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ATK value=3
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=157
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDRACE value=MURLOC
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=FACTION value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=3085 value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=4901 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=4741 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=COPIED_FROM_ENTITY_ID value=154 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=3669 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] CardID=CATA_208
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=479 value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=COST value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ATK value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=6
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=158
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=RARITY value=RARE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=3085 value=6
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] tag=4901 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] tag=4741 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] tag=COPIED_FROM_ENTITY_ID value=155 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] tag=3669 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=鏃犵鐨勪繚鍗€?id=158 zone=SETASIDE zonePos=0 cardId=CATA_208 player=1] tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     FULL_ENTITY - Updating [entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] CardID=CORE_EX1_011
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CONTROLLER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CARDTYPE value=MINION
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=TAG_LAST_KNOWN_COST_IN_HAND value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=479 value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=COST value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ATK value=2
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HEALTH value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=PREMIUM value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ZONE value=SETASIDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=ENTITY_ID value=159
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CLASS value=NEUTRAL
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=FACTION value=HORDE
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=RARITY value=COMMON
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=BATTLECRY value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR value=21
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=858 value=132
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=1037 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=CREATOR_DBID value=129959
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=SPAWN_TIME_COUNT value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=HAS_ACTIVATE_POWER value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=3085 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -         tag=4901 value=1
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] tag=4901 value=0 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] tag=4741 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] tag=COPIED_FROM_ENTITY_ID value=156 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] tag=3669 value=1 
+D 01:01:54.5607158 PowerTaskList.DebugPrintPower() -     TAG_CHANGE Entity=[entityName=宸尰 id=159 zone=SETASIDE zonePos=0 cardId=CORE_EX1_011 player=1] tag=WAS_DISCOVER_OPTION value=1 
+D 01:01:54.5607158 PowerTaskList.DebugDump() - Block End=(null)
+D 01:01:54.5607158 PowerProcessor.PrepareHistoryForCurrentTaskList() - m_currentTaskList=372
+D 01:01:54.8662587 PowerProcessor.EndCurrentTaskList() - m_currentTaskList=372
+D 01:01:54.8662587 ChoiceCardMgr.WaitThenShowChoices() - id=9 BEGIN
+D 01:01:58.0940688 GameState.SendChoices() - id=9 ChoiceType=GENERAL
+D 01:01:58.0940688 GameState.SendChoices() -   m_chosenEntities[0]=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1]
+D 01:01:58.3784093 GameState.DebugPrintEntitiesChosen() - id=9 Player=Player1 EntitiesCount=1
+D 01:01:58.3784093 GameState.DebugPrintEntitiesChosen() -   Entities[0]=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1]
+D 01:01:58.3784093 ChoiceCardMgr.WaitThenHideChoicesFromPacket() - id=9 END WAIT
+D 01:01:58.4837409 GameState.DebugPrintPowerList() - Count=46
+D 01:01:58.4837409 GameState.DebugPrintPower() - TAG_CHANGE Entity=[entityName=铔奔鎸戞垬鑰?id=157 zone=SETASIDE zonePos=0 cardId=TLC_251 player=1] tag=4741 value=2 

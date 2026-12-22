@@ -14,6 +14,10 @@ const { analyzeOppPerspective } = require("../src/core/oppPerspective");
 const { buildOppLethalWatchLine } = require("../src/core/reviewDigest");
 
 const DRY = process.argv.includes("--dry-run");
+const ONLY = (() => {
+  const a = process.argv.find((x) => x.startsWith("--only="));
+  return a ? a.slice("--only=".length).trim().toLowerCase() : "";
+})();
 const GREY_RE = /防破坏|防守|防斩杀|防直伤|防反制|防爆牌|防AOE|保命|护脸|回血|解场|清场|留解|嘲讽|止损|Plan\s*B|切\s*Plan|先.{0,2}试探|反制|缺核心/i;
 let apiKey = "";
 const safe = (s) => redactSecret(String(s == null ? "" : s), apiKey);
@@ -115,11 +119,19 @@ async function main() {
   apiKey = String(process.env.GEMINI_API_KEY || "").trim();
   const model = String(process.env.GEMINI_MODEL || process.env.COACH_MODEL || "").trim();
   const url = String(process.env.GEMINI_BASE_URL || process.env.COACH_BASE_URL || "").trim();
-  const jobs = loadJobs();
+  let jobs = loadJobs();
   if (!jobs.length) {
     console.error("[eval:cloud] bad-cases/ 下没有可评测样本");
     process.exitCode = 1;
     return;
+  }
+  if (ONLY) {
+    jobs = jobs.filter((j) => String(j.file || "").toLowerCase().includes(ONLY) || String(j.kind || "").toLowerCase().includes(ONLY));
+    if (!jobs.length) {
+      console.error(`[eval:cloud] --only=${ONLY} 未匹配到任何评测样本`);
+      process.exitCode = 1;
+      return;
+    }
   }
   if (DRY) {
     for (const j of jobs) console.log(`[dry-run] ${j.file} ${j.kind} bytes=${bytes(j.prompt)}`);
@@ -148,21 +160,21 @@ async function main() {
     tokens += used;
     const watch = Boolean(advice && String(advice.watchOut || "").trim());
     if (watch) watchHit++;
-    let gf = "", hit = false;
+    let gf = "", jobHit = false;
     if (j.grey) {
       const e = grey.get(j.file) || { hit: false };
       if (good && advice) {
         const txt = [advice.reason, advice.watchOut, advice.tradeoff].map((v) => String(v || "")).join(" ");
-        if (GREY_RE.test(txt)) e.hit = true;
+        jobHit = GREY_RE.test(txt);
+        if (jobHit) e.hit = true;
       }
       grey.set(j.file, e);
-      hit = Boolean(e.hit);
-      gf = good ? (e.hit ? " hit" : " miss") : "";
+      gf = good ? (jobHit ? " hit" : " miss") : "";
     }
     const err = res && res.error ? ` error=${safe(res.error)}` : "";
     const wl = j.kind === "discover" ? "n/a" : watch ? "hit" : "miss";
     console.log(`[eval:cloud] ${j.file} ${j.kind} ok=${good} status=${(res && res.status) || "unknown"} bytes=${bytes(j.prompt)} latency_ms=${lat} tokens=${used} watch_out=${wl}${gf}${err}`);
-    if (good && advice && ((j.kind !== "discover" && !watch) || (j.grey && !hit))) {
+    if (good && advice && ((j.kind !== "discover" && !watch) || (j.grey && !jobHit))) {
       const cl = (v, n) => safe(String(v == null ? "" : v).replace(/\s+/g, " ").trim()).slice(0, n);
       console.log(`[eval:cloud]   detail reason=${cl(advice.reason, 60)} watchOut=${cl(advice.watchOut, 40)} tradeoff=${cl(advice.tradeoff, 40)}`);
     }

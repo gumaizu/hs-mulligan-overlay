@@ -13,7 +13,7 @@
  */
 
 const { buildMulliganPrompt, buildLookaheadPrompt } = require("../core/planCoach");
-const { buildCoachLessonLine } = require("../core/reviewDigest");
+const { buildCoachLessonLine, buildOppLethalWatchLine } = require("../core/reviewDigest");
 
 function emitLog(ctrl, method, payload) {
   try {
@@ -54,25 +54,31 @@ function startMulligan(ctrl, args = {}) {
 
   const startedAt = Date.now();
   let lessonLine = String(args.lessonLine || "").replace(/\s+/g, " ").trim();
-  if (!lessonLine) {
-    let entries = null;
-    if (typeof ctrl.getReviewEntries === "function") {
-      try {
-        const got = ctrl.getReviewEntries();
-        if (Array.isArray(got)) entries = got;
-      } catch {
-        // 复盘数据读取失败时静默跳过注入
-      }
-    }
-    if (!entries && Array.isArray(args.reviewEntries)) entries = args.reviewEntries;
-    if (entries) {
-      lessonLine = buildCoachLessonLine(entries, {
-        deckName: args.deckName,
-        oppArchetype: args.oppArchetype,
-      });
+  let entries = null;
+  if (typeof ctrl.getReviewEntries === "function") {
+    try {
+      const got = ctrl.getReviewEntries();
+      if (Array.isArray(got)) entries = got;
+    } catch {
+      // 复盘数据读取失败时静默跳过注入
     }
   }
-  const prompt = buildMulliganPrompt({ ...args, cards, lessonLine });
+  if (!entries && Array.isArray(args.reviewEntries)) entries = args.reviewEntries;
+  if (!lessonLine && entries) {
+    lessonLine = buildCoachLessonLine(entries, {
+      deckName: args.deckName,
+      oppArchetype: args.oppArchetype,
+    });
+  }
+  // 历史意外斩杀回流：只按对手职业/已有原型 + 我方复盘聚合，不假设对手手牌。
+  const oppLethalLine = entries
+    ? buildOppLethalWatchLine(entries, {
+        oppClassZh: args.oppClassZh || args.opponentClassZh || "",
+        oppArchetype: args.oppArchetype,
+        myDeckName: args.deckName,
+      })
+    : "";
+  const prompt = buildMulliganPrompt({ ...args, cards, lessonLine, oppLethalLine });
   const task = Promise.resolve(
     client.generateMulliganAdvice(prompt, { cardCount: cards.length })
   )

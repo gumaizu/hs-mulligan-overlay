@@ -135,6 +135,7 @@ function buildMulliganPrompt({
   stats = null,
   metaMatch = null,
   lessonLine = "",
+  oppLethalLine = "",
 } = {}) {
   const list = Array.isArray(cards) ? cards.slice(0, 5) : [];
   const statMap = new Map();
@@ -152,15 +153,20 @@ function buildMulliganPrompt({
 
   const metaLine = formatMetaPromptLine(metaMatch, opponentClassZh);
   const lesson = String(lessonLine || "").replace(/\s+/g, " ").trim();
+  const oppLethal = String(oppLethalLine || "").replace(/\s+/g, " ").trim();
+  const ruleLine = `留牌规矩：1~2 费能站住或能解的优先留；高费且前三回合打不出的换掉；同名牌只留用得上的张数；对快攻多留低费解，对控制留资源与关键组件。${
+    oppLethal ? "结合对手职业常见赢法权衡留稳/留反制；若有【防意外斩杀】留意防对应回合爆发。" : ""
+  }`;
 
   const header = [
     `你是${COACH_PERSONA}。现在是起手换牌，逐张告诉我留还是换。`,
     `【开局】${sideLabel(isCoin)} | 我方 ${trimEllipsis(myDesc, 16)} | 对手 ${trimEllipsis(oppDesc, 16)}`,
     ...(metaLine ? [metaLine] : []),
     ...(lesson ? [lesson] : []),
+    ...(oppLethal ? [oppLethal] : []),
     "【手牌】",
     handLines || "（无手牌数据）",
-    "留牌规矩：1~2 费能站住或能解的优先留；高费且前三回合打不出的换掉；同名牌只留用得上的张数；对快攻多留低费解，对控制留资源与关键组件。",
+    ruleLine,
     `再给这局定个调：game_plan_anchor 一句话写清「靠什么赢、重点防什么」（${MAX_ANCHOR_CHARS} 字内）；critical_triggers 给 2~4 条关键回合条件（每条 24 字内，如「对手到5费」「我方≤15血」「凑齐斩杀组件」）。`,
     '仅输出JSON：{"cards":[{"slot":1,"keep":true,"reason":"14字内"}],"game_plan_anchor":"本局赢法","critical_triggers":["条件1","条件2"]}',
     "",

@@ -8,8 +8,13 @@ const path = require("path");
 const { FIXTURES_DIR } = require("./helpers");
 
 const SECTION_DIR = path.join(__dirname, "sections");
-// 18b/c/d 是第 18 节拆出的子模块，必须由父节带夹具调用，不是独立测试节。
-const HELPER_FILES = new Set(["18b-ai-coach-hand.js", "18c-ai-coach-state.js", "18d-ai-coach-assembled.js"]);
+// 18b/c/d、53c 是父节拆出的子模块，必须由父节带夹具调用，不是独立测试节。
+const HELPER_FILES = new Set([
+  "18b-ai-coach-hand.js",
+  "18c-ai-coach-state.js",
+  "18d-ai-coach-assembled.js",
+  "53c-free-plan-rules.js",
+]);
 const numOf = (file) => {
   const m = /^(\d+)/.exec(String(file || ""));
   return m ? Number(m[1]) : Infinity;

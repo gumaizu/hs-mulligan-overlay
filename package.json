@@ -17,7 +17,8 @@
     "coach:learn": "node scripts/coach-learn.js",
     "export:insights": "node scripts/export-combat-insights.js",
     "sync:cards": "node scripts/sync-hearthstonejson.mjs",
-    "eval:badcases": "node scripts/eval-badcases.js"
+    "eval:badcases": "node scripts/eval-badcases.js",
+    "eval:cloud": "node scripts/eval-cloud-live.js"
   },
   "private": true,
   "devDependencies": {

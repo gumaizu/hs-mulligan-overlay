@@ -35,7 +35,7 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
         ok: true,
         status: "ready",
         engine: "gemini",
-        advice: { pick: "C", steps: ["打出 火球术", "打出 寒冰箭"], reason: "全打出去" },
+        advice: { pick: "C", steps: ["打出 火球术", "打出 寒冰箭"], reason: "全打出去", watchOut: "防烈焰风暴" },
         latencyMs: 900,
         model: DEFAULT_GEMINI_MODEL,
       },
@@ -59,6 +59,8 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
       over.reason === "本地兜底 · 云端步骤超费" && over.fallback === true,
       `闸门: reason 应与本地步骤同源（实际 ${over.reason}）`
     );
+    // 脱敏回归：兜底后 watchOut 必须清空，避免云端原话与本地步骤不同源
+    assert(over.watchOut === "", `闸门: 兜底时 watchOut 必须清空（实际 ${over.watchOut}）`);
 
     // 合法方案放行
     const legal = applyCoachResult({
@@ -66,7 +68,7 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
         ok: true,
         status: "ready",
         engine: "gemini",
-        advice: { pick: "C", steps: ["打出 寒冰箭"], reason: "解场" },
+        advice: { pick: "C", steps: ["打出 寒冰箭"], reason: "解场", watchOut: "  防烈焰风暴  " },
         latencyMs: 800,
         model: DEFAULT_GEMINI_MODEL,
       },
@@ -81,6 +83,8 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
     assert(legal && legal.gateBlocked === false, "闸门: 合法方案不许误伤");
     assert(legal.steps[0].indexOf("寒冰箭") >= 0, "闸门: 合法方案保留原步骤");
     assert(legal.reason === "解场", "闸门: 合法方案保留云端理由");
+    // 脱敏回归：放行时 watchOut 去空白透传到下游状态
+    assert(legal.watchOut === "防烈焰风暴", `闸门: watchOut 必须透传（实际 ${legal.watchOut}）`);
 
     // 裁判选 B 但无 B 线 → 退回 A 本地线时 reason 同步改口
     const judge = resolveAdvice({

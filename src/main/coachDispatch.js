@@ -227,6 +227,7 @@ function resolveAdvice({ mode = MODE_FULL, advice = null, lineCompare = null, tu
       steps: base.steps,
       reason: base.reason,
       tradeoff: rawTradeoff,
+      watchOut: base.watchOut || "",
       judge: false,
     };
   }

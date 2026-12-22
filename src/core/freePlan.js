@@ -31,8 +31,9 @@ const {
   minionText,
 } = require("./freePlanFormat");
 
-const FREE_PLAN_TIMEOUT_MS = 10000;
-const FREE_PLAN_TOTAL_BUDGET_MS = 12000;
+// 实测 grey-freePlan ~3KB（reasoning_effort=low）常抖动撞 10s 线，放宽到 14s 对齐回合容忍度。
+const FREE_PLAN_TIMEOUT_MS = 14000;
+const FREE_PLAN_TOTAL_BUDGET_MS = 14000;
 const FREE_PLAN_MIN_RETRY_MS = 1800;
 const FREE_PLAN_REASONING_EFFORT = "low";
 const MAX_FREE_PROMPT_CHARS = 2800;

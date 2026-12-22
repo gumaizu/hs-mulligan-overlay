@@ -72,14 +72,9 @@ function testJudgeGreyTradeoff() {
   assert(pTrunc.includes("仅输出JSON") && pTrunc.includes("watch_out"), "judgePrompt 超长截断应保尾 JSON 与 watch_out");
 }
 
-function run() {
+module.exports = async function section164() {
+  console.log("\n=== 164. 灰区取舍规则：防破坏与 Plan B 文案保底 ===");
   testFreePlanGreyTradeoff();
   testJudgeGreyTradeoff();
-  console.log("164-grey-tradeoff PASS");
-}
-
-if (require.main === module) {
-  run();
-}
-
-module.exports = { run };
+  console.log("  [PASS] freePlan/judgePrompt 保底防破坏与 Plan B 且不挤掉尾 JSON/watch_out");
+};

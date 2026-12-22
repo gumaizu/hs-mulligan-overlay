@@ -69,6 +69,14 @@
 .opp-list-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, .28);
 }
+/* 窗口被手动压矮时的兜底：牌库视图可收缩并纵向滚动，避免 Tab 被裁到无法访问 */
+#trackerViewDeck {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
 /* 我方牌库沿用自适应高度，不受对手侧 220px 上限约束 */
 .tracker-shell[data-side="player"] .opp-list-scroll {
   max-height: none;

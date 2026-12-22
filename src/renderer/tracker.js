@@ -23,6 +23,7 @@
     oppPredictBar: $("oppPredictBar"),
     oppSecretBar: $("oppSecretBar"),
     list: $("trackerList"),
+    myDeckCodeBar: $("myDeckCodeBar"),
     oppListTabs: $("oppListTabs"),
     oppThreatsPanel: $("oppThreatsPanel"),
     oppThreatsToggle: $("oppThreatsToggle"),
@@ -156,21 +157,19 @@
     }
   }
 
-  /** 牌库视图的内容高度：逐项累加（只有这一块需要按元素量，其余视图整体量 scrollHeight）。 */
+  /** 牌库视图内容高度：按 #trackerViewDeck 可见子元素求和，滚动列表按 min(scrollHeight + 8, 上限) 计。 */
   function measureDeckBody() {
-    const sumH = els.summary.hidden ? 0 : els.summary.offsetHeight || 0;
-    const coachH = els.coachCard && !els.coachCard.hidden ? els.coachCard.offsetHeight || 0 : 0;
-    const metaH = els.mulliganMetaCard && !els.mulliganMetaCard.hidden ? els.mulliganMetaCard.offsetHeight || 0 : 0;
-    const radarH = els.oppRadarBar && !els.oppRadarBar.hidden ? els.oppRadarBar.offsetHeight || 0 : 0;
-    const handH = els.oppHandBar.hidden ? 0 : els.oppHandBar.offsetHeight || 0;
-    const predictH = els.oppPredictBar.hidden ? 0 : els.oppPredictBar.offsetHeight || 0;
-    const secretH = els.oppSecretBar.hidden ? 0 : els.oppSecretBar.offsetHeight || 0;
-    const threatsH = els.oppThreatsPanel.hidden ? 0 : els.oppThreatsPanel.offsetHeight || 0;
-    const tabsH = els.oppListTabs && !els.oppListTabs.hidden ? els.oppListTabs.offsetHeight || 0 : 0;
-    const activeList = side === "opponent" ? oppTabs.activeList() : els.list;
-    const listScrollH = activeList && !activeList.hidden ? activeList.scrollHeight || 60 : 0;
+    const view = $("trackerViewDeck");
+    if (!view) return 0;
     const listCap = side === "opponent" ? 220 : 900;
-    return sumH + coachH + metaH + radarH + handH + predictH + secretH + threatsH + tabsH + Math.min(listScrollH + 8, listCap);
+    let total = 0;
+    for (const el of view.children) {
+      if (el.hidden) continue;
+      total += el.classList.contains("opp-list-scroll")
+        ? Math.min((el.scrollHeight || 60) + 8, listCap)
+        : el.offsetHeight || 0;
+    }
+    return total;
   }
 
   function syncHeight() {
@@ -204,6 +203,7 @@
       els.title.textContent = "我方牌库";
       // D73：只有我方记牌窗有视图切换（对手侧不显示）
       if (els.viewNav) els.viewNav.hidden = false;
+      if (els.myDeckCodeBar) els.myDeckCodeBar.hidden = false;
       els.deckSub.textContent = p.deckName || clsZh || "";
       renderRadarBar(null);
       els.oppHandBar.hidden = true;
@@ -236,6 +236,7 @@
       els.classDot.style.background = dotColor;
       els.title.textContent = "对手记录";
       els.deckSub.textContent = clsZh || "";
+      if (els.myDeckCodeBar) els.myDeckCodeBar.hidden = true;
 
       if (!st.active) {
         els.summary.hidden = true;

@@ -9,6 +9,13 @@
 
 ## 功能总览
 
+### v0.4.0 新增（对手视角与斩杀护栏）
+
+- **对手视角全链路闭环**：明面防斩杀（`oppThreatGuard`）+ 推断斩杀 / Outs / 唯一检索（`oppPerspective`）+ 具体未交关键牌（`oppThreatProfile.judgeLine`）接入裁判与全量 Prompt。
+- **发现三选一情报层**（`discoverIntel`）：发现规则解析、⚠威胁 / ★价值标注与敌情加权，附敌发现预警。
+- **意外斩杀复盘回流**：`oppLethalTrace` + 旧记录退化，回流进前瞻 / 自由规划 / 起手留牌的 `watch_out`。
+- **Prompt 与护栏**：四入口预算优先级装配（锚点 0 丢失）、二段斩杀 / 定向抽 / 牌库 Outs / 组合技防爆护栏。
+
 ### v0.3.0 新增（云端 AI 教练）
 
 - **通用 OpenAI 兼容通道**：支持 DeepSeek / 通义 Qwen / 硅基流动 / OpenRouter，自动补 `/chat/completions`，非 Gemini 默认省略 `reasoning_effort`。

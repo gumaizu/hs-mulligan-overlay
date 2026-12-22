@@ -206,6 +206,69 @@ function checkBadCaseInvariants(rec, opts = {}) {
     }
   }
 
+  // E. 意外斩杀回流与 watch_out 截断保尾不变量（lethalCase 存在时校验）
+  if (rec.lethalCase && typeof rec.lethalCase === "object") {
+    const lc = rec.lethalCase;
+    const rd = require("../../src/core/reviewDigest");
+    const { buildJudgePrompt, MAX_JUDGE_PROMPT } = require("../../src/core/judgeMode");
+    const { buildLookaheadPrompt, MAX_LOOKAHEAD_PROMPT_CHARS } = require("../../src/core/planCoach");
+    const { buildFreePlanPrompt, MAX_FREE_PROMPT_CHARS } = require("../../src/core/freePlan");
+
+    // 1. 潜在斩杀威胁捕获并聚合到 watch_out，标注来源为 oppLethalTrace
+    const entries = Array.isArray(lc.reviewEntries) ? lc.reviewEntries : [];
+    const oppOpts = { oppArchetype: lc.oppArchetype || "", oppClassZh: lc.oppClassZh || "" };
+    const agg = rd.collectUnexpectedLethals(entries, oppOpts);
+    if (!agg || agg.hits <= 0) {
+      errors.push("LETHAL_TRACE_NOT_CAPTURED: unexpected lethal not captured from oppLethalTrace");
+    }
+    const watchLine = rd.buildOppLethalWatchLine(entries, oppOpts);
+    if (!watchLine || !watchLine.includes("watch_out") || !watchLine.includes("【防意外斩杀】")) {
+      errors.push("LETHAL_WATCH_OUT_MISSING: buildOppLethalWatchLine failed to aggregate to watch_out");
+    }
+
+    // 2. judge / lookahead / freePlan 发生截断时，末尾保住 watch_out 与最终动作 JSON
+    const jp = buildJudgePrompt({
+      boardSnapshot: ss,
+      intelSnippet: (watchLine || "") + "低优先级情报描述".repeat(200),
+      lineCompare: { promptBlock: "Line A vs Line B".repeat(50) },
+      maxChars: MAX_JUDGE_PROMPT,
+    });
+    if (jp.length > MAX_JUDGE_PROMPT) {
+      errors.push(`JUDGE_TRUNCATION_OVERFLOW: ${jp.length} > ${MAX_JUDGE_PROMPT}`);
+    }
+    if (!jp.includes('"watch_out"') || (!jp.includes("仅输出JSON") && !jp.includes("只选一条线"))) {
+      errors.push("JUDGE_TAIL_JSON_OR_WATCHOUT_DROPPED: judge tail JSON/watch_out truncated");
+    }
+
+    const lp = buildLookaheadPrompt({
+      boardSnapshot: ss,
+      deckName: lc.deckName || "我方",
+      oppArchetype: lc.oppArchetype || "",
+      reviewEntries: entries,
+      ledgerLines: "【对局台账】" + "牌".repeat(900),
+    });
+    if (lp.length > MAX_LOOKAHEAD_PROMPT_CHARS) {
+      errors.push(`LOOKAHEAD_TRUNCATION_OVERFLOW: ${lp.length} > ${MAX_LOOKAHEAD_PROMPT_CHARS}`);
+    }
+    if (!lp.includes('"watch_out"') || !lp.includes("只输出JSON")) {
+      errors.push("LOOKAHEAD_TAIL_JSON_OR_WATCHOUT_DROPPED: lookahead tail JSON/watch_out truncated");
+    }
+
+    const fp = buildFreePlanPrompt({
+      boardSnapshot: ss,
+      deckName: lc.deckName || "我方",
+      oppArchetype: lc.oppArchetype || "",
+      reviewEntries: entries,
+      ledgerLines: "【对局台账】" + "牌".repeat(3000),
+    });
+    if (fp.length > MAX_FREE_PROMPT_CHARS) {
+      errors.push(`FREE_PLAN_TRUNCATION_OVERFLOW: ${fp.length} > ${MAX_FREE_PROMPT_CHARS}`);
+    }
+    if (!fp.includes('"watch_out"') || !fp.includes("仅输出JSON")) {
+      errors.push("FREE_PLAN_TAIL_JSON_OR_WATCHOUT_DROPPED: freePlan tail JSON/watch_out truncated");
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 

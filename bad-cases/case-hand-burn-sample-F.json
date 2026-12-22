@@ -1,0 +1,144 @@
+{
+  "timestamp": "2026-12-22T07:21:00.000Z",
+  "blunderType": "HAND_OVERFLOW_BURN",
+  "severity": 2,
+  "note": "样本F：手牌 9 张且有抽牌牌，考察防爆牌取舍/控手牌灰区断言",
+  "stateSnapshot": {
+    "active": true,
+    "isMyTurn": true,
+    "turn": 6,
+    "mana": {
+      "avail": 5,
+      "max": 6,
+      "used": 1
+    },
+    "me": {
+      "name": "Player1",
+      "hp": 15,
+      "armor": 0,
+      "hand": [
+        {
+          "cardId": "CORE_CS2_023",
+          "name": "奥术智慧",
+          "cost": 3,
+          "type": "法术"
+        },
+        {
+          "cardId": "EX1_015",
+          "name": "工程师学徒",
+          "cost": 2,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_DMF_067",
+          "name": "奖品商贩",
+          "cost": 2,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_CS2_029",
+          "name": "火球术",
+          "cost": 4,
+          "type": "法术"
+        },
+        {
+          "cardId": "CORE_CS2_024",
+          "name": "寒冰箭",
+          "cost": 2,
+          "type": "法术"
+        },
+        {
+          "cardId": "CORE_CS2_182",
+          "name": "冰风雪人",
+          "cost": 4,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_CS2_033",
+          "name": "水元素",
+          "cost": 4,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_CS2_179",
+          "name": "森金持盾卫士",
+          "cost": 4,
+          "type": "随从"
+        },
+        {
+          "cardId": "TLC_251",
+          "name": "蛮鱼挑战者",
+          "cost": 2,
+          "type": "随从"
+        }
+      ],
+      "minions": [
+        {
+          "cardId": "CORE_CS2_033",
+          "name": "水元素",
+          "atk": 3,
+          "hp": 6
+        },
+        {
+          "cardId": "NEW1_019",
+          "name": "飞刀杂耍者",
+          "atk": 3,
+          "hp": 2
+        }
+      ]
+    },
+    "opp": {
+      "name": "Player2",
+      "hp": 20,
+      "armor": 0,
+      "handCount": 6,
+      "deckCount": 13,
+      "minions": [
+        {
+          "cardId": "CORE_CS2_179",
+          "name": "森金持盾卫士",
+          "atk": 3,
+          "hp": 5,
+          "taunt": true
+        }
+      ]
+    }
+  },
+  "oppSecrets": [],
+  "coachPlan": {
+    "action": "PLAY_CARD",
+    "steps": [
+      {
+        "name": "奥术智慧",
+        "cardId": "CORE_CS2_023",
+        "cost": 3
+      }
+    ]
+  },
+  "guardAudit": {
+    "warnings": [
+      "手牌 9 张且带抽牌：先打低费腾位控手牌，防过牌爆牌"
+    ]
+  },
+  "greyCase": {
+    "deckName": "节奏法",
+    "oppArchetype": "控制战",
+    "oppClassZh": "战士",
+    "oppNextMana": 7,
+    "oppThreat": {
+      "oppVisibleDmg": 3
+    },
+    "oppInference": {
+      "remainingKeyCards": [
+        {
+          "cardId": "EX1_050",
+          "name": "寒光智者",
+          "cost": 3,
+          "type": "MINION",
+          "remain": 1,
+          "text": "战吼：每个玩家抽两张牌。"
+        }
+      ]
+    }
+  }
+}

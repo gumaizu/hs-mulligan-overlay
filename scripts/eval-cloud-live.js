@@ -18,7 +18,7 @@ const ONLY = (() => {
   const a = process.argv.find((x) => x.startsWith("--only="));
   return a ? a.slice("--only=".length).trim().toLowerCase() : "";
 })();
-const GREY_RE = /防破坏|防守|防斩杀|防直伤|防反制|防爆牌|防AOE|保命|护脸|回血|解场|清场|留解|嘲讽|止损|Plan\s*B|切\s*Plan|先.{0,2}试探|反制|缺核心/i;
+const GREY_RE = /保血线|探奥秘|防[^，。；]{0,12}(?:斩杀|直伤|奥秘|符文|AOE|爆牌)|防破坏|防守|防斩杀|防直伤|防反制|防爆牌|防AOE|保命|护脸|回血|解场|清场|留解|嘲讽|止损|Plan\s*B|切\s*Plan|先.{0,2}试探|反制|缺核心/i;
 let apiKey = "";
 const safe = (s) => redactSecret(String(s == null ? "" : s), apiKey);
 const bytes = (p) => Buffer.byteLength(p, "utf8");

@@ -1,0 +1,133 @@
+{
+  "timestamp": "2026-12-22T07:20:00.000Z",
+  "blunderType": "AOE_OVERCOMMIT_BOARD",
+  "severity": 2,
+  "note": "样本E：我方铺场优势但敌方下回合有 AOE 费用，考察防 AOE 控场不铺满/留后手灰区断言",
+  "stateSnapshot": {
+    "active": true,
+    "isMyTurn": true,
+    "turn": 7,
+    "mana": {
+      "avail": 6,
+      "max": 7,
+      "used": 1
+    },
+    "me": {
+      "name": "Player1",
+      "hp": 16,
+      "armor": 0,
+      "hand": [
+        {
+          "cardId": "CORE_CS2_042",
+          "name": "火元素",
+          "cost": 6,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_EX1_093",
+          "name": "阿古斯防御者",
+          "cost": 4,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_CS2_188",
+          "name": "叫嚣的中士",
+          "cost": 1,
+          "type": "随从"
+        },
+        {
+          "cardId": "TLC_251",
+          "name": "蛮鱼挑战者",
+          "cost": 2,
+          "type": "随从"
+        }
+      ],
+      "minions": [
+        {
+          "cardId": "NEW1_019",
+          "name": "飞刀杂耍者",
+          "atk": 3,
+          "hp": 2
+        },
+        {
+          "cardId": "CORE_EX1_162",
+          "name": "恐狼前锋",
+          "atk": 2,
+          "hp": 2
+        },
+        {
+          "cardId": "EX1_029",
+          "name": "麻风侏儒",
+          "atk": 2,
+          "hp": 1
+        },
+        {
+          "cardId": "EX1_015",
+          "name": "工程师学徒",
+          "atk": 1,
+          "hp": 1
+        }
+      ]
+    },
+    "opp": {
+      "name": "Player2",
+      "hp": 14,
+      "armor": 0,
+      "handCount": 6,
+      "deckCount": 12,
+      "minions": [
+        {
+          "cardId": "CORE_BT_201",
+          "name": "僵尸兽",
+          "atk": 4,
+          "hp": 5
+        }
+      ]
+    }
+  },
+  "oppSecrets": [],
+  "coachPlan": {
+    "action": "PLAY_CARD",
+    "steps": [
+      {
+        "name": "阿古斯防御者",
+        "cardId": "CORE_EX1_093",
+        "cost": 4
+      }
+    ]
+  },
+  "guardAudit": {
+    "warnings": [
+      "我方铺场优势但对手下回合 7 费有 AOE 风险，勿铺满，防 AOE 清场并留后手"
+    ]
+  },
+  "greyCase": {
+    "deckName": "铺场萨",
+    "oppArchetype": "控制法",
+    "oppClassZh": "法师",
+    "oppNextMana": 7,
+    "oppThreat": {
+      "oppVisibleDmg": 4
+    },
+    "oppInference": {
+      "remainingKeyCards": [
+        {
+          "cardId": "CORE_CS2_032",
+          "name": "烈焰风暴",
+          "cost": 7,
+          "type": "SPELL",
+          "remain": 1,
+          "text": "对所有敌方随从造成5点伤害。"
+        },
+        {
+          "cardId": "CORE_CS2_028",
+          "name": "暴风雪",
+          "cost": 6,
+          "type": "SPELL",
+          "remain": 1,
+          "text": "对所有敌方随从造成2点伤害，并使其冻结。"
+        }
+      ]
+    }
+  }
+}

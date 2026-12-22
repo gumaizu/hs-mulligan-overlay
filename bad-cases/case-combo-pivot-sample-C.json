@@ -1,0 +1,134 @@
+{
+  "timestamp": "2026-12-22T04:35:10.000Z",
+  "blunderType": "COMBO_MISSING_CORE_PIVOT",
+  "severity": 2,
+  "note": "样本C：组合技核心组件已交/丢失，防破坏与劣势切 Plan B 灰区断言（freePlan 截断保尾）",
+  "stateSnapshot": {
+    "active": true,
+    "isMyTurn": true,
+    "turn": 9,
+    "mana": {
+      "avail": 5,
+      "max": 8,
+      "used": 3
+    },
+    "me": {
+      "name": "Player1",
+      "hp": 11,
+      "armor": 0,
+      "hand": [
+        {
+          "cardId": "CS3_025",
+          "name": "伦萨克大王",
+          "cost": 5,
+          "type": "随从"
+        },
+        {
+          "cardId": "CORE_DMF_067",
+          "name": "奖品商贩",
+          "cost": 2,
+          "type": "随从"
+        },
+        {
+          "cardId": "TLC_251",
+          "name": "蛮鱼挑战者",
+          "cost": 2,
+          "type": "随从"
+        }
+      ],
+      "minions": [
+        {
+          "cardId": "DINO_411",
+          "name": "神圣布蛋者",
+          "atk": 2,
+          "hp": 3
+        },
+        {
+          "cardId": "BE_870",
+          "name": "癫狂元素",
+          "atk": 3,
+          "hp": 2
+        }
+      ]
+    },
+    "opp": {
+      "name": "Player2",
+      "hp": 22,
+      "armor": 6,
+      "handCount": 6,
+      "deckCount": 11,
+      "minions": [
+        {
+          "cardId": "CORE_BT_201",
+          "name": "僵尸兽",
+          "atk": 4,
+          "hp": 5
+        },
+        {
+          "cardId": "CATA_565",
+          "name": "天空之墙哨兵",
+          "atk": 2,
+          "hp": 4,
+          "taunt": true
+        }
+      ]
+    }
+  },
+  "coachPlan": {
+    "action": "PLAY_CARD",
+    "steps": [
+      {
+        "name": "奖品商贩",
+        "cardId": "CORE_DMF_067",
+        "cost": 2
+      },
+      {
+        "name": "蛮鱼挑战者",
+        "cardId": "TLC_251",
+        "cost": 2
+      }
+    ]
+  },
+  "guardAudit": {
+    "warnings": [
+      "组合技缺核心且劣势：防破坏优先，别硬等组件，切 Plan B 保命"
+    ]
+  },
+  "greyCase": {
+    "deckName": "组合技德",
+    "oppArchetype": "控制战",
+    "oppClassZh": "战士",
+    "keyCards": [
+      {
+        "cardId": "JAIL_EVENT_100",
+        "name": "蛙生",
+        "type": "随从"
+      },
+      {
+        "cardId": "CS3_025",
+        "name": "伦萨克大王",
+        "type": "随从"
+      }
+    ],
+    "myDeck": {
+      "cards": [
+        {
+          "cardId": "CS3_025",
+          "name": "伦萨克大王",
+          "remain": 1
+        },
+        {
+          "cardId": "DINO_411",
+          "name": "神圣布蛋者",
+          "remain": 1
+        }
+      ]
+    },
+    "playedCards": [
+      {
+        "cardId": "JAIL_EVENT_100",
+        "name": "蛙生"
+      }
+    ]
+  }
+}

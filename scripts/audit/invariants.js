@@ -269,6 +269,87 @@ function checkBadCaseInvariants(rec, opts = {}) {
     }
   }
 
+  // F. 灰区样本：组合技防破坏/Plan B 与对手反制截断保尾、推断直伤口径不变量（greyCase 存在时校验）
+  if (rec.greyCase && typeof rec.greyCase === "object") {
+    const gc = rec.greyCase;
+    const { buildFreePlanPrompt, MAX_FREE_PROMPT_CHARS } = require("../../src/core/freePlan");
+    const { buildJudgePrompt, MAX_JUDGE_PROMPT } = require("../../src/core/judgeMode");
+    const { analyzeOppPerspective } = require("../../src/core/oppPerspective");
+
+    // 1. freePlan 超长 ledger 截断后仍保住 watch_out / JSON 协议 / Plan B / 防破坏
+    const fp = buildFreePlanPrompt({
+      boardSnapshot: ss,
+      deckName: gc.deckName || "我方",
+      oppArchetype: gc.oppArchetype || "",
+      ledgerLines: "【对局台账】" + "低威胁描述牌名".repeat(600),
+    });
+    if (fp.length > MAX_FREE_PROMPT_CHARS) {
+      errors.push(`GREY_FREE_PLAN_TRUNCATION_OVERFLOW: ${fp.length} > ${MAX_FREE_PROMPT_CHARS}`);
+    }
+    for (const kw of ["watch_out", "仅输出JSON", "Plan B", "防破坏"]) {
+      if (!fp.includes(kw)) {
+        errors.push(`GREY_FREE_PLAN_KEYWORD_DROPPED: missing ${kw}`);
+      }
+    }
+
+    // 2. judge 超长 intel 截断后仍保住 watch_out / Plan B / 防破坏
+    const jp = buildJudgePrompt({
+      boardSnapshot: ss,
+      intelSnippet: "低优先级情报描述".repeat(200),
+      lineCompare: { promptBlock: "A=铺场压血；B=解场保命。".repeat(40) },
+      maxChars: MAX_JUDGE_PROMPT,
+    });
+    if (jp.length > MAX_JUDGE_PROMPT) {
+      errors.push(`GREY_JUDGE_TRUNCATION_OVERFLOW: ${jp.length} > ${MAX_JUDGE_PROMPT}`);
+    }
+    for (const kw of ["watch_out", "Plan B", "防破坏"]) {
+      if (!jp.includes(kw)) {
+        errors.push(`GREY_JUDGE_KEYWORD_DROPPED: missing ${kw}`);
+      }
+    }
+
+    // 3. oppInference 存在时对手视角不得产生伪 ≥ 不等式
+    const oppInference = isObj(gc.oppInference)
+      ? gc.oppInference
+      : isObj(rec.discoverCase && rec.discoverCase.oppInference)
+        ? rec.discoverCase.oppInference
+        : null;
+    if (oppInference) {
+      const oppAnal = analyzeOppPerspective(ss, {
+        oppInference,
+        oppNextMana: gc.oppNextMana,
+        oppThreat: gc.oppThreat,
+        db: opts.db,
+        cardTextIndex: opts.cardTextIndex,
+      });
+      const lethal = String((oppAnal && oppAnal.lethalLine) || "");
+      const m = lethal.match(/=(\d+)(≥|差\d+)我(\d+)/);
+      if (m) {
+        const total = Number(m[1]), op = m[2], myEff = Number(m[3]);
+        if (op === "≥" && total < myEff) {
+          errors.push(`GREY_PSEUDO_INEQUALITY: total(${total}) < myEff(${myEff}) but displayed '≥'`);
+        }
+        if (op.startsWith("差") && total >= myEff) {
+          errors.push(`GREY_PSEUDO_INEQUALITY: total(${total}) >= myEff(${myEff}) but displayed '${op}'`);
+        }
+      }
+    }
+
+    // 4. 组合技缺核心样本：组件健康度行须标出缺组件并切 Plan B
+    if (Array.isArray(gc.keyCards) && gc.keyCards.length) {
+      const { buildComboGuardLine } = require("../../src/core/comboGuard");
+      const comboLine = buildComboGuardLine(ss, {
+        myDeck: gc.myDeck || null,
+        keyCards: gc.keyCards,
+        deckProfile: gc.deckProfile || null,
+        playedCards: Array.isArray(gc.playedCards) ? gc.playedCards : [],
+      });
+      if (!comboLine.includes("缺组件") || !/切\s*Plan\s*B/i.test(comboLine)) {
+        errors.push(`GREY_COMBO_PIVOT_MISSING: missing core not flagged with Plan B (${comboLine})`);
+      }
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 

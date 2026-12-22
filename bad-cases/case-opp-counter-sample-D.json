@@ -1,0 +1,127 @@
+{
+  "timestamp": "2026-12-22T04:36:25.000Z",
+  "blunderType": "OPP_COUNTER_SECRET_BURN",
+  "severity": 2,
+  "note": "样本D：对手奥秘反制窗口与推断直伤逼防灰区断言（judge 截断保尾 + 对手视角口径）",
+  "stateSnapshot": {
+    "active": true,
+    "isMyTurn": true,
+    "turn": 7,
+    "mana": {
+      "avail": 4,
+      "max": 7,
+      "used": 3
+    },
+    "me": {
+      "name": "Player1",
+      "hp": 12,
+      "armor": 0,
+      "hand": [
+        {
+          "cardId": "CORE_DMF_067",
+          "name": "奖品商贩",
+          "cost": 2,
+          "type": "随从"
+        },
+        {
+          "cardId": "CS3_025",
+          "name": "伦萨克大王",
+          "cost": 5,
+          "type": "随从"
+        },
+        {
+          "cardId": "TLC_251",
+          "name": "蛮鱼挑战者",
+          "cost": 2,
+          "type": "随从"
+        }
+      ],
+      "minions": [
+        {
+          "cardId": "DINO_411",
+          "name": "神圣布蛋者",
+          "atk": 2,
+          "hp": 3
+        },
+        {
+          "cardId": "BE_870",
+          "name": "癫狂元素",
+          "atk": 3,
+          "hp": 2
+        }
+      ]
+    },
+    "opp": {
+      "name": "Player2",
+      "hp": 18,
+      "armor": 0,
+      "handCount": 6,
+      "deckCount": 15,
+      "secretCount": 2,
+      "secretHints": [
+        "法术反制",
+        "爆炸符文"
+      ],
+      "minions": [
+        {
+          "cardId": "CORE_BT_201",
+          "name": "僵尸兽",
+          "atk": 4,
+          "hp": 5
+        }
+      ]
+    }
+  },
+  "oppSecrets": [
+    {
+      "name": "法术反制"
+    },
+    {
+      "name": "爆炸符文"
+    }
+  ],
+  "coachPlan": {
+    "action": "PLAY_CARD",
+    "steps": [
+      {
+        "name": "奖品商贩",
+        "cardId": "CORE_DMF_067",
+        "cost": 2
+      }
+    ]
+  },
+  "guardAudit": {
+    "warnings": [
+      "对手头顶奥秘有反制窗口，且推断直伤压血线，需先试探并防斩杀"
+    ]
+  },
+  "greyCase": {
+    "deckName": "中速萨",
+    "oppArchetype": "奥秘法",
+    "oppClassZh": "法师",
+    "oppNextMana": 5,
+    "oppThreat": {
+      "oppVisibleDmg": 4
+    },
+    "oppInference": {
+      "remainingKeyCards": [
+        {
+          "cardId": "FIREBALL",
+          "name": "火球术",
+          "cost": 4,
+          "type": "SPELL",
+          "remain": 1,
+          "text": "造成6点伤害。"
+        },
+        {
+          "cardId": "CS2_031",
+          "name": "寒冰箭",
+          "cost": 2,
+          "type": "SPELL",
+          "remain": 1,
+          "text": "造成3点伤害并冻结目标。"
+        }
+      ]
+    }
+  }
+}

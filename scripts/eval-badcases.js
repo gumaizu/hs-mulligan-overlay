@@ -62,6 +62,7 @@ function runChecks(rec) {
     ran++;
   }
   if (isObj(rec.discoverCase) || isObj(rec.lethalCase)) ran++;
+  if (isObj(rec.greyCase)) ran++;
   const inv = checkBadCaseInvariants(rec);
   must(inv.ok, "invariants: " + inv.errors.join("; "));
   return ran;

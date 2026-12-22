@@ -131,7 +131,7 @@ async function testRouteBBaselineAndUi() {
     const fk2 = render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: base, lastFlashKey: "" });
     render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: { ...confirmed, steps: ["打出 火球术"], verdict: "revised", agreed: false, reason: "抢血", tradeoff: "抢脸", watchOut: "防6费暴风雪" }, lastFlashKey: fk2 });
     assert(cardEl2.innerHTML.includes("云端改判") && cardEl2.className.includes("revised") && cardEl2.classList.has("flash"));
-    assert(cardEl2.innerHTML.includes("coach-watch-out") && cardEl2.innerHTML.includes("防6费暴风雪"), "云端结果应渲染 watchOut 预警行");
+    assert(cardEl2.innerHTML.includes("coach-watch-out") && cardEl2.innerHTML.includes(">6费暴风雪<") && !cardEl2.innerHTML.includes(">防6费暴风雪<"), "云端结果应渲染 watchOut 预警行且不重复「防」");
     render({ cardEl: cardEl2, side: "player", tac: { active: true, isMyTurn: true }, coach: { ...base, watchOut: "不应显示" }, lastFlashKey: fk2 });
     assert(!cardEl2.innerHTML.includes("coach-watch-out"), "local_baseline 不应渲染云端专属预警");
 

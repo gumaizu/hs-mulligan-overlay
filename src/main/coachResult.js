@@ -161,7 +161,7 @@ function applyCoachResult({
       pick: guard.pick,
       steps: guard.steps,
       reason: blocked ? fallbackReasonOf(guard.reason) : resolved.reason,
-      tradeoff: resolved.tradeoff,
+      tradeoff: blocked ? "" : resolved.tradeoff,
       watchOut: blocked ? "" : String(resolved.watchOut || "").trim(),
       judge: Boolean(resolved.judge),
       gateBlocked: blocked,

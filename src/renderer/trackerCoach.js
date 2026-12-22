@@ -168,6 +168,9 @@
         !refreshing &&
         !isBaseline &&
         verdict !== "confirmed";
+      const watchOutRaw = String(coach.watchOut || "");
+      // 展示层去掉开头重复的「防」（标签已带「防」），不改原始 coach.watchOut
+      const watchOutText = watchOutRaw.replace(/^防[\s：:·]*/, "") || watchOutRaw;
       cardEl.hidden = false;
       cardEl.className = `tracker-coach-card ${cardStateClass} no-drag`;
       cardEl.innerHTML =
@@ -181,7 +184,7 @@
         // D77：取舍句独立一行（轻量左侧竖线），不与理由混排；模型漏写时由主进程兜底补齐。
         (coach.tradeoff ? `<div class="coach-tradeoff">${esc(coach.tradeoff)}</div>` : "") +
         (!isBaseline && coach.watchOut
-          ? `<div class="coach-watch-out"><span class="coach-watch-tag">防</span><span>${esc(coach.watchOut)}</span></div>`
+          ? `<div class="coach-watch-out"><span class="coach-watch-tag">防</span><span>${esc(watchOutText)}</span></div>`
           : "") +
         (coach.reason ? `<div class="coach-reason">${esc(coach.reason)}</div>` : "");
       if (shouldFlash) {

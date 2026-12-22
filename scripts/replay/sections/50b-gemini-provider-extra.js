@@ -35,7 +35,7 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
         ok: true,
         status: "ready",
         engine: "gemini",
-        advice: { pick: "C", steps: ["打出 火球术", "打出 寒冰箭"], reason: "全打出去", watchOut: "防烈焰风暴" },
+        advice: { pick: "C", steps: ["打出 火球术", "打出 寒冰箭"], reason: "全打出去", tradeoff: "抢节奏", watchOut: "防烈焰风暴" },
         latencyMs: 900,
         model: DEFAULT_GEMINI_MODEL,
       },
@@ -61,6 +61,8 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
     );
     // 脱敏回归：兜底后 watchOut 必须清空，避免云端原话与本地步骤不同源
     assert(over.watchOut === "", `闸门: 兜底时 watchOut 必须清空（实际 ${over.watchOut}）`);
+    // 脱敏回归：兜底后 tradeoff 必须清空，避免云端原路线取舍句配本地兜底步骤
+    assert(over.tradeoff === "", `闸门: 兜底时 tradeoff 必须清空（实际 ${over.tradeoff}）`);
 
     // 合法方案放行
     const legal = applyCoachResult({

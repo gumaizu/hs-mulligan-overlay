@@ -32,7 +32,7 @@ const MAX_MULLIGAN_PROMPT_CHARS = 1600;
 const MAX_MULLIGAN_REASON_CHARS = 14;
 const MAX_HAND_EFFECT_CHARS = 100;
 /** 前瞻 Prompt 预算：只喂结论，不喂整份手牌效果。 */
-const MAX_LOOKAHEAD_PROMPT_CHARS = 700;
+const MAX_LOOKAHEAD_PROMPT_CHARS = 820;
 
 const MULLIGAN_JSON_SCHEMA = {
   type: "object",
@@ -292,24 +292,49 @@ function buildLookaheadPrompt({
     myDeckName: deckName,
   });
 
-  const ctxLines = [
-    `你是${COACH_PERSONA}。这回合本地已经直接给出最优线，你只做两件事：① 推演对手下回合最可能的动作；② 给我方下回合的节奏安排。`,
-    `【局面】${boardBrief(snap)} | ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 14)}`,
-    ...(metaLine ? [metaLine] : []),
-    ...(threatLine ? [threatLine] : []),
-    ...(reviewLine ? [reviewLine] : []),
-    ...(ledger ? [ledger] : []),
-    ...(anchor ? [`【当前锚点】${anchor}`] : []),
-    ...(triggers.length ? [`【当前触发器】${triggers.join(" / ")}`] : []),
+  const introLine = `你是${COACH_PERSONA}。这回合本地已经直接给出最优线，你只做两件事：① 推演对手下回合最可能的动作；② 给我方下回合的节奏安排。`;
+  const posLine = `【局面】${boardBrief(snap)} | ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 14)}`;
+  const anchorLine = anchor ? `【当前锚点】${anchor}` : "";
+  const triggerLine = triggers.length ? `【当前触发器】${triggers.join(" / ")}` : "";
+  const blocks = [
+    { k: "intro", t: introLine },
+    { k: "pos", t: posLine },
+    ...(metaLine ? [{ k: "meta", t: metaLine }] : []),
+    ...(threatLine ? [{ k: "threat", t: threatLine }] : []),
+    ...(reviewLine ? [{ k: "review", t: reviewLine }] : []),
+    ...(ledger ? [{ k: "ledger", t: ledger }] : []),
+    ...(anchorLine ? [{ k: "anchor", t: anchorLine }] : []),
+    ...(triggerLine ? [{ k: "trigger", t: triggerLine }] : []),
   ];
   const tail = `只输出JSON：{"game_plan_anchor":"${MAX_ANCHOR_CHARS}字内，不变原样返回","critical_triggers":["条件"],"next_turn_plan":"${MAX_PLAN_CHARS}字内","watch_out":"下回合防什么(${MAX_WATCH_OUT_CHARS}字内，没把握留空)"}。别写解释，别改出牌。有【防意外斩杀】优先写进 watch_out。`;
-  const full = `${ctxLines.join("\n")}\n${tail}\n`;
+  const full = `${blocks.map((b) => b.t).join("\n")}\n${tail}\n`;
   if (full.length <= MAX_LOOKAHEAD_PROMPT_CHARS) return full;
-  // 超预算时保尾部 JSON 指令，只压缩前面的上下文，避免截断协议行。
+  // 超预算：先保尾 JSON + 【防意外斩杀】 + 锚点/触发器，再补局面/威胁/背景，低优台账最后才裁。
   const tailPart = `${tail}\n`;
-  const room = MAX_LOOKAHEAD_PROMPT_CHARS - tailPart.length;
-  if (room <= 1) return `${tailPart.slice(0, MAX_LOOKAHEAD_PROMPT_CHARS - 1)}…`;
-  return `${ctxLines.join("\n").slice(0, room - 1)}…\n${tail}`;
+  let left = MAX_LOOKAHEAD_PROMPT_CHARS - tailPart.length;
+  if (left <= 1) return `${tailPart.slice(0, MAX_LOOKAHEAD_PROMPT_CHARS - 1)}…`;
+  const order = ["review", "anchor", "trigger", "pos", "threat", "meta", "intro", "ledger"];
+  const byKey = new Map(blocks.map((b) => [b.k, b.t]));
+  const kept = new Map();
+  for (const k of order) {
+    const t = byKey.get(k);
+    if (!t) continue;
+    const need = t.length + 1;
+    if (need <= left) {
+      kept.set(k, t);
+      left -= need;
+    }
+  }
+  if (left > 24) {
+    for (const k of order) {
+      if (kept.has(k) || !byKey.get(k)) continue;
+      kept.set(k, `${byKey.get(k).slice(0, left - 2)}…`);
+      break;
+    }
+  }
+  const out = blocks.filter((b) => kept.has(b.k)).map((b) => kept.get(b.k));
+  if (!out.length) return `${tailPart.slice(0, MAX_LOOKAHEAD_PROMPT_CHARS - 1)}…`;
+  return `${out.join("\n")}\n${tail}\n`;
 }
 
 /** 解析前瞻结果：四样都空就返回 null（等价于「没想法」，不写状态）。 */

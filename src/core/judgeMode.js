@@ -21,7 +21,7 @@ const { isAlive, hasShield, isActiveTaunt, canUnitAttackNow } = require("./unitS
 
 const MAX_JUDGE_REASON = 25;
 const MAX_JUDGE_WATCH_OUT = 28;
-const MAX_JUDGE_PROMPT = 640;
+const MAX_JUDGE_PROMPT = 780;
 const STRATEGIC_EFFECT_RE =
   /(?:法力水晶|跳费|法力值上限|抽[^。；]{0,6}张牌|抽牌|发现|任务|地标|免疫|奥秘|下回合|本局对战|法力值消耗减少|费用减少|额外回合|休眠)/;
 const STRATEGIC_NAME_RE = /(?:野性成长|滋养|攀上新高|跳费)/;
@@ -151,8 +151,8 @@ function buildJudgePrompt({
     Math.max(0, (Number(opp.hp) || 0) - (Number(opp.damage) || 0)) + (Number(opp.armor) || 0);
   const block = String((lineCompare && lineCompare.promptBlock) || "").trim();
   const posLine = `【局面】法力 ${Number(mana.avail) || 0}/${Number(mana.max) || 0} | 血甲 ${hp} vs ${oppHp}`;
-  // 尾指令已压到 ~250 字；超预算时按优先级裁剪上下文：保尾指令 + 对比块 + 【局面】，
-  // 再装 beatdown / 读牌 / 教训，情报行（最可省）拿剩余空间并允许截断。
+  // 超预算时按优先级装配：保尾 JSON 指令 + 对比块 + 【局面】+ intel 核心，
+  // 再装定位/读牌/教训；低优背景先裁，情报核心不再被它们挤掉。
   const tail =
     '只选一条线，steps本地给别改。核查跨回合关键点(二段斩杀/保底、嘲讽单解、下回合抽牌/费用)，【组合技】【防爆牌】按多回合防，缺核心切Plan B；换位对手视角，选让对手最难受、最怕被反制/推断斩杀的线。【防斩杀】=明面，【敌…】=推断上限勿当确定。watch_out写具体牌名，无威胁留空。仅输出JSON：{"pick":"A"|"B","reason":"≤25字","tradeoff":"不选[对方做法]+原因(≤35字,禁写A/B)","watch_out":"防什么(≤28字)"}';
   let room = maxChars - tail.length - 1;
@@ -165,6 +165,17 @@ function buildJudgePrompt({
   const bd = String(beatdownLine || "").trim();
   const hr = String(handReadLine || "").trim();
   const keep = { bd: "", hr: "", ls: "" };
+  // intel 核心优先于定位/读牌/教训，保证 780 预算下完整保留。
+  let intelPart = "";
+  if (intel) {
+    if (intel.length + 1 <= left) {
+      intelPart = intel;
+      left -= intel.length + 1;
+    } else if (left > 16) {
+      intelPart = clip(intel, left - 1);
+      left = 0;
+    }
+  }
   for (const [k, t] of [["bd", bd], ["hr", hr], ["ls", lesson]]) {
     if (!t) continue;
     if (t.length + 1 <= left) {
@@ -172,7 +183,6 @@ function buildJudgePrompt({
       left -= t.length + 1;
     }
   }
-  const intelPart = intel ? (intel.length + 1 <= left ? intel : left > 16 ? clip(intel, left - 1) : "") : "";
   const ctxLines = [keep.bd, keep.hr, intelPart, keep.ls, blockPart, posLine].filter(Boolean);
   return `${ctxLines.join("\n")}\n${tail}`;
 }

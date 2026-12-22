@@ -255,10 +255,50 @@ function buildDiscoverExtras(snap, opts = {}) {
   };
 }
 
+/**
+ * 发现 Prompt 优先级装配（供 discoverCoach 省字节）：
+ * tier 0（候选/发现规则/场面/协议）> 1（对手视角/敌发现预警）> 2（局面/手牌/斩杀/锚点）> 3（低优背景）。
+ * 超预算先裁低优，总长 <= max；输入 blocks 保持 Prompt 原顺序，元素为 [tier, text]。
+ */
+function fitDiscoverPrompt({ blocks = [], max = 2900 } = {}) {
+  const list = (Array.isArray(blocks) ? blocks : [])
+    .filter((b) => Array.isArray(b) && b[1])
+    .map((b) => ({ p: Number(b[0]) || 0, t: String(b[1]) }));
+  if (!list.length) return "";
+  const cap = Number(max) > 0 ? Math.floor(Number(max)) : 2900;
+  const full = list.map((b) => b.t).join("\n");
+  if (full.length <= cap) return full;
+  const picked = new Map();
+  let left = cap;
+  for (const p of [0, 1, 2, 3]) {
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      if (b.p !== p || picked.has(i)) continue;
+      const need = b.t.length + 1;
+      if (need <= left) {
+        picked.set(i, b.t);
+        left -= need;
+      }
+    }
+  }
+  // 剩余预算裁给第一个装不下的块（优先低优长说明），保留前段避免整块浪费。
+  if (left > 24) {
+    for (let i = 0; i < list.length; i++) {
+      if (picked.has(i)) continue;
+      picked.set(i, `${list[i].t.slice(0, left - 2)}…`);
+      break;
+    }
+  }
+  const out = [];
+  for (let i = 0; i < list.length; i++) if (picked.has(i)) out.push(picked.get(i));
+  return out.join("\n");
+}
+
 module.exports = {
   buildDiscoverOppLine,
   buildDiscoverRuleLine,
   annotateCandidates,
   buildOppDiscoverWarning,
   buildDiscoverExtras,
+  fitDiscoverPrompt,
 };

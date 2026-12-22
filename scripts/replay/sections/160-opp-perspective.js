@@ -192,7 +192,7 @@ function testPerspectiveTutorAndTruncate() {
 }
 
 function testWiring() {
-  assert(MAX_JUDGE_PROMPT === 640, `d) MAX_JUDGE_PROMPT 应为 640，实际 ${MAX_JUDGE_PROMPT}`);
+  assert(MAX_JUDGE_PROMPT === 780, `d) MAX_JUDGE_PROMPT 应为 780，实际 ${MAX_JUDGE_PROMPT}`);
   const pool = [
     { cardId: "AOE_FIRE", name: "烈焰风暴", cost: 7, remain: 1 },
     { cardId: "REMOVE", name: "变形术", cost: 4, remain: 2 },
@@ -224,8 +224,13 @@ function testWiring() {
     lessonLine: "【复盘提醒】教训：防横扫",
     lineCompare: { promptBlock: "【备选对比】A=解场；B=打脸。差：B 多打 6 点脸。" },
   });
-  assert(heavy.length <= MAX_JUDGE_PROMPT, `d2) 超预算压缩后仍须 <=640: ${heavy.length}`);
+  assert(heavy.length <= MAX_JUDGE_PROMPT, `d2) 超预算压缩后仍须 <=${MAX_JUDGE_PROMPT}: ${heavy.length}`);
   assert(heavy.includes("【局面】法力 6/6") && heavy.includes("【备选对比】") && heavy.includes('"watch_out"'), "d2) 超预算不得截掉【局面】/对比块/尾指令");
+  assert(
+    heavy.includes("【对手情报】" + "甲".repeat(400)),
+    "d2) 780 预算下 intel 核心应完整保留"
+  );
+  assert(heavy.includes("【定位】") && heavy.includes("【读牌】") && heavy.includes("【复盘提醒】"), "d2) 定位/读牌/教训在预算内应保留");
 
   const full = planCoachRequest({ ctx });
   assert(full.mode === MODE_FULL, `d) 应走 full，实际 ${full.mode}`);

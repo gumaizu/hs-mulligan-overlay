@@ -221,6 +221,7 @@ function setupParserEvents(ctx) {
             trackerSnapshot.boardSnapshot.opp &&
             trackerSnapshot.boardSnapshot.opp.playedCards) ||
           null,
+        db: state.dataClient || null,
       });
     } catch {
       // Discover coach failure must never break overlay

@@ -130,6 +130,7 @@ function createBlunderLoop({
       finalTurn: ft,
       turningPoints: game.turns || [],
       localIssues: game.localIssues || [],
+      oppLethalTrace: game.oppLethalTrace || [],
       review: null,
       card:
         `赛后复盘（${rz}·T${ft}·本地保底）\n` +

@@ -53,9 +53,10 @@ function testGuards() {
   assert(fs.statSync(p).size <= 20000, "discoverIntel <= 20KB");
   assert(fs.statSync(path.join(ROOT, "src/core/discoverCoach.js")).size <= 13000, "discoverCoach <= 13KB");
   assert(!/require\(\s*["']electron["']\s*\)/.test(fs.readFileSync(p, "utf8")), "discoverIntel 零 electron");
-  for (const fn of ["buildDiscoverOppLine", "buildDiscoverRuleLine", "annotateCandidates", "buildOppDiscoverWarning", "buildDiscoverExtras"]) {
+  for (const fn of ["buildDiscoverOppLine", "buildDiscoverRuleLine", "annotateCandidates", "buildOppDiscoverWarning", "buildDiscoverExtras", "fitDiscoverPrompt"]) {
     eq(typeof di[fn], "function");
   }
+  eq(MAX_DISCOVER_PROMPT_CHARS, 2900);
 }
 
 function testOppLine() {
@@ -154,6 +155,11 @@ function testPrompt() {
   });
   assert(over.length <= MAX_DISCOVER_PROMPT_CHARS, `超预算仍要 <= 上限: ${over.length}`);
   assert(over.includes("【候选】") && over.includes("火球术") && over.includes("盾卫"), "超预算不得截掉候选");
+  // 高复杂度场景：低优台账/锚点被裁，但发现规则/对手情报核心/场面与协议 0 丢失
+  assert(over.includes("【发现规则】"), "超预算不得丢失【发现规则】");
+  assert(over.includes("【对手视角】") && over.includes("【敌发现预警】"), "超预算不得丢失【对手视角】/【敌发现预警】");
+  assert(over.includes("【场面】") && over.includes("仅输出JSON"), "超预算不得丢失【场面】与协议行");
+  assert(over.includes("1. [4费] 火球术") && over.includes("3. [4费] 盾卫"), "超预算候选整块完整保留");
 
   // 无对手推断：不出现对手视角/敌发现预警，发现规则仍按来源牌给
   const noInf = buildDiscoverPrompt({ ...base, boardSnapshot: snap() });

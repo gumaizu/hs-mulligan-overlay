@@ -39,6 +39,47 @@ const MAX_FREE_PROMPT_CHARS = 2800;
 const MAX_FREE_REASON_CHARS = 40;
 const MAX_THINK_CHARS = 40;
 
+// 分块优先级装配：高优锚点（尾 JSON/协议/牌序/防过墙/防意外斩杀/手牌与场面）保底，
+// 低优长说明（台账/环境/开场白）最后才裁。
+const FREE_PLAN_KEEP_ORDER = [
+  "tail", "proto", "order", "def", "lethal", "pos", "hand", "myBoard", "oppBoard",
+  "corr", "triggers", "climb", "intel", "arith", "trade", "omen", "ground", "coin",
+  "quest", "questRule", "mill", "discount",
+];
+
+function packFreePlanBlocks(blocks, max) {
+  const full = `${blocks.map((b) => b.t).join("\n")}\n`;
+  if (full.length <= max) return full;
+  const byKey = new Map(blocks.map((b) => [b.k, b.t]));
+  const keys = [
+    ...FREE_PLAN_KEEP_ORDER,
+    ...blocks.filter((b) => b.k.startsWith("enr")).map((b) => b.k),
+    "meta",
+    "ledger",
+    "intro",
+  ];
+  const kept = new Map();
+  let left = max;
+  for (const k of keys) {
+    const t = byKey.get(k);
+    if (!t) continue;
+    const need = t.length + 1;
+    if (need <= left) {
+      kept.set(k, t);
+      left -= need;
+    }
+  }
+  if (left > 24) {
+    for (const k of keys) {
+      if (kept.has(k) || !byKey.get(k)) continue;
+      kept.set(k, `${byKey.get(k).slice(0, left - 2)}…`);
+      break;
+    }
+  }
+  const out = blocks.filter((b) => kept.has(b.k)).map((b) => kept.get(b.k));
+  return out.length ? `${out.join("\n")}\n` : "";
+}
+
 // D93 防过墙：敌方明面总攻压到血甲时，墙要按「攻击频率」而不是「血量池」算。
 // 0/2 嘲讽只能挡 1 次攻击，3 只怪围殴就是 3 次频率，拍小墙等于白送。
 // 末尾半句管奥秘：知道有奥秘还拿核心牌头铁去撞，等于把节奏交给对手。
@@ -162,47 +203,35 @@ function buildFreePlanPrompt({
     oppClassZh: opp.classZh || "",
     myDeckName: deckName,
   });
-  const lines = [
-    "炉石老哥：规划本回合出牌序列。",
-    GROUNDING_RULE,
-    ...(hasCoinInHand(snap) ? [COIN_DISCIPLINE_RULE] : []),
-    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费`,
-    ...(intelSnippet && [intelSnippet]),
-    ...(lethalWatchLine ? [lethalWatchLine] : []),
-    ...(metaLine ? [metaLine] : []),
-    ...(questLine ? [questLine] : []),
-    ...(questRule ? [questRule] : []),
-    ...(millWarning ? [millWarning] : []),
-    ...(discountHint ? [discountHint] : []),
-    ...(String(climb || "").trim() ? [String(climb).trim()] : []),
-    ...(triggers.length ? [`【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}`] : []),
-    ...(enriched.ledger ? [enriched.ledger] : []),
-    ...(omen ? [`【兆示】${omen}`] : []),
-    `【手牌】${handText(snap, cardTextIndex)}`,
-    `【我方场】${minionText(me.minions, true, cardTextIndex, heraldBonus)}${locText}${myWpnText}${myHeroText}${heroPowerText}`,
-    `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}`,
-    ...enriched.lines,
-    ...(arith ? [`【算术】${arith}`] : []),
-    ...(tradeHint ? [`【交换参考】${tradeHint}`] : []),
-    `【协议】steps≤${MAX_ACTIONS}；play填id/name(币useCoin:true，指向牌必写target)；attack填id/name+target(id/name|"face")；hero_power填name:"英雄技能"(指向技能必写target)。${hasCoinInHand(snap) ? "币仅在总耗>当前可用法力时用；" : ""}标注不可攻时禁止安排英雄攻击；嘲讽禁打脸/非嘲讽；禁指潜行；新怪无冲锋/突袭禁攻。`,
-    ORDER_RULE,
-    DEFENSE_RULE,
-    ...(String(correction || "").trim()
-      ? [`【上次错误】${clip(correction, 60)}。请整份重出，避开这条错误。`]
-      : []),
-    `仅输出JSON(空省)：{"steps":[{"kind":"play","name":"牌名","entityId":"id"}],"reason":"≤20字","watch_out":"防什么≤${MAX_WATCH_OUT_CHARS}字/可空"}，step.reason≤8字`,
-    "",
-  ].join("\n");
-
-  if (lines.length <= MAX_FREE_PROMPT_CHARS) return lines;
-  // 超预算保尾部 JSON 协议行，只压前面的上下文。
-  const body = lines.slice(0, -1);
-  const idx = body.lastIndexOf("\n");
-  const tail = body.slice(idx + 1);
-  const tailPart = `${tail}\n`;
-  const room = MAX_FREE_PROMPT_CHARS - tailPart.length;
-  if (room <= 1) return `${tailPart.slice(0, MAX_FREE_PROMPT_CHARS - 1)}…`;
-  return `${body.slice(0, idx).slice(0, room - 1)}…\n${tail}`;
+  const blocks = [
+    { k: "intro", t: "炉石老哥：规划本回合出牌序列。" },
+    { k: "ground", t: GROUNDING_RULE },
+    ...(hasCoinInHand(snap) ? [{ k: "coin", t: COIN_DISCIPLINE_RULE }] : []),
+    { k: "pos", t: `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费` },
+    ...(intelSnippet ? [{ k: "intel", t: intelSnippet }] : []),
+    ...(lethalWatchLine ? [{ k: "lethal", t: lethalWatchLine }] : []),
+    ...(metaLine ? [{ k: "meta", t: metaLine }] : []),
+    ...(questLine ? [{ k: "quest", t: questLine }] : []),
+    ...(questRule ? [{ k: "questRule", t: questRule }] : []),
+    ...(millWarning ? [{ k: "mill", t: millWarning }] : []),
+    ...(discountHint ? [{ k: "discount", t: discountHint }] : []),
+    ...(String(climb || "").trim() ? [{ k: "climb", t: String(climb).trim() }] : []),
+    ...(triggers.length ? [{ k: "triggers", t: `【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}` }] : []),
+    ...(enriched.ledger ? [{ k: "ledger", t: enriched.ledger }] : []),
+    ...(omen ? [{ k: "omen", t: `【兆示】${omen}` }] : []),
+    { k: "hand", t: `【手牌】${handText(snap, cardTextIndex)}` },
+    { k: "myBoard", t: `【我方场】${minionText(me.minions, true, cardTextIndex, heraldBonus)}${locText}${myWpnText}${myHeroText}${heroPowerText}` },
+    { k: "oppBoard", t: `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}` },
+    ...enriched.lines.map((t, i) => ({ k: `enr${i}`, t })),
+    ...(arith ? [{ k: "arith", t: `【算术】${arith}` }] : []),
+    ...(tradeHint ? [{ k: "trade", t: `【交换参考】${tradeHint}` }] : []),
+    { k: "proto", t: `【协议】steps≤${MAX_ACTIONS}；play填id/name(币useCoin:true，指向牌必写target)；attack填id/name+target(id/name|"face")；hero_power填name:"英雄技能"(指向技能必写target)。${hasCoinInHand(snap) ? "币仅在总耗>当前可用法力时用；" : ""}标注不可攻时禁止安排英雄攻击；嘲讽禁打脸/非嘲讽；禁指潜行；新怪无冲锋/突袭禁攻。` },
+    { k: "order", t: ORDER_RULE },
+    { k: "def", t: DEFENSE_RULE },
+    ...(String(correction || "").trim() ? [{ k: "corr", t: `【上次错误】${clip(correction, 60)}。请整份重出，避开这条错误。` }] : []),
+    { k: "tail", t: `仅输出JSON(空省)：{"steps":[{"kind":"play","name":"牌名","entityId":"id"}],"reason":"≤20字","watch_out":"防什么≤${MAX_WATCH_OUT_CHARS}字/可空"}，step.reason≤8字` },
+  ];
+  return packFreePlanBlocks(blocks, MAX_FREE_PROMPT_CHARS);
 }
 
 /** 解析自由规划 JSON：步骤数上限与校验器同源，空 / 废 JSON 一律返回 null。 */

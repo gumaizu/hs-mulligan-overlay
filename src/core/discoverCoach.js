@@ -6,7 +6,6 @@ const {
   buildMacroContextLine,
   COACH_PERSONA,
   buildCoachToneLines,
-  clipText,
   trimEllipsis,
   stripCardText,
   lethalSearchContext,
@@ -29,7 +28,7 @@ const {
 } = require("./discoverCoachFormat");
 const di = require("./discoverIntel");
 
-const MAX_DISCOVER_PROMPT_CHARS = 2600;
+const MAX_DISCOVER_PROMPT_CHARS = 2900;
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
 const MAX_PLAYBOOK_CHARS = 35;
 const TYPE_LABEL_MAP = {
@@ -256,38 +255,38 @@ function buildDiscoverPrompt({
     ...buildCoachToneLines("这张能补伤害 / 这张太卡手"),
     GROUNDING_RULE,
     `仅输出JSON：{"pick":1到${count}整数,"reason":"30字内一句大白话"}`,
-    "",
   ].join("\n");
 
-  const body = [
-    `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`,
-    // P2：剩余可用法力（X/Y，已扣除刚打出的发现牌费用）与当前手牌清单，必须进 Prompt。
-    manaLine,
-    handLine,
-    ...(questLine ? [questLine] : []),
-    ...(millWarning ? [millWarning] : []),
-    // P2：来源牌（触发本次发现的牌）效果，决定候选该怎么选（如自带减费/补牌）。
-    ...(sourceLine ? [sourceLine] : []),
-    macroLine,
-    // D86 本局锚点 / 下回合前瞻：三选一也得按这局的赢法选，不能只看单卡质量。
-    ...(String(anchorLines || "").trim() ? [String(anchorLines).trim()] : []),
-    // D46 敌方持续效果：三选一时对面挂着的奥秘同样影响「该拿什么」
-    `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}${oppEffectLine ? `\n${oppEffectLine}` : ""}`,
-    ...(oppLineText ? [oppLineText] : []),
-    ...(oppWarn ? [oppWarn] : []),
-    // D85 对局台账：剩余牌库 + 双方已交牌（空串即省略）
-    ...(String(ledgerLines || "").trim() ? [String(ledgerLines).trim()] : []),
-    ...(killBlock ? [killBlock] : []),
-    ...(ruleText ? [ruleText] : []),
-  ].join("\n");
-
-  // 【候选】放最后但必须保完整：超预算先压前面的上下文，绝不截候选行。
+  const boardLine = `【场面】我方: ${formatBriefBoard(me.minions)} | 敌方: ${formatBriefBoard(opp.minions)}${oppEffectLine ? `\n${oppEffectLine}` : ""}`;
+  const anchorText = String(anchorLines || "").trim();
+  const ledgerText = String(ledgerLines || "").trim();
   const candBlock = `【候选】\n${candLines}`;
-  const head = header + body;
-  const full = `${head}\n${candBlock}`;
-  if (full.length <= MAX_DISCOVER_PROMPT_CHARS) return full;
-  const room = MAX_DISCOVER_PROMPT_CHARS - candBlock.length - 1;
-  return room > 1 ? `${clipText(head, room)}\n${candBlock}` : clipText(candBlock, MAX_DISCOVER_PROMPT_CHARS);
+  return di.fitDiscoverPrompt({
+    max: MAX_DISCOVER_PROMPT_CHARS,
+    blocks: [
+      [0, header],
+      [2, `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 10)} vs ${trimEllipsis(oppDesc, 12)} | 血甲 ${myHp} vs ${oppHp} | 手牌 ${me.handCount ?? 0}张`],
+      // P2：剩余可用法力（X/Y，已扣除刚打出的发现牌费用）与当前手牌清单，必须进 Prompt。
+      [2, manaLine],
+      [2, handLine],
+      [2, questLine],
+      [2, millWarning],
+      // P2：来源牌（触发本次发现的牌）效果，决定候选该怎么选（如自带减费/补牌）。
+      [2, sourceLine],
+      [3, macroLine],
+      // D86 本局锚点 / 下回合前瞻：三选一也得按这局的赢法选，不能只看单卡质量。
+      [2, anchorText],
+      // D46 敌方持续效果：三选一时对面挂着的奥秘同样影响「该拿什么」
+      [0, boardLine],
+      [1, oppLineText],
+      [1, oppWarn],
+      // D85 对局台账：剩余牌库 + 双方已交牌（空串即省略）
+      [3, ledgerText],
+      [2, killBlock],
+      [0, ruleText],
+      [0, candBlock],
+    ],
+  });
 }
 
 module.exports = {

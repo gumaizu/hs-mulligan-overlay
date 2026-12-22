@@ -66,6 +66,11 @@ function testGuards() {
   assert(tp.includes("reviewEntries: state.reviewHistory ? state.reviewHistory.list() : null"), "trackerPush 透传 reviewEntries");
   assert(fp.includes("reviewEntries: ctx.reviewEntries || null"), "freePlanCoach 透传 reviewEntries");
   assert(mc.includes("reviewEntries: ctx.reviewEntries || null"), "mulliganCoach 前瞻透传 reviewEntries");
+  assert(MAX_LOOKAHEAD_PROMPT_CHARS === 820, `前瞻预算应为 820，实际 ${MAX_LOOKAHEAD_PROMPT_CHARS}`);
+  const bw = fs.readFileSync(path.join(ROOT, "src/main/blunderWiring.js"), "utf8");
+  assert(bw.includes("oppLethalTrace: game.oppLethalTrace || []"), "emergencyReview 应透传 oppLethalTrace");
+  const pe = fs.readFileSync(path.join(ROOT, "src/main/parserEvents.js"), "utf8");
+  assert(pe.includes("db: state.dataClient || null"), "choice:start 应透传 db");
 }
 
 async function testCollectorTrace() {
@@ -226,6 +231,8 @@ function testPrompts() {
   assert(pOver.length <= MAX_LOOKAHEAD_PROMPT_CHARS, `超预算仍 <= 上限: ${pOver.length}`);
   assert(pOver.includes("只输出JSON") && pOver.includes('"watch_out":"下回合防什么'), "超预算必须保完整 JSON 尾行");
   assert(pOver.includes("【防意外斩杀】"), "超预算仍应保高优先级回流行");
+  assert(pOver.includes("【当前锚点】抢血") && pOver.includes("【当前触发器】对手到5费"), "超预算仍应保锚点与关键触发器");
+  assert(pOver.includes("【局面】"), "超预算仍应保局面行");
 
   const fb = buildFreePlanPrompt({ boardSnapshot: SNAP, deckName: "控制法", oppArchetype: "节奏法" });
   eq(buildFreePlanPrompt({ boardSnapshot: SNAP, deckName: "控制法", oppArchetype: "节奏法", reviewEntries: [] }), fb, "空 reviewEntries 自由规划 Prompt 不变");
@@ -241,6 +248,49 @@ function testPrompts() {
   });
   assert(fpOver.length <= MAX_FREE_PROMPT_CHARS, `自由规划超预算仍守上限: ${fpOver.length}`);
   assert(fpOver.includes("仅输出JSON") && fpOver.includes('"watch_out"'), "自由规划超预算保完整 JSON 尾行");
+  for (const key of ["【协议】", "【牌序】", "【防过墙】", "【防意外斩杀】", "【手牌】", "【我方场】", "【敌方场】", "【局面】"]) {
+    assert(fpOver.includes(key), `自由规划超预算不得丢失 ${key}`);
+  }
+
+  // 高复杂度：满手牌/满场 + 超长台账/背景 + 纠错，锚点/协议/场面 0 丢失
+  const textIdx = new Map();
+  for (let i = 0; i < 10; i++) textIdx.set("C" + i, "较长的卡牌效果说明文本，用于模拟高复杂度手牌与场面下的预算压力。".repeat(2));
+  for (let i = 0; i < 7; i++) {
+    textIdx.set("M" + i, "随从效果说明，嘲讽或战吼之类。".repeat(2));
+    textIdx.set("O" + i, "敌方随从效果说明文本。".repeat(2));
+  }
+  const heavySnap = {
+    ...SNAP,
+    mana: { avail: 8, max: 10, oppMax: 8 },
+    me: {
+      ...SNAP.me,
+      hand: Array.from({ length: 10 }, (_, i) => ({ id: i + 1, cardId: "C" + i, name: "长名测试卡牌" + i, cost: i % 7, type: "M" })),
+      handCount: 10,
+      minions: Array.from({ length: 7 }, (_, i) => ({ id: 100 + i, cardId: "M" + i, name: "我方随从" + i, atk: 3, hp: 4, rem: 1 })),
+      heroPower: { cost: 2, ready: true, name: "火焰冲击" },
+    },
+    opp: {
+      ...SNAP.opp,
+      minions: Array.from({ length: 7 }, (_, i) => ({ id: 200 + i, cardId: "O" + i, name: "敌方随从" + i, atk: 3, hp: 4 })),
+      handCount: 6,
+      max: 8,
+    },
+  };
+  const fpHeavy = buildFreePlanPrompt({
+    boardSnapshot: heavySnap,
+    cardTextIndex: textIdx,
+    ledgerLines: "【牌库】" + "牌".repeat(3000),
+    anchorLines: "【锚点】抢血\n【前瞻】下回合解场",
+    deckName: "控制法",
+    oppArchetype: "节奏法",
+    reviewEntries: entries,
+    correction: "第2步费用不足：剩余2费无法打出3费牌",
+  });
+  assert(fpHeavy.length <= MAX_FREE_PROMPT_CHARS, `高复杂度自由规划超预算: ${fpHeavy.length}`);
+  for (const key of ["仅输出JSON", "【协议】", "【牌序】", "【防过墙】", "【防意外斩杀】", "【手牌】", "【我方场】", "【敌方场】", "【局面】"]) {
+    assert(fpHeavy.includes(key), `高复杂度自由规划不得丢失 ${key}`);
+  }
+  assert(fpHeavy.includes("【手牌】") && fpHeavy.includes("id=1"), "高复杂度自由规划手牌实体 id 不得丢失");
 }
 
 module.exports = async function section162() {

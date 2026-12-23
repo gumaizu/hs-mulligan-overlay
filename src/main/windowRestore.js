@@ -39,6 +39,27 @@ function createWindowRestore(ctx) {
     COMPACT_STRIP_HEIGHT,
   } = ctx;
 
+  let coachWaitKey = null;
+  let coachWaitStartedAt = 0;
+
+  function resolveCoachWaitStart(coach, waitKey) {
+    if (coach && Number.isFinite(coach.startedAt) && coach.startedAt > 0) {
+      coachWaitKey = waitKey;
+      coachWaitStartedAt = coach.startedAt;
+      return coach.startedAt;
+    }
+    if (coachWaitKey !== waitKey || !coachWaitStartedAt) {
+      coachWaitKey = waitKey;
+      coachWaitStartedAt = Date.now();
+    }
+    return coachWaitStartedAt;
+  }
+
+  function clearCoachWait() {
+    coachWaitKey = null;
+    coachWaitStartedAt = 0;
+  }
+
   function safeSnapshot() {
     if (typeof getTrackerSnapshot !== "function") return null;
     try {
@@ -105,19 +126,47 @@ function createWindowRestore(ctx) {
     ) {
       const coach = resolveCoachSnapshot(snap);
       const steps = coach && Array.isArray(coach.steps) ? coach.steps.filter(Boolean) : [];
-      if (
-        coach &&
-        coach.enabled !== false &&
-        coach.status === "ready" &&
-        coach.kind !== "discover" &&
-        steps.length > 0
-      ) {
-        return {
-          kind: "coach",
-          verdict: String(coach.verdict || ""),
-          steps,
-        };
+      if (coach && coach.enabled !== false && coach.kind !== "discover") {
+        if (coach.status === "loading") {
+          const freePlan = Boolean(coach.freePlan);
+          const etaText = freePlan ? "约 10~14s" : "约 4~6s";
+          const waitKey = `loading|${coach.signature || ""}|${freePlan ? 1 : 0}`;
+          const startedAt = resolveCoachWaitStart(coach, waitKey);
+          return {
+            kind: "coach",
+            loading: true,
+            freePlan,
+            etaText,
+            startedAt,
+          };
+        }
+        if (coach.status === "ready" && steps.length > 0) {
+          if (coach.refreshing === true) {
+            const freePlan = Boolean(coach.freePlan);
+            const etaText = freePlan ? "约 10~14s" : "约 4~6s";
+            const waitKey = `refreshing|${coach.signature || ""}|${freePlan ? 1 : 0}`;
+            const startedAt = resolveCoachWaitStart(coach, waitKey);
+            return {
+              kind: "coach",
+              verdict: String(coach.verdict || ""),
+              steps,
+              refreshing: true,
+              freePlan,
+              etaText,
+              startedAt,
+            };
+          }
+          clearCoachWait();
+          return {
+            kind: "coach",
+            verdict: String(coach.verdict || ""),
+            steps,
+          };
+        }
       }
+      clearCoachWait();
+    } else {
+      clearCoachWait();
     }
     if (!state.configStore || state.configStore.get("counterStripEnabled") !== false) {
       if (snap) return buildCounterStripData(snap);
@@ -154,9 +203,44 @@ function createWindowRestore(ctx) {
     const offset = state.configStore.get("slotStripOffset") || {};
 
     if (data.kind === "coach") {
+      if (data.loading) {
+        const frame = computeCounterFrame({
+          gameRect: display.bounds,
+          itemCount: 4,
+          height: 34,
+        });
+        if (!frame) {
+          hide();
+          return;
+        }
+        const clamped = clampFrameToBounds(frame, display.bounds);
+        const key = [
+          "coach-loading",
+          clamped.x,
+          clamped.bottom,
+          clamped.width,
+          clamped.maxHeight,
+          data.freePlan ? 1 : 0,
+          data.etaText,
+          data.startedAt,
+        ].join("|");
+        if (key === state.slotStripKey) return;
+        state.slotStripKey = key;
+        state.slotStripKind = "coach";
+        wm.showSlotStrip(clamped, {
+          kind: "coach",
+          loading: true,
+          freePlan: data.freePlan,
+          etaText: data.etaText,
+          startedAt: data.startedAt,
+          compact: false,
+        });
+        return;
+      }
+      const isRefreshing = data.refreshing === true;
       const frame = computeCounterFrame({
         gameRect: display.bounds,
-        itemCount: Math.max(4, Math.ceil(data.steps.length * 1.5) + 1),
+        itemCount: Math.max(isRefreshing ? 5 : 4, Math.ceil(data.steps.length * 1.5) + (isRefreshing ? 2 : 1)),
         height: 34,
       });
       if (!frame) {
@@ -171,17 +255,25 @@ function createWindowRestore(ctx) {
         clamped.width,
         clamped.maxHeight,
         data.verdict,
+        isRefreshing ? `r:${data.etaText}:${data.startedAt}` : "",
         JSON.stringify(data.steps),
       ].join("|");
       if (key === state.slotStripKey) return;
       state.slotStripKey = key;
       state.slotStripKind = "coach";
-      wm.showSlotStrip(clamped, {
+      const payload = {
         kind: "coach",
         verdict: data.verdict,
         steps: data.steps,
         compact: false,
-      });
+      };
+      if (isRefreshing) {
+        payload.refreshing = true;
+        payload.freePlan = data.freePlan;
+        payload.etaText = data.etaText;
+        payload.startedAt = data.startedAt;
+      }
+      wm.showSlotStrip(clamped, payload);
       return;
     }
 

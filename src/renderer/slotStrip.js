@@ -10,6 +10,32 @@
 const strip = document.getElementById("strip");
 
 let lastKey = "";
+let loadingTimer = null;
+
+function clearLoadingTimer() {
+  if (loadingTimer) {
+    clearInterval(loadingTimer);
+    loadingTimer = null;
+  }
+}
+
+function formatElapsedSeconds(startedAt) {
+  const base = Number(startedAt) || Date.now();
+  return Math.max(0, Math.floor((Date.now() - base) / 1000));
+}
+
+function startLoadingTimer(startedAt) {
+  clearLoadingTimer();
+  const base = Number(startedAt) || Date.now();
+  loadingTimer = setInterval(() => {
+    const el = document.getElementById("coach-elapsed");
+    if (!el) {
+      clearLoadingTimer();
+      return;
+    }
+    el.textContent = String(formatElapsedSeconds(base));
+  }, 1000);
+}
 
 function esc(value) {
   return String(value == null ? "" : value)
@@ -120,8 +146,15 @@ function shortCoachStep(raw) {
     .replace(/\s*->\s*/g, "→");
 }
 
+/** 居中单行云端思考中倒计时提示（复用 slotStrip 窗口，零 box-shadow）。 */
+function coachLoadingHtml(etaText, startedAt) {
+  const elapsed = formatElapsedSeconds(startedAt);
+  const eta = etaText ? ` · ${esc(etaText)}` : "";
+  return `<div class="coach-bar is-loading"><span class="coach-loading-dot"></span><span class="coach-loading-text">云端思考中${eta} · 已等 <span id="coach-elapsed">${elapsed}</span>s</span></div>`;
+}
+
 /** 居中单行云端出牌步骤条（复用 slotStrip 窗口，零 box-shadow）。 */
-function coachBarHtml(verdict, steps) {
+function coachBarHtml(verdict, steps, extra) {
   const v = String(verdict || "");
   const badgeText = v === "revised" ? "改判" : v === "confirmed" ? "确认" : "出牌";
   const badgeCls =
@@ -136,6 +169,13 @@ function coachBarHtml(verdict, steps) {
       )}</span></span>`
     );
   });
+  if (extra && extra.refreshing) {
+    const elapsed = formatElapsedSeconds(extra.startedAt);
+    const eta = extra.etaText ? ` · ${esc(extra.etaText)}` : "";
+    parts.push(
+      `<span class="coach-refreshing">更新中${eta} · <span id="coach-elapsed">${elapsed}</span>s</span>`
+    );
+  }
   return `<div class="coach-bar${v === "revised" ? " is-revised" : ""}">${parts.join("")}</div>`;
 }
 
@@ -146,20 +186,46 @@ function render(payload) {
   strip.classList.toggle("counter-mode", isCounter);
   strip.classList.toggle("coach-mode", isCoach);
   if (isCoach) {
+    strip.classList.remove("compact");
+    if (payload.loading) {
+      const etaText = String(payload.etaText || (payload.freePlan ? "约 10~14s" : "约 4~6s"));
+      const startedAt = Number(payload.startedAt) || Date.now();
+      const key = `coach-loading|${etaText}|${startedAt}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      strip.innerHTML = coachLoadingHtml(etaText, startedAt);
+      startLoadingTimer(startedAt);
+      return;
+    }
     const steps = Array.isArray(payload.steps) ? payload.steps.filter(Boolean) : [];
     const verdict = String(payload.verdict || "");
-    strip.classList.remove("compact");
     if (!steps.length) {
+      clearLoadingTimer();
       strip.innerHTML = "";
       lastKey = "";
       return;
     }
-    const key = `coach|${verdict}|${JSON.stringify(steps)}`;
+    const isRefreshing = payload.refreshing === true;
+    const etaText = isRefreshing
+      ? String(payload.etaText || (payload.freePlan ? "约 10~14s" : "约 4~6s"))
+      : "";
+    const startedAt = isRefreshing ? Number(payload.startedAt) || Date.now() : 0;
+    const key = `coach|${verdict}|${isRefreshing ? `r:${etaText}:${startedAt}` : ""}|${JSON.stringify(steps)}`;
     if (key === lastKey) return;
     lastKey = key;
-    strip.innerHTML = coachBarHtml(verdict, steps);
+    strip.innerHTML = coachBarHtml(
+      verdict,
+      steps,
+      isRefreshing ? { refreshing: true, etaText, startedAt } : null
+    );
+    if (isRefreshing) {
+      startLoadingTimer(startedAt);
+    } else {
+      clearLoadingTimer();
+    }
     return;
   }
+  clearLoadingTimer();
   if (isCounter) {
     const items = Array.isArray(payload.items) ? payload.items : [];
     strip.classList.remove("compact");

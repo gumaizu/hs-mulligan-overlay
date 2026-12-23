@@ -28,7 +28,9 @@ function testGuards() {
   const js = fs.readFileSync(jsPath, "utf8");
   assert(js.includes("counterBarHtml") && js.includes("counter-mode"), "slotStrip.js 未接入 counter 渲染");
   assert(js.includes("coachBarHtml") && js.includes("coach-mode") && js.includes("改判") && js.includes("确认"), "slotStrip.js 未接入 coach 渲染");
+  assert(js.includes("coachLoadingHtml") && js.includes("云端思考中") && js.includes("clearInterval"), "slotStrip.js 未接入 loading ETA 与定时器清理");
   assert(css.includes(".coach-bar") && css.includes(".coach-step") && css.includes(".coach-verdict.is-revised"), "缺少步骤条样式");
+  assert(css.includes(".coach-loading-text") && css.includes(".coach-refreshing"), "缺少 loading/refreshing 样式");
 }
 
 function makeBoard(overrides = {}) {
@@ -241,6 +243,55 @@ function testCoachStrip() {
   const oppTurnSnap = { boardSnapshot: makeBoard({ isMyTurn: false }) };
   const c3 = mk({ gameState: { phase: "IN_GAME", discoverCards: [] }, snap: oppTurnSnap, coach: readyCoach });
   eq(c3.restore.resolveSlotStripData(oppTurnSnap).kind, "counter", "非我方回合应回退到 counter");
+
+  // loading 态 ETA 展示：freePlan=true -> 约 10~14s，幂等不重复 show
+  const loadingFree = mk({
+    gameState: { phase: "IN_GAME", discoverCards: [] },
+    snap: myTurnSnap,
+    coach: { status: "loading", signature: "sig-fp", freePlan: true },
+  });
+  loadingFree.state._syncSlotStrip(myTurnSnap);
+  eq(loadingFree.calls.show.length, 1);
+  eq(loadingFree.calls.show[0].payload.kind, "coach");
+  eq(loadingFree.calls.show[0].payload.loading, true);
+  eq(loadingFree.calls.show[0].payload.freePlan, true);
+  eq(loadingFree.calls.show[0].payload.etaText, "约 10~14s");
+  assert(loadingFree.calls.show[0].payload.startedAt > 0, "loading 态应提供 startedAt");
+  loadingFree.state._syncSlotStrip(myTurnSnap);
+  eq(loadingFree.calls.show.length, 1, "同签名 loading 应保持 startedAt 稳定不重复 show");
+
+  // loading 态非 freePlan -> 约 4~6s
+  const loadingStd = mk({
+    gameState: { phase: "IN_GAME", discoverCards: [] },
+    snap: myTurnSnap,
+    coach: { status: "loading", signature: "sig-std", freePlan: false },
+  });
+  const stdData = loadingStd.restore.resolveSlotStripData(myTurnSnap);
+  eq(stdData.kind, "coach");
+  eq(stdData.loading, true);
+  eq(stdData.freePlan, false);
+  eq(stdData.etaText, "约 4~6s");
+
+  // refreshing 态保留旧步骤并附带 ETA
+  const refreshingCoach = mk({
+    gameState: { phase: "IN_GAME", discoverCards: [] },
+    snap: myTurnSnap,
+    coach: { status: "ready", refreshing: true, signature: "sig-ref", freePlan: true, verdict: "confirmed", steps: ["打出 奉献"] },
+  });
+  refreshingCoach.state._syncSlotStrip(myTurnSnap);
+  eq(refreshingCoach.calls.show.length, 1);
+  eq(refreshingCoach.calls.show[0].payload.refreshing, true);
+  eq(refreshingCoach.calls.show[0].payload.etaText, "约 10~14s");
+  eq(refreshingCoach.calls.show[0].payload.steps[0], "打出 奉献");
+  assert(refreshingCoach.calls.show[0].payload.startedAt > 0, "refreshing 态应提供 startedAt");
+
+  // discover 仍优先于 loading 态 coach
+  const discOverLoading = mk({
+    gameState: { phase: "IN_GAME", discoverCards: [{ cardId: "A" }] },
+    snap: myTurnSnap,
+    coach: { status: "loading", signature: "sig-fp", freePlan: true },
+  });
+  eq(discOverLoading.restore.resolveSlotStripData(myTurnSnap).kind, "discover", "发现应优先于 loading 态 coach");
 }
 
 module.exports = async function testCounterStrip() {

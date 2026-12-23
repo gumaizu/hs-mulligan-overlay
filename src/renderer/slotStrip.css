@@ -436,3 +436,35 @@ body {
   font-size: 12px;
   font-weight: 700;
 }
+
+.coach-bar.is-loading {
+  gap: 6px;
+  padding: 2px 10px;
+  border-color: rgba(56, 189, 248, 0.52);
+}
+
+.coach-loading-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #38bdf8;
+}
+
+.coach-loading-text {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-refreshing {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  color: #7dd3fc;
+  font-variant-numeric: tabular-nums;
+}

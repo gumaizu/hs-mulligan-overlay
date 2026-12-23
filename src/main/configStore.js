@@ -15,8 +15,8 @@ const DEFAULT_CONFIG = {
   autoExpand: true,
   pinned: false,
   trackerEnabled: true,
-  showPlayerTracker: false,
-  showOpponentTracker: false,
+  showPlayerTracker: true,
+  showOpponentTracker: true,
   trackerLocked: false,
   trackerHotkey: "Alt+D",
   playerTrackerBounds: { x: null, y: null },
@@ -45,6 +45,9 @@ const LEGACY_DEFAULT_MODEL = "qwen2.5:3b";
 // 2026-12-23：双侧记牌窗改为默认隐藏（只留贴牌条 + 计数器）。旧落盘配置只迁一次，
 // 之后用户在托盘/设置里手动打开不会被下次启动覆盖。
 const TRACKERS_HIDDEN_FLAG = "trackersHiddenByDefault";
+// 2026-12-23 晚：产品定调改回双侧记牌窗默认显示（仍由 overlayVisibilityGuard 只在局内+前台放行）。
+// 被上一版 TRACKERS_HIDDEN_FLAG 置 false 的旧配置一次性恢复为 true，之后用户手动关不再覆盖。
+const TRACKERS_RESTORE_FLAG = "trackersVisibleRestored";
 
 class ConfigStore {
   constructor(filePath) {
@@ -65,18 +68,21 @@ class ConfigStore {
       this.data = { ...DEFAULT_CONFIG };
     }
     this.migrateModelDefault();
-    return this.migrateTrackersHidden();
+    return this.migrateTrackersRestored();
   }
 
   /**
-   * 双侧记牌窗默认隐藏只顶一次：旧配置里的两个开关强制置 false，
-   * 迁移标记落盘后用户手动打开不再被覆盖。
+   * 双侧记牌窗默认显示只恢复一次：仅当旧配置走过上一版「默认隐藏」迁移
+   * （trackersHiddenByDefault 为真）才把两个开关恢复为 true；标记落盘后
+   * 用户手动关闭不再被下次启动覆盖。
    */
-  migrateTrackersHidden() {
-    if (this.data[TRACKERS_HIDDEN_FLAG]) return this.data;
-    this.data.showPlayerTracker = false;
-    this.data.showOpponentTracker = false;
-    this.data[TRACKERS_HIDDEN_FLAG] = true;
+  migrateTrackersRestored() {
+    if (this.data[TRACKERS_RESTORE_FLAG]) return this.data;
+    if (this.data[TRACKERS_HIDDEN_FLAG]) {
+      this.data.showPlayerTracker = true;
+      this.data.showOpponentTracker = true;
+    }
+    this.data[TRACKERS_RESTORE_FLAG] = true;
     this.save();
     return this.data;
   }

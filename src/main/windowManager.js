@@ -280,6 +280,13 @@ class WindowManager {
       this.hideTrackers();
       return false;
     }
+    // 两侧开关都为 false 时点「记牌器显隐」会 show 不出来：先恢复双开并落盘，再尝试显示。
+    if (!this.smokeTest && this._guardAllowsOverlay()) {
+      const cfg = this.configStore.getAll();
+      if (!cfg.showPlayerTracker && !cfg.showOpponentTracker) {
+        this.configStore.set({ showPlayerTracker: true, showOpponentTracker: true });
+      }
+    }
     this.showTrackers({ inactive: true });
     return this.isAnyTrackerVisible();
   }

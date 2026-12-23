@@ -56,10 +56,9 @@ function createCoachClients({ configStore = null, smokeTest = false, cloudFetch 
   return { ollamaClient, cloudClient, backgroundClient, mulliganClient, provider };
 }
 
-function shouldWarmupOllama({ ollamaClient = null, cloudClient = null } = {}) {
-  if (!ollamaClient) return false;
-  if (cloudClient && cloudClient.configured) return false;
-  return true;
+function shouldWarmupOllama() {
+  // 已停用本地 Ollama 预热（断电不拆线，保留导出与 ollamaClient.js 兼容老单测）。
+  return false;
 }
 
 module.exports = {

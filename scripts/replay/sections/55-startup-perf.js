@@ -100,21 +100,21 @@ module.exports = async function testStartupPerf() {
       console.log("  [PASS] loadCardTextIndexAsync 签名缓存命中与失效重建");
     }
 
-    // 3) 云端已就绪时跳过启动期 Ollama 7B 预热
+    // 3) 已停用本地 Ollama 预热：任何模式下 shouldWarmupOllama 均返回 false
     {
       assert(
         shouldWarmupOllama({ ollamaClient: { warmup() {} }, cloudClient: { configured: true } }) === false,
         "云端已配置时必须跳过 Ollama 预热"
       );
       assert(
-        shouldWarmupOllama({ ollamaClient: { warmup() {} }, cloudClient: { configured: false } }) === true,
-        "纯本地模式应保留 Ollama 预热"
+        shouldWarmupOllama({ ollamaClient: { warmup() {} }, cloudClient: { configured: false } }) === false,
+        "未配置云端时也应跳过 Ollama 预热"
       );
       assert(
         shouldWarmupOllama({ ollamaClient: null, cloudClient: null }) === false,
         "无 Ollama 客户端时返回 false"
       );
-      console.log("  [PASS] shouldWarmupOllama 云端就绪跳过本地 7B 预热");
+      console.log("  [PASS] shouldWarmupOllama 已停用本地 7B 预热");
     }
 
     // 4) flushTrackerPush 单次计算 buildTacticalState（消除双算）

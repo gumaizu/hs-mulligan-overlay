@@ -347,11 +347,6 @@ function setupParserEvents(ctx) {
     if (state.blunderLoop) {
       safe(() => state.blunderLoop.onGameCreate());
     }
-    // D56：开局预热。起手换牌有 30~60 秒空窗，正好用来把模型加载进显存，
-    // 否则这一局第一个出牌请求会撞上冷启动（实测 72s）直接超时。后台跑，不阻塞对局。
-    if (state.ollamaClient && typeof state.ollamaClient.warmup === "function") {
-      state.ollamaClient.warmup().catch(() => {});
-    }
     // Decks.log 的选卡组行可能比 CREATE_GAME 早一点点，留 90 秒窗口复用；
     // 超时视为上一局的残留，不能带到新局。
     if (

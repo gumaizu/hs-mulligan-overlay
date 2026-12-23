@@ -112,9 +112,54 @@ function counterBarHtml(items) {
   return `<div class="counter-bar">${pills.join("")}</div>`;
 }
 
+/** 云端出牌步骤精简为短胶囊文案，保留目标箭头。 */
+function shortCoachStep(raw) {
+  const s = String(raw || "").trim();
+  return s
+    .replace(/^(打出|使用|释放|施放)\s+/, "")
+    .replace(/\s*->\s*/g, "→");
+}
+
+/** 居中单行云端出牌步骤条（复用 slotStrip 窗口，零 box-shadow）。 */
+function coachBarHtml(verdict, steps) {
+  const v = String(verdict || "");
+  const badgeText = v === "revised" ? "改判" : v === "confirmed" ? "确认" : "出牌";
+  const badgeCls =
+    v === "revised" ? " is-revised" : v === "confirmed" ? " is-confirmed" : "";
+  const parts = [`<span class="coach-verdict${badgeCls}">${esc(badgeText)}</span>`];
+  steps.forEach((raw, i) => {
+    if (i > 0) parts.push(`<span class="coach-arrow">→</span>`);
+    const idx = String(i + 1).padStart(2, "0");
+    parts.push(
+      `<span class="coach-step"><span class="coach-idx">${idx}</span><span class="coach-name">${esc(
+        shortCoachStep(raw)
+      )}</span></span>`
+    );
+  });
+  return `<div class="coach-bar${v === "revised" ? " is-revised" : ""}">${parts.join("")}</div>`;
+}
+
 function render(payload) {
-  const isCounter = Boolean(payload && payload.kind === "counter");
+  const kind = payload && payload.kind;
+  const isCounter = kind === "counter";
+  const isCoach = kind === "coach";
   strip.classList.toggle("counter-mode", isCounter);
+  strip.classList.toggle("coach-mode", isCoach);
+  if (isCoach) {
+    const steps = Array.isArray(payload.steps) ? payload.steps.filter(Boolean) : [];
+    const verdict = String(payload.verdict || "");
+    strip.classList.remove("compact");
+    if (!steps.length) {
+      strip.innerHTML = "";
+      lastKey = "";
+      return;
+    }
+    const key = `coach|${verdict}|${JSON.stringify(steps)}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    strip.innerHTML = coachBarHtml(verdict, steps);
+    return;
+  }
   if (isCounter) {
     const items = Array.isArray(payload.items) ? payload.items : [];
     strip.classList.remove("compact");

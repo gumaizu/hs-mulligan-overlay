@@ -48,8 +48,21 @@ function createWindowRestore(ctx) {
     }
   }
 
+  function resolveCoachSnapshot(snap) {
+    if (snap && snap.coach && typeof snap.coach === "object") return snap.coach;
+    const ctrl = state && state.coachController;
+    if (ctrl && typeof ctrl.getState === "function") {
+      try {
+        return ctrl.getState();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   /**
-   * 当前该贴什么：发现 > 起手 > 极简置顶计数器（对局中无弹窗时）。
+   * 当前该贴什么：发现 > 起手 > 我方回合云端步骤条 > 极简置顶计数器（对局中无弹窗时）。
    * 返回 null 表示「不该贴」。
    */
   function resolveSlotStripData(precomputedSnap = null) {
@@ -82,8 +95,31 @@ function createWindowRestore(ctx) {
         mulliganAdvice: mergeAiMulligan(state.mulliganAdvice, state.mulliganAi),
       });
     }
+    const snap = precomputedSnap || safeSnapshot();
+    const board = snap && snap.boardSnapshot ? snap.boardSnapshot : snap;
+    if (
+      game.phase !== "MULLIGAN" &&
+      board &&
+      board.active === true &&
+      board.isMyTurn === true
+    ) {
+      const coach = resolveCoachSnapshot(snap);
+      const steps = coach && Array.isArray(coach.steps) ? coach.steps.filter(Boolean) : [];
+      if (
+        coach &&
+        coach.enabled !== false &&
+        coach.status === "ready" &&
+        coach.kind !== "discover" &&
+        steps.length > 0
+      ) {
+        return {
+          kind: "coach",
+          verdict: String(coach.verdict || ""),
+          steps,
+        };
+      }
+    }
     if (!state.configStore || state.configStore.get("counterStripEnabled") !== false) {
-      const snap = precomputedSnap || safeSnapshot();
       if (snap) return buildCounterStripData(snap);
     }
     return null;
@@ -116,6 +152,38 @@ function createWindowRestore(ctx) {
 
     const display = screen.getPrimaryDisplay();
     const offset = state.configStore.get("slotStripOffset") || {};
+
+    if (data.kind === "coach") {
+      const frame = computeCounterFrame({
+        gameRect: display.bounds,
+        itemCount: Math.max(4, Math.ceil(data.steps.length * 1.5) + 1),
+        height: 34,
+      });
+      if (!frame) {
+        hide();
+        return;
+      }
+      const clamped = clampFrameToBounds(frame, display.bounds);
+      const key = [
+        "coach",
+        clamped.x,
+        clamped.bottom,
+        clamped.width,
+        clamped.maxHeight,
+        data.verdict,
+        JSON.stringify(data.steps),
+      ].join("|");
+      if (key === state.slotStripKey) return;
+      state.slotStripKey = key;
+      state.slotStripKind = "coach";
+      wm.showSlotStrip(clamped, {
+        kind: "coach",
+        verdict: data.verdict,
+        steps: data.steps,
+        compact: false,
+      });
+      return;
+    }
 
     if (data.kind === "counter") {
       const frame = computeCounterFrame({

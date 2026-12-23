@@ -172,7 +172,7 @@ module.exports = async function testFreePlanRules({ snap, card, playStep }) {
     const longThink = parseFreePlanResponse(
       JSON.stringify({ think: "很长".repeat(80), steps: [playStep()], reason: "" })
     );
-    assert(longThink && longThink.think.length <= MAX_THINK_CHARS, "think 必须截断到 40 字内");
+    assert(longThink && longThink.think.length <= MAX_THINK_CHARS, `think 必须截断到 ${MAX_THINK_CHARS} 字内`);
     const noThink = parseFreePlanResponse(
       JSON.stringify({ steps: [playStep()], reason: "" })
     );

@@ -287,7 +287,7 @@ function testFreePlanSlimming() {
     if (prevPortable == null) delete process.env.PORTABLE_EXECUTABLE_DIR;
     else process.env.PORTABLE_EXECUTABLE_DIR = prevPortable;
   }
-  assert(p.length <= 1575, `prompt length ${p.length} > 1575`);
+  assert(p.length <= 1680, `prompt length ${p.length} > 1680`);
   assert(!p.includes('"think":') && p.includes("依赖结果只写到该步"));
   assert(p.includes("九费大怪(id=105,9费,M)") && !p.includes("塞进提示词占字数"));
   assert(p.includes("法力值消耗减少（4）点"));
@@ -295,7 +295,7 @@ function testFreePlanSlimming() {
   const noThink = parseFreePlanResponse('{"steps":[{"kind":"play","name":"风暴之兆","entityId":"104"}],"reason":"ok"}');
   assert(noThink && noThink.steps.length === 1 && noThink.think === "");
   assert(parseFreePlanResponse('{"think":"compat","steps":[{"kind":"play","name":"风暴之兆","entityId":"104"}],"reason":"ok"}').think === "compat");
-  console.log(`  [PASS] Prompt slimming (${p.length} <= 1575) + draw-cut + herald dedup + compat`);
+  console.log(`  [PASS] Prompt slimming (${p.length} <= 1680) + draw-cut + herald dedup + compat`);
 }
 
 async function testFullTelemetry() {

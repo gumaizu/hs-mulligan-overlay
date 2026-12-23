@@ -352,3 +352,87 @@ body {
 .counter-pill.tone-info .counter-val {
   color: #bfdbfe;
 }
+
+/* ---- 云端出牌步骤条（复用 slotStrip，单行居中、零阴影）---- */
+.strip.coach-mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coach-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(9, 13, 22, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  white-space: nowrap;
+  overflow: hidden;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.72);
+}
+
+.coach-bar.is-revised {
+  border-color: rgba(251, 191, 36, 0.78);
+}
+
+.coach-verdict {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  color: #bae6fd;
+  background: rgba(12, 74, 110, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+}
+
+.coach-verdict.is-revised {
+  color: #fef08a;
+  background: rgba(146, 64, 14, 0.95);
+  border-color: rgba(251, 191, 36, 0.85);
+}
+
+.coach-verdict.is-confirmed {
+  color: #86efac;
+  background: rgba(20, 83, 45, 0.92);
+  border-color: rgba(74, 222, 128, 0.65);
+}
+
+.coach-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.coach-idx {
+  color: #7dd3fc;
+  font-weight: 800;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.coach-name {
+  color: #f8fafc;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coach-arrow {
+  flex: 0 0 auto;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+}

@@ -27,6 +27,8 @@ function testGuards() {
   assert(css.includes(".counter-bar") && css.includes(".counter-pill"), "缺少计数器样式");
   const js = fs.readFileSync(jsPath, "utf8");
   assert(js.includes("counterBarHtml") && js.includes("counter-mode"), "slotStrip.js 未接入 counter 渲染");
+  assert(js.includes("coachBarHtml") && js.includes("coach-mode") && js.includes("改判") && js.includes("确认"), "slotStrip.js 未接入 coach 渲染");
+  assert(css.includes(".coach-bar") && css.includes(".coach-step") && css.includes(".coach-verdict.is-revised"), "缺少步骤条样式");
 }
 
 function makeBoard(overrides = {}) {
@@ -178,10 +180,74 @@ function testWindowRestorePriority() {
   eq(c3.restore.resolveSlotStripData(snap), null, "关闭 counterStripEnabled 后应返回 null");
 }
 
+function testCoachStrip() {
+  const mk = ({ gameState, snap, coach }) => {
+    const calls = { show: [], hide: 0 };
+    const state = {
+      parser: { getState: () => gameState },
+      configStore: {
+        get: (k) => {
+          if (k === "slotStripEnabled" || k === "counterStripEnabled") return true;
+          if (k === "slotStripOffset") return { dx: 0, dy: 0 };
+          return [];
+        },
+      },
+      dataClient: null,
+      selectedDeckFull: null,
+      mulliganAdvice: null,
+      coachController: { getState: () => coach },
+      slotStripKey: null,
+      slotStripKind: null,
+      windowManager: {
+        showSlotStrip: (frame, payload) => calls.show.push({ frame, payload }),
+        hideSlotStrip: () => { calls.hide += 1; },
+      },
+    };
+    const restore = createWindowRestore({
+      state,
+      screen: { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }) },
+      buildStripData: ({ kind }) => ({ kind, slots: [{ cardId: "A" }] }),
+      getTrackerSnapshot: () => snap,
+      layoutFor,
+      computeStripFrame,
+      clampFrameToBounds,
+      COMPACT_STRIP_HEIGHT,
+    });
+    return { state, restore, calls };
+  };
+
+  const myTurnSnap = { boardSnapshot: makeBoard({ isMyTurn: true }) };
+  const readyCoach = { status: "ready", verdict: "revised", steps: ["打出 奉献", "攻击 敌方随从"] };
+  const c1 = mk({ gameState: { phase: "IN_GAME", discoverCards: [] }, snap: myTurnSnap, coach: readyCoach });
+  c1.state._syncSlotStrip(myTurnSnap);
+  eq(c1.calls.show.length, 1);
+  eq(c1.calls.show[0].payload.kind, "coach");
+  eq(c1.calls.show[0].payload.verdict, "revised");
+  eq(c1.calls.show[0].payload.compact, false);
+  eq(c1.calls.show[0].payload.steps.length, 2);
+  eq(c1.state.slotStripKind, "coach");
+  c1.state._syncSlotStrip(myTurnSnap);
+  eq(c1.calls.show.length, 1, "同帧签名未变不应重复 show");
+
+  // 发现优先于 coach
+  const c2 = mk({
+    gameState: { phase: "IN_GAME", discoverCards: [{ cardId: "A" }] },
+    snap: myTurnSnap,
+    coach: readyCoach,
+  });
+  eq(c2.restore.resolveSlotStripData(myTurnSnap).kind, "discover", "发现应优先于 coach");
+
+  // 非我方回合回退到 counter
+  const oppTurnSnap = { boardSnapshot: makeBoard({ isMyTurn: false }) };
+  const c3 = mk({ gameState: { phase: "IN_GAME", discoverCards: [] }, snap: oppTurnSnap, coach: readyCoach });
+  eq(c3.restore.resolveSlotStripData(oppTurnSnap).kind, "counter", "非我方回合应回退到 counter");
+}
+
 module.exports = async function testCounterStrip() {
   console.log("\n=== 146. 极简置顶计数器（复用 slotStrip）断言 ===");
   testGuards();
   testDataAndGeometry();
   testWindowRestorePriority();
-  console.log("  [PASS] 零阴影守卫 + 斩杀/爆牌/奥秘/坟场/任务计数 + 顶部居中几何 + discover>mulligan>counter 优先级");
+  testCoachStrip();
+  console.log("  [PASS] 零阴影守卫 + 斩杀/爆牌/奥秘/坟场/任务计数 + 顶部居中几何 + discover>mulligan>coach>counter 优先级");
 };

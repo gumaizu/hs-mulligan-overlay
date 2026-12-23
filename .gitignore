@@ -30,3 +30,6 @@ deviation-log.jsonl
 logs/
 *.log
 !scripts/fixtures/*.log
+
+# 本地 Agent 交接传话板，不提交进仓库
+NEXT.md

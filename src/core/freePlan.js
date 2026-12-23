@@ -30,22 +30,25 @@ const {
   handText,
   minionText,
 } = require("./freePlanFormat");
+const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
+const { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
+const { buildPositioningHint } = require("./positioningHint");
 
-// 实测 grey-freePlan ~3KB（reasoning_effort=low）常抖动撞 10s 线，放宽到 14s 对齐回合容忍度。
+// 实测 grey-freePlan ~3KB（reasoning_effort=medium）放宽到 14s 对齐回合容忍度。
 const FREE_PLAN_TIMEOUT_MS = 14000;
 const FREE_PLAN_TOTAL_BUDGET_MS = 14000;
 const FREE_PLAN_MIN_RETRY_MS = 1800;
-const FREE_PLAN_REASONING_EFFORT = "low";
-const MAX_FREE_PROMPT_CHARS = 2800;
+const FREE_PLAN_REASONING_EFFORT = "medium";
+const MAX_FREE_PROMPT_CHARS = 3800;
 const MAX_FREE_REASON_CHARS = 40;
-const MAX_THINK_CHARS = 40;
+const MAX_THINK_CHARS = 120;
 
 // 分块优先级装配：高优锚点（尾 JSON/协议/牌序/防过墙/防意外斩杀/手牌与场面）保底，
 // 低优长说明（台账/环境/开场白）最后才裁。
 const FREE_PLAN_KEEP_ORDER = [
-  "tail", "proto", "order", "def", "lethal", "pos", "hand", "myBoard", "oppBoard",
-  "corr", "triggers", "climb", "intel", "arith", "trade", "omen", "ground", "coin",
-  "quest", "questRule", "mill", "discount",
+  "tail", "proto", "order", "def", "lethal", "pos", "posture", "hand", "myBoard", "oppBoard",
+  "corr", "triggers", "climb", "intel", "arith", "trade", "omen", "positioning", "ground", "coin",
+  "quest", "questRule", "mill", "drawOuts", "discount",
 ];
 
 function packFreePlanBlocks(blocks, max) {
@@ -151,9 +154,10 @@ function buildFreePlanPrompt({
   const climb = anchorLines || (plan && typeof plan.promptText === "function" ? plan.promptText() : "");
   const ledger = String(ledgerLines || "").trim();
   const enriched = packEnrichedPromptBlocks(snap, extraContext && extraContext.simResult, { ...extraContext, ledgerLines: ledger, cardTextIndex });
+  const myDeck = extraContext && (extraContext.myDeck || (extraContext.turnIntelligence && extraContext.turnIntelligence.myDeck));
   const intelSnippet = require("./decisionIntelBridge").formatCoachContextSnippet(extraContext && extraContext.overlayIntel, me.hand, {
     state: snap,
-    myDeck: extraContext && (extraContext.myDeck || (extraContext.turnIntelligence && extraContext.turnIntelligence.myDeck)),
+    myDeck,
     oppDeckInference: extraContext && (extraContext.oppDeckInference || (extraContext.turnIntelligence && extraContext.turnIntelligence.oppDeck)) || null,
     cardTextIndex,
   }) || "";
@@ -192,7 +196,16 @@ function buildFreePlanPrompt({
   const questLine = buildActiveQuestLine(snap, cardTextIndex);
   const questRule = buildQuestRuleLine(snap);
   const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
+  const drawOuts = analyzeDrawOutsAndFatigue(snap, { cardTextIndex, myDeck });
+  const drawOutsLine = drawOuts && drawOuts.summary ? `【牌库与疲劳】${drawOuts.summary}` : "";
   const discountHint = buildDiscountHint(snap, cardTextIndex);
+  const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
+  const keyWarning = buildKeyTurnWarning({
+    boardSnapshot: snap,
+    oppKeyCards: (extraContext && extraContext.oppKeyCards) || [],
+  });
+  const postureLine = buildPostureLine(posture, keyWarning);
+  const positioningLine = buildPositioningHint(snap, cardTextIndex);
   const heraldBonus = resolveHeraldState(snap).atkBonus;
   const omen = omenLine(snap, cardTextIndex, heraldBonus);
   const arith = arithmeticLine(snap, tactical, cardTextIndex);
@@ -209,17 +222,20 @@ function buildFreePlanPrompt({
     { k: "ground", t: GROUNDING_RULE },
     ...(hasCoinInHand(snap) ? [{ k: "coin", t: COIN_DISCIPLINE_RULE }] : []),
     { k: "pos", t: `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费` },
+    ...(postureLine ? [{ k: "posture", t: postureLine }] : []),
     ...(intelSnippet ? [{ k: "intel", t: intelSnippet }] : []),
     ...(lethalWatchLine ? [{ k: "lethal", t: lethalWatchLine }] : []),
     ...(metaLine ? [{ k: "meta", t: metaLine }] : []),
     ...(questLine ? [{ k: "quest", t: questLine }] : []),
     ...(questRule ? [{ k: "questRule", t: questRule }] : []),
     ...(millWarning ? [{ k: "mill", t: millWarning }] : []),
+    ...(drawOutsLine ? [{ k: "drawOuts", t: drawOutsLine }] : []),
     ...(discountHint ? [{ k: "discount", t: discountHint }] : []),
     ...(String(climb || "").trim() ? [{ k: "climb", t: String(climb).trim() }] : []),
     ...(triggers.length ? [{ k: "triggers", t: `【关键条件】${triggers.map((t) => clip(t, MAX_TRIGGER_CHARS)).join(" / ")}` }] : []),
     ...(enriched.ledger ? [{ k: "ledger", t: enriched.ledger }] : []),
     ...(omen ? [{ k: "omen", t: `【兆示】${omen}` }] : []),
+    ...(positioningLine ? [{ k: "positioning", t: positioningLine }] : []),
     { k: "hand", t: `【手牌】${handText(snap, cardTextIndex)}` },
     { k: "myBoard", t: `【我方场】${minionText(me.minions, true, cardTextIndex, heraldBonus)}${locText}${myWpnText}${myHeroText}${heroPowerText}` },
     { k: "oppBoard", t: `【敌方场】${minionText(opp.minions, false, cardTextIndex)}${oppLocText}${oppWpnText}${oppSecretText}` },

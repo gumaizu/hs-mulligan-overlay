@@ -9,6 +9,7 @@ const { isPointlessCoinLine } = require("../../src/core/tempoDiscipline");
 const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_REASONING_EFFORT,
+  MAX_FREE_PROMPT_CHARS,
   buildFreePlanPrompt,
 } = require("../../src/core/freePlan");
 const { validatePlan } = require("../../src/core/planValidator");
@@ -220,7 +221,7 @@ async function auditSyntheticScenarios({ cardIdIndex, cardTextIndex, providerCfg
     });
     const promptChecks = {
       len: prompt.length,
-      withinBudget: prompt.length <= 2800,
+      withinBudget: prompt.length <= MAX_FREE_PROMPT_CHARS,
       hasQuestionCost: /\?费/.test(prompt),
       missingExpectedTerms: sc.expectedTerms.filter((t) => !prompt.includes(t)),
     };

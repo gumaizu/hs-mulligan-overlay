@@ -116,9 +116,7 @@ class HubWindow {
     for (const evt of ["maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) {
       win.on(evt, () => this.pushWindowState());
     }
-    win.once("ready-to-show", () => {
-      if (!this.smokeTest) win.show();
-    });
+    // 启动默认静默缩在托盘：ready-to-show 不再自动 show，由托盘「打开圣光罗盘」按需打开。
     if (win.webContents && typeof win.webContents.on === "function") {
       win.webContents.on("did-finish-load", () => {
         this.send("hub:refresh", {});

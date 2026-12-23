@@ -363,6 +363,21 @@ function setupParserEvents(ctx) {
     if (state.autoMatch && state.autoMatch.source === "power_fallback") {
       state.autoMatch = null;
     }
+    // 开局自动收起主控台大窗：仅当它当前可见时隐藏，静默托盘态无操作。
+    safe(() => {
+      const hubWindow = state.hub && state.hub.window;
+      const hubWin = hubWindow && hubWindow.win;
+      if (!hubWin) return;
+      const visible =
+        typeof hubWin.isVisible === "function"
+          ? hubWin.isVisible()
+          : typeof hubWindow.isVisible === "function"
+            ? hubWindow.isVisible()
+            : true;
+      if (!visible) return;
+      if (typeof hubWindow.hide === "function") hubWindow.hide();
+      else if (typeof hubWin.hide === "function") hubWin.hide();
+    });
     if (state.configStore.get("trackerEnabled") && state.windowManager) {
       state.windowManager.showTrackers({ inactive: true });
     }

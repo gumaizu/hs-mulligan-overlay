@@ -233,6 +233,9 @@ async function testWindowManagerIntegration() {
       for (const fn of this.handlers[ev] || []) fn(...args);
     }
     loadFile() {}
+    setTitle(t) {
+      this.title = t;
+    }
     setAlwaysOnTop() {}
     setVisibleOnAllWorkspaces() {}
     setIgnoreMouseEvents() {}

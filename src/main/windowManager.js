@@ -396,6 +396,7 @@ class WindowManager {
       y: 0,
       width: 1,
       height: 1,
+      title: "",
       icon: ICON_PATH,
       frame: false,
       transparent: true,
@@ -417,6 +418,7 @@ class WindowManager {
       },
     });
 
+    win.setTitle("");
     win.setAlwaysOnTop(true, "screen-saver");
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setIgnoreMouseEvents(true, { forward: true });

@@ -19,7 +19,26 @@ function esc(value) {
     .replace(/"/g, "&quot;");
 }
 
-/** 起手：徽章 + 增益（第一行）、一行参考（第二行）。 */
+/** 起手徽章压成极简色字：强留/AI留 → 留，必换/AI换 → 换，酌情/无数据保留。 */
+function shortBadge(raw) {
+  const b = String(raw || "");
+  if (b.includes("留")) return "留";
+  if (b.includes("换")) return "换";
+  if (b.includes("酌")) return "酌情";
+  if (b.includes("无")) return "无数据";
+  return b || "无数据";
+}
+
+/** 第二行参考去掉冗余词：对位留 +6.6% → 对位 +6.6%，留率 79% → 留 79%，胜率 64% → 起 64%。 */
+function shortRef(ref) {
+  const s = String(ref || "");
+  if (/^对位[留换]\s+/.test(s)) return s.replace(/^对位[留换]\s+/, "对位 ");
+  if (/^留率\s+/.test(s)) return s.replace(/^留率\s+/, "留 ");
+  if (/^胜率\s+/.test(s)) return s.replace(/^胜率\s+/, "起 ");
+  return s;
+}
+
+/** 起手：留/换色字 + 起手影响率（第一行）、一行极简参考（第二行）。 */
 function mulliganRows(slot) {
   const rows = [];
   const delta = slot.delta
@@ -27,18 +46,20 @@ function mulliganRows(slot) {
     : "";
   rows.push(
     `<div class="row"><span class="badge tone-${esc(slot.tone || "unknown")}">${esc(
-      slot.badge
+      shortBadge(slot.badge)
     )}</span>${delta}</div>`
   );
-  if (slot.ref) rows.push(`<div class="row row-ref">${esc(slot.ref)}</div>`);
+  const ref = shortRef(slot.ref);
+  if (ref) rows.push(`<div class="row row-ref">${esc(ref)}</div>`);
   return rows.join("");
 }
 
 /**
- * 发现：费用 + 标签（第一行）、发现胜率 + 增益（第二行）。
+ * 发现：推荐 + 费用数字 + 标签（第一行）、发现胜率 + 增益（第二行）。
  *
  * 第二行的 `发现` 二字不能省：这是「这张牌被发现自己选到时」的胜率（按卡组统计），
  * 和起手条的「抽到胜率」不是一回事，混在一起会被读成同一个数。不给推荐结论（D25）。
+ * 文案受冒烟/回放契约锁定（`发现 56%` / `发现 52%·38` / `无统计`），只做去底框视觉，不改字样。
  *
  * 只看当前卡组自己的 `发现牌胜率`（D28 第六轮）：≥100 → `发现 56%`（≥300 附增益）；
  * 30~99 → 小样本档 `发现 52%·38`（`.disc-low`，不出增益）；<30 或查不到 → `无统计`。
@@ -66,7 +87,7 @@ function discoverRows(slot) {
       ? `<span class="rec-reason">${esc(slot.recommendReason)}</span>`
       : "";
   const star = slot.key ? `<span class="row-key">★</span>` : "";
-  // 查不到 / 样本不足：明说「无统计」，别留白——留白会被当成条坏了。
+  // 查不到 / 样本不足：明说「无统计」（冒烟契约锁定），别留白——留白会被当成条坏了。
   // 有推荐理由时理由在前，统计位仍保留「无统计」，两条信息不互相顶掉。
   const tail = stat.length ? stat.join("") : "<span>无统计</span>";
   rows.push(`<div class="row row-ref${stat.length || reason ? "" : " row-none"}">${reason}${star}${tail}</div>`);

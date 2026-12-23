@@ -2,8 +2,9 @@
  * 选牌贴牌条（D24/D25）。
  *
  * 这个窗口整体鼠标穿透，所以样式只考虑「看得清、不挡牌」：
- * - 每个槽位一块半透明深色胶囊：卡面本身是高对比彩色插画，纯描边字压不住，
- *   只有实心底框才能保证 1080p 全屏下的对比度；
+ * - 无框极简描边文字：槽位彻底去掉胶囊底框/边框/圆角，直接以语义色文字贴上去；
+ *   卡面是高对比彩色插画，靠统一的极细多重文字阴影保证 1080p 全屏可读性；
+ * - 零 box-shadow，避免透明贴牌条每次弹出走 DWM 阴影合成导致复杂场面抖动；
  * - 所有内容底对齐（bottom:0），高度由主进程按几何上限给，短内容自然留白在上方；
  * - 默认 17px 主行 / 13px 副行（2026-12-10 放大），最多两行；
  * - `.compact` 是低高度降级档：125% 缩放下空隙只剩 51 DIP、150% 只剩 38 DIP，
@@ -35,13 +36,13 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
-  padding: 3px 6px 4px;
+  padding: 0;
   box-sizing: border-box;
-  border-radius: 9px;
-  background: rgba(2, 6, 23, 0.82);
-  border: 1px solid rgba(148, 163, 184, 0.3);
-  /* D90：去掉 box-shadow —— 透明贴牌条每次弹出都要走一次 DWM 阴影合成，
-     复杂场面高频重绘时会抖；用更实的背景+边框保持可读性，零合成开销。 */
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 .row {
@@ -54,42 +55,45 @@ body {
   white-space: nowrap;
 }
 
-/* 徽章：沿用主面板的 verdict 配色，两处看同一张牌不能有两种颜色语义 */
+/* 徽章：沿用主面板的 verdict 配色，两处看同一张牌不能有两种颜色语义；去底块只留色字 */
 .badge {
   font-size: 16px;
   font-weight: 800;
   line-height: 21px;
-  padding: 0 7px;
-  border-radius: 5px;
-  color: #fff;
-  background: #475569;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #94a3b8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 .badge.tone-strong-keep,
 .badge.tone-keep {
-  background: #16a34a;
+  color: #4ade80;
 }
 
 .badge.tone-flex {
-  background: #d97706;
+  color: #fbbf24;
 }
 
 .badge.tone-drop,
 .badge.tone-strong-drop {
-  background: #dc2626;
+  color: #f87171;
 }
 
 .badge.tone-unknown {
-  background: #475569;
+  color: #94a3b8;
 }
 
 .delta {
   font-size: 16px;
   font-weight: 800;
   line-height: 21px;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: rgba(15, 23, 42, 0.72);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 .delta.up {
@@ -110,7 +114,8 @@ body {
   font-weight: 500;
   line-height: 17px;
   color: #dbe3ee;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 /* 发现条第二行里的增益：比主行小一档，不要抢徽章的视觉权重 */
@@ -118,7 +123,7 @@ body {
   font-size: 13px;
   font-weight: 700;
   line-height: 17px;
-  padding: 0 3px;
+  padding: 0;
 }
 
 /* 查不到统计时的灰字：明确「没有数据」，比留白更少误解 */
@@ -135,29 +140,32 @@ body {
   padding-bottom: 1px;
 }
 
-/* 发现：费用徽标 + 标签 */
+/* 发现：费用数字 + 标签（无底块，青/白色字） */
 .cost {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  border-radius: 10px;
-  background: #1d4ed8;
-  color: #fff;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #7dd3fc;
   font-size: 17px;
   font-weight: 800;
   line-height: 20px;
   text-align: center;
   box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 .tag {
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: rgba(15, 23, 42, 0.78);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   color: #f1f5f9;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
   /* 长描述（如「所有随从 3伤×2」）不许顶出槽位压到邻居 */
   max-width: 100%;
   overflow: hidden;
@@ -170,18 +178,19 @@ body {
   line-height: 17px;
   font-weight: 800;
   color: #fbbf24;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
-/* D75 情境推荐：绿底徽章 + 琥珀色一行理由（如「4费清场保血」） */
+/* D75 情境推荐：青色描边字（仅标最优那张）+ 琥珀色一行理由 */
 .rec {
   font-size: 13px;
   font-weight: 800;
   line-height: 20px;
-  padding: 0 5px;
-  border-radius: 4px;
-  color: #052e16;
-  background: #4ade80;
+  padding: 0;
+  border-radius: 0;
+  color: #38bdf8;
+  background: transparent;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 .rec-reason {
@@ -189,17 +198,16 @@ body {
   font-weight: 700;
   line-height: 17px;
   color: #fde68a;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.88);
 }
 
 /* ---- 紧凑档：高 DPI 缩放下可用高度不足时（主进程下发 compact）---- */
 .compact .slot {
   gap: 1px;
-  padding: 0 2px;
+  padding: 0;
   border-radius: 0;
   background: transparent;
   border: 0;
-  box-shadow: none;
 }
 
 .compact .row {
@@ -211,8 +219,8 @@ body {
   font-size: 11px;
   font-weight: 700;
   line-height: 14px;
-  padding: 0 5px;
-  border-radius: 4px;
+  padding: 0;
+  border-radius: 0;
 }
 
 .compact .delta,
@@ -220,8 +228,8 @@ body {
   font-size: 11px;
   font-weight: 700;
   line-height: 14px;
-  padding: 0 3px;
-  border-radius: 3px;
+  padding: 0;
+  border-radius: 0;
 }
 
 .compact .row-ref {
@@ -230,10 +238,10 @@ body {
 }
 
 .compact .cost {
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: 8px;
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
   font-size: 11px;
   line-height: 15px;
 }
@@ -241,8 +249,8 @@ body {
 .compact .tag {
   font-size: 11px;
   line-height: 15px;
-  padding: 0 4px;
-  border-radius: 3px;
+  padding: 0;
+  border-radius: 0;
 }
 
 .compact .row-key {
@@ -253,8 +261,8 @@ body {
 .compact .rec {
   font-size: 10px;
   line-height: 15px;
-  padding: 0 3px;
-  border-radius: 3px;
+  padding: 0;
+  border-radius: 0;
 }
 
 .compact .rec-reason {

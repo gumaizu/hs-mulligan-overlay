@@ -18,7 +18,7 @@ const DEFAULT_GEMINI_URL =
   "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen";
 /** 云端只做「裁判/微调」，6s 拿不到就退回本地硬算，绝不卡住悬浮窗。 */
-const CLOUD_TIMEOUT_MS = 6000;
+const CLOUD_TIMEOUT_MS = 12000;
 /** 模板里的中文占位符、明显的示例值都算「没配」。 */
 const PLACEHOLDER_RE = /请替换|替换为|你的|填入|密钥|placeholder|your[_-]?key|changeme|xxxx/i;
 const CJK_RE = /[\u4e00-\u9fa5]/;

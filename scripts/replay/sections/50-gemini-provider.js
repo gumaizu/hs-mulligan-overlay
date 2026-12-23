@@ -94,7 +94,7 @@ function testProviderResolution() {
   const ok = resolveProviderConfig({ COACH_PROVIDER: "gemini", GEMINI_API_KEY: KEY });
   assert(ok.provider === "gemini" && ok.configured === true, "通道: 有效 Key 走云端");
   assert(ok.model === DEFAULT_GEMINI_MODEL, `通道: 默认模型 ${DEFAULT_GEMINI_MODEL}`);
-  assert(ok.timeoutMs === CLOUD_TIMEOUT_MS && CLOUD_TIMEOUT_MS === 6000, "通道: 云端超时 6s");
+  assert(ok.timeoutMs === CLOUD_TIMEOUT_MS && CLOUD_TIMEOUT_MS === 12000, "通道: 云端超时 12s");
 
   const custom = resolveProviderConfig({ COACH_PROVIDER: "gemini", GEMINI_API_KEY: KEY, COACH_MODEL: "gemini-x" });
   assert(custom.model === "gemini-x", "通道: COACH_MODEL 覆盖默认模型");

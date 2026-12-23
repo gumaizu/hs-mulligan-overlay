@@ -137,6 +137,15 @@ async function testRouteBBaselineAndUi() {
 
     assert(comparePlans(["打出 奥卓克希昂", "全员走脸"], ["打出 奥卓克希昂", "怪A 攻击 脸", "怪B 攻击 脸"]).agreed === true);
     assert(comparePlans(["打出 奥术智慧"], ["打出 火球术"]).agreed === false);
+    // planDiff 放宽：仅差末尾打脸 → 一致，且签名仍原样保留
+    const trailingFace = comparePlans(["打出 奥术智慧", "打出 火球术"], ["打出 奥术智慧", "打出 火球术", "全员走脸"]);
+    assert(trailingFace.agreed === true && trailingFace.localSig === "打出:奥术智慧>打出:火球术" && trailingFace.cloudSig === "打出:奥术智慧>打出:火球术>打脸");
+    // 纯顺序对调 → 一致
+    assert(comparePlans(["打出 奥术智慧", "打出 火球术"], ["打出 火球术", "打出 奥术智慧"]).agreed === true);
+    // 白吃 vs 打脸 → 不一致
+    assert(comparePlans(["白吃"], ["全员走脸"]).agreed === false);
+    // 打不同牌 → 不一致
+    assert(comparePlans(["打出 奥术智慧", "打出 火球术"], ["打出 奥术智慧", "打出 寒冰箭"]).agreed === false);
     ctrl.dispose();
     console.log("  [PASS] Route B baseline + trackerPush sync + confirmed vs revised UI");
   } finally {

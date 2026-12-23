@@ -67,7 +67,12 @@ function buildPlanSig(steps, maxChars = MAX_SIG_CHARS) {
 function comparePlans(localSteps, cloudSteps) {
   const localSig = buildPlanSig(localSteps);
   const cloudSig = buildPlanSig(cloudSteps);
-  const agreed = Boolean(localSig && cloudSig && localSig === cloudSig);
+  // 一致性判定忽略「打脸」差异（本地常漏写末尾打脸），其余动作按多重集比较（不计顺序）。
+  const localCore = normalizeActionList(localSteps).filter((tok) => tok !== "打脸").sort();
+  const cloudCore = normalizeActionList(cloudSteps).filter((tok) => tok !== "打脸").sort();
+  const sameMultiset =
+    localCore.length === cloudCore.length && localCore.every((tok, i) => tok === cloudCore[i]);
+  const agreed = Boolean(localSig && cloudSig && sameMultiset);
   return { agreed, localSig, cloudSig };
 }
 

@@ -10,6 +10,7 @@
 
 const { enrichDiscoverCandidates, buildDiscoverPrompt } = require("../core/discoverCoach");
 const { scoreDiscoverOptions } = require("../core/discoverScorer");
+const { buildTurnLockDigest } = require("./coachDispatch");
 
 const LABEL_TO_TYPE = { 法术: "S", 随从: "M", 武器: "W", 英雄: "H", 地标: "L" };
 
@@ -77,6 +78,19 @@ function startDiscover(
   if (!cfg.enabled || !Array.isArray(cards) || cards.length < 2 || cards.length > 4) {
     return;
   }
+  // D57：必须把本地文本索引一起传下去 —— 候选的效果文本只有这一个可靠来源
+  const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck, cardTextIndex });
+  const turn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
+  const candIds = candidates.map((c) => (c && (c.cardId || c.name)) || "").sort().join(",");
+  const lockKey = `${turn}|${choiceId != null ? String(choiceId) : candIds}|${candIds}|${buildTurnLockDigest(boardSnapshot)}`;
+  // 同回合/同组发现且未出现新抽牌、新奥秘、随从死亡时，直接锁定复用上次云端结论或在途请求。
+  if (ctrl._discoverLock && ctrl._discoverLock.turn !== turn) ctrl._discoverLock = null;
+  if (ctrl._activeDiscover && ctrl._activeDiscover._lockKey === lockKey) return;
+  if (ctrl._discoverLock && ctrl._discoverLock.key === lockKey && ctrl._discoverLock.state) {
+    ctrl._discoverState = { ...ctrl._discoverLock.state, choiceId, candidates, locked: true };
+    ctrl._emitCurrent();
+    return;
+  }
   // D84：按当前通道取客户端；换通道时把上一条在飞请求取消掉。
   const client = clientOf(ctrl);
   if (ctrl._discoverClient && ctrl._discoverClient !== client) {
@@ -85,10 +99,9 @@ function startDiscover(
   ctrl._discoverClient = client;
   if (client) client.cancelInFlight();
 
-  // D57：必须把本地文本索引一起传下去 —— 候选的效果文本只有这一个可靠来源
-  const candidates = enrichDiscoverCandidates(cards, { cardIdIndex, entities, deck, cardTextIndex });
   ctrl._activeDiscover = {
     choiceId,
+    _lockKey: lockKey,
     candidates,
     // P2：来源牌（触发本次发现的牌），供 Prompt 注入中文名与效果文本。
     source,
@@ -225,6 +238,10 @@ async function runDiscover(ctrl) {
       model: res.model,
       engine,
     };
+    if (engine === "gemini" && active._lockKey) {
+      const turn = Number(active.boardSnapshot && (active.boardSnapshot.displayTurn || active.boardSnapshot.turn)) || 0;
+      ctrl._discoverLock = { key: active._lockKey, turn, state: { ...ctrl._discoverState } };
+    }
   } else {
     ctrl._discoverState = {
       mode: "discover",

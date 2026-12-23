@@ -7,7 +7,7 @@ const {
 const { startDiscover, runDiscover, endDiscover } = require("./coachDiscover");
 const { startMulligan, endMulligan } = require("./mulliganCoach");
 const { createGamePlan } = require("../core/gamePlan");
-const { createCoachLearning } = require("./coachDispatch");
+const { createCoachLearning, resetTurnGuards, checkTurnLock } = require("./coachDispatch");
 const { executeCoach } = require("./coachExecute");
 const { createCoachTelemetry } = require("./coachTelemetry");
 const { ENGINE_GEMINI } = require("./coachResult");
@@ -191,6 +191,7 @@ class CoachController {
     this._cancelInFlight();
     Object.assign(this, createResetRuntimePatch());
     this._cache.clear();
+    resetTurnGuards(this, true);
     this._planReuser.clear();
     this._mulliganToken += 1;
     this._lookaheadToken += 1;
@@ -276,8 +277,7 @@ class CoachController {
     const guard = shouldSkipAiCoach(boardSnapshot, tactical);
     if (guard.skip) {
       this._abortPendingRun();
-      this._localBaseline = null;
-      this._lastCombatDigest = null;
+      resetTurnGuards(this);
       if (!boardSnapshot || !boardSnapshot.active) {
         this._lastTurnKey = null;
         this._lastMidturnSig = null;
@@ -290,8 +290,7 @@ class CoachController {
 
     if (!hasPlayableAction(boardSnapshot)) {
       this._abortPendingRun();
-      this._localBaseline = null;
-      this._lastCombatDigest = null;
+      resetTurnGuards(this);
       this._lastMidturnSig = buildMidturnSignature(boardSnapshot);
       this._emitState({ status: "skipped", reason: "no_action", signature: "" });
       return;
@@ -309,7 +308,7 @@ class CoachController {
     const turnChanged = turnKey !== this._lastTurnKey;
     if (turnChanged) {
       this._lastTurnKey = turnKey;
-      this._lastCombatDigest = null;
+      resetTurnGuards(this, true);
     }
 
     const reuse = checkPlanReuse(this, ctx);
@@ -334,8 +333,7 @@ class CoachController {
       return;
     }
 
-    // D61：解除整回合锁。局面签名改变（打牌 / 偏离计划 / 随从交换死亡召唤 / 新牌进手）
-    // 就排一次防抖；同签名连续事件被合并。
+    // D61：签名变化即防抖重算，同签名合并。
     const midSig = buildMidturnSignature(boardSnapshot);
     if (!turnChanged && midSig === this._lastMidturnSig) return;
     this._lastMidturnSig = midSig;
@@ -348,9 +346,10 @@ class CoachController {
       }
       return;
     }
+    if (checkTurnLock(this, ctx, turnChanged, curDigest)) return;
     this._lastCombatDigest = curDigest;
 
-    // 竞态修复1：有效动作/手牌变化时立即中止旧请求并推进令牌，不等防抖窗口。
+    // 变盘立即中止旧请求并推进令牌。
     this._abortPendingRun();
     // 路线B：回合首帧及变盘时立刻用同步本地推演先出完整编号步骤（refreshing: true）。
     this._emitLocalBaseline(ctx, cfg, signature, { refreshing: true });

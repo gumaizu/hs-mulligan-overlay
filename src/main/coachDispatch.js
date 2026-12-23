@@ -321,6 +321,50 @@ function buildFallbackState({ turnSim = null, tactical = null, lineCompare = nul
   };
 }
 
+/** 构造同回合防抖锁指纹：涵盖回合、手牌、牌库、敌方奥秘与场上随从，未出现新抽牌/新奥秘/随从死亡时保持不变。 */
+function buildTurnLockDigest(boardSnapshot = null, oppSecrets = null) {
+  const snap = boardSnapshot || {};
+  const me = snap.me || {};
+  const opp = snap.opp || {};
+  const turn = Number(snap.displayTurn || snap.turn) || 0;
+  const handCount = Array.isArray(me.hand) ? me.hand.length : Number(me.handCount) || 0;
+  const deckCount = Number(me.deckCount) || 0;
+  const secSrc = Array.isArray(oppSecrets) ? oppSecrets : Array.isArray(opp.secrets) ? opp.secrets : [];
+  const secIds = secSrc.map((s) => (typeof s === "string" ? s : (s && (s.cardId || s.name)) || "1")).sort().join(",");
+  const secCount = secSrc.length || Number(opp.secretCount) || 0;
+  const minionSig = (list) =>
+    (Array.isArray(list) ? list : [])
+      .map((m) => (m && (m.cardId || m.name)) || "?")
+      .sort()
+      .join(",");
+  return `${turn}|h${handCount}|d${deckCount}|s${secCount}:${secIds}|m:${minionSig(me.minions)}|o:${minionSig(opp.minions)}`;
+}
+
+/** 同回合且锁指纹未变、已有 ready 云端结论时直接锁定复用，避免重复调用 API。 */
+function shouldLockCloudAdvice({ turnChanged = false, prevDigest = "", curDigest = "", state = null } = {}) {
+  if (turnChanged || !prevDigest || prevDigest !== curDigest) return false;
+  if (!state || state.status !== "ready" || !Array.isArray(state.steps) || !state.steps.length) return false;
+  return state.engine === "gemini" || state.source === "cloud";
+}
+
+function resetTurnGuards(ctrl, clearDiscover = false) {
+  ctrl._localBaseline = null;
+  ctrl._lastCombatDigest = null;
+  ctrl._lastTurnLockDigest = null;
+  if (clearDiscover) ctrl._discoverLock = null;
+}
+
+function checkTurnLock(ctrl, ctx, turnChanged, curDigest) {
+  const d = buildTurnLockDigest(ctx && ctx.boardSnapshot, ctx && ctx.oppSecrets);
+  if (shouldLockCloudAdvice({ turnChanged, prevDigest: ctrl._lastTurnLockDigest, curDigest: d, state: ctrl._state })) {
+    ctrl._lastCombatDigest = curDigest;
+    ctrl._lastTurnLockDigest = d;
+    return true;
+  }
+  ctrl._lastTurnLockDigest = d;
+  return false;
+}
+
 module.exports = {
   MODE_SHORT,
   MODE_JUDGE,
@@ -332,4 +376,8 @@ module.exports = {
   buildFallbackState,
   createCoachLearning,
   buildCoachSignals,
+  buildTurnLockDigest,
+  shouldLockCloudAdvice,
+  resetTurnGuards,
+  checkTurnLock,
 };

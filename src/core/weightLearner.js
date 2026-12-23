@@ -58,6 +58,12 @@ function diffOf(sample) {
   return out;
 }
 
+function hasSignal(sample) {
+  if (!sample || !sample.winnerFeatures || !sample.loserFeatures) return false;
+  const d = diffOf(sample);
+  return FEATURES.some((k) => Math.abs(d[k]) > 1e-9);
+}
+
 function dot(w, diff) {
   let sum = 0;
   for (const key of FEATURES) sum += num(w[PREF_KEY[key]], 1) * diff[key];
@@ -150,13 +156,20 @@ function learn({ samples = [], current = null, minSamples = MIN_SAMPLES } = {}) 
   for (const bucket of Object.keys(byBucket)) {
     const items = byBucket[bucket];
     if (items.length < minSamples) continue;
+    const active = items.filter(hasSignal);
+    if (!active.length) {
+      rates[bucket] = { samples: items.length, oldRate: 0, newRate: 0 };
+      anyTrained = true;
+      continue;
+    }
+    if (active.length < minSamples) continue;
     const defaults = { ...DEFAULT_BUCKET, ...((store.buckets && store.buckets[bucket]) || {}) };
-    const { train, holdout } = splitHoldout(items);
+    const { train, holdout } = splitHoldout(active);
     if (!train.length) continue;
     const trained = trainBucket(train, defaults);
     const oldRate = consistency(holdout, defaults);
     const newRate = consistency(holdout, trained);
-    rates[bucket] = { samples: items.length, oldRate, newRate };
+    rates[bucket] = { samples: active.length, oldRate, newRate };
     anyTrained = true;
     if (newRate > oldRate) nextBuckets[bucket] = { ...(store.buckets && store.buckets[bucket]), ...trained };
   }

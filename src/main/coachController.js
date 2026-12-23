@@ -197,6 +197,7 @@ class CoachController {
     this._lookaheadToken += 1;
     this._gameToken += 1;
     this.gamePlan.reset();
+    if (this._prefs && this._prefs.clearPending) this._prefs.clearPending();
     const cfg = this._readConfig();
     this._emitState({ status: cfg.enabled ? "idle" : "disabled" });
   }
@@ -208,25 +209,11 @@ class CoachController {
     this._cancelInFlight();
   }
 
-  onDiscoverStart(args = {}) {
-    return startDiscover(this, args);
-  }
-
-  async _executeDiscover() {
-    return runDiscover(this);
-  }
-
-  onDiscoverEnd() {
-    return endDiscover(this);
-  }
-
-  onMulliganStart(args = {}) {
-    return startMulligan(this, args);
-  }
-
-  onMulliganEnd() {
-    return endMulligan(this);
-  }
+  onDiscoverStart(args = {}) { return startDiscover(this, args); }
+  async _executeDiscover() { return runDiscover(this); }
+  onDiscoverEnd() { return endDiscover(this); }
+  onMulliganStart(args = {}) { return startMulligan(this, args); }
+  onMulliganEnd() { return endMulligan(this); }
 
   recordPlay(turn, play) {
     const t = Number(turn) || 0;
@@ -237,19 +224,17 @@ class CoachController {
     if (play && play.name) this._turnPlays.push({ name: String(play.name) });
   }
 
-  finishGame(win) {
-    this._prefs.finishGame({ win: Boolean(win) });
-  }
+  finishGame(win) { this._prefs.finishGame({ win: Boolean(win) }); }
 
   onBoardUpdate(ctx) {
     this._latestCtx = ctx || null;
-    // D86：回溯（回合数倒退）清空宏观计划——重放的历史不该沿用旧锚点。
     if (ctx && ctx.boardSnapshot) {
       this.gamePlan.observeTurn(ctx.boardSnapshot.displayTurn || ctx.boardSnapshot.turn || 0);
     }
     if (ctx && this._prefs) {
       if (ctx.boardSnapshot && ctx.boardSnapshot.active === false) {
-        this._prefs.finishGame({ gameId: ctx.gameId, win: Boolean(ctx.gameWin) });
+        if (typeof ctx.gameWin === "boolean") this._prefs.finishGame({ gameId: ctx.gameId, win: ctx.gameWin });
+        else if (ctx.gameResult === "tie" && this._prefs.clearPending) this._prefs.clearPending(ctx.gameId);
       } else if (this._turnPlays && this._turnPlays.length) {
         this._prefs.observeTurn({ gameId: ctx.gameId, turn: this._turnPlaysTurn, plays: this._turnPlays });
         this._turnPlays = [];

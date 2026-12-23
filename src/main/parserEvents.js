@@ -302,7 +302,13 @@ function setupParserEvents(ctx) {
     collector.resetCollect();
 
     if (state.coachController && payload) {
-      safe(() => state.coachController.finishGame(payload.result === "win"));
+      if (
+        !isCatchup &&
+        !payload.ignoredMode &&
+        (payload.result === "win" || payload.result === "loss" || payload.result === "conceded")
+      ) {
+        safe(() => state.coachController.finishGame(payload.result === "win"));
+      }
       // 先 reset 再启动赛后复盘：避免 reset 的 cancelInFlight() 掐断刚发出的云端复盘请求。
       safe(() => state.coachController.reset());
     }

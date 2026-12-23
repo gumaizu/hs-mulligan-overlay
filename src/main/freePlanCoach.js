@@ -167,49 +167,21 @@ async function maybeRunFreePlan({
 
   const first = await requestPlan(client, buildFreePlanPrompt(promptArgs), FREE_PLAN_TIMEOUT_MS);
   if (runToken !== ctrl._runToken) {
-    emitFreePlanLog(ctrl, {
-      turn,
-      triggers: reasons,
-      firstValid: false,
-      firstError: "",
-      retried: false,
-      retryError: "",
-      fallbackToD83: false,
-      fallbackReason: "stale",
-      latencyMs: Date.now() - startedAt,
-    });
+    emitFreePlanLog(ctrl, { turn, triggers: reasons, fallbackReason: "stale", latencyMs: Date.now() - startedAt });
     return true;
   }
   if (!first || !first.ok || !first.advice) {
-    const failReason =
-      first && first.status === "offline" && first.error
-        ? `offline: ${first.error}`
-        : (first && first.status) || "request_failed";
+    const failReason = first && first.status === "offline" && first.error ? `offline: ${first.error}` : (first && first.status) || "request_failed";
     ctrl._lastFreePlanFailReason = failReason;
     ctrl._lastFreePlanLatencyMs = (first && first.latencyMs) || Date.now() - startedAt;
-    emitFreePlanLog(ctrl, {
-      turn,
-      triggers: reasons,
-      firstValid: false,
-      firstError: "",
-      retried: false,
-      retryError: "",
-      fallbackToD83: failReason !== "timeout",
-      fallbackReason: failReason,
-      latencyMs: ctrl._lastFreePlanLatencyMs,
-    });
+    emitFreePlanLog(ctrl, { turn, triggers: reasons, fallbackToD83: failReason !== "timeout", fallbackReason: failReason, latencyMs: ctrl._lastFreePlanLatencyMs });
     return false;
   }
 
   let advice = first.advice;
   ctrl._lastFreePlanThink = String(advice.think || "");
   ctrl._lastUsage = first.usage || null;
-  let check = validatePlan({
-    boardSnapshot,
-    actions: advice.steps,
-    cardIdIndex: ctx.cardIdIndex || null,
-    cardTextIndex: ctx.cardTextIndex || null,
-  });
+  let check = validatePlan({ boardSnapshot, actions: advice.steps, cardIdIndex: ctx.cardIdIndex || null, cardTextIndex: ctx.cardTextIndex || null });
   let retried = false;
   let latencyMs = first.latencyMs || Date.now() - startedAt;
   const firstError = check.ok ? "" : check.reason || "";
@@ -217,98 +189,51 @@ async function maybeRunFreePlan({
   if (!check.ok) {
     const remain = deadline - Date.now();
     const stop = stopFreePlanRetry({
-      ctrl,
-      runToken,
-      signature,
-      firstError,
-      remain,
-      startedAt,
-      turn,
-      triggers: reasons,
+      ctrl, runToken, signature, firstError, remain, startedAt, turn, triggers: reasons,
       emit: (payload) => emitFreePlanLog(ctrl, payload),
     });
     if (stop) return stop === "stale";
     retried = true;
-    const retryPrompt = buildFreePlanPrompt({
-      ...promptArgs,
-      correction: check.reason,
-    });
-    const second = await requestPlan(client, retryPrompt, Math.min(FREE_PLAN_TIMEOUT_MS, remain));
+    const second = await requestPlan(client, buildFreePlanPrompt({ ...promptArgs, correction: check.reason }), Math.min(FREE_PLAN_TIMEOUT_MS, remain));
     if (runToken !== ctrl._runToken) {
-      emitFreePlanLog(ctrl, {
-        turn,
-        triggers: reasons,
-        firstValid: false,
-        firstError,
-        retried: true,
-        retryError: "",
-        fallbackToD83: false,
-        fallbackReason: "stale",
-        latencyMs: Date.now() - startedAt,
-      });
+      emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, fallbackReason: "stale", latencyMs: Date.now() - startedAt });
       return true;
     }
     if (!second || !second.ok || !second.advice) {
       const failReason = (second && second.status) || "retry_failed";
       ctrl._lastFreePlanFailReason = failReason;
       ctrl._lastFreePlanLatencyMs = Date.now() - startedAt;
-      emitFreePlanLog(ctrl, {
-        turn,
-        triggers: reasons,
-        firstValid: false,
-        firstError,
-        retried: true,
-        retryError: "",
-        fallbackToD83: failReason !== "timeout",
-        fallbackReason: failReason,
-        latencyMs: ctrl._lastFreePlanLatencyMs,
-      });
+      emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, fallbackToD83: failReason !== "timeout", fallbackReason: failReason, latencyMs: ctrl._lastFreePlanLatencyMs });
       return false;
     }
     advice = second.advice;
     ctrl._lastFreePlanThink = String(advice.think || "");
     ctrl._lastUsage = second.usage || null;
     latencyMs += second.latencyMs || 0;
-    check = validatePlan({
-      boardSnapshot,
-      actions: advice.steps,
-      cardIdIndex: ctx.cardIdIndex || null,
-      cardTextIndex: ctx.cardTextIndex || null,
-    });
+    check = validatePlan({ boardSnapshot, actions: advice.steps, cardIdIndex: ctx.cardIdIndex || null, cardTextIndex: ctx.cardTextIndex || null });
     if (!check.ok) {
       ctrl._lastFreePlanFailReason = "retry_invalid";
       ctrl._lastFreePlanLatencyMs = latencyMs;
-      emitFreePlanLog(ctrl, {
-        turn,
-        triggers: reasons,
-        firstValid: false,
-        firstError,
-        retried: true,
-        retryError: check.reason || "",
-        fallbackToD83: true,
-        fallbackReason: "retry_invalid",
-        latencyMs,
-      });
+      emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, retryError: check.reason || "", fallbackToD83: true, fallbackReason: "retry_invalid", latencyMs });
       return false;
     }
   }
 
   const diff = comparePlans(localSteps, check.steps);
   const hasBaseline = Array.isArray(localSteps) && localSteps.length > 0;
+  const verdict = hasBaseline ? (diff.agreed ? "confirmed" : "revised") : "";
   emitFreePlanLog(ctrl, {
-    turn,
-    triggers: reasons,
-    firstValid: !retried,
-    firstError,
-    retried,
-    retryError: "",
-    fallbackToD83: false,
-    fallbackReason: "",
-    agreed: hasBaseline ? diff.agreed : null,
-    localSig: diff.localSig,
-    cloudSig: diff.cloudSig,
-    latencyMs,
+    turn, triggers: reasons, firstValid: !retried, firstError, retried,
+    agreed: hasBaseline ? diff.agreed : null, verdict, localSig: diff.localSig, cloudSig: diff.cloudSig, latencyMs,
   });
+  if (verdict === "revised" && ctrl._prefs && typeof ctrl._prefs.recordRevision === "function") {
+    ctrl._prefs.recordRevision({
+      gameId: ctx.gameId || "", turn, archetype: ctx.oppArchetype || "",
+      speed: (ctx.deckProfile && ctx.deckProfile.speed) || "", deckName: ctx.deckName || "",
+      verdict, boardSnapshot, winnerActions: check.actions, loserSteps: localSteps,
+      localSig: diff.localSig, cloudSig: diff.cloudSig, cardTextIndex: ctx.cardTextIndex || null,
+    });
+  }
 
   rememberPlan(ctrl, ctx, check.steps, "free_plan", signature);
   commitState(ctrl, {
@@ -328,7 +253,7 @@ async function maybeRunFreePlan({
       refreshing: false,
       source: "cloud",
       agreed: hasBaseline ? diff.agreed : null,
-      verdict: hasBaseline ? (diff.agreed ? "confirmed" : "revised") : "",
+      verdict,
       engine: "gemini",
       latencyMs,
       model: (first && first.model) || cfg.model || "",

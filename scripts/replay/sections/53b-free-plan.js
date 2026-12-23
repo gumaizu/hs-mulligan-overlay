@@ -6,6 +6,7 @@ const {
   parseFreePlanResponse,
 } = require("../../../src/core/freePlan");
 const { maybeRunFreePlan } = require("../../../src/main/freePlanCoach");
+const { buildBoardSignature } = require("../../../src/core/boardSignature");
 /** 53b. D87 下半：自由规划 Prompt / 纠错重试 / 超时降级。全程 mock，零真实网络。 */
 const CFG = {
   model: "gemini-4-hydrogen",
@@ -28,11 +29,13 @@ function snap({ hp = 10, mana = 5, hand = [card(1, "奥术智慧", 2)], opp = []
 function stubCtrl(responses, { triggers = ["对手到5费"] } = {}) {
   const prompts = [];
   const states = [];
+  const logs = [];
   let cursor = 0;
   const ctrl = {
     _runToken: 1,
     _state: { status: "idle" },
     _cache: new Map(),
+    telemetry: { logFreePlan: (p) => logs.push(p) },
     cloudClient: {
       configure() {},
       cancelInFlight() {},
@@ -59,7 +62,7 @@ function stubCtrl(responses, { triggers = ["对手到5费"] } = {}) {
       this._state = next;
     },
   };
-  return { ctrl, prompts, states, calls: () => prompts.length };
+  return { ctrl, prompts, states, logs, calls: () => prompts.length };
 }
 const ok = (steps, reason = "自由规划") => ({
   ok: true,
@@ -193,6 +196,74 @@ module.exports = async function testFreePlan() {
     assert(!stale.states.some((s) => s.status === "ready"), "迟到响应不得改状态");
     assert(!stale.states.some((s) => s.status === "loading"), "stale 必须静默丢弃，不得反向覆盖为 loading");
     console.log("  [PASS] 守门：非关键零请求 / 换令牌后迟到响应作废");
+  }
+  {
+    // 重发前令牌已变 → 立刻 stale 止损，绝不发第二次
+    const tok = stubCtrl([ok(invalid), ok(legal)]);
+    const origGen = tok.ctrl.cloudClient.generateFreePlan;
+    tok.ctrl.cloudClient.generateFreePlan = async (prompt, opts) => {
+      tok.ctrl._runToken += 1;
+      return origGen(prompt, opts);
+    };
+    const handled = await run({ ctrl: tok.ctrl, ctx: { boardSnapshot: snap() } });
+    assert(handled === true, "重发前令牌过期应直接 stale 接管");
+    assert(tok.calls() === 1, `令牌过期不得重发，实际 ${tok.calls()} 次`);
+    assert(tok.logs[0] && tok.logs[0].fallbackReason === "stale", "日志应记 stale");
+    assert(!tok.states.some((s) => s.status === "ready"), "stale 不得提交 ready");
+    console.log("  [PASS] 重发止损：令牌已变 → 只发 1 次直接 stale");
+  }
+  {
+    // 重发前局面已推进（同令牌但最新盘面指纹不同）→ stale 止损
+    const base = snap();
+    const sig = buildBoardSignature(base, null);
+    const adv = stubCtrl([ok(invalid), ok(legal)]);
+    adv.ctrl._latestCtx = { boardSnapshot: snap({ mana: 3 }), tactical: null };
+    const handled = await run({ ctrl: adv.ctrl, signature: sig, ctx: { boardSnapshot: base } });
+    assert(handled === true, "局面已变应直接 stale 接管");
+    assert(adv.calls() === 1, `局面已变不得重发，实际 ${adv.calls()} 次`);
+    assert(adv.logs[0] && adv.logs[0].fallbackReason === "stale", "日志应记 stale");
+    console.log("  [PASS] 重发止损：盘面指纹已变 → 只发 1 次直接 stale");
+  }
+  {
+    // 非法目标 + 剩余时间紧（1.8s~3.6s）→ 放弃重发回退 D83
+    const realNow = Date.now;
+    let now = 1000000;
+    Date.now = () => now;
+    try {
+      const tgtBoard = snap({
+        mana: 6,
+        hand: [card(1, "奥术智慧", 2)],
+      });
+      tgtBoard.me.minions = [{ id: 7, name: "森金持盾卫士", atk: 3, hp: 5, rem: 1 }];
+      const tgtInvalid = [{ kind: "attack", entityId: 7, name: "森金持盾卫士", target: "15" }];
+      const tgt = stubCtrl([ok(tgtInvalid), ok(legal)]);
+      const origGen = tgt.ctrl.cloudClient.generateFreePlan;
+      tgt.ctrl.cloudClient.generateFreePlan = async (prompt, opts) => {
+        now += 11500;
+        return origGen(prompt, opts);
+      };
+      const handled = await run({ ctrl: tgt.ctrl, ctx: { boardSnapshot: tgtBoard } });
+      assert(handled === false, "非法目标且时间紧应回退 D83");
+      assert(tgt.calls() === 1, `不得重发，实际 ${tgt.calls()} 次`);
+      assert(tgt.logs[0] && tgt.logs[0].fallbackReason === "invalid_target", `应记 invalid_target，实际 ${tgt.logs[0] && tgt.logs[0].fallbackReason}`);
+      assert(tgt.logs[0].firstError.includes("非法目标"), "应保留首次非法目标原因");
+      assert(tgt.ctrl._lastFreePlanFailReason === "invalid_target", "失败原因应落 invalid_target");
+      console.log("  [PASS] 重发止损：非法目标 + 剩余时间紧 → 不重发回退");
+    } finally {
+      Date.now = realNow;
+    }
+  }
+  {
+    // 非法目标但时间充裕、局面未变 → 仍按原逻辑重试一次
+    const tgtBoard = snap({ mana: 6, hand: [card(1, "奥术智慧", 2)] });
+    tgtBoard.me.minions = [{ id: 7, name: "森金持盾卫士", atk: 3, hp: 5, rem: 1 }];
+    const tgtInvalid = [{ kind: "attack", entityId: 7, name: "森金持盾卫士", target: "15" }];
+    const tgt = stubCtrl([ok(tgtInvalid), ok(legal)]);
+    const handled = await run({ ctrl: tgt.ctrl, ctx: { boardSnapshot: tgtBoard } });
+    assert(handled === true && tgt.calls() === 2, "时间充裕且局面未变应允许纠错重试");
+    const ready = tgt.states.find((s) => s.status === "ready");
+    assert(ready && ready.retried === true, "重试成功应标 retried");
+    console.log("  [PASS] 重发止损：非法目标但时间充裕且局面未变 → 照常重试");
   }
   await require("./53c-free-plan-rules")({ snap, card, playStep });
 };

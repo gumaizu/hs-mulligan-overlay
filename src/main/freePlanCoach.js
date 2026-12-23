@@ -9,11 +9,11 @@ const { criticalReasons } = require("../core/criticalTrigger");
 const { validatePlan } = require("../core/planValidator");
 const { comparePlans } = require("../core/planDiff");
 const { rememberPlan } = require("../core/planStepReuser");
+const { stopFreePlanRetry } = require("./freePlanRetryGuard");
 const { buildTurnIntelligence } = require("../core/turnIntelligence");
 const {
   FREE_PLAN_TIMEOUT_MS,
   FREE_PLAN_TOTAL_BUDGET_MS,
-  FREE_PLAN_MIN_RETRY_MS,
   FREE_PLAN_REASONING_EFFORT,
   buildFreePlanPrompt,
 } = require("../core/freePlan");
@@ -216,22 +216,18 @@ async function maybeRunFreePlan({
 
   if (!check.ok) {
     const remain = deadline - Date.now();
-    if (remain < FREE_PLAN_MIN_RETRY_MS) {
-      ctrl._lastFreePlanFailReason = "budget_exhausted";
-      ctrl._lastFreePlanLatencyMs = Date.now() - startedAt;
-      emitFreePlanLog(ctrl, {
-        turn,
-        triggers: reasons,
-        firstValid: false,
-        firstError,
-        retried: false,
-        retryError: "",
-        fallbackToD83: true,
-        fallbackReason: "budget_exhausted",
-        latencyMs: ctrl._lastFreePlanLatencyMs,
-      });
-      return false;
-    }
+    const stop = stopFreePlanRetry({
+      ctrl,
+      runToken,
+      signature,
+      firstError,
+      remain,
+      startedAt,
+      turn,
+      triggers: reasons,
+      emit: (payload) => emitFreePlanLog(ctrl, payload),
+    });
+    if (stop) return stop === "stale";
     retried = true;
     const retryPrompt = buildFreePlanPrompt({
       ...promptArgs,

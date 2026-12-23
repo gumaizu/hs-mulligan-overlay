@@ -44,8 +44,8 @@ const { HINDSIGHT_TIMEOUT_MS, parseHindsightResponse } = require("../core/postGa
 // D93：8000→10000。实测留牌成功耗时就落在 6.2~7.6s，8s 只剩 0.4~1.8s 余量，
 // 网络稍抖就打满；换牌倒计时 30~60s，10s 仍安全（晚到结果由 endMulligan 令牌作废）。
 const MULLIGAN_TIMEOUT_MS = 10000;
-/** 后台前瞻可以更短：它只写状态，超时就当没想。 */
-const LOOKAHEAD_TIMEOUT_MS = 6000;
+/** 后台前瞻只写锚点、不阻塞当前出牌，放宽到 12s 让提前思考算得完。 */
+const LOOKAHEAD_TIMEOUT_MS = 12000;
 
 function formatFetchError(err, apiKey) {
   const msg = String((err && err.message) || "connection failed").trim() || "connection failed";

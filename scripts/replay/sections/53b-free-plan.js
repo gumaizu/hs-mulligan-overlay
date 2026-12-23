@@ -143,12 +143,12 @@ module.exports = async function testFreePlan() {
     assert(handled === true, "决胜档应接管本次请求");
     assert(calls() === 1, `合法方案不该重试，实际 ${calls()} 次`);
     assert(prompts[0].opts.reasoningEffort === "medium", "决胜档应用 medium 推理档位");
-    assert(prompts[0].opts.timeoutMs === 14000, "单次超时应为 14s 档");
+    assert(prompts[0].opts.timeoutMs === 20000, "单次超时应为 20s 档");
     const ready = states.find((s) => s.status === "ready");
     assert(ready && ready.freePlan === true && ready.pick === "C", "应提交自由规划状态");
     assert(ready.steps[0] === "打出 奥术智慧", "校验通过后才落成中文步骤");
     assert(ctrl._cache.has("sig-1"), "结果应进缓存，避免同签名重复请求");
-    console.log("  [PASS] 决胜档：首次合法一次通过，medium 推理 + 14s 超时 + 中文步骤 + 缓存");
+    console.log("  [PASS] 决胜档：首次合法一次通过，medium 推理 + 20s 超时 + 中文步骤 + 缓存");
   }
   {
     const { ctrl, prompts, states, calls } = stubCtrl([ok(invalid), ok(legal)]);
@@ -239,7 +239,7 @@ module.exports = async function testFreePlan() {
       const tgt = stubCtrl([ok(tgtInvalid), ok(legal)]);
       const origGen = tgt.ctrl.cloudClient.generateFreePlan;
       tgt.ctrl.cloudClient.generateFreePlan = async (prompt, opts) => {
-        now += 11500;
+        now += 17500;
         return origGen(prompt, opts);
       };
       const handled = await run({ ctrl: tgt.ctrl, ctx: { boardSnapshot: tgtBoard } });

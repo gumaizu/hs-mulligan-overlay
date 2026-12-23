@@ -34,9 +34,9 @@ const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tact
 const { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
 const { buildPositioningHint } = require("./positioningHint");
 
-// 实测 grey-freePlan ~3KB（reasoning_effort=medium）放宽到 14s 对齐回合容忍度。
-const FREE_PLAN_TIMEOUT_MS = 14000;
-const FREE_PLAN_TOTAL_BUDGET_MS = 14000;
+// 实测 grey-freePlan ~3KB（reasoning_effort=medium）最高 13.4s，放宽到 20s 留足余量。
+const FREE_PLAN_TIMEOUT_MS = 20000;
+const FREE_PLAN_TOTAL_BUDGET_MS = 20000;
 const FREE_PLAN_MIN_RETRY_MS = 1800;
 const FREE_PLAN_REASONING_EFFORT = "medium";
 const MAX_FREE_PROMPT_CHARS = 3800;

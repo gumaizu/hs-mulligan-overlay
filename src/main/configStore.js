@@ -15,8 +15,8 @@ const DEFAULT_CONFIG = {
   autoExpand: true,
   pinned: false,
   trackerEnabled: true,
-  showPlayerTracker: true,
-  showOpponentTracker: true,
+  showPlayerTracker: false,
+  showOpponentTracker: false,
   trackerLocked: false,
   trackerHotkey: "Alt+D",
   playerTrackerBounds: { x: null, y: null },
@@ -42,6 +42,9 @@ const DEFAULT_CONFIG = {
 // 迁移后用户在设置抽屉手改回 3b 不会被下次启动覆盖。
 const MODEL_UPGRADE_FLAG = "aiCoachModelUpgraded7b";
 const LEGACY_DEFAULT_MODEL = "qwen2.5:3b";
+// 2026-12-23：双侧记牌窗改为默认隐藏（只留贴牌条 + 计数器）。旧落盘配置只迁一次，
+// 之后用户在托盘/设置里手动打开不会被下次启动覆盖。
+const TRACKERS_HIDDEN_FLAG = "trackersHiddenByDefault";
 
 class ConfigStore {
   constructor(filePath) {
@@ -61,7 +64,21 @@ class ConfigStore {
     } catch {
       this.data = { ...DEFAULT_CONFIG };
     }
-    return this.migrateModelDefault();
+    this.migrateModelDefault();
+    return this.migrateTrackersHidden();
+  }
+
+  /**
+   * 双侧记牌窗默认隐藏只顶一次：旧配置里的两个开关强制置 false，
+   * 迁移标记落盘后用户手动打开不再被覆盖。
+   */
+  migrateTrackersHidden() {
+    if (this.data[TRACKERS_HIDDEN_FLAG]) return this.data;
+    this.data.showPlayerTracker = false;
+    this.data.showOpponentTracker = false;
+    this.data[TRACKERS_HIDDEN_FLAG] = true;
+    this.save();
+    return this.data;
   }
 
   /**

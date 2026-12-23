@@ -35,6 +35,7 @@ function mkEventState(over = {}) {
     configStore: { get: (k) => cfg[k] },
     windowManager: {
       setMode: spy.fn("setMode"),
+      setMatchActive: spy.fn("setMatchActive"),
       showTrackers: spy.fn("showTrackers"),
       hideTrackers: spy.fn("hideTrackers"),
     },
@@ -100,6 +101,7 @@ module.exports = async function testMainEvents() {
       "discover:start",
       "game:create",
       "game:end",
+      "game:over",
       "mulligan:end",
       "mulligan:start",
       "tracker:update",
@@ -236,5 +238,31 @@ module.exports = async function testMainEvents() {
     assert(spy.count("showTrackers") === 1, "记牌器要显示");
   }
 
-  console.log("  [PASS] 零 Electron 依赖 + 9 个事件全覆盖 + 结算四分支");
+  // 12) 悬浮窗双条件守卫的对局态接线：开局/起手置 true，结算/game:over/切回大厅置 false
+  {
+    const { state, spy } = mkEventState();
+    setupParserEvents(mkEventCtx(state, spy));
+    state.parser.emit("game:create");
+    assert(spy.count("setMatchActive") === 1 && spy.calls.setMatchActive[0][0] === true, "game:create 应置对局中");
+    state.parser.emit("mulligan:start");
+    assert(spy.count("setMatchActive") === 2 && spy.calls.setMatchActive[1][0] === true, "mulligan:start 应保持对局中");
+    state.parser.emit("game:end", { result: "loss", fingerprint: "fp2", turns: 6 });
+    assert(spy.count("setMatchActive") === 3 && spy.calls.setMatchActive[2][0] === false, "game:end 应置对局结束");
+    const hideBeforeOver = spy.count("hideTrackers");
+    state.parser.emit("game:over");
+    assert(spy.count("setMatchActive") === 4 && spy.calls.setMatchActive[3][0] === false, "game:over 应置对局结束");
+    assert(spy.count("hideTrackers") === hideBeforeOver + 1, "game:over 应额外收起悬浮窗");
+    state.onSceneLeaveGameplay();
+    assert(spy.count("setMatchActive") === 5 && spy.calls.setMatchActive[4][0] === false, "切回大厅应置对局结束");
+
+    // 老桩没有 setMatchActive 也不能抛
+    const legacy = mkEventState();
+    delete legacy.state.windowManager.setMatchActive;
+    setupParserEvents(mkEventCtx(legacy.state, legacy.spy));
+    legacy.state.parser.emit("game:create");
+    legacy.state.parser.emit("game:end", { result: "win", fingerprint: "fp3", turns: 5 });
+    assert(legacy.spy.count("showTrackers") === 1 && legacy.spy.count("hideTrackers") === 1, "缺 setMatchActive 的老桩应继续可用");
+  }
+
+  console.log("  [PASS] 零 Electron 依赖 + 10 个事件全覆盖 + 结算四分支 + 对局态接线");
 };

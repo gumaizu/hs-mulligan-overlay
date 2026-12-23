@@ -2,6 +2,7 @@
 
 const path = require("path");
 const { BrowserWindow, screen } = require("electron");
+const { createOverlayVisibilityGuard } = require("./overlayVisibilityGuard");
 
 // D43：记牌窗 / 贴牌条共用同一套图标，任务栏与 ALT+TAB 不再显示 Electron 默认图标。
 const ICON_PATH = path.join(__dirname, "../../assets/icon.png");
@@ -67,7 +68,14 @@ function clampTrackerBounds(side, x, y, width, height) {
 }
 
 class WindowManager {
-  constructor({ configStore, preloadPath, slotStripHtmlPath = null, smokeTest = false }) {
+  constructor({
+    configStore,
+    preloadPath,
+    slotStripHtmlPath = null,
+    smokeTest = false,
+    isHearthstoneForeground = null,
+    foregroundPollMs = 300,
+  }) {
     this.configStore = configStore;
     this.preloadPath = preloadPath;
     this.slotStripHtmlPath = slotStripHtmlPath || null;
@@ -83,6 +91,16 @@ class WindowManager {
     // 贴牌条（D24 特批的第三个窗口）：只显示、不吃鼠标、不抢焦点。
     this.slotStripWin = null;
     this._slotStripPending = null;
+    this._slotStripFrame = null;
+
+    // 显隐双条件守卫：对局中 + 炉石在前台；openPlayerPanel 可临时放行面板。
+    this._overlayInMatch = false;
+    this._visibilityGuard = createOverlayVisibilityGuard({
+      isHearthstoneForeground,
+      isInMatch: () => this._overlayInMatch,
+      pollIntervalMs: foregroundPollMs,
+      onVisibilityChange: (next) => this._applyOverlayVisibility(next),
+    });
   }
 
   createTrackers(trackerHtmlPath) {
@@ -143,16 +161,84 @@ class WindowManager {
 
       win.on("closed", () => {
         this.trackerWins[side] = null;
+        if (side === "player" && this._visibilityGuard.isPanelOverride()) {
+          this._visibilityGuard.setPanelOverride(false);
+        }
       });
+      if (side === "player") {
+        win.on("blur", () => {
+          if (this._visibilityGuard.isPanelOverride()) {
+            this._visibilityGuard.setPanelOverride(false);
+          }
+        });
+      }
 
       win.loadFile(trackerHtmlPath, { query: { side } });
       this.trackerWins[side] = win;
     }
+    if (!this.smokeTest) this._visibilityGuard.start();
     return this.trackerWins;
+  }
+
+  _guardAllowsOverlay() {
+    if (this.smokeTest) return true;
+    const st = this._visibilityGuard.getState();
+    return Boolean(st.overlayAllowed && !st.panelOverride);
+  }
+
+  _hideSlotStripWindow() {
+    const win = this.slotStripWin;
+    if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+  }
+
+  _hideTrackerWindows() {
+    for (const side of ["player", "opponent"]) {
+      const win = this.trackerWins[side];
+      if (win && !win.isDestroyed()) win.hide();
+    }
+  }
+
+  _hideOverlayWindows() {
+    this._hideTrackerWindows();
+    this._hideSlotStripWindow();
+  }
+
+  _showOverlayWindows() {
+    if (this.smokeTest) return;
+    this.showTrackers({ inactive: true });
+    if (this._slotStripFrame && this._slotStripPending) {
+      this.showSlotStrip(this._slotStripFrame, this._slotStripPending);
+    }
+  }
+
+  _applyOverlayVisibility(next) {
+    if (this.smokeTest) return;
+    if (next.panelOverride) {
+      // 面板临时放行：只留我方面板，对侧记牌窗与贴牌条先收起。
+      const opp = this.trackerWins.opponent;
+      if (opp && !opp.isDestroyed() && opp.isVisible()) opp.hide();
+      this._hideSlotStripWindow();
+      return;
+    }
+    if (next.overlayAllowed) this._showOverlayWindows();
+    else this._hideOverlayWindows();
+  }
+
+  /** 对局开始/结束由 parserEvents 通知；同一状态重复通知也会强制刷新一次前台判定。 */
+  setMatchActive(active) {
+    const next = Boolean(active);
+    if (this._overlayInMatch === next) {
+      if (!this.smokeTest) this._visibilityGuard.refresh();
+      return;
+    }
+    this._overlayInMatch = next;
+    if (this.smokeTest) return;
+    this._visibilityGuard.refresh();
   }
 
   showTrackers({ inactive = true } = {}) {
     if (this.smokeTest) return;
+    if (!this._guardAllowsOverlay()) return;
     const cfg = this.configStore.getAll();
     const showFlags = {
       player: Boolean(cfg.showPlayerTracker),
@@ -176,12 +262,10 @@ class WindowManager {
   }
 
   hideTrackers() {
-    for (const side of ["player", "opponent"]) {
-      const win = this.trackerWins[side];
-      if (win && !win.isDestroyed()) {
-        win.hide();
-      }
+    if (!this.smokeTest && this._visibilityGuard.isPanelOverride()) {
+      this._visibilityGuard.setPanelOverride(false);
     }
+    this._hideTrackerWindows();
   }
 
   isAnyTrackerVisible() {
@@ -197,13 +281,19 @@ class WindowManager {
       return false;
     }
     this.showTrackers({ inactive: true });
-    return true;
+    return this.isAnyTrackerVisible();
   }
 
   setTrackerSideVisible(side, visible) {
     const win = this.trackerWins[side];
     if (!win || win.isDestroyed() || this.smokeTest) return;
     if (visible) {
+      const st = this._visibilityGuard.getState();
+      const allowed = st.panelOverride ? side === "player" : st.overlayAllowed;
+      if (!allowed) {
+        win.hide();
+        return;
+      }
       const cfg = this.configStore.getAll();
       win.setAlwaysOnTop(true, "screen-saver");
       win.setIgnoreMouseEvents(Boolean(cfg.trackerLocked), { forward: true });
@@ -256,6 +346,7 @@ class WindowManager {
       this.configStore.set({ trackerLocked: false });
       this.setTrackerLocked(false);
     }
+    if (!this.smokeTest) this._visibilityGuard.setPanelOverride(true);
     win.setAlwaysOnTop(true, "screen-saver");
     win.show();
     win.focus();
@@ -342,7 +433,9 @@ class WindowManager {
   /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
   showSlotStrip(frame, payload) {
     if (!frame) return;
+    this._slotStripFrame = frame;
     this._slotStripPending = payload || null;
+    if (!this._guardAllowsOverlay()) return;
     if ((!this.slotStripWin || this.slotStripWin.isDestroyed()) && this.slotStripHtmlPath) {
       this.createSlotStrip(this.slotStripHtmlPath);
     }
@@ -367,9 +460,9 @@ class WindowManager {
   }
 
   hideSlotStrip() {
-    const win = this.slotStripWin;
+    this._slotStripFrame = null;
     this._slotStripPending = null;
-    if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+    this._hideSlotStripWindow();
   }
 
   sendSlotStrip(channel, payload) {

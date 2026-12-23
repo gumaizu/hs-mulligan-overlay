@@ -28,10 +28,16 @@ function setupParserEvents(ctx) {
       // ignore
     }
   };
+  const setMatchActive = (active) => {
+    if (state.windowManager && typeof state.windowManager.setMatchActive === "function") {
+      safe(() => state.windowManager.setMatchActive(active));
+    }
+  };
   const collector = createMulliganCollector(() => state.parser);
 
   // D98：LoadingScreen.log 切局清理（GAMEPLAY -> 大厅）。
   state.onSceneLeaveGameplay = () => {
+    setMatchActive(false);
     collector.resetCollect();
     safe(() => {
       if (state.parser && typeof state.parser.reset === "function") state.parser.reset();
@@ -87,6 +93,7 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("mulligan:start", (payload) => {
+    setMatchActive(true);
     recomputeMulliganAdvice();
     const game =
       payload && Array.isArray(payload.mulliganCards)
@@ -245,6 +252,7 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("game:end", (payload) => {
+    setMatchActive(false);
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
     if (
       state.matchHistory &&
@@ -316,7 +324,18 @@ function setupParserEvents(ctx) {
     }
   });
 
+  // 兼容别名：部分旧路径/测试夹具直接发 game:over，同样视为对局结束收起悬浮窗。
+  state.parser.on("game:over", () => {
+    setMatchActive(false);
+    if (state.windowManager && typeof state.windowManager.hideTrackers === "function") {
+      safe(() => state.windowManager.hideTrackers());
+    }
+    pushPanelState();
+    flushTrackerPush();
+  });
+
   state.parser.on("game:create", () => {
+    setMatchActive(true);
     state.gameSeq += 1;
     collector.resetCollect();
 

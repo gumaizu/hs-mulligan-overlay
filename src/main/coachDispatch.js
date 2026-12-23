@@ -74,12 +74,13 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     try {
       prefs.recordTurn({
         gameId: ctx.gameId,
-        turn: ctx.boardSnapshot && ctx.boardSnapshot.turn,
+        turn: Number(ctx.boardSnapshot && (ctx.boardSnapshot.displayTurn || ctx.boardSnapshot.turn)) || 0,
         archetype: ctx.oppArchetype,
         speed: (ctx.deckProfile && ctx.deckProfile.speed) || "",
         lines: turnSim.lines,
         primaryId: lineCompare && lineCompare.primary && lineCompare.primary.id,
         alternativeId: lineCompare && lineCompare.alternative && lineCompare.alternative.id,
+        boardSnapshot: ctx.boardSnapshot || null,
       });
     } catch {
       // 采集是加分项，绝不阻塞出建议
@@ -304,6 +305,36 @@ function createCoachLearning(userDataDir = "") {
   };
 }
 
+/** 回合结束才结算上一回合出牌：observeTurn 比对整回合牌序，不在回合内提前消费。 */
+function flushTurnPlays(ctrl, gameId = "") {
+  if (!ctrl || !ctrl._prefs || !ctrl._turnPlays || !ctrl._turnPlays.length) return false;
+  ctrl._prefs.observeTurn({ gameId, turn: ctrl._turnPlaysTurn, plays: ctrl._turnPlays });
+  ctrl._turnPlays = [];
+  return true;
+}
+
+function recordTurnPlay(ctrl, turn, play) {
+  const t = Number(turn) || 0;
+  if (t !== ctrl._turnPlaysTurn) {
+    flushTurnPlays(ctrl, ctrl._latestCtx ? ctrl._latestCtx.gameId : "");
+    ctrl._turnPlaysTurn = t;
+    ctrl._turnPlays = [];
+  }
+  if (play && play.name) ctrl._turnPlays.push({ name: String(play.name) });
+}
+
+function settleTurnPlays(ctrl, ctx) {
+  const bs = (ctx && ctx.boardSnapshot) || null;
+  if (bs && bs.active === false) {
+    flushTurnPlays(ctrl, ctx.gameId);
+    if (typeof ctx.gameWin === "boolean") ctrl._prefs.finishGame({ gameId: ctx.gameId, win: ctx.gameWin });
+    else if (ctx.gameResult === "tie" && ctrl._prefs.clearPending) ctrl._prefs.clearPending(ctx.gameId);
+    return;
+  }
+  const curTurn = Number(bs && (bs.displayTurn || bs.turn)) || 0;
+  if (curTurn && curTurn !== ctrl._turnPlaysTurn) flushTurnPlays(ctrl, ctx.gameId);
+}
+
 /** 模型失败 / 裁判路线取不到步骤时的本地兜底状态；没有具体牌返回 null。 */
 function buildFallbackState({ turnSim = null, tactical = null, lineCompare = null, res = null, signature = "" } = {}) {
   const steps = buildFallbackSteps(turnSim, tactical);
@@ -375,6 +406,8 @@ module.exports = {
   resolveAdvice,
   buildFallbackState,
   createCoachLearning,
+  recordTurnPlay,
+  settleTurnPlays,
   buildCoachSignals,
   buildTurnLockDigest,
   shouldLockCloudAdvice,

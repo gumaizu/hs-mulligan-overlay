@@ -7,7 +7,13 @@ const {
 const { startDiscover, runDiscover, endDiscover } = require("./coachDiscover");
 const { startMulligan, endMulligan } = require("./mulliganCoach");
 const { createGamePlan } = require("../core/gamePlan");
-const { createCoachLearning, resetTurnGuards, checkTurnLock } = require("./coachDispatch");
+const {
+  createCoachLearning,
+  resetTurnGuards,
+  checkTurnLock,
+  recordTurnPlay,
+  settleTurnPlays,
+} = require("./coachDispatch");
 const { executeCoach } = require("./coachExecute");
 const { createCoachTelemetry } = require("./coachTelemetry");
 const { ENGINE_GEMINI } = require("./coachResult");
@@ -193,9 +199,12 @@ class CoachController {
     this._cache.clear();
     resetTurnGuards(this, true);
     this._planReuser.clear();
+    this._runToken += 1;
     this._mulliganToken += 1;
     this._lookaheadToken += 1;
     this._gameToken += 1;
+    this._turnPlays = [];
+    this._turnPlaysTurn = 0;
     this.gamePlan.reset();
     if (this._prefs && this._prefs.clearPending) this._prefs.clearPending();
     const cfg = this._readConfig();
@@ -215,14 +224,7 @@ class CoachController {
   onMulliganStart(args = {}) { return startMulligan(this, args); }
   onMulliganEnd() { return endMulligan(this); }
 
-  recordPlay(turn, play) {
-    const t = Number(turn) || 0;
-    if (t !== this._turnPlaysTurn) {
-      this._turnPlaysTurn = t;
-      this._turnPlays = [];
-    }
-    if (play && play.name) this._turnPlays.push({ name: String(play.name) });
-  }
+  recordPlay(turn, play) { recordTurnPlay(this, turn, play); }
 
   finishGame(win) { this._prefs.finishGame({ win: Boolean(win) }); }
 
@@ -231,15 +233,7 @@ class CoachController {
     if (ctx && ctx.boardSnapshot) {
       this.gamePlan.observeTurn(ctx.boardSnapshot.displayTurn || ctx.boardSnapshot.turn || 0);
     }
-    if (ctx && this._prefs) {
-      if (ctx.boardSnapshot && ctx.boardSnapshot.active === false) {
-        if (typeof ctx.gameWin === "boolean") this._prefs.finishGame({ gameId: ctx.gameId, win: ctx.gameWin });
-        else if (ctx.gameResult === "tie" && this._prefs.clearPending) this._prefs.clearPending(ctx.gameId);
-      } else if (this._turnPlays && this._turnPlays.length) {
-        this._prefs.observeTurn({ gameId: ctx.gameId, turn: this._turnPlaysTurn, plays: this._turnPlays });
-        this._turnPlays = [];
-      }
-    }
+    if (ctx && this._prefs) settleTurnPlays(this, ctx);
     const cfg = this._readConfig();
     if (!cfg.enabled) {
       this._clearDebounce();

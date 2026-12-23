@@ -168,9 +168,12 @@ function featuresFromActions(boardSnapshot, actions = [], { cardTextIndex = null
       continue;
     }
     if (act.kind === "attack") {
-      const ref = String(act.ref || act.name || "");
+      const ref = String(act.resolvedName || act.ref || act.name || "");
       const isHero = act.resolvedId === "hero" || /^(?:hero|英雄|我方英雄|己方英雄|主角|脸)$/i.test(ref);
-      const attacker = isHero ? null : state.me.minions.find((m) => m && m.hp > 0 && ((act.resolvedId != null && String(m.id) === String(act.resolvedId)) || matchesRef(m, ref)));
+      const attacker = isHero
+        ? null
+        : state.me.minions.find((m) => m && m.hp > 0 && act.resolvedId != null && String(m.id) === String(act.resolvedId)) ||
+          state.me.minions.find((m) => m && m.hp > 0 && matchesRef(m, ref));
       const atk = isHero ? heroAtk : Number(attacker && attacker.atk) || 0;
       if (attacker) attacker.rem = Math.max(0, (Number(attacker.rem) || 1) - 1);
       if (atk <= 0 && !(attacker && attacker.poisonous)) continue;

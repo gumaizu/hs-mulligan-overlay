@@ -70,8 +70,9 @@ function scoreEndOfTurn(state, weights = null) {
   const oppHpLeft = heroEffectiveHp(state.opp);
   const facePressure = (30 - Math.min(30, oppHpLeft)) * num(w.simFacePressure, 1.5) * pref("prefFace");
   const manaUsed = num(state._manaStart) - num(state.mana);
+  // 偏好特征 mana=余费（越高越省），与「打满法力」方向相反，所以偏好系数要反向施加。
   const manaEff =
-    num(state._manaStart) > 0 ? (manaUsed / state._manaStart) * num(w.simManaEff, 4) * pref("prefMana") : 0;
+    num(state._manaStart) > 0 ? (manaUsed / state._manaStart) * num(w.simManaEff, 4) * (2 - pref("prefMana")) : 0;
 
   return Math.round(boardDiff + facePressure + manaEff);
 }

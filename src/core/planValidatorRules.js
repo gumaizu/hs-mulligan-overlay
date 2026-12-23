@@ -80,13 +80,14 @@ function runAttackStep(ctx, action, stepNo) {
   let attacker = null;
   let summon = null;
   let attackerKey = "hero";
+  let heroAtk = 0;
 
   if (isHero) {
     if (me.dormant || me.frozen || me.cantAttack || me.ready === false) {
       return fail(`第${stepNo}步非法攻击：「我方英雄」本回合无法攻击`);
     }
-    const heroAtk = num(me.atk, 0) || (heroWeapon ? num(heroWeapon.atk, 1) : 0);
-    if (heroAtk <= 0 && !boardTouched && (me.atk != null || heroWeapon === null)) {
+    heroAtk = num(me.atk, 0) || (heroWeapon ? num(heroWeapon.atk, 1) : 0);
+    if (heroAtk <= 0) {
       return fail(`第${stepNo}步非法攻击：「我方英雄」攻击力为0，无法攻击`);
     }
     const heroMax = Math.max(maxAttacksOf(me), maxAttacksOf(heroWeapon));
@@ -173,7 +174,8 @@ function runAttackStep(ctx, action, stepNo) {
     if (victim.shield) victim.shield = false;
     else {
       const a = isHero ? me : attacker;
-      victim.hp -= a && a.poisonous ? victim.hp : num(a && a.atk, 0);
+      const hitAtk = isHero ? heroAtk : num(a && a.atk, 0);
+      victim.hp -= a && a.poisonous ? victim.hp : hitAtk;
       if (victim.hp <= 0) victim.dead = true;
     }
   }
@@ -181,7 +183,7 @@ function runAttackStep(ctx, action, stepNo) {
   const attackerName = isHero ? "我方英雄" : (attacker && attacker.name) || action.name || attackerRef;
   const targetName = victim ? victim.name || target.ref : target.ref;
   steps.push(displayStep(action, { attackerName, targetName }));
-  keptActions.push({ ...action, resolvedId: attackerKey, targetFace: toFace });
+  keptActions.push({ ...action, resolvedId: attackerKey, resolvedName: attackerName, targetFace: toFace });
   return null;
 }
 

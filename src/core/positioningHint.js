@@ -10,7 +10,8 @@ const { getCardEffectText } = require("./cardTextIndex");
 const ADJ_TEXT_RE = /相邻|两侧|紧邻|兆示/;
 const ADJ_NAME_RE = /恐狼|阿古斯|火舌|兆示/;
 const HERALD_RE = /兆示/;
-const CORE_AURA_RE = /光环|法术伤害|相邻|回合结束|回合开始|每当你|每次/;
+const AURA_RE = /光环/;
+const CORE_AURA_RE = /光环|法术伤害|相邻/;
 
 function getCardText(card, cardTextIndex) {
   if (!card) return "";
@@ -22,10 +23,17 @@ function getCardText(card, cardTextIndex) {
   return "";
 }
 
+function isMinionCard(card) {
+  const t = String((card && card.type) || "").toUpperCase();
+  return !t || t === "M" || t === "MINION";
+}
+
 function isAdjacentSensitive(card, cardTextIndex) {
   if (!card) return false;
   const name = String(card.name || "");
   const text = getCardText(card, cardTextIndex);
+  // 只扫随从牌与光环：法术/武器等非随从牌提到「相邻」不算站位提示。
+  if (!isMinionCard(card) && !AURA_RE.test(text)) return false;
   return ADJ_NAME_RE.test(name) || ADJ_TEXT_RE.test(text);
 }
 

@@ -170,6 +170,10 @@ async function maybeRunFreePlan({
     emitFreePlanLog(ctrl, { turn, triggers: reasons, fallbackReason: "stale", latencyMs: Date.now() - startedAt });
     return true;
   }
+  if (first && first.status === "cancelled") {
+    emitFreePlanLog(ctrl, { turn, triggers: reasons, fallbackReason: "cancelled", latencyMs: Date.now() - startedAt });
+    return true;
+  }
   if (!first || !first.ok || !first.advice) {
     const failReason = first && first.status === "offline" && first.error ? `offline: ${first.error}` : (first && first.status) || "request_failed";
     ctrl._lastFreePlanFailReason = failReason;
@@ -197,6 +201,10 @@ async function maybeRunFreePlan({
     const second = await requestPlan(client, buildFreePlanPrompt({ ...promptArgs, correction: check.reason }), Math.min(FREE_PLAN_TIMEOUT_MS, remain));
     if (runToken !== ctrl._runToken) {
       emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, fallbackReason: "stale", latencyMs: Date.now() - startedAt });
+      return true;
+    }
+    if (second && second.status === "cancelled") {
+      emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, fallbackReason: "cancelled", latencyMs: Date.now() - startedAt });
       return true;
     }
     if (!second || !second.ok || !second.advice) {

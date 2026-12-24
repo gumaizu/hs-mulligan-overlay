@@ -1,7 +1,5 @@
 "use strict";
 
-const fs = require("fs");
-const os = require("os");
 const path = require("path");
 const {
   app,
@@ -15,33 +13,25 @@ const {
   Tray,
 } = require("electron");
 
-const { SITE_ORIGIN, CLASS_COLORS } = require("../core/constants");
+const { CLASS_COLORS } = require("../core/constants");
 const { trailingThrottle } = require("../core/throttle");
 const { inspectLogConfig, ensurePowerLogConfig } = require("../core/logConfig");
 const { locateLogsDir } = require("../core/logLocator");
 const { PowerLogWatcher } = require("../core/logWatcher");
-const { PowerLogParser, liveIntelAdapter } = require("../core/powerParser");
-const { DataClient } = require("../core/dataClient");
+const { liveIntelAdapter } = require("../core/powerParser");
 const {
-  MetaFeedClient,
   resolveStateMetaMatch,
   buildMulliganMetaHint,
 } = require("../core/metaFeedClient");
-const { OpponentRadarClient } = require("../core/opponentRadarClient");
-const { detectOpponentArchetype } = require("../core/opponentDetector");
-const { evaluateThreatAlert } = require("../core/threatAlert");
-const { buildCardNameIndex } = require("../core/combatInsights");
 const { defaultCandidateDirs: defaultLocalDataDirs } = require("../core/localDataSource");
 const { loadCardTextIndexAsync } = require("../core/cardTextIndex");
 const { loadPlaybooks, resolvePlaybookHints, findPlaybook } = require("../core/deckPlaybook");
 const { buildDeckProfile } = require("../core/deckProfile");
 const { createPlaybookHint } = require("./playbookHint");
 const {
-  DecksLogParser,
   matchDeckByCode,
   matchDeckByClassAndHand,
 } = require("../core/deckDetector");
-const { TrackerEngine } = require("../core/trackerEngine");
 const { MatchHistoryStore } = require("../core/matchHistory");
 const { evaluateBoard } = require("../core/tacticalEngine");
 const { derivePosture, buildKeyTurnWarning, attachPosture } = require("../core/tacticalPosture");
@@ -55,8 +45,6 @@ const {
 const { buildStripData } = require("../core/slotAdvisor");
 const { ConfigStore } = require("./configStore");
 const { WindowManager } = require("./windowManager");
-// D83：本地 7B / Gemini 云端两条通道的装配与 `.env.local` 加载都在这里。
-const { shouldWarmupOllama } = require("./coachClients");
 const { setupCoach } = require("./coachWiring");
 const { loadPackagedEnv, resolveFactsPath, setupSingleInstance, prepareUserData } = require("./packagedEnv");
 const { setupTray } = require("./tray");
@@ -72,11 +60,20 @@ const { createRendererState } = require("./rendererState");
 const { createTrackerPush } = require("./trackerPush");
 const { createDeckSelection } = require("./deckSelection");
 const { createDataSync } = require("./dataSync");
-const { createBlunderLoop } = require("./blunderWiring");
 const { setupHub, disposeHub } = require("./hubBootstrap");
 // D74：离线复盘装配（目录收集 + 卡表索引 + core 扫描）。
 const { createReplayAudit } = require("./replayAudit");
 const { applyLoopbackProxyBypass, bindCloseGuard } = require("./desktopGuards");
+const {
+  parseCliArgs,
+  prepareSmokeUserData,
+  createInitialState,
+  resolveOpponentRadar,
+  writeDataDiag,
+  initRuntimeClients,
+  attachLiveIntelToTracker,
+  startBackgroundWarmup,
+} = require("./mainHelpers");
 
 // D48：冒烟夹具与三段断言整段搬到 scripts/smoke/（主进程只剩一句调用）。
 // 拆出去的文件不参与运行时代码路径，只在 --smoke-test 下被 require。
@@ -88,80 +85,14 @@ const seedSmokeFixtureData = require("../../scripts/smoke/fixtures");
 const ICON_PATH = path.join(__dirname, "../../assets/icon.png");
 const ICON_ICO_PATH = path.join(__dirname, "../../assets/icon.ico");
 
-function parseCliArgs(argv) {
-  const args = argv.slice(1);
-  let smokeTest = process.env.HS_SMOKE_TEST === "1";
-  let watchFile = null;
-
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === "--smoke-test") {
-      smokeTest = true;
-    } else if (a === "--watch-file" && args[i + 1]) {
-      watchFile = path.resolve(args[i + 1]);
-      i += 1;
-    }
-  }
-  return { smokeTest, watchFile };
-}
-
 const CLI = parseCliArgs(process.argv);
 applyLoopbackProxyBypass(app);
 
 if (!CLI.smokeTest) prepareUserData({ app });
 // Isolate userData directory in smoke test so user's real config/cache is untouched
-let smokeTempDir = null;
-if (CLI.smokeTest) {
-  smokeTempDir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-overlay-smoke-"));
-  app.setPath("userData", path.join(smokeTempDir, "userData"));
-}
+const smokeTempDir = CLI.smokeTest ? prepareSmokeUserData(app) : null;
 
-const state = {
-  configStore: null,
-  windowManager: null,
-  dataClient: null,
-  metaFeedClient: null,
-  opponentRadarClient: null,
-  parser: new PowerLogParser(),
-  decksParser: new DecksLogParser(),
-  trackerEngine: new TrackerEngine({ origin: SITE_ORIGIN }),
-  watcher: null,
-  decksWatcher: null,
-  tray: null,
-  trackerHotkeyRegistered: false,
-  logConfigPath: undefined, // default real path unless overridden in smoke test
-  logConfigStatus: null,
-  logsLocator: null,
-  watcherStatus: { status: "init", logsDir: null, filePath: null },
-  decksWatcherStatus: { status: "init", logsDir: null, filePath: null },
-  selectedDeckFull: null,
-  dataStatus: { loading: true, error: null, syncedAt: null, deckCount: 0, cardIndexSize: 0 },
-  mulliganAdvice: null,
-  // D86：起手 AI 结论（逐张留换 + 锚点），只用于贴牌条覆盖显示，不参与任何统计。
-  mulliganAi: null,
-  deckOverview: null,
-  manualDeckOverrideInGame: false,
-  autoMatch: null,
-  recentDecksLogMatch: null,
-  pendingDecksLogPayload: null,
-  matchHistory: null,
-  ollamaClient: null,
-  cloudClient: null,
-  coachController: null,
-  blunderLoop: null,
-  lastOppArchetype: null,
-  lastOppRadarSlug: null,
-  _radarCatalogCache: null,
-  gameSeq: 0,
-  _trackerPushTimer: null,
-  _refreshTrayMenu: null,
-  aiCoachHotkeyRegistered: false,
-  // 贴牌条：上一帧的签名，用来避免每来一次 state 就重设窗口（会闪）。
-  slotStripKey: null,
-  // 当前贴在卡上的是哪一类（mulligan / discover），null = 没贴。
-  // 主面板靠它判断「卡片数据是否已经在牌上」，从而避免重复渲染。
-  slotStripKind: null,
-};
+const state = createInitialState();
 
 setupSingleInstance({ app, smokeTest: CLI.smokeTest, onSecondInstance: () => { if (state.hub) state.hub.show(); } });
 // 贴牌条落位与显隐的唯一实现（D49）。state 是稳定引用，工厂只存不放。
@@ -192,51 +123,6 @@ const { buildPanelState, buildTacticalState, withPosture } = rendererState;
 // D59 卡组攻略：出牌与发现共用同一个 resolver（装配在 playbookHint.js），匹配口径只有一处。
 state.resolvePlaybookHint = createPlaybookHint({ state, resolvePlaybookHints }).resolvePlaybookHint;
 
-function resolveOpponentRadar(snapshot) {
-  if (!snapshot || !snapshot.active || !snapshot.opponent || !state.opponentRadarClient) return null;
-  const radarDecks = state.opponentRadarClient.getDecks();
-  if (!radarDecks.length) return null;
-
-  const opp = snapshot.opponent;
-  const revealed = [
-    ...(Array.isArray(opp.playedCards) ? opp.playedCards : []),
-    ...(Array.isArray(opp.hand) ? opp.hand.filter((h) => h && h.name && !h.isCreated) : []),
-  ];
-  const detection = detectOpponentArchetype({
-    oppClassZh: opp.classZh || snapshot.opponentClassZh || "",
-    revealedCards: revealed,
-    radarDecks,
-  });
-
-  const cardIdIndex = state.dataClient && state.dataClient.cardIdIndex ? state.dataClient.cardIdIndex : null;
-  const textSize = state.cardTextIndex ? state.cardTextIndex.size : 0;
-  const cardSize = cardIdIndex ? cardIdIndex.size : 0;
-  let cardCatalog = null;
-  if (cardIdIndex && cardSize > 0) {
-    const cached = state._radarCatalogCache;
-    if (!cached || cached.cardSize !== cardSize || cached.textSize !== textSize) {
-      state._radarCatalogCache = {
-        cardSize,
-        textSize,
-        catalog: buildCardNameIndex({
-          cardIdIndex,
-          cardTextIndex: { map: state.cardTextIndex, baseStats: state.cardBaseStats },
-        }),
-      };
-    }
-    cardCatalog = state._radarCatalogCache.catalog;
-  }
-
-  const mana = snapshot.boardSnapshot && snapshot.boardSnapshot.mana;
-  return evaluateThreatAlert({
-    detection,
-    oppMaxMana: mana ? mana.oppMax : 0,
-    oppHand: opp.hand || [],
-    oppPlayedCards: opp.playedCards || [],
-    cardCatalog,
-  });
-}
-
 const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrackerPush({
   state,
   CLASS_COLORS,
@@ -245,7 +131,7 @@ const { buildTrackerState, flushTrackerPush, scheduleTrackerPush } = createTrack
   resolvePlaybookHint: state.resolvePlaybookHint,
   resolveMetaMatch: () => resolveStateMetaMatch(state),
   buildMulliganMetaHint,
-  resolveOpponentRadar,
+  resolveOpponentRadar: (snapshot) => resolveOpponentRadar(state, snapshot),
   intel: () => liveIntelAdapter.getSnapshot(),
   resolveBlunderReminder: (snap, radar) =>
     state.blunderLoop ? state.blunderLoop.resolveBlunderReminder(snap, radar) : null,
@@ -278,13 +164,7 @@ const {
   flushTrackerPush,
   applyDecksLogMatch: (payload) => applyDecksLogMatch(payload),
   // P1：数据加载诊断走 stderr（运行时重定向到日志文件，避免 stdout 管道 EPIPE）。
-  diag: (reason, detail) => {
-    try {
-      process.stderr.write(`[data-diag] ${reason}${detail ? ` ${detail}` : ""}\n`);
-    } catch {
-      // 诊断日志绝不阻塞主流程
-    }
-  },
+  diag: writeDataDiag,
 });
 
 const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
@@ -389,35 +269,15 @@ app.whenReady().then(async () => {
     : state.configStore.get("localDataDir")
       ? [state.configStore.get("localDataDir")]
       : (app.isPackaged ? [resolveFactsPath({ app })] : defaultLocalDataDirs());
-  state.dataClient = new DataClient({
-    origin: SITE_ORIGIN,
-    cacheDir: path.join(userDataDir, "data-cache"),
-    // Read-only consumption of the sibling scraper repo. An explicit
-    // `localDataDir` config wins; otherwise probe the default sibling layout.
-    // Smoke stays hermetic: no probing of the real repo during tests.
-    localSourceDirs: localDirs,
-    // P1：留牌数据 / dbf-map 与云端教练共用 Electron `net.fetch`（走系统代理）。
-    // smoke 下 `cloudFetch` 为 null，DataClient 回退 `globalThis.fetch`，单测仍可 mock。
-    fetchImpl: cloudFetch || undefined,
-  });
-  state.metaFeedClient = new MetaFeedClient({
-    cacheFile: path.join(userDataDir, "meta-feed-cache.json"),
-    fetchImpl: cloudFetch || undefined,
-  });
-  state.opponentRadarClient = new OpponentRadarClient({
-    cacheFile: path.join(userDataDir, "opponent-radar-cache.json"),
-    fetchImpl: cloudFetch || undefined,
-  });
-  state.blunderLoop = createBlunderLoop({
+  initRuntimeClients({
     state,
     userDataDir,
     smokeTest: CLI.smokeTest,
+    localDirs,
     cloudFetch,
     resolveMetaMatch: () => resolveStateMetaMatch(state),
     flushTrackerPush,
   });
-  state.cardTextIndex = new Map();
-  state.cardBaseStats = new Map();
 
   state.windowManager = new WindowManager({
     configStore: state.configStore,
@@ -425,8 +285,7 @@ app.whenReady().then(async () => {
     slotStripHtmlPath: path.join(__dirname, "../renderer/slotStrip.html"),
     smokeTest: CLI.smokeTest,
   });
-  const _st = state.windowManager.sendTracker.bind(state.windowManager);
-  state.windowManager.sendTracker = (c, p) => { if (c === "tracker:state" && p) p.overlayIntel = liveIntelAdapter.getSnapshot(); return _st(c, p); };
+  attachLiveIntelToTracker(state.windowManager, liveIntelAdapter);
 
   registerIpcHandlers();
   setupParserEvents();
@@ -461,39 +320,16 @@ app.whenReady().then(async () => {
   require("./diagnosticsBridge").wireDiagnostics({ app, state, userDataDir });
   setupLogWatcher();
   setupLocalDataWatcher();
-  // 全量卡表延后到建窗与托盘就绪之后再异步读取（带磁盘签名缓存），绝不阻塞首屏。
-  if (localDirs.length) {
-    setImmediate(() => {
-      loadCardTextAsync({ dirs: localDirs, cacheDir: path.join(userDataDir, "data-cache") }).catch(() => {});
-    });
-  }
-  // 本地/磁盘缓存先行渲染 UI，远端静默后台同步，不卡主启动链路。
-  hydrateInitialData()
-    .then((hydrated) => loadOnlineData({ force: false, silent: hydrated }))
-    .catch(() => {});
-  state.metaFeedClient.hydrateFromCache();
-  state.metaFeedClient
-    .load()
-    .then(() => {
-      pushPanelState();
-      flushTrackerPush();
-    })
-    .catch(() => {});
-  state.opponentRadarClient.hydrateFromCache();
-  state.opponentRadarClient
-    .load()
-    .then(() => {
-      flushTrackerPush();
-    })
-    .catch(() => {});
-  // 云端已配好时跳过启动期本地 Ollama 7B 预热，避免无谓拉起 5GB 权重导致显存/内存卡顿。
-  if (shouldWarmupOllama({ ollamaClient: state.ollamaClient, cloudClient: state.cloudClient })) {
-    state.ollamaClient.warmup().catch(() => {});
-  }
-  // 云端没有权重加载，只在配好密钥时记一笔，方便真机确认走的是哪条通道。
-  if (state.cloudClient && state.cloudClient.configured) {
-    state.cloudClient.warmup().catch(() => {});
-  }
+  startBackgroundWarmup({
+    state,
+    localDirs,
+    userDataDir,
+    loadCardTextAsync,
+    hydrateInitialData,
+    loadOnlineData,
+    pushPanelState,
+    flushTrackerPush,
+  });
 });
 
 app.on("will-quit", () => {

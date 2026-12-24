@@ -2,9 +2,11 @@
 
 const fs = require("fs");
 const path = require("path");
+const { DEFAULT_RESMLP_PATH, loadResMlpModel, predictResMlp } = require("./winRateResMlp");
 
 const DEFAULT_MODEL_PATH = path.join(__dirname, "../../assets/v3_gbdt_model.json");
 const SIM_MODEL_PATH = path.join(__dirname, "../../assets/sim_prior_gbdt_model.json");
+const RES_MLP_MODEL_PATH = DEFAULT_RESMLP_PATH;
 const modelCache = new Map();
 let gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
 
@@ -62,19 +64,32 @@ function predictModel(features, model) {
   return Number.isFinite(p) ? p : null;
 }
 
-/** 线上胜率：(1 - blendWeight) * p_v3 + blendWeight * p_sim；sim 模型缺失/异常时静默回退纯 v3。 */
-function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH, simModelPath = SIM_MODEL_PATH) {
+/**
+ * 线上胜率：ResMLP 有效时按 blendWeights 融合 v3/sim17/mlp；
+ * ResMLP 缺失或异常时回退现有 (v3 + sim17) 两模，sim 再缺失则回退纯 v3。
+ */
+function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH, simModelPath = SIM_MODEL_PATH, resMlpModelPath = RES_MLP_MODEL_PATH) {
   const model = loadGbdtModel(modelPath);
   if (!model || !features) return null;
   const pV3 = predictModel(features, model);
   if (pV3 === null) return null;
 
   let p = pV3;
+  let usedResMlp = false;
   const sim = loadGbdtModel(simModelPath);
   const w = sim ? Number(sim.blendWeight) : NaN;
-  if (sim && Number.isFinite(w) && w >= 0 && w <= 1) {
-    const pSim = predictModel(features, sim);
-    if (pSim !== null) p = (1 - w) * pV3 + w * pSim;
+  const pSim = sim ? predictModel(features, sim) : null;
+  const resModel = loadResMlpModel(resMlpModelPath);
+  const resW = resModel ? resModel.blendWeights : null;
+  if (resModel && resW && pSim !== null) {
+    const pMlp = predictResMlp(features, resModel);
+    if (pMlp !== null) {
+      p = resW.v3 * pV3 + resW.sim17 * pSim + resW.mlp * pMlp;
+      usedResMlp = true;
+    }
+  }
+  if (!usedResMlp && pSim !== null && Number.isFinite(w) && w >= 0 && w <= 1) {
+    p = (1 - w) * pV3 + w * pSim;
   }
 
   if (!Number.isFinite(p)) return null;
@@ -101,6 +116,7 @@ function recordGbdtRoute({ best, hold } = {}) {
 module.exports = {
   DEFAULT_MODEL_PATH,
   SIM_MODEL_PATH,
+  RES_MLP_MODEL_PATH,
   loadGbdtModel,
   predictModel,
   predictWinRate,

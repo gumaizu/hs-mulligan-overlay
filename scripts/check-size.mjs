@@ -13,7 +13,8 @@ const EXACT_SKIP = new Set([
   "src/core/secretSpec.js", // 生成物，随卡池增长，不按手写文件算
   "data/cards-open.json", // 开放卡牌数据生成物（CC0），不计入手写代码体积
   "assets/v3_gbdt_model.json", // 训练导出的 V3 GBDT 模型权重数据，不按手写源码计
-  "assets/sim_prior_gbdt_model.json", // 训练导出的 16 维模拟先验 GBDT 权重数据
+  "assets/sim_prior_gbdt_model.json", // 训练导出的 17 维模拟先验 GBDT 权重数据
+  "assets/resmlp_ensemble_model.json", // 训练导出的 5 种子 ResMLP 权重数据
 ]);
 const PREFIX_SKIP = [
   "node_modules/",

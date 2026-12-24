@@ -180,7 +180,16 @@ function coachBarHtml(verdict, steps, extra) {
 }
 
 function render(payload) {
-  const kind = payload && payload.kind;
+  if (!payload || !payload.kind) {
+    clearLoadingTimer();
+    strip.classList.toggle("counter-mode", false);
+    strip.classList.toggle("coach-mode", false);
+    strip.classList.toggle("compact", false);
+    strip.innerHTML = "";
+    lastKey = "";
+    return;
+  }
+  const kind = payload.kind;
   const isCounter = kind === "counter";
   const isCoach = kind === "coach";
   strip.classList.toggle("counter-mode", isCounter);
@@ -259,3 +268,4 @@ function render(payload) {
 if (window.hsOverlay && typeof window.hsOverlay.onSlotStrip === "function") {
   window.hsOverlay.onSlotStrip(render);
 }
+if (typeof window.addEventListener === "function") window.addEventListener("pagehide", clearLoadingTimer);

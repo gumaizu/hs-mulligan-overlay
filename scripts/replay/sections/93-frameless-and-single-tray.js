@@ -97,7 +97,7 @@ function testTrayMerge() {
   };
   click("打开圣光罗盘"); click("彻底退出"); click("切换记牌器显隐"); click("显示我方牌库");
   click("显示对手记录"); click("锁定记牌器位置"); click("刷新线上留牌数据"); click("打开设置");
-  ok(side.includes("open") && side.includes("quit") && side.includes("toggle") && side.some((s) => s.startsWith("player:")) && side.some((s) => s.startsWith("opp:")) && side.some((s) => s.startsWith("lock:")) && refreshed > 0, "legacy callbacks alive");
+  ok(side.includes("open") && side.includes("quit") && side.includes("toggle") && side.some((s) => s.startsWith("player:")) && side.some((s) => s.startsWith("opponent:")) && side.some((s) => s.startsWith("lock:")) && refreshed > 0, "legacy callbacks alive");
   const alias = { configStore: state.configStore, windowManager: wm, hub: { window: { tray: { setToolTip() {} }, refreshTrayMenu() { side.push("refresh"); } } } };
   setupTray(alias, { app: { quit() {} }, flushTrackerPush() {}, loadOnlineData() {} });
   ok(alias.tray === alias.hub.window.tray && side.includes("refresh"), "old tray calls routed to single tray");

@@ -124,8 +124,11 @@ class FakeWatcher extends EventEmitter {
     super();
     this.opts = opts;
     this.started = false;
+    this.currentFile = null;
+    this.offset = 0;
     FakeWatcher.instances.push(this);
   }
+  _resolveTargetFile() { return { filePath: "D:/Logs/Power.log", size: 999 }; }
   start() { this.started = true; }
   stop() { this.stopped = true; }
 }
@@ -157,29 +160,32 @@ function testLogWatchersGuards() {
   setupLogWatchers(ctx1);
   assert.strictEqual(scans, 0, "watchFile 模式不得补扫真机目录");
 
-  // 2) 目录模式补扫 isCatchup=true、轮转取消 coachUpdateGate
+  // 2) 目录模式交给原生 watcher 回溯，不预填 currentFile/offset；轮转取消 coachUpdateGate
   FakeWatcher.instances = [];
   const ctx2 = mkWatcherCtx();
-  const flags = [];
-  ctx2.state._scanActiveGame = () => { flags.push(ctx2.state.watcher.isCatchup); };
+  ctx2.state._scanActiveGame = () => { scans += 1; };
   setupLogWatchers(ctx2);
-  assert.deepStrictEqual(flags, [true], "目录模式补扫必须在 isCatchup=true 下执行");
-  assert.strictEqual(ctx2.state.watcher.isCatchup, false, "补扫后恢复 isCatchup=false");
+  assert.strictEqual(scans, 0, "目录模式不再额外同步补扫");
+  assert.strictEqual(ctx2.state.watcher.currentFile, null, "start 前不得预填 currentFile");
+  assert.strictEqual(ctx2.state.watcher.offset, 0, "start 前不得预填 offset");
+  assert.strictEqual(ctx2.state.watcher.started, true, "watcher.start() 正常启动");
   ctx2.state.coachUpdateGate.push({ x: 1 });
   assert.strictEqual(ctx2.state.coachUpdateGate.isPending(), true);
   ctx2.state.watcher.emit("file-change", { filePath: "D:/Logs/Power.log", reason: "rotated" });
   assert.strictEqual(ctx2.state.coachUpdateGate.isPending(), false, "轮转必须取消教练延迟门控");
   stopLogWatchers(ctx2.state);
 
-  // 3) 真 PowerLogWatcher + 临时目录：补扫后 start() 不再重放同一批历史行
+  // 3) 真 PowerLogWatcher + 时间戳子目录：原生尾部锚点回溯恰好一遍，watcherStatus 进入 watching
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-lw-"));
   try {
+    const subDir = path.join(tmp, "2026-12-24_160000");
+    fs.mkdirSync(subDir, { recursive: true });
     const lines = [
       "D 12:00:00.0 GameState.DebugPrintPower() - CREATE_GAME",
       "D 12:00:00.1 GameState.DebugPrintPower() -     tag=STEP value=MAIN_READY",
       "D 12:00:00.2 GameState.DebugPrintPower() -     tag=TURN value=3",
     ];
-    fs.writeFileSync(path.join(tmp, "Power.log"), lines.join("\n") + "\n", "utf8");
+    fs.writeFileSync(path.join(subDir, "Power.log"), lines.join("\n") + "\n", "utf8");
     FakeWatcher.instances = [];
     const fedCatchup = [];
     const fedLive = [];
@@ -188,14 +194,14 @@ function testLogWatchersGuards() {
       if (ctx3.state.watcher.isCatchup) fedCatchup.push(line);
       else fedLive.push(line);
     };
-    ctx3.state._scanActiveGame = ({ logsDir }) => {
-      const text = fs.readFileSync(path.join(logsDir, "Power.log"), "utf8");
-      for (const l of text.split(/\r?\n/)) if (l.trim()) ctx3.state.parser.feedLine(l.trim());
-    };
+    ctx3.state._scanActiveGame = () => { scans += 1; };
     setupLogWatchers(ctx3);
     try {
-      assert.strictEqual(fedCatchup.length, 3, "catchup 恰好喂一遍 3 行");
-      assert.strictEqual(fedLive.length, 0, "watcher.start() 不得二次重放已补扫行");
+      assert.strictEqual(scans, 0, "不得再跑根目录全量补扫");
+      assert.strictEqual(fedCatchup.length, 3, "原生子目录尾部回溯恰好喂一遍 3 行");
+      assert.strictEqual(fedLive.length, 0, "watcher.start() 不得二次重放");
+      assert.strictEqual(ctx3.state.watcher.currentFile, path.join(subDir, "Power.log"), "命中子目录最新 Power.log");
+      assert.strictEqual(ctx3.state.watcherStatus.status, "watching", "watcherStatus 进入 watching 而非卡 init");
     } finally {
       stopLogWatchers(ctx3.state);
     }

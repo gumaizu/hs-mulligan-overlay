@@ -14,7 +14,7 @@ const { registerHubIpc, buildHubStatus } = require("./hubIpc");
 const { backfillHistory } = require("./historyBackfill");
 const { loadEnvFile } = require("../core/envLocal");
 const { resolveEnvCandidates, resolveAssetPath } = require("./packagedEnv");
-const { resolveBootLogsDir, scanActiveGame } = require("./logsBootstrap");
+const { resolveBootLogsDir } = require("./logsBootstrap");
 const { createCloudRefresher } = require("./hubCloudStatus");
 
 function setupHub({
@@ -40,11 +40,6 @@ function setupHub({
     const savedLogs = state.configStore && typeof state.configStore.get === "function" ? state.configStore.get("customLogsDir") : "";
     state.bootLogs = resolveBootLogsDir({ customDir: savedLogs, fsImpl: fsImpl || undefined });
     if (!smokeTest) console.log(`[logs-boot] found=${state.bootLogs.found} dir=${state.bootLogs.logsDir || "-"} source=${state.bootLogs.source || "-"}`);
-    state._scanActiveGame = ({ logsDir } = {}) => scanActiveGame({
-      logsDir: logsDir || (state.bootLogs && state.bootLogs.logsDir),
-      fsImpl: fsImpl || undefined,
-      feedLine: (line) => { if (state.parser && typeof state.parser.feedLine === "function") state.parser.feedLine(line); },
-    });
   }
   let backfill = { scanned: 0, imported: 0, skipped: true, reason: "no_telemetry" };
   try {
@@ -67,24 +62,30 @@ function setupHub({
 
   let hubWindow = null;
   const statusOpts = { envFilePath };
+  let lastTrayStatusKey = "";
   const pushStatus = (payload) => {
     if (!hubWindow || typeof hubWindow.send !== "function") return false;
     try {
       const st = payload && payload.logs ? payload : buildHubStatus(state, statusOpts);
       if (state) state._hubStatus = st;
       const sent = hubWindow.send("hub:status-updated", st);
-      if (typeof hubWindow.refreshTrayMenu === "function") hubWindow.refreshTrayMenu();
+      // 仅托盘状态字变化时重设菜单，避免 3s 重扫把展开的右键菜单关掉。
+      const l = st.logs || {}, a = st.api || {};
+      const trayKey = `${st.logWatching === true || l.watching || l.listening ? "已连接" : "未连接"}|${st.apiReady === true || a.configured ? "已就绪" : "未配置"}`;
+      if (trayKey !== lastTrayStatusKey && typeof hubWindow.refreshTrayMenu === "function") {
+        lastTrayStatusKey = trayKey;
+        hubWindow.refreshTrayMenu();
+      }
       return Boolean(sent);
     } catch {
       return false;
     }
   };
   const bindWatcher = (w) => {
-    if (!w || typeof w.on !== "function" || w.__hubStatusBound) return;
+    if (!w || w.__hubStatusBound) return;
     try {
       w.__hubStatusBound = true;
-      w.on("status", () => pushStatus());
-      w.on("file-change", () => pushStatus());
+      // 状态推送统一走 state.watcherStatus 钩子（已去重），不再叠加 watcher 事件双监听。
       if (typeof w.stop === "function" && !w.__hubStopBound) {
         const origStop = w.stop;
         w.__hubStopBound = true;
@@ -98,12 +99,16 @@ function setupHub({
       // ignore
     }
   };
+  let lastWatcherStatusKey = "";
   const hookProp = (obj, key) => {
     if (!obj || typeof obj !== "object") return;
     try {
       const d = Object.getOwnPropertyDescriptor(obj, key);
       if (d && d.get && d.get.__hubHook) return;
       let val = obj[key];
+      if (key === "watcherStatus" && val) {
+        lastWatcherStatusKey = `${val.status || ""}|${val.filePath || ""}`;
+      }
       const get = () => val;
       get.__hubHook = true;
       Object.defineProperty(obj, key, {
@@ -111,6 +116,14 @@ function setupHub({
         enumerable: true,
         get,
         set(next) {
+          if (key === "watcherStatus") {
+            const nextKey = `${(next && next.status) || ""}|${(next && next.filePath) || ""}`;
+            if (nextKey === lastWatcherStatusKey) {
+              val = next;
+              return;
+            }
+            lastWatcherStatusKey = nextKey;
+          }
           val = next;
           if (key === "watcher") bindWatcher(next);
           pushStatus();
@@ -124,7 +137,6 @@ function setupHub({
   if (state) {
     hookProp(state, "watcher");
     hookProp(state, "watcherStatus");
-    hookProp(state, "decksWatcherStatus");
   }
   if (!smokeTest) {
     const opts = {

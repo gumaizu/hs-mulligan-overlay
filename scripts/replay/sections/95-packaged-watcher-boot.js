@@ -79,9 +79,9 @@ function testLogs() {
     const state = { configStore: { get: () => saved }, parser: { feedLine: () => {} } }, handles = {}, sends = [];
     const fakeWin = { createWindow() {}, createTray() {}, send(c, p) { sends.push([c, p]); return true; }, notifyHistory() { return true; }, refreshTrayMenu() {}, focusMatch() {}, show() {}, destroy() {} };
     setupHub({ app: null, ipcMain: { handle: (c, f) => { handles[c] = f; } }, state, userDataDir: path.join(tmp, "userData"), smokeTest: false, windowFactory: () => fakeWin, fsImpl: { ...fs, existsSync: (p) => fs.existsSync(p) && !String(p).includes("coach-telemetry") } });
-    ok(state.bootLogs && state.bootLogs.logsDir === saved && typeof state._scanActiveGame === "function", "hubBootstrap injects boot scan");
+    ok(state.bootLogs && state.bootLogs.logsDir === saved && state._scanActiveGame === undefined, "hubBootstrap skips root full-read scan");
     const src = rd("src/main/logWatchers.js"), main = rd("src/main/main.js");
-    ok(src.includes("_scanActiveGame") && main.includes("state.bootLogs && state.bootLogs.logsDir"), "watcher boot wiring");
+    ok(!src.includes("_scanActiveGame") && main.includes("state.bootLogs && state.bootLogs.logsDir"), "watcher native tail catchup wiring");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 

@@ -42,6 +42,8 @@ function setupCoach({ state, userDataDir = "", smokeTest = false, cloudFetch = n
       if (state.windowManager) {
         state.windowManager.sendTrackerSide("player", "coach:state", coachState);
       }
+      // 教练/云端异步返回时日志可能已静止，必须主动刷新贴牌条。
+      if (typeof state._syncSlotStrip === "function") state._syncSlotStrip();
     },
   });
 

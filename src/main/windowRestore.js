@@ -126,7 +126,7 @@ function createWindowRestore(ctx) {
     ) {
       const coach = resolveCoachSnapshot(snap);
       const steps = coach && Array.isArray(coach.steps) ? coach.steps.filter(Boolean) : [];
-      if (coach && coach.enabled !== false && coach.kind !== "discover") {
+      if (coach && coach.enabled !== false && coach.mode !== "discover") {
         if (coach.status === "loading") {
           const freePlan = Boolean(coach.freePlan);
           const etaText = freePlan ? "约 10~14s" : "约 4~6s";
@@ -181,11 +181,21 @@ function createWindowRestore(ctx) {
     const wm = state.windowManager;
     if (!wm) return;
 
+    const sendClearFrame = () => {
+      if (typeof wm.sendSlotStrip === "function") wm.sendSlotStrip("slotstrip:data", { kind: "" });
+    };
     const hide = () => {
-      if (state.slotStripKey === null) return;
+      if (state.slotStripKey === null && state.slotStripKind === null) return;
       state.slotStripKey = null;
       state.slotStripKind = null;
       wm.hideSlotStrip();
+      sendClearFrame();
+    };
+    // 跨类别换位置前先藏窗并发清空帧（IPC 有序），避免 setBounds 移动旧 DOM 闪旧胶囊。
+    const clearBeforeKindSwitch = (nextKind) => {
+      if (!state.slotStripKind || state.slotStripKind === nextKind) return;
+      wm.hideSlotStrip();
+      sendClearFrame();
     };
 
     if (!state.configStore || !state.configStore.get("slotStripEnabled")) {
@@ -225,6 +235,7 @@ function createWindowRestore(ctx) {
           data.startedAt,
         ].join("|");
         if (key === state.slotStripKey) return;
+        clearBeforeKindSwitch("coach");
         state.slotStripKey = key;
         state.slotStripKind = "coach";
         wm.showSlotStrip(clamped, {
@@ -259,6 +270,7 @@ function createWindowRestore(ctx) {
         JSON.stringify(data.steps),
       ].join("|");
       if (key === state.slotStripKey) return;
+      clearBeforeKindSwitch("coach");
       state.slotStripKey = key;
       state.slotStripKind = "coach";
       const payload = {
@@ -296,6 +308,7 @@ function createWindowRestore(ctx) {
         JSON.stringify(data.items),
       ].join("|");
       if (key === state.slotStripKey) return;
+      clearBeforeKindSwitch("counter");
       state.slotStripKey = key;
       state.slotStripKind = "counter";
       wm.showSlotStrip(clamped, { kind: "counter", items: data.items, compact: false });
@@ -337,6 +350,7 @@ function createWindowRestore(ctx) {
       JSON.stringify(slots),
     ].join("|");
     if (key === state.slotStripKey) return;
+    clearBeforeKindSwitch(data.kind);
     state.slotStripKey = key;
     state.slotStripKind = data.kind;
     // 可用高度不够放放大后的两行时降回紧凑字号（见 COMPACT_STRIP_HEIGHT 注释）。

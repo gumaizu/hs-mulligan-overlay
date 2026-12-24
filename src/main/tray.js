@@ -51,7 +51,7 @@ function legacyTrayItems(state, deps = {}) {
       label: "显示对手记录",
       type: "checkbox",
       checked: Boolean(cfg.showOpponentTracker),
-      click: side("opp", "showOpponentTracker"),
+      click: side("opponent", "showOpponentTracker"),
     },
     {
       label: "锁定记牌器位置（鼠标穿透）",

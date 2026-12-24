@@ -42,6 +42,8 @@ function setupLogWatchers(ctx) {
   } = ctx;
 
   state.logConfigStatus = inspectLogConfig(state.logConfigPath);
+  let lastPowerStatusKey = "";
+  let lastDecksStatusKey = "";
 
   if (watchFile) {
     // 显式文件模式：从文件头读（要复现整局），轮询更密，不做目录重扫。
@@ -75,10 +77,14 @@ function setupLogWatchers(ctx) {
       state.decksParser.feedLine(line);
     });
     state.decksWatcher.on("status", (st) => {
+      const statusKey = `${(st && st.status) || ""}|${(st && st.filePath) || ""}`;
+      if (statusKey === lastDecksStatusKey) return;
+      lastDecksStatusKey = statusKey;
       state.decksWatcherStatus = st;
       onStateChange();
     });
     state.decksWatcher.on("file-change", ({ filePath, reason }) => {
+      lastDecksStatusKey = null;
       // 轮转/截断后旧行号全失效，解析器必须清空，否则会拿错锚点。
       if (reason === "rotated" || reason === "truncated") {
         state.decksParser.reset();
@@ -128,11 +134,15 @@ function setupLogWatchers(ctx) {
   });
 
   state.watcher.on("status", (st) => {
+    const statusKey = `${(st && st.status) || ""}|${(st && st.filePath) || ""}`;
+    if (statusKey === lastPowerStatusKey) return;
+    lastPowerStatusKey = statusKey;
     state.watcherStatus = st;
     onStateChange();
   });
 
   state.watcher.on("file-change", ({ filePath, reason }) => {
+    lastPowerStatusKey = null;
     if (reason === "rotated" || reason === "truncated") {
       if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
         state.coachUpdateGate.cancel();
@@ -148,25 +158,8 @@ function setupLogWatchers(ctx) {
     onStateChange();
   });
 
-  // 打包态热启动：当前局已开始但未结束时，从 CREATE_GAME 补扫，避免留牌/牌库空白。
-  // 显式 --watch-file 模式不碰真机日志；补扫按 catchup 处理并对齐文件尾，防 watcher.start() 二次重放。
-  if (!watchFile && typeof state._scanActiveGame === "function") {
-    const w = state.watcher;
-    try {
-      if (w) w.isCatchup = true;
-      state._scanActiveGame({ logsDir: state.logsLocator && state.logsLocator.logsDir });
-    } catch { /* 补扫失败不影响实时监听 */ } finally {
-      if (w) w.isCatchup = false;
-    }
-    try {
-      const target = w && typeof w._resolveTargetFile === "function" && w._resolveTargetFile();
-      if (target && target.filePath) {
-        w.currentFile = target.filePath;
-        w.offset = target.size || 0;
-        w.remainder = "";
-      }
-    } catch { /* 忽略偏移对齐失败 */ }
-  }
+  // 热启动直接交给 PowerLogWatcher：原生查找子目录最新 Power.log，并按尾部 CREATE_GAME 锚点回溯一次；
+  // 不预填 currentFile/offset，避免废掉原生 _attachFromRecentGame 或全量同步读大日志。
   state.watcher.start();
   return { watcher: state.watcher, decksWatcher: state.decksWatcher || null };
 }

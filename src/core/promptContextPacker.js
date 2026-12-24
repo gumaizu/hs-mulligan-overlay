@@ -4,6 +4,7 @@ const { isKeyCard } = require("./cardLedger");
 const { annotateSimCandidates } = require("./turnSimCandidates");
 const { summarizeEnemySecrets, summarizeOppSecrets } = require("./secretTracker");
 const { sanitizeText, summarizePrepareCards, summarizeFissionCards } = require("./cardNormalize");
+const { computeNextTurnDanger } = require("./oppDeckInferencer");
 const CTHUN = "BE_013", ZEE = "JAIL_800HP2";
 const ABS = [["愤怒", ["BE_013T1"]], ["领域", ["BE_013T2", "BE_013T2E1", "BE_013T2E2"]], ["凝视", ["BE_013T3", "BE_013T6"]], ["仆从", ["BE_013T4"]]];
 const BY_ID = new Map();
@@ -146,7 +147,7 @@ function lastTurnText(snap, ctx) {
 	return best < 0 ? "" : clip(actionNames(list.filter((i) => i && num(i.turn) === best && !i.isCoin)).join("、"), 40);
 }
 
-function warnings(snap) {
+function warnings(snap, ctx = {}) {
 	const me = snap.me || {}, opp = snap.opp || {}, mana = snap.mana || {}, out = [];
 	const myHp = Math.max(0, num(me.hp) + num(me.armor));
 	const om = (Array.isArray(opp.minions) ? opp.minions : []).filter((m) => m && (m.hp == null || num(m.hp) > 0));
@@ -163,12 +164,17 @@ function warnings(snap) {
 	if (dorm.length) out.push(`休眠唤醒:${dorm.join("、")}`);
 	const omx = num(mana.oppMax != null ? mana.oppMax : opp.max);
 	const nm = Math.min(10, omx + 1);
-	if (nm >= 6) out.push(`敌下回合${nm}费·高危清场/直伤窗口`);
+	if (nm >= 6) {
+		const inf = (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || ctx.oppDeckInference, head = `敌下回合${nm}费·`;
+		const ok = inf && typeof inf === "object" && (num(inf.confidence) >= 0.4 || inf.nearTwin === true);
+		const hit = ok ? computeNextTurnDanger(inf.remainingKeyCards, { nextMana: nm, opp, cardTextIndex: ctx.cardTextIndex }).find((d) => Number.isFinite(d.chancePct) && d.name) : null;
+		out.push(hit ? `${head}防${clipName(sanitizePromptText(hit.name), 8)}余${hit.remain}/约${hit.chancePct}%` : `${head}高危清场/直伤窗口`);
+	}
 	return out.slice(0, 3);
 }
 
 function memory(snap, ctx) {
-	const enemy = enemyText(ctx), last = lastTurnText(snap, ctx), warns = warnings(snap), parts = [];
+	const enemy = enemyText(ctx), last = lastTurnText(snap, ctx), warns = warnings(snap, ctx), parts = [];
 	if (enemy) parts.push(`敌已交:${enemy}`);
 	if (last) parts.push(`上回我方:${last}`);
 	if (warns.length) parts.push(`预警:${warns.join("；")}`);
@@ -186,7 +192,7 @@ function oppDeck(ctx) {
 	return sanitizePromptText(clip(`【敌方构筑】${summary}`, 120));
 }
 
-/** 我方牌库关键抽牌：无有效卡表（未匹配构筑且未导代码）时整行省略。 */
+/** 我方牌库关键抽牌（无卡表省略）。 */
 function myDeck(ctx) {
 	const info = (ctx.turnIntelligence && ctx.turnIntelligence.myDeck) || ctx.myDeck;
 	if (!info || !Array.isArray(info.keyOuts) || !info.keyOuts.length) return "";
@@ -220,7 +226,6 @@ function keywordLine(snap, ctx) {
 }
 
 function enemySecrets(snap, ctx) {
-	// 总线优先，兼容旧字段
 	const state = (ctx.turnIntelligence && ctx.turnIntelligence.secrets) || ctx.secretState;
 	const raw = (state ? summarizeEnemySecrets(state) : "") || summarizeOppSecrets(snap && snap.opp);
 	return raw ? sanitizePromptText(clip(`【敌方奥秘】${raw}`, 120)) : "";
@@ -237,10 +242,7 @@ function packEnrichedPromptBlocks(snapshot, simResult = null, extraContext = nul
 	const secret = enemySecrets(snap, ctx);
 	const lines = [mech, cand, mem.line, deck, mine, clock, prep, secret].filter(Boolean);
 	const raw = ctx.ledgerLines != null ? String(ctx.ledgerLines) : "";
-	return {
-		mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, burnClock: clock, prepare: prep, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"),
-		ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw),
-	};
+	return { mechanism: mech, candidates: cand, memory: mem.line, oppDeck: deck, myDeck: mine, burnClock: clock, prepare: prep, enemySecrets: secret, warnings: mem.warns, lines, text: lines.join("\n"), ledger: sanitizePromptText(mem.enemy ? stripEnemyFromLedger(raw) : raw) };
 }
 
 module.exports = { sanitizePromptText, packEnrichedPromptBlocks };

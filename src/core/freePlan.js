@@ -48,6 +48,7 @@ const MAX_THINK_CHARS = 120;
 // 低优长说明（台账/环境/开场白）最后才裁。
 const FREE_PLAN_KEEP_ORDER = [
   "tail", "proto", "order", "def", "lethal", "pos", "posture", "hand", "myBoard", "oppBoard",
+  "enr0", "enr1", "enr2", "enr3", "enr4", "enr5", "enr6", "enr7",
   "corr", "triggers", "climb", "intel", "arith", "trade", "omen", "positioning", "ground", "coin",
   "quest", "questRule", "mill", "drawOuts", "discount",
 ];
@@ -67,7 +68,7 @@ function packFreePlanBlocks(blocks, max) {
   let left = max;
   for (const k of keys) {
     const t = byKey.get(k);
-    if (!t) continue;
+    if (!t || kept.has(k)) continue;
     const need = t.length + 1;
     if (need <= left) {
       kept.set(k, t);

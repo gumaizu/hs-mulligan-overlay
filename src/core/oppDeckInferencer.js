@@ -11,6 +11,7 @@
 
 const { CLASS_ENUM_TO_ZH, isCoinCard } = require("./constants");
 const { stripCorePrefix, resolveCardBasic } = require("./cardNormalize");
+const { getCardMeta } = require("./openCardDb");
 const { VERSION, archetypes } = require("./standardDeckArchetypes");
 
 const SIG_MULT = 4.5;
@@ -19,6 +20,10 @@ const PENALTY_MULT = 0.15;
 const MIN_CONFIDENCE = 0.4;
 const MAX_POSTERIOR = 3;
 const CLEAR_RE = /对所有(?:敌方)?(?:随从|角色|敌人)造成|消灭所有随从|对所有其他随从造成/;
+const DANGER_AOE_RE = /对所有(?:敌方)?(?:随从|角色|敌人)[^。；\n]{0,12}造成[^。；\n]{0,10}伤害|消灭所有(?:敌方)?随从|对所有其他随从造成[^。；\n]{0,10}伤害|造成相等的伤害/;
+const DIRECT_RE = /造成\s*\$?\d+\s*点伤害|对敌方英雄造成/;
+const CLEAR_NAME_RE = /烈焰风暴|地狱烈焰|暴风雪|奉献|绝命乱斗|扭曲虚空|闪电风暴|魔爆术|火山爆发|神圣新星/;
+const DIRECT_NAME_RE = /火球术|寒冰箭|炎爆术|闪电箭|熔岩爆裂|灵魂之火|暗影箭|月火术|心灵震爆|奥术冲击|爆炸射击/;
 const CLASS_ALIAS = {
   萨满: "萨满祭司",
   瞎子: "恶魔猎手",
@@ -211,4 +216,106 @@ function inferOpponentDeck(context = {}) {
   };
 }
 
-module.exports = { inferOpponentDeck, normalizeClass };
+/**
+ * 仅用公开信息算 remainingKeyCards 中下回合够费的清场/直伤牌「已在手或下回合抽到」概率。
+ * 原理：未交牌 = 当前手牌(H) + 牌库(D) 共 N=H+D 张未观测牌；当前手牌加下回合 m 次抽牌共 H+m 个位置，
+ * 全部 k 张余牌都落在其余 D-m 个位置的概率为超几何乘积 C(D-m,k)/C(N,k)，用 1 减去即得联合概率。
+ * 缺公开手牌/牌库数时不编造百分比（chancePct=null）。
+ */
+function computeNextTurnDanger(cardsOrInference, options = {}) {
+  const list = Array.isArray(cardsOrInference)
+    ? cardsOrInference
+    : cardsOrInference && Array.isArray(cardsOrInference.remainingKeyCards)
+      ? cardsOrInference.remainingKeyCards
+      : [];
+  const o = options && typeof options === "object" ? options : {};
+  const hasNum = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const rawNext = hasNum(o.nextMana) ? Number(o.nextMana) : hasNum(o.oppMaxMana) ? Number(o.oppMaxMana) + 1 : NaN;
+  if (!Number.isFinite(rawNext)) return [];
+  const nextMana = Math.min(10, Math.max(0, Math.floor(rawNext)));
+  const handRaw = o.oppHandCount !== undefined ? o.oppHandCount : o.handCount !== undefined ? o.handCount : o.opp && o.opp.handCount;
+  const deckRaw = o.oppDeckCount !== undefined ? o.oppDeckCount : o.deckCount !== undefined ? o.deckCount : o.opp && o.opp.deckCount;
+  const H = hasNum(handRaw) ? Math.min(10, Math.max(0, Math.floor(Number(handRaw)))) : null;
+  const D = hasNum(deckRaw) ? Math.max(0, Math.floor(Number(deckRaw))) : null;
+  const draws = hasNum(o.draws) ? Math.max(0, Math.floor(Number(o.draws))) : 1;
+
+  const oddsOf = (k) => {
+    if (H === null || D === null) return null;
+    const N = H + D;
+    if (N <= 0 || k > N) return null;
+    const missFor = (drawCount) => {
+      const m = Math.min(D, drawCount);
+      let miss = 1;
+      for (let i = 0; i < k; i++) {
+        const left = D - m - i;
+        if (left <= 0) return 0;
+        miss *= left / (N - i);
+      }
+      return Math.max(0, Math.min(1, miss));
+    };
+    const pct = (p) => Math.max(0, Math.min(100, Math.round(p * 100)));
+    const both = pct(1 - missFor(draws));
+    return { chancePct: both, inHandOrDrawPct: both, inHandPct: pct(1 - missFor(0)) };
+  };
+
+  const out = [];
+  for (const row of list) {
+    if (!row || typeof row !== "object") continue;
+    const remainRaw = row.remain != null ? row.remain : row.remainCopies;
+    const remain = Math.floor(Number(remainRaw));
+    if (!Number.isFinite(remain) || remain <= 0) continue;
+    let cost = Number(row.cost), type = String(row.type || "");
+    const id = String(row.cardId || row.id || "").trim();
+    const name = String(row.name || "").trim();
+    let text = typeof row.text === "string" ? row.text.trim() : "";
+    if (!text || !Number.isFinite(cost) || !type) {
+      try {
+        const basic = id ? resolveCardBasic(id, o.cardTextIndex || null) : null;
+        if (basic) {
+          if (!text) text = basic.text || "";
+          if (!type) type = basic.type || "";
+          if (!Number.isFinite(cost) && basic.cost != null) cost = Number(basic.cost);
+        }
+      } catch (_) { /* 本地索引异常走开放卡库兜底 */ }
+      if ((!text || !type) && id) {
+        try {
+          const m = getCardMeta(id) || getCardMeta(stripCorePrefix(id));
+          if (m) {
+            if (!text) text = String(m.text || "");
+            if (!type) type = String(m.type || "");
+          }
+        } catch (_) { /* 卡库缺失时不瞎猜文本 */ }
+      }
+    }
+    if (!name || !Number.isFinite(cost) || cost < 0 || cost > nextMana) continue;
+    const tp = type.toUpperCase();
+    const isSpell = tp === "S" || tp === "SPELL" || tp === "法术" || tp.startsWith("SPELL");
+    let kind = "";
+    if (DANGER_AOE_RE.test(text) || (!text && CLEAR_NAME_RE.test(name))) kind = "清场";
+    else if ((isSpell || /战吼/.test(text) || !type) && DIRECT_RE.test(text)) kind = "直伤";
+    else if (!text && DIRECT_NAME_RE.test(name)) kind = "直伤";
+    if (!kind) continue;
+    const odds = oddsOf(remain);
+    out.push({
+      ...row,
+      name,
+      cost,
+      remain,
+      kind,
+      chancePct: odds ? odds.chancePct : null,
+      inHandOrDrawPct: odds ? odds.inHandOrDrawPct : null,
+      inHandPct: odds ? odds.inHandPct : null,
+    });
+  }
+  out.sort(
+    (a, b) =>
+      (Number.isFinite(b.chancePct) ? b.chancePct : -1) - (Number.isFinite(a.chancePct) ? a.chancePct : -1) ||
+      Number(a.kind !== "清场") - Number(b.kind !== "清场") ||
+      b.remain - a.remain ||
+      b.cost - a.cost ||
+      a.name.localeCompare(b.name)
+  );
+  return out;
+}
+
+module.exports = { inferOpponentDeck, computeNextTurnDanger, normalizeClass };

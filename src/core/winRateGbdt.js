@@ -5,6 +5,7 @@ const path = require("path");
 
 const DEFAULT_MODEL_PATH = path.join(__dirname, "../../assets/v3_gbdt_model.json");
 const modelCache = new Map();
+let gbdtStats = { calls: 0, lastWinRate: null };
 
 function loadGbdtModel(modelPath = DEFAULT_MODEL_PATH) {
   const key = path.resolve(modelPath || DEFAULT_MODEL_PATH);
@@ -57,11 +58,24 @@ function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH) {
   }
 
   const p = 1 / (1 + Math.exp(-logit));
-  return Number.isFinite(p) ? p : null;
+  if (!Number.isFinite(p)) return null;
+  gbdtStats.calls += 1;
+  gbdtStats.lastWinRate = Number(p.toFixed(4));
+  return p;
+}
+
+function getGbdtStats() {
+  return { ...gbdtStats };
+}
+
+function resetGbdtStats() {
+  gbdtStats = { calls: 0, lastWinRate: null };
 }
 
 module.exports = {
   DEFAULT_MODEL_PATH,
   loadGbdtModel,
   predictWinRate,
+  getGbdtStats,
+  resetGbdtStats,
 };

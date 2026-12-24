@@ -80,7 +80,7 @@ function scoreEndOfTurn(state, weights = null) {
   const baseScore = Math.round(boardDiff + facePressure + manaEff);
   const winRate = predictWinRate(extractGbdtFeatures(state));
   if (winRate === null || !Number.isFinite(winRate)) return baseScore;
-  const gbdtWeight = num(w.simGbdtWeight, 40);
+  const gbdtWeight = num(w.simGbdtWeight, 8);
   return baseScore + Math.round((winRate - 0.5) * gbdtWeight);
 }
 

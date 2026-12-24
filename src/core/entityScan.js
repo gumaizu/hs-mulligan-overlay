@@ -55,7 +55,7 @@ function scanEntities({
     // 挂着的和触发过的都不进 revealedMap：前者身份未知，后者多是生成牌。
     if (e.controller === oppId && e.isSecret) {
       if (e.secretRevealed) oppTriggeredSecrets.push(e);
-      else if (e.zone === "SECRET") oppActiveSecrets.push(e);
+      else if (e.zone === "SECRET" && e.isSecret) oppActiveSecrets.push(e);
       continue;
     }
 

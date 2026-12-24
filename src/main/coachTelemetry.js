@@ -11,6 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { getGbdtStats } = require("../core/winRateGbdt");
 
 const TELEMETRY_FILENAME = "coach-telemetry.jsonl";
 const DEFAULT_MAX_BYTES = 2 * 1024 * 1024;
@@ -224,6 +225,7 @@ function createCoachTelemetry({
       latencyMs = 0,
       usage = null,
     } = {}) {
+      const gbdt = getGbdtStats();
       return write("coach", {
         mode: sanitizeText(mode, 16),
         turn: Number(turn) || 0,
@@ -235,6 +237,7 @@ function createCoachTelemetry({
         localSig: sanitizeText(localSig, 80),
         cloudSig: sanitizeText(cloudSig, 80),
         ...(fallbackReason ? { fallbackReason: sanitizeText(fallbackReason, 60) } : {}),
+        ...(gbdt.calls > 0 ? { gbdtCalls: gbdt.calls, gbdtLast: gbdt.lastWinRate } : {}),
         latencyMs: msValue(latencyMs),
         ...usageFields(usage),
       });

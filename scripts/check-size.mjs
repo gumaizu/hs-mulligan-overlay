@@ -15,6 +15,8 @@ const EXACT_SKIP = new Set([
   "assets/v3_gbdt_model.json", // 训练导出的 V3 GBDT 模型权重数据，不按手写源码计
   "assets/sim_prior_gbdt_model.json", // 训练导出的 17 维模拟先验 GBDT 权重数据
   "assets/resmlp_ensemble_model.json", // 训练导出的 5 种子 ResMLP 权重数据
+  "assets/hgb_65_model.json", // 训练导出的 65 维 HGB 权重数据
+  "assets/lgb_65_model.json", // 训练导出的 65 维 LGB 权重数据
 ]);
 const PREFIX_SKIP = [
   "node_modules/",

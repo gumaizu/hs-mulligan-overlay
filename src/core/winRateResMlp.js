@@ -4,7 +4,6 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULT_RESMLP_PATH = path.join(__dirname, "../../assets/resmlp_ensemble_model.json");
-const INPUT_DIM = 49;
 const MODEL_COUNT = 5;
 const LN_EPS = 1e-5;
 const modelCache = new Map();
@@ -19,6 +18,11 @@ function isValidBlendWeights(bw) {
   return ws.every((w) => Number.isFinite(w) && w >= 0 && w <= 1) && ws[0] + ws[1] + ws[2] > 0;
 }
 
+function isValidLogitBlendWeights(lbw) {
+  if (!lbw) return false;
+  return [lbw.hgb, lbw.lgb, lbw.mlp, lbw.bias].every((w) => typeof w === "number" && Number.isFinite(w));
+}
+
 function isValidBlock(m, p, h) {
   return isVec(m[p + "0.weight"], h) && isVec(m[p + "0.bias"], h)
     && isMat(m[p + "3.weight"], h, h) && isVec(m[p + "3.bias"], h)
@@ -26,23 +30,23 @@ function isValidBlock(m, p, h) {
     && isMat(m[p + "7.weight"], h, h) && isVec(m[p + "7.bias"], h);
 }
 
-function isValidWeights(m, h) {
+function isValidWeights(m, h, dim) {
   return !!m
-    && isMat(m["stem.0.weight"], h, INPUT_DIM) && isVec(m["stem.0.bias"], h)
+    && isMat(m["stem.0.weight"], h, dim) && isVec(m["stem.0.bias"], h)
     && isVec(m["stem.1.weight"], h) && isVec(m["stem.1.bias"], h)
     && isValidBlock(m, "r1.block.", h) && isValidBlock(m, "r2.block.", h)
     && isMat(m["head.weight"], 1, h) && isVec(m["head.bias"], 1);
 }
 
 function isValidBundle(raw) {
-  return !!raw
-    && Array.isArray(raw.featureKeys) && raw.featureKeys.length === INPUT_DIM
-    && isVec(raw.scalerMean, INPUT_DIM) && isVec(raw.scalerScale, INPUT_DIM)
+  const dim = raw && Array.isArray(raw.featureKeys) ? raw.featureKeys.length : 0;
+  return dim > 0
+    && isVec(raw.scalerMean, dim) && isVec(raw.scalerScale, dim)
     && raw.scalerScale.every((s) => s > 0)
     && Number.isInteger(raw.hidden) && raw.hidden > 0
     && Array.isArray(raw.models) && raw.models.length === MODEL_COUNT
-    && isValidBlendWeights(raw.blendWeights)
-    && raw.models.every((m) => isValidWeights(m, raw.hidden));
+    && (isValidBlendWeights(raw.blendWeights) || isValidLogitBlendWeights(raw.logitBlendWeights))
+    && raw.models.every((m) => isValidWeights(m, raw.hidden, dim));
 }
 
 /** 加载并缓存校验后的 5 种子 ResMLP 权重；缺失/损坏/结构不符时返回 null。 */
@@ -104,9 +108,10 @@ function resBlock(x, m, prefix) {
 /** StandardScaler + clip(-8, 8)；缺失/非数值原始特征按 0 处理，保证前向有限。 */
 function scaleFeatures(features, bundle) {
   const keys = bundle.featureKeys;
+  const dim = keys.length;
   const isArr = Array.isArray(features);
-  const out = new Array(INPUT_DIM);
-  for (let i = 0; i < INPUT_DIM; i++) {
+  const out = new Array(dim);
+  for (let i = 0; i < dim; i++) {
     const raw = features == null ? undefined : isArr ? features[i] : features[keys[i]];
     const n = raw === null || raw === undefined || raw === "" ? 0 : Number(raw);
     const scaled = ((Number.isFinite(n) ? n : 0) - bundle.scalerMean[i]) / bundle.scalerScale[i];
@@ -157,6 +162,7 @@ module.exports = {
   DEFAULT_RESMLP_PATH,
   loadResMlpModel,
   isValidBlendWeights,
+  isValidLogitBlendWeights,
   predictSingleModel,
   predictResMlp,
 };

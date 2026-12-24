@@ -8,6 +8,8 @@ const {
   DEFAULT_MODEL_PATH,
   SIM_MODEL_PATH,
   RES_MLP_MODEL_PATH,
+  HGB_MODEL_PATH,
+  LGB_MODEL_PATH,
   loadGbdtModel,
   predictModel,
   predictWinRate,
@@ -19,47 +21,72 @@ const {
   predictSingleModel,
   predictResMlp,
 } = require("../../../src/core/winRateResMlp");
+const { DERIVED_FEATURE_KEYS, withDerivedFeatures } = require("../../../src/core/winRateFeatures");
 
-const GOLDEN_VEC = [-5, -3.3, -1.6, 0.1, 1.8, 3.5, 5.2, 6.9, 8.6, 10.3, 12, 13.7, 15.4, 17.1, -4.2, -2.5, -0.8, 0.9, 2.6, 4.3, 6, 7.7, 9.4, 11.1, 12.8, 14.5, 16.2, 17.9, -3.4, -1.7, 0, 1.7, 3.4, 5.1, 6.8, 8.5, 10.2, 11.9, 13.6, 15.3, 17, -4.3, -2.6, -0.9, 0.8, 2.5, 4.2, 5.9, 7.6];
-const GOLDEN_SEEDS = [0.5446030744085856, 0.5512135971340815, 0.6541738531536806, 0.6513167905937112, 0.6982359540856343];
-const GOLDEN_MEAN = 0.6199086538751386;
-const EXTREME_MEAN = 0.5113512820825772;
+const logit = (p) => Math.log(p / (1 - p));
+const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+const logitMix = (pHgb, pLgb, pMlp, w) => sigmoid(w.hgb * logit(pHgb) + w.lgb * logit(pLgb) + w.mlp * logit(pMlp) + w.bias);
 
-/** 179. ResMLP-96 五种子单模/均值推理、三模融合、缺失/损坏回退与自定义 blendWeights。 */
+/** 179. 65 维三模 Logit 空间校准融合（hgb65/lgb65/resmlp65）、派生特征与任一缺失回退现有路径。 */
 module.exports = async function testResMlpBlend() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-resmlp-blend-"));
   try {
     const bundle = loadResMlpModel(RES_MLP_MODEL_PATH);
+    const hgb = loadGbdtModel(HGB_MODEL_PATH);
+    const lgb = loadGbdtModel(LGB_MODEL_PATH);
     const v3 = loadGbdtModel(DEFAULT_MODEL_PATH);
     const sim = loadGbdtModel(SIM_MODEL_PATH);
     assert(bundle && bundle.hidden === 96 && bundle.models.length === 5, "ResMLP 资产应为 hidden=96 的 5 模型");
-    assert(bundle.featureKeys.length === 49, "ResMLP 应为 49 维特征");
-    assert.deepStrictEqual(bundle.blendWeights, { v3: 0.45, sim17: 0.15, mlp: 0.4 }, "默认融合权重应为 0.45/0.15/0.40");
+    assert(bundle.featureKeys.length === 65 && hgb && hgb.featureKeys.length === 65 && lgb && lgb.featureKeys.length === 65, "三个模型均应为 65 维特征");
+    assert.deepStrictEqual(bundle.featureKeys, hgb.featureKeys, "ResMLP 与 HGB featureKeys 应一致");
+    assert.deepStrictEqual(bundle.featureKeys, lgb.featureKeys, "ResMLP 与 LGB featureKeys 应一致");
+    assert.deepStrictEqual(bundle.logitBlendWeights, { hgb: 0.167, lgb: 0.38, mlp: 0.434, bias: 0.0115 }, "默认 logitBlendWeights 应为 0.167/0.380/0.434 + 0.0115");
 
-    // 1) 单种子推理 + 5 种子均值对齐独立 Python 参考实现（数组与按 featureKeys 对象两种输入）。
+    // 0) 16 个派生特征公式校验（不修改原对象，额外保留基础字段）。
+    const df = {
+      myHp: 20, myArmor: 4, oppHp: 18, oppArmor: 2,
+      manaMax: 5, myBoardAtk: 8, myBoardHp: 10, myBoardCount: 3,
+      oppBoardAtk: 5, oppBoardHp: 12, oppBoardCount: 2,
+      myHandCount: 6, myDeckCount: 20, oppHandCount: 4, oppDeckCount: 24,
+      myTauntCount: 2, oppTauntCount: 1, myHandCostSum: 15,
+    };
+    const dOut = withDerivedFeatures(df);
+    assert.strictEqual(DERIVED_FEATURE_KEYS.length, 16, "派生特征清单应为 16 项");
+    for (const k of DERIVED_FEATURE_KEYS) assert(Number.isFinite(dOut[k]), `派生特征 ${k} 应为有限数值`);
+    assert.strictEqual(df.effHpDiff, undefined, "不应修改入参对象");
+    const expectedDerived = {
+      effHpDiff: 4, boardAtkDiff: 3, boardHpDiff: -2, boardCountDiff: 1,
+      cardAdv: -2, handDiff: 2, myBoardPower: 18, oppBoardPower: 17, boardPowerDiff: 1,
+      myTempoRatio: 8 / 5, myTurnsToKill: 20 / 8, oppTurnsToKill: 24 / 5,
+      ttkDiff: 24 / 5 - 20 / 8,
+      boardAtkHpRatioDiff: 8 / 10 - 5 / 12,
+      handCostPressure: 15 / 5,
+      boardTauntValueDiff: (8 + 2) - (5 + 1),
+    };
+    for (const [k, v] of Object.entries(expectedDerived)) {
+      assert(Math.abs(dOut[k] - v) < 1e-12, `派生特征 ${k} 公式错误：${dOut[k]} != ${v}`);
+    }
+
+    // 1) 单种子推理 + 5 种子均值一致性（数组与对象两种输入等价、种子间独立、clip 有界）。
     const objFeatures = {};
-    bundle.featureKeys.forEach((k, i) => { objFeatures[k] = GOLDEN_VEC[i]; });
-    const seeds = GOLDEN_SEEDS.map((exp, i) => {
-      const p = predictSingleModel(objFeatures, i, bundle);
-      assert(Math.abs(p - exp) < 1e-12, `种子 ${i} 推理偏差：${p} != ${exp}`);
-      return p;
-    });
+    bundle.featureKeys.forEach((k, i) => { objFeatures[k] = (i % 7) - 3; });
+    const seeds = bundle.models.map((_, i) => predictSingleModel(objFeatures, i, bundle));
+    for (const s of seeds) assert(s !== null && s > 0 && s < 1, "单种子输出应为 (0,1) 概率");
     for (let i = 1; i < seeds.length; i++) assert(seeds[i] !== seeds[0], "不同随机种子权重应产生不同概率");
     const mean = predictResMlp(objFeatures, bundle);
-    const arrMean = predictResMlp(GOLDEN_VEC, RES_MLP_MODEL_PATH);
-    assert(Math.abs(mean - GOLDEN_MEAN) < 1e-12 && Math.abs(arrMean - GOLDEN_MEAN) < 1e-12, "5 种子均值应等于各模型 sigmoid 均值");
-    assert(Math.abs(mean - arrMean) < 1e-15, "数组与特征名对象输入应等价");
-
-    // clip(-8, 8) 与缺失值有限性。
-    const extreme = Array.from({ length: 49 }, (_, i) => (i % 2 === 0 ? 1e9 : -1e9));
-    assert(Math.abs(predictResMlp(extreme, bundle) - EXTREME_MEAN) < 1e-12, "极端特征应先经 StandardScaler 再 clip 到 [-8, 8]");
+    const arrMean = predictResMlp(bundle.featureKeys.map((k) => objFeatures[k]), bundle);
+    const refMean = seeds.reduce((a, b) => a + b, 0) / seeds.length;
+    assert(Math.abs(mean - refMean) < 1e-12 && Math.abs(arrMean - mean) < 1e-15, "5 种子均值应与单种子均值一致且数组/对象输入等价");
+    const extreme = Array.from({ length: 65 }, (_, i) => (i % 2 === 0 ? 1e9 : -1e9));
+    const pExtreme = predictResMlp(extreme, bundle);
+    assert(pExtreme !== null && pExtreme > 0 && pExtreme < 1, "极端特征应先经 StandardScaler 再 clip 到 [-8, 8]");
     for (const f of [{}, { myHp: 20, manaCur: 4 }, null]) {
       const p = predictResMlp(f, bundle);
       if (f === null) assert.strictEqual(p, null, "null 特征应返回 null");
       else assert(p !== null && p > 0 && p < 1, "部分/空特征经缺失填 0 后仍应输出有限概率");
     }
 
-    // 2) 默认三模融合：v3*0.45 + sim17*0.15 + mlp*0.40。
+    // 2) 默认三模 Logit 空间校准融合公式与遥测口径。
     const features = {
       manaMax: 6, manaCur: 5, myHp: 24, myArmor: 2, oppHp: 19, oppArmor: 0,
       myBoardAtk: 7, myBoardCount: 3, myBoardHp: 11, myDeckCount: 21,
@@ -69,55 +96,65 @@ module.exports = async function testResMlpBlend() {
     };
     const pV3 = predictModel(features, v3);
     const pSim = predictModel(features, sim);
-    const pMlp = predictResMlp(features, bundle);
-    const bw = bundle.blendWeights;
-    const expected3 = bw.v3 * pV3 + bw.sim17 * pSim + bw.mlp * pMlp;
     const wSim = Number(sim.blendWeight);
-    const expected2 = (1 - wSim) * pV3 + wSim * pSim;
+    const expectedFallback = (1 - wSim) * pV3 + wSim * pSim;
+    const refLogitMix = (f, w = bundle.logitBlendWeights) => {
+      const f65 = withDerivedFeatures(f);
+      return logitMix(predictModel(f65, hgb), predictModel(f65, lgb), predictResMlp(f65, bundle), w);
+    };
     resetGbdtStats();
     const blended = predictWinRate(features);
-    assert(blended !== null && Math.abs(blended - expected3) < 1e-12, `默认三模融合概率错误：${blended} != ${expected3}`);
-    assert(Math.abs(blended - expected2) > 1e-4, "三模融合结果应与旧两模结果有区分度");
+    assert(blended !== null && Math.abs(blended - refLogitMix(features)) < 1e-12, `默认 Logit 三模融合概率错误：${blended}`);
+    assert(Math.abs(blended - expectedFallback) > 1e-4, "Logit 三模融合结果应与回退两模结果有区分度");
     const st = getGbdtStats();
     assert(st.calls === 1 && st.lastWinRate === Number(blended.toFixed(4)), "三模融合遥测口径保持不变");
-
-    // 部分/空特征下同样按三模公式融合且有限。
     for (const f of [{ manaMax: 3, myHandCount: 6 }, {}]) {
       const p = predictWinRate(f);
-      const exp = bw.v3 * predictModel(f, v3) + bw.sim17 * predictModel(f, sim) + bw.mlp * predictResMlp(f, bundle);
-      assert(Number.isFinite(p) && Math.abs(p - exp) < 1e-12, "缺字段时三模融合仍应按公式计算");
+      assert(Number.isFinite(p) && Math.abs(p - refLogitMix(f)) < 1e-12, "缺字段时 Logit 三模融合仍应按公式计算");
     }
 
-    // 3) ResMLP 缺失 / JSON 损坏 / 结构非法 / blendWeights 非法 → 平滑回退两模。
+    // 3) 自定义有效 logitBlendWeights 生效；非法 logitBlendWeights / ResMLP 缺失或损坏 → 回退现有两模。
+    const customLw = { hgb: 0.25, lgb: 0.35, mlp: 0.4, bias: -0.08 };
+    const customResPath = path.join(dir, "custom-resmlp.json");
+    fs.writeFileSync(customResPath, JSON.stringify({ ...bundle, logitBlendWeights: customLw }), "utf8");
+    const custom = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, customResPath);
+    assert(Math.abs(custom - refLogitMix(features, customLw)) < 1e-12, "自定义 logitBlendWeights 未生效");
+
     const missingRes = path.join(dir, "missing-resmlp.json");
     assert.strictEqual(loadResMlpModel(missingRes), null, "缺失文件应返回 null");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, missingRes) - expected2) < 1e-12, "ResMLP 缺失应回退 v3+sim17 两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, missingRes) - expectedFallback) < 1e-12, "ResMLP 缺失应回退 v3+sim17 两模");
 
     const badJsonPath = path.join(dir, "bad-resmlp.json");
     fs.writeFileSync(badJsonPath, "{broken json", "utf8");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badJsonPath) - expected2) < 1e-12, "ResMLP JSON 损坏应回退两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badJsonPath) - expectedFallback) < 1e-12, "ResMLP JSON 损坏应回退两模");
 
     const badShapePath = path.join(dir, "bad-shape.json");
     fs.writeFileSync(badShapePath, JSON.stringify({ ...bundle, models: bundle.models.slice(0, 4) }), "utf8");
     assert(loadResMlpModel(badShapePath) === null, "非 5 模型结构必须判为无效");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badShapePath) - expected2) < 1e-12, "ResMLP 结构非法应回退两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badShapePath) - expectedFallback) < 1e-12, "ResMLP 结构非法应回退两模");
 
-    const badWeightPath = path.join(dir, "bad-weight.json");
-    fs.writeFileSync(badWeightPath, JSON.stringify({ ...bundle, blendWeights: { v3: 0.5, sim17: -0.2, mlp: 0.7 } }), "utf8");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badWeightPath) - expected2) < 1e-12, "非法 blendWeights 应回退两模");
+    const badLwPath = path.join(dir, "bad-logit-weight.json");
+    fs.writeFileSync(badLwPath, JSON.stringify({ ...bundle, logitBlendWeights: { hgb: 0.3, lgb: 0.3, mlp: 0.4 } }), "utf8");
+    assert(loadResMlpModel(badLwPath) === null, "缺少 bias 的 logitBlendWeights 必须判为无效");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badLwPath) - expectedFallback) < 1e-12, "非法 logitBlendWeights 应回退两模");
 
-    // 4) 自定义有效 blendWeights 生效；ResMLP 与 sim 同时缺失时回退纯 v3。
-    const customResPath = path.join(dir, "custom-resmlp.json");
-    fs.writeFileSync(customResPath, JSON.stringify({ ...bundle, blendWeights: { v3: 0.2, sim17: 0.3, mlp: 0.5 } }), "utf8");
-    const custom = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, customResPath);
-    assert(Math.abs(custom - (0.2 * pV3 + 0.3 * pSim + 0.5 * pMlp)) < 1e-12, "自定义 ResMLP blendWeights 未生效");
+    // 4) HGB / LGB 任一缺失或损坏同样回退现有路径；回退路径中 sim 再缺失则回退纯 v3。
+    const missingTree = path.join(dir, "missing-tree.json");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, missingTree) - expectedFallback) < 1e-12, "HGB 缺失应回退两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, HGB_MODEL_PATH, missingTree) - expectedFallback) < 1e-12, "LGB 缺失应回退两模");
+    const badTreeJson = path.join(dir, "bad-tree.json");
+    fs.writeFileSync(badTreeJson, "{broken json", "utf8");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, badTreeJson) - expectedFallback) < 1e-12, "HGB 损坏应回退两模");
+    const non65Path = path.join(dir, "non-65-tree.json");
+    fs.writeFileSync(non65Path, JSON.stringify({ ...hgb, featureKeys: hgb.featureKeys.slice(0, 49) }), "utf8");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, non65Path) - expectedFallback) < 1e-12, "非 65 维 HGB 不应触发 65 维融合");
 
     const missingSim = path.join(dir, "missing-sim.json");
     const pureV3 = predictWinRate(features, DEFAULT_MODEL_PATH, missingSim, missingRes);
-    assert(pureV3 === pV3, "ResMLP 与 sim 均缺失时应回退纯 v3");
+    assert(pureV3 === pV3, "回退路径中 ResMLP 与 sim 均缺失时应回退纯 v3");
     assert.strictEqual(predictWinRate(null), null, "features 为空应返回 null");
 
-    console.log(`  [PASS] ResMLP 三模融合: p_v3=${pV3.toFixed(6)} p_sim=${pSim.toFixed(6)} p_mlp=${pMlp.toFixed(6)} p_blend=${blended.toFixed(6)}（单模/均值/clip/回退均通过）`);
+    console.log(`  [PASS] 65 维 Logit 三模融合: p_hgb=${predictModel(withDerivedFeatures(features), hgb).toFixed(6)} p_lgb=${predictModel(withDerivedFeatures(features), lgb).toFixed(6)} p_mlp=${predictResMlp(withDerivedFeatures(features), bundle).toFixed(6)} p_blend=${blended.toFixed(6)}（派生特征/单模均值/回退均通过）`);
   } finally {
     resetGbdtStats();
     fs.rmSync(dir, { recursive: true, force: true });

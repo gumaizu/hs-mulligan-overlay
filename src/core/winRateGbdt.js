@@ -2,11 +2,19 @@
 
 const fs = require("fs");
 const path = require("path");
-const { DEFAULT_RESMLP_PATH, loadResMlpModel, predictResMlp } = require("./winRateResMlp");
+const {
+  DEFAULT_RESMLP_PATH,
+  loadResMlpModel,
+  predictResMlp,
+  isValidLogitBlendWeights,
+} = require("./winRateResMlp");
+const { withDerivedFeatures } = require("./winRateFeatures");
 
 const DEFAULT_MODEL_PATH = path.join(__dirname, "../../assets/v3_gbdt_model.json");
 const SIM_MODEL_PATH = path.join(__dirname, "../../assets/sim_prior_gbdt_model.json");
 const RES_MLP_MODEL_PATH = DEFAULT_RESMLP_PATH;
+const HGB_MODEL_PATH = path.join(__dirname, "../../assets/hgb_65_model.json");
+const LGB_MODEL_PATH = path.join(__dirname, "../../assets/lgb_65_model.json");
 const modelCache = new Map();
 let gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
 
@@ -64,32 +72,64 @@ function predictModel(features, model) {
   return Number.isFinite(p) ? p : null;
 }
 
+const isGbdt65 = (m) => !!(m && Array.isArray(m.featureKeys) && m.featureKeys.length === 65);
+const logit = (p) => {
+  const c = Math.min(1 - 1e-9, Math.max(1e-9, p));
+  return Math.log(c / (1 - c));
+};
+
 /**
- * 线上胜率：ResMLP 有效时按 blendWeights 融合 v3/sim17/mlp；
- * ResMLP 缺失或异常时回退现有 (v3 + sim17) 两模，sim 再缺失则回退纯 v3。
+ * 线上胜率：hgb65 / lgb65 / resmlp65 三个 65 维模型均有效时按 logitBlendWeights 做 Logit 空间校准融合；
+ * 任一缺失/异常则平滑回退现有路径（旧 blendWeights 三模 → v3+sim17 两模 → 纯 v3）。
  */
-function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH, simModelPath = SIM_MODEL_PATH, resMlpModelPath = RES_MLP_MODEL_PATH) {
+function predictWinRate(
+  features,
+  modelPath = DEFAULT_MODEL_PATH,
+  simModelPath = SIM_MODEL_PATH,
+  resMlpModelPath = RES_MLP_MODEL_PATH,
+  hgbModelPath = HGB_MODEL_PATH,
+  lgbModelPath = LGB_MODEL_PATH
+) {
   const model = loadGbdtModel(modelPath);
   if (!model || !features) return null;
   const pV3 = predictModel(features, model);
   if (pV3 === null) return null;
 
-  let p = pV3;
-  let usedResMlp = false;
-  const sim = loadGbdtModel(simModelPath);
-  const w = sim ? Number(sim.blendWeight) : NaN;
-  const pSim = sim ? predictModel(features, sim) : null;
+  const hgb = loadGbdtModel(hgbModelPath);
+  const lgb = loadGbdtModel(lgbModelPath);
   const resModel = loadResMlpModel(resMlpModelPath);
-  const resW = resModel ? resModel.blendWeights : null;
-  if (resModel && resW && pSim !== null) {
-    const pMlp = predictResMlp(features, resModel);
-    if (pMlp !== null) {
-      p = resW.v3 * pV3 + resW.sim17 * pSim + resW.mlp * pMlp;
-      usedResMlp = true;
+  const lw = resModel ? resModel.logitBlendWeights : null;
+  let p = null;
+  if (isGbdt65(hgb) && isGbdt65(lgb)
+    && resModel && resModel.featureKeys.length === 65 && isValidLogitBlendWeights(lw)) {
+    const f65 = withDerivedFeatures(features);
+    const pHgb = predictModel(f65, hgb);
+    const pLgb = predictModel(f65, lgb);
+    const pMlp = predictResMlp(f65, resModel);
+    if (pHgb !== null && pLgb !== null && pMlp !== null) {
+      const z = lw.hgb * logit(pHgb) + lw.lgb * logit(pLgb) + lw.mlp * logit(pMlp) + lw.bias;
+      const lp = 1 / (1 + Math.exp(-z));
+      if (Number.isFinite(lp)) p = lp;
     }
   }
-  if (!usedResMlp && pSim !== null && Number.isFinite(w) && w >= 0 && w <= 1) {
-    p = (1 - w) * pV3 + w * pSim;
+
+  if (p === null) {
+    p = pV3;
+    let usedResMlp = false;
+    const sim = loadGbdtModel(simModelPath);
+    const w = sim ? Number(sim.blendWeight) : NaN;
+    const pSim = sim ? predictModel(features, sim) : null;
+    const resW = resModel ? resModel.blendWeights : null;
+    if (resModel && resW && pSim !== null) {
+      const pMlp = predictResMlp(features, resModel);
+      if (pMlp !== null) {
+        p = resW.v3 * pV3 + resW.sim17 * pSim + resW.mlp * pMlp;
+        usedResMlp = true;
+      }
+    }
+    if (!usedResMlp && pSim !== null && Number.isFinite(w) && w >= 0 && w <= 1) {
+      p = (1 - w) * pV3 + w * pSim;
+    }
   }
 
   if (!Number.isFinite(p)) return null;
@@ -117,6 +157,8 @@ module.exports = {
   DEFAULT_MODEL_PATH,
   SIM_MODEL_PATH,
   RES_MLP_MODEL_PATH,
+  HGB_MODEL_PATH,
+  LGB_MODEL_PATH,
   loadGbdtModel,
   predictModel,
   predictWinRate,

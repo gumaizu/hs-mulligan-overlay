@@ -11,6 +11,7 @@ const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
 const { applyBurnClockAdjustments } = require("./burnClockEvaluator");
 const { extractDirectSpellDamage, extractSpellDamage } = require("./cardNormalize");
 const { filterGuardedPlays, lineGuardPenalty } = require("./spellTargetGuards");
+const { scoreCardEffects } = require("./turnScoring");
 
 function num(v, d = 0) {
   if (v == null || v === "") return d;
@@ -285,7 +286,7 @@ function extraPlayValueBonus(plays, boardSnapshot, opts = {}) {
     }, 0);
     if (freed > 0) bonus += Math.min(36, freed * 4);
   }
-  return bonus + lineGuardPenalty(list, boardSnapshot, opts);
+  return bonus + lineGuardPenalty(list, boardSnapshot, opts) + scoreCardEffects(list, boardSnapshot, opts);
 }
 
 /** 路线动作摘要：最多 3 张不同牌名用 `+` 连接。 */

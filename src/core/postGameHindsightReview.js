@@ -68,8 +68,10 @@ function createHindsightCollector() {
     const ps = tactical && tactical.playSuggestion;
     if (ps && typeof ps === "object") {
       const ai = recPlaysOf({ playSuggestion: ps });
-      if (ai.length) r.aiPlays = ai;
-      if (ps.summary) r.aiSummary = String(ps.summary);
+      if (!r.aiPlays.length && ai.length) {
+        r.aiPlays = ai;
+        r.aiSummary = ps.summary ? String(ps.summary) : "";
+      }
     }
     const me = bs.me || {}, opp = bs.opp || {}, o = snap.opponent || {};
     r.myHp = Math.max(0, num(me.hp, 30)) + num(me.armor);

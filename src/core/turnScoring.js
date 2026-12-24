@@ -10,6 +10,9 @@
  */
 
 const { getWeights } = require("./weightStore");
+const { getCardEffectText } = require("./cardTextIndex");
+const { tagCard, TAG_VALUE_CHAIN, TAG_SURVIVE, TAG_FACE_DMG, TAG_AOE, TAG_REMOVAL, isFullFreeze } = require("./cardRoleTagger");
+const { predictWinRate } = require("./winRateGbdt");
 
 const LETHAL_SCORE = 100000;
 
@@ -74,7 +77,137 @@ function scoreEndOfTurn(state, weights = null) {
   const manaEff =
     num(state._manaStart) > 0 ? (manaUsed / state._manaStart) * num(w.simManaEff, 4) * (2 - pref("prefMana")) : 0;
 
-  return Math.round(boardDiff + facePressure + manaEff);
+  const baseScore = Math.round(boardDiff + facePressure + manaEff);
+  const winRate = predictWinRate(extractGbdtFeatures(state));
+  if (winRate === null || !Number.isFinite(winRate)) return baseScore;
+  const gbdtWeight = num(w.simGbdtWeight, 40);
+  return baseScore + Math.round((winRate - 0.5) * gbdtWeight);
+}
+
+/** 从推演 state 提取与 assets/v3_meta.json featureKeys 对齐的特征（缺失项留 undefined 按 NaN 分支）。 */
+function extractGbdtFeatures(state) {
+  const me = state && state.me ? state.me : {};
+  const opp = state && state.opp ? state.opp : {};
+  const alive = (list) => (Array.isArray(list) ? list : []).filter((m) => m && num(m.hp) > 0);
+  const myM = alive(me.minions);
+  const oppM = alive(opp.minions);
+  const hand = Array.isArray(state && state.hand) ? state.hand : [];
+  const manaCur = num(state && state.mana);
+  const myHp = num(me.hp, 30);
+  const myArmor = num(me.armor);
+  const oppHp = num(opp.hp, 30);
+  const oppArmor = num(opp.armor);
+  const myBoardAtk = myM.reduce((s, m) => s + num(m.atk), 0);
+  const oppBoardAtk = oppM.reduce((s, m) => s + num(m.atk), 0);
+  const myBoardHp = myM.reduce((s, m) => s + num(m.hp), 0);
+  const oppBoardHp = oppM.reduce((s, m) => s + num(m.hp), 0);
+  const countKw = (list, k) => list.reduce((s, m) => s + (m[k] ? 1 : 0), 0);
+  const myTaunt = countKw(myM, "taunt");
+  const oppTaunt = countKw(oppM, "taunt");
+  const myHandCostSum = hand.reduce((s, c) => s + num(c && c.cost), 0);
+  const playable = hand.filter((c) => c && num(c.cost) <= manaCur);
+  const myEhp = Math.max(1, myHp + myArmor);
+  const oppEhp = Math.max(1, oppHp + oppArmor);
+  return {
+    myHp,
+    myArmor,
+    oppHp,
+    oppArmor,
+    manaCur,
+    manaMax: state && state._manaStart != null ? num(state._manaStart) : undefined,
+    overload: me.overload != null ? num(me.overload) : undefined,
+    spellPower: myM.reduce((s, m) => s + num(m.spellPower), 0),
+    myHandCount: hand.length,
+    myDeckCount: me.deckCount != null ? num(me.deckCount) : undefined,
+    oppHandCount: opp.handCount != null ? num(opp.handCount) : undefined,
+    oppDeckCount: opp.deckCount != null ? num(opp.deckCount) : undefined,
+    myBoardCount: myM.length,
+    myBoardAtk,
+    myBoardHp,
+    myHasTaunt: myTaunt > 0 ? 1 : 0,
+    oppBoardCount: oppM.length,
+    oppBoardAtk,
+    oppBoardHp,
+    oppHasTaunt: oppTaunt > 0 ? 1 : 0,
+    myWeaponAtk: me.weapon && me.weapon.atk != null ? num(me.weapon.atk) : 0,
+    myWeaponDur: me.weapon && me.weapon.dur != null ? num(me.weapon.dur) : 0,
+    myLethalFlag: myBoardAtk >= oppHp + oppArmor ? 1 : 0,
+    oppLethalFlag: oppBoardAtk >= myHp + myArmor ? 1 : 0,
+    isThreatened: oppBoardAtk >= myEhp - 4 ? 1 : 0,
+    myBoardAtkVsOppHp: myBoardAtk / oppEhp,
+    oppBoardAtkVsMyHp: oppBoardAtk / myEhp,
+    myTauntCount: myTaunt,
+    oppTauntCount: oppTaunt,
+    myDivineShieldCount: countKw(myM, "divineShield"),
+    oppDivineShieldCount: countKw(oppM, "divineShield"),
+    myWindfuryCount: countKw(myM, "windfury"),
+    oppWindfuryCount: countKw(oppM, "windfury"),
+    myStealthCount: countKw(myM, "stealth"),
+    oppStealthCount: countKw(oppM, "stealth"),
+    myLifestealCount: countKw(myM, "lifesteal"),
+    oppLifestealCount: countKw(oppM, "lifesteal"),
+    myRebornCount: countKw(myM, "reborn"),
+    oppRebornCount: countKw(oppM, "reborn"),
+    myHandCostSum,
+    myHandAvgCost: hand.length > 0 ? myHandCostSum / hand.length : 0,
+    myPlayableCount: playable.length,
+    myPlayableCostSum: playable.reduce((s, c) => s + num(c.cost), 0),
+    myMaxAtk: myM.reduce((s, m) => Math.max(s, num(m.atk)), 0),
+    oppMaxAtk: oppM.reduce((s, m) => Math.max(s, num(m.atk)), 0),
+    myBoardHpSum: myBoardHp,
+    oppBoardHpSum: oppBoardHp,
+    myClassId: me.classId != null ? num(me.classId) : undefined,
+    oppClassId: opp.classId != null ? num(opp.classId) : undefined,
+  };
+}
+
+/**
+ * 通用卡面效果估分（复用 cardRoleTagger，零手写卡表）：
+ *   · VALUE_CHAIN（抽牌/发现/复制/衍生）：手牌不爆时给小额资源正分；
+ *   · SURVIVE（回血/叠甲/全冻）：满血纯回血扣分防空过，残血/受威胁按有效回复量给分。
+ */
+function scoreCardEffects(plays, boardSnapshot, opts = {}) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (!list.length || !boardSnapshot) return 0;
+  const cardTextIndex = (opts && opts.cardTextIndex) || null;
+  const me = boardSnapshot.me || {};
+  const opp = boardSnapshot.opp || {};
+  const myHp = num(me.hp != null ? me.hp : me.health, 30);
+  const myEhp = heroEffectiveHp({ hp: myHp, armor: me.armor });
+  const missingHp = Math.max(0, 30 - myHp);
+  const handCount = Array.isArray(me.hand) ? me.hand.length : num(me.handCount, 0);
+  const oppAtk = (Array.isArray(opp.minions) ? opp.minions : []).reduce(
+    (s, m) => (m && num(m.hp != null ? m.hp : m.health, 1) > 0 ? s + Math.max(0, num(m.atk)) : s),
+    0
+  );
+  const threatened = oppAtk > 0 && oppAtk >= myEhp - 4;
+  let bonus = 0;
+  for (const p of list) {
+    if (!p) continue;
+    const text = String(p.text || "") || getCardEffectText(String(p.cardId || ""), cardTextIndex);
+    if (!text) continue;
+    const info = tagCard({ cardId: p.cardId, cost: p.cost, type: p.type, text });
+    const tags = info.tags || [];
+    if (tags.includes(TAG_VALUE_CHAIN) && handCount < 9) bonus += 5;
+    if (tags.includes(TAG_SURVIVE)) {
+      const hasArmor = /护甲/.test(text);
+      const hasHeal = /恢复\s*\d+\s*点生命|治疗/.test(text);
+      const isSpell = /^(S|SPELL|法术)$/i.test(String(p.type || p.cardType || ""));
+      const hasOtherEffect =
+        tags.includes(TAG_FACE_DMG) || tags.includes(TAG_AOE) || tags.includes(TAG_REMOVAL) ||
+        tags.includes(TAG_VALUE_CHAIN) || hasArmor || /免疫/.test(text) || isFullFreeze(text);
+      if (isSpell && hasHeal && !hasOtherEffect && missingHp <= 1) {
+        bonus -= 12;
+      } else {
+        const eff = hasArmor ? info.surviveAmount : Math.min(missingHp, info.surviveAmount);
+        if (eff > 0) {
+          const base = Math.min(18, Math.round(eff * 1.2));
+          bonus += threatened ? Math.min(28, Math.round(base * 1.5)) : base;
+        }
+      }
+    }
+  }
+  return bonus;
 }
 
 module.exports = {
@@ -82,4 +215,5 @@ module.exports = {
   heroEffectiveHp,
   lineMetrics,
   scoreEndOfTurn,
+  scoreCardEffects,
 };

@@ -245,4 +245,5 @@ module.exports = {
   scoreCardEffects,
   buildGbdtContext,
   recordGbdtRoute,
+  extractGbdtFeatures,
 };

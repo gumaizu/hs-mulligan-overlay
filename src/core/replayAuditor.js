@@ -11,6 +11,7 @@ const { isSymmetricAoePlay } = require("./turnOrderRules");
 const { normalizeCardId } = require("./constants");
 const { DIRECT_DAMAGE_BY_NAME } = require("./lethalSolver");
 const { SPELL_POWER_BY_NAME } = require("./lethalActions");
+const { auditWinRateReview } = require("./winRateCurveReview");
 const {
   MAX_ISSUES, ISSUE_TYPES, ISSUE_LABELS, LINE_DIVERGENCE_MIN_DELTA, CHEAP_FILLER_MAX_COST,
   ORDER_RULES, REPORT_TEXT, LINE_DETAIL_TEMPLATE, LETHAL_DETAIL_TEMPLATE,
@@ -293,6 +294,7 @@ function auditPowerLog(logText, opts = {}) {
     gameCount: opts.gameCount != null ? num(opts.gameCount) : new Set(turns.map((t) => t.game)).size,
     turnCount: effectiveTurns,
     issueCounts: counts, issues: issues.slice(0, MAX_ISSUES),
+    ...auditWinRateReview(turns, opts),
   };
 }
 

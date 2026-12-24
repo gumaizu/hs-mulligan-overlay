@@ -3,6 +3,7 @@ const { sanitizePromptText } = require("./promptContextPacker");
 const { resolveCardNameZh } = require("./cardNameResolver");
 const { clip, resultZh, buildCard, toPostGameReviewView } = require("./postGameReviewView");
 const { autoCapturePostGameBlunders } = require("./autoBlunderCapture");
+const { boardSnapshotToFeatures, buildWinRateCurve, mergeSoftCrashTurningPoints } = require("./winRateCurveReview");
 const MAX_TURNING_POINTS = 3, MIN_SWING = 4, HINDSIGHT_TIMEOUT_MS = 9000;
 const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 const rawLabel = (c) => (c == null ? "" : typeof c === "string" ? c.trim() : String(c.name || c.cardId || c.entityName || "").trim());
@@ -53,7 +54,7 @@ const sumAtk = (ms) => (Array.isArray(ms) ? ms : []).reduce((s, m) => (m && (m.h
 
 function createHindsightCollector() {
   const turnMap = new Map();
-  let oppSeen = new Map(), oppArch = "";
+  let turnFeatures = new Map(), oppSeen = new Map(), oppArch = "";
   const ensure = (turn) => {
     let r = turnMap.get(turn);
     if (!r) { r = { turn, myHp: 30, oppHp: 30, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [], aiPlays: [], aiSummary: "" }; turnMap.set(turn, r); }
@@ -64,7 +65,8 @@ function createHindsightCollector() {
     if (!snap || !snap.active || snap.phase !== "IN_GAME") return;
     const bs = snap.boardSnapshot;
     if (!bs || !bs.active) return;
-    const r = ensure(Math.max(1, Number(bs.displayTurn || snap.displayTurn || bs.turn) || 1));
+    const turnNo = Math.max(1, Number(bs.displayTurn || snap.displayTurn || bs.turn) || 1), r = ensure(turnNo);
+    if (!turnFeatures.has(turnNo)) turnFeatures.set(turnNo, boardSnapshotToFeatures(bs));
     const ps = tactical && tactical.playSuggestion;
     if (ps && typeof ps === "object") {
       const ai = recPlaysOf({ playSuggestion: ps });
@@ -98,8 +100,9 @@ function createHindsightCollector() {
       const t0 = turns[0], hp = num(t0.myHp, 30);
       if (hp < 30) oppLethalTrace.push({ turn: t0.turn, myHpBefore: 30, myHpAfter: hp, oppVisibleAtk: 0, oppPlays: (t0.oppPlays || []).slice(0, 5) });
     }
-    return {
-      key: String((payload && payload.fingerprint) || `game:${last}:${result}`), result,
+    const key = String((payload && payload.fingerprint) || `game:${last}:${result}`);
+    const winRateCurve = buildWinRateCurve(turns.map((t) => ({ turn: t.turn, features: turnFeatures.get(t.turn) })), { gameKey: `hindsight:${key}` });
+    return { key, result, winRateCurve,
       finalTurn: Math.max(0, num(payload && payload.turns, last) || last),
       myClassZh: String((payload && payload.friendlyClassZh) || extra.myClassZh || ""),
       oppClassZh: String((payload && payload.oppClassZh) || extra.oppClassZh || ""),
@@ -108,7 +111,7 @@ function createHindsightCollector() {
       localIssues: Array.isArray(extra.localIssues) ? extra.localIssues.slice(0, 6) : [], turns, oppLethalTrace,
     };
   };
-  return { recordPlay, recordSnapshot, buildGame, reset: () => { turnMap.clear(); oppSeen = new Map(); oppArch = ""; } };
+  return { recordPlay, recordSnapshot, buildGame, reset: () => { turnMap.clear(); turnFeatures = new Map(); oppSeen = new Map(); oppArch = ""; } };
 }
 
 function nextDrawOf(turns, idx) {
@@ -151,10 +154,13 @@ function extractTurningPoints(game) {
   const ranked = cands.slice().sort((a, b) => b.swing - a.swing || b.turn - a.turn).slice(0, MAX_TURNING_POINTS);
   const picked = (recMode ? ranked : ranked.filter((c, i) => c.swing >= MIN_SWING || i === 0)).sort((a, b) => a.turn - b.turn);
   const finalTurn = num(game && game.finalTurn, turns[turns.length - 1].turn);
-  return picked.map((c) => ({
-    ...c, nextDraw: nextDrawOf(turns, c.index), oppKeyCards: oppKeysOf(turns, c.index, game || {}),
-    oppArchetype: String((game && game.oppArchetype) || ""), result: String((game && game.result) || "unknown"), finalTurn,
-  }));
+  const withMeta = (c, index) => ({ ...c, nextDraw: nextDrawOf(turns, index), oppKeyCards: oppKeysOf(turns, index, game || {}),
+    oppArchetype: String((game && game.oppArchetype) || ""), result: String((game && game.result) || "unknown"), finalTurn });
+  const out = picked.map((c) => withMeta(c, c.index));
+  return mergeSoftCrashTurningPoints(out, game || {}, (turn) => {
+    const index = turns.findIndex((t) => t.turn === turn), t = turns[index] || {};
+    return index < 0 ? null : withMeta(cands.find((x) => x.turn === turn) || { index, turn, swing: 0, myHp: num(t.myHp, 30), oppHp: num(t.oppHp, 30), myAtk: num(t.myAtk), oppAtk: num(t.oppAtk), myPlays: names(t.myPlays), oppPlays: names(t.oppPlays), aiPlays: recPlaysOf(t), aiSummary: recSummaryOf(t), divergent: isDivergentTurn(t) }, index);
+  });
 }
 
 function buildHindsightPrompt(game, points) {
@@ -170,11 +176,13 @@ function buildHindsightPrompt(game, points) {
     const ai = Array.isArray(p.aiPlays) && p.aiPlays.length
       ? `AI推荐:${p.aiPlays.join("、")}${p.aiSummary ? `（${p.aiSummary}）` : ""}；`
       : "";
+    const soft = p.softCrash && Number.isFinite(Number(p.winRateDrop)) ? `【软崩盘】胜率${Math.round(num(p.winRateBefore) * 100)}%→${Math.round(num(p.winRateAfter) * 100)}%(-${Math.round(num(p.winRateDrop) * 100)}pt)；` : "";
     lines.push(
       `${i + 1}. T${p.turn} 我${p.myHp}血/攻${p.myAtk}，敌${p.oppHp}血/攻${p.oppAtk}；${ai}实际出:${(p.myPlays || []).join("、") || "无"}；敌出:${(p.oppPlays || []).join("、") || "无"}。` +
-      `【事后】下回合抽:${(p.nextDraw || []).join("、") || "无"}；敌关键牌:${(p.oppKeyCards || []).join("、") || "无"}；敌最终形态:${arch || "未识别"}；结果:${rz}(T${finalTurn})。`
+      soft + `【事后】下回合抽:${(p.nextDraw || []).join("、") || "无"}；敌关键牌:${(p.oppKeyCards || []).join("、") || "无"}；敌最终形态:${arch || "未识别"}；结果:${rz}(T${finalTurn})。`
     );
   });
+  if (pts.some((p) => p && p.softCrash)) lines.push("【软崩盘约束】标注回合胜率跌≥15%，一致回合也请复盘。");
   lines.push(
     "【纠错约束】玩家通常信任并采纳AI建议；一旦玩家放弃AI推荐改打其他打法，大概率是AI建议存在缺陷。",
     "请仅聚焦上述分歧回合进行自我反思，排查是否漏看牌面机制、错判斩杀/解场或误卖核心组件，并提炼简短可复用的纠错教训；一致回合勿写逐回合“合理”评语。",

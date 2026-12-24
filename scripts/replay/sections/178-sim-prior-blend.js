@@ -35,31 +35,33 @@ function refPredict(model, features) {
   return 1 / (1 + Math.exp(-logit));
 }
 
-/** 178. 16 维模拟先验 GBDT 与 v3 加权融合（0.85/0.15）、缺字段、静默回退与遥测兼容。 */
+/** 178. 模拟先验 GBDT 与 v3 加权融合（blendWeight / featureKeys 读取自模型 JSON）、缺字段、静默回退与遥测兼容。 */
 module.exports = async function testSimPriorBlend() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-sim-blend-"));
   try {
     const v3 = loadGbdtModel(DEFAULT_MODEL_PATH);
     const sim = loadGbdtModel(SIM_MODEL_PATH);
+    const simJson = JSON.parse(fs.readFileSync(SIM_MODEL_PATH, "utf8"));
     assert(v3 && sim, "v3 与 sim_prior 模型均应可加载");
-    assert.strictEqual(sim.featureKeys.length, 16, "sim_prior 应为 16 维特征");
-    assert.strictEqual(sim.blendWeight, 0.15, "sim_prior blendWeight 应为 0.15");
+    assert.deepStrictEqual(sim.featureKeys, simJson.featureKeys, "sim_prior featureKeys 应与 JSON 一致");
+    const blendW = Number(simJson.blendWeight);
+    assert(Number.isFinite(blendW) && blendW >= 0 && blendW <= 1, "sim_prior blendWeight 应在 [0,1] 区间");
 
     const features = {
       manaMax: 6, myBoardAtk: 7, myBoardCount: 3, myBoardHp: 11, myDeckCount: 21,
       myDivineShieldCount: 1, myHandAvgCost: 3.4, myHandCount: 5, myTauntCount: 1,
       oppBoardAtk: 5, oppBoardCount: 2, oppBoardHp: 8, oppDeckCount: 19,
-      oppDivineShieldCount: 0, oppHandCount: 4, oppTauntCount: 1,
+      oppDivineShieldCount: 0, oppHandCount: 4, oppTauntCount: 1, myPlayableCount: 4,
     };
     const pV3 = refPredict(v3, features);
     const pSim = refPredict(sim, features);
     assert(Math.abs(predictModel(features, v3) - pV3) < 1e-12, "predictModel 单模型推理应与参考一致");
-    assert(Math.abs(predictModel(features, sim) - pSim) < 1e-12, "sim 16 维推理应与参考一致");
+    assert(Math.abs(predictModel(features, sim) - pSim) < 1e-12, "sim 推理应与参考一致");
     assert(Math.abs(pV3 - pSim) > 1e-6, "测试特征下 v3 与 sim 概率应有差异");
 
     resetGbdtStats();
     const blended = predictWinRate(features);
-    const expected = 0.85 * pV3 + 0.15 * pSim;
+    const expected = (1 - blendW) * pV3 + blendW * pSim;
     assert(blended !== null && Math.abs(blended - expected) < 1e-12, `默认融合概率错误：${blended} != ${expected}`);
     const st1 = getGbdtStats();
     assert(st1.calls === 1 && st1.lastWinRate === Number(blended.toFixed(4)), "融合胜率遥测统计应保持原口径");
@@ -68,7 +70,7 @@ module.exports = async function testSimPriorBlend() {
     const partial = { manaMax: 3, myHandCount: 6, oppBoardAtk: 4 };
     for (const f of [partial, {}]) {
       const p = predictWinRate(f);
-      const exp = 0.85 * refPredict(v3, f) + 0.15 * refPredict(sim, f);
+      const exp = (1 - blendW) * refPredict(v3, f) + blendW * refPredict(sim, f);
       assert(p !== null && Number.isFinite(p) && Math.abs(p - exp) < 1e-12, "缺字段时应按 missing 分支正常融合");
     }
 

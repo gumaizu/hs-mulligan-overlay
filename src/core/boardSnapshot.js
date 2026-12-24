@@ -121,6 +121,7 @@ function compactHero(h, includeRem = false) {
     const rem = getRemainingAttacks(h, { isHero: true });
     out.rem = rem.attacks;
     out.canAttack = rem.attacks > 0;
+    out.canHitFace = rem.canHitFace;
     if (h.exhausted) out.exhausted = true;
     if (h.frozen) out.frozen = true;
     if (h.cantAttack) out.cantAttack = true;
@@ -248,7 +249,12 @@ function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null, op
     out.rem = rem.attacks;
     out.canAttack = rem.attacks > 0;
     if (rem.attacks > 0) out.canHitFace = rem.canHitFace;
-    if (opts && canMinionHitFaceByOptions(opts.debugOptions, m.id, opts.oppHeroId)) {
+    const usedAtk = Number(m.numAttacksThisTurn) || 0;
+    const maxAtk = m.megaWindfury || m.windfury >= 3 ? 4 : m.windfury >= 1 ? 2 : 1;
+    const notUsedUp =
+      !m.frozen && !m.dormant && !(Number(m.dormantTurns) > 0) &&
+      usedAtk < maxAtk && !(m.exhausted && usedAtk > 0);
+    if (notUsedUp && opts && canMinionHitFaceByOptions(opts.debugOptions, m.id, opts.oppHeroId)) {
       out.rem = Math.max(out.rem, 1);
       out.canAttack = true;
       out.canHitFace = true;

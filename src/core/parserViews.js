@@ -64,11 +64,11 @@ const parserViewMethods = {
   },
 
   getBoardState() {
-    const active = this.phase === "IN_GAME" && !this.ignoredMode;
+    const active = (this.phase === "IN_GAME" || (this.mainGameStarted && this.phase !== "IDLE")) && !this.ignoredMode;
     let localId = this.localPlayerId;
     if (localId == null) {
       for (const e of this.entities.values()) {
-        if (e.cardId && e.zone === "HAND" && this.players.has(e.controller)) {
+        if (e.cardId && !e.isCoinCard && e.cardType !== "ENCHANTMENT" && e.zone === "HAND" && e.controller && this.players.has(e.controller)) {
           localId = e.controller;
           break;
         }

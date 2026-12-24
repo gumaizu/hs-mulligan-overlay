@@ -134,6 +134,9 @@ function setupLogWatchers(ctx) {
 
   state.watcher.on("file-change", ({ filePath, reason }) => {
     if (reason === "rotated" || reason === "truncated") {
+      if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
+        state.coachUpdateGate.cancel();
+      }
       state.parser.reset();
       onRotate();
     }
@@ -146,8 +149,23 @@ function setupLogWatchers(ctx) {
   });
 
   // 打包态热启动：当前局已开始但未结束时，从 CREATE_GAME 补扫，避免留牌/牌库空白。
-  if (typeof state._scanActiveGame === "function") {
-    try { state._scanActiveGame({ logsDir: state.logsLocator && state.logsLocator.logsDir }); } catch { /* 补扫失败不影响实时监听 */ }
+  // 显式 --watch-file 模式不碰真机日志；补扫按 catchup 处理并对齐文件尾，防 watcher.start() 二次重放。
+  if (!watchFile && typeof state._scanActiveGame === "function") {
+    const w = state.watcher;
+    try {
+      if (w) w.isCatchup = true;
+      state._scanActiveGame({ logsDir: state.logsLocator && state.logsLocator.logsDir });
+    } catch { /* 补扫失败不影响实时监听 */ } finally {
+      if (w) w.isCatchup = false;
+    }
+    try {
+      const target = w && typeof w._resolveTargetFile === "function" && w._resolveTargetFile();
+      if (target && target.filePath) {
+        w.currentFile = target.filePath;
+        w.offset = target.size || 0;
+        w.remainder = "";
+      }
+    } catch { /* 忽略偏移对齐失败 */ }
   }
   state.watcher.start();
   return { watcher: state.watcher, decksWatcher: state.decksWatcher || null };

@@ -15,9 +15,10 @@ const { choiceMethods } = require("./choiceParser");
 const { tagApplierMethods } = require("./tagApplier");
 const { gameLifecycleMethods } = require("./gameLifecycle");
 const { parserViewMethods } = require("./parserViews");
-const { createDebugOptionsState, feedDebugOptionLine } = require("./debugOptionsParser");
+const { createDebugOptionsState, feedDebugOptionLine, invalidateDebugOptions } = require("./debugOptionsParser");
 const { createLiveIntelAdapter } = require("./liveIntelAdapter");
 const liveIntelAdapter = createLiveIntelAdapter();
+let liveIntelOwner = null;
 
 const RE_GAMESTATE = /^D\s+([\d:.]+)\s+GameState\.(\w+)\(\)\s*-\s*(.*)$/;
 const RE_PLAYER_NAME = /PlayerID=(\d+),\s*PlayerName=(.+)$/;
@@ -63,6 +64,9 @@ function installMethods(target, methods) {
 class PowerLogParser extends EventEmitter {
   constructor() {
     super();
+    // 首个实例沿用导出单例兼容 main.js，其余实例独立防串局。
+    if (!liveIntelOwner) liveIntelOwner = this;
+    this.liveIntelAdapter = liveIntelOwner === this ? liveIntelAdapter : createLiveIntelAdapter();
     this.reset();
   }
 
@@ -102,6 +106,17 @@ class PowerLogParser extends EventEmitter {
     this._pendingChoice = null;
     this._pendingDiscover = null;
     this._debugOptions = createDebugOptionsState();
+    this._optionsDirty = false;
+    if (this.liveIntelAdapter) this.liveIntelAdapter.reset();
+  }
+
+  _endPowerBlock() {
+    const t = this._currentBlock && this._currentBlock.type;
+    this._currentBlock = null;
+    if (t === "ENTITY" || this._optionsDirty) {
+      this._optionsDirty = false;
+      this.emit("tracker:update");
+    }
   }
 
   _ensurePlayer(playerId) {
@@ -342,11 +357,12 @@ class PowerLogParser extends EventEmitter {
 
   feedLine(rawLine) {
     if (!rawLine || typeof rawLine !== "string") return;
-    try { liveIntelAdapter.feedLine(rawLine); } catch (_) {}
+    try { this.liveIntelAdapter.feedLine(rawLine); } catch (_) {}
     const m = rawLine.match(RE_GAMESTATE);
     if (!m) {
       // 非 GameState 行（PowerTaskList / PowerProcessor / ChoiceCardMgr…）意味着选牌块已经打完。
       // 发现条只靠这一条信号定稿，具体理由见 choiceParser 的 _finalizeDiscoverOnNonGameStateLine。
+      this._endPowerBlock();
       this._finalizeDiscoverOnNonGameStateLine();
       return;
     }
@@ -357,6 +373,7 @@ class PowerLogParser extends EventEmitter {
 
     // If a choice block was open and another GameState method arrives, finalize it first
     this._finalizeChoicesBeforeGameState(method);
+    if (method !== "DebugPrintPower" || this._optionsDirty) this._endPowerBlock();
 
     if (method === "DebugPrintGame") {
       this._handleDebugPrintGame(body);
@@ -370,6 +387,10 @@ class PowerLogParser extends EventEmitter {
       this._handleEntitiesChosen(body);
     } else if (method === "DebugPrintOptions") {
       feedDebugOptionLine(this._debugOptions, body);
+      this._optionsDirty = true;
+    } else if (method === "SendOption") {
+      invalidateDebugOptions(this._debugOptions);
+      this.emit("tracker:update");
     }
   }
 
@@ -395,6 +416,11 @@ class PowerLogParser extends EventEmitter {
       this.emit("game:create", this.getState());
       this.emit("state", this.getState());
       return;
+    }
+
+    if (/^BLOCK_START\b/.test(body) && this._debugOptions.valid) {
+      invalidateDebugOptions(this._debugOptions);
+      this.emit("tracker:update");
     }
 
     let m = body.match(RE_GAME_ENTITY);
@@ -546,6 +572,12 @@ installMethods(PowerLogParser.prototype, choiceMethods);
 installMethods(PowerLogParser.prototype, tagApplierMethods);
 installMethods(PowerLogParser.prototype, gameLifecycleMethods);
 installMethods(PowerLogParser.prototype, parserViewMethods);
+
+const baseParserFlush = PowerLogParser.prototype.flush;
+PowerLogParser.prototype.flush = function () {
+  baseParserFlush.call(this);
+  this._endPowerBlock();
+};
 
 module.exports = {
   PowerLogParser,

@@ -15,7 +15,7 @@
  */
 const { applyPlay, applyAttack, handAssetValue } = require("./turnSettle");
 const { buildOrderContext, orderPlays, retentionPenalty, heroOnlyPenalty, zeeDoubleBattlecryPenalty } = require("./turnOrderRules");
-const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn } = require("./turnScoring");
+const { LETHAL_SCORE, heroEffectiveHp, lineMetrics, scoreEndOfTurn, buildGbdtContext, recordGbdtRoute } = require("./turnScoring");
 const { getWeights } = require("./weightStore");
 // D81：1 层 Top-K 之上再算一层对手反手（反杀 / 白吃 / 群解）。
 const { simulateOppCounter } = require("./oppCounterSim");
@@ -189,6 +189,13 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
   const simWeights = opts.weights || getWeights((opts.deckProfile && opts.deckProfile.speed) || "");
   orderCtx.weights = simWeights;
   const scoredList = [];
+  // GBDT：回合初一次性算 holdWinRate 与 W0，并重置本回合统计（分支不变性）。
+  let gbdtCtx = null;
+  try {
+    gbdtCtx = buildGbdtContext(cloneState(boardSnapshot, opts), boardSnapshot.mana && boardSnapshot.mana.max);
+  } catch {
+    gbdtCtx = null;
+  }
   // D90：时间预算上限。opts.timeBudgetMs 可注入（测试用 0 强制截断）；nowImpl 可注入时钟。
   const budgetMs = Number.isFinite(opts.timeBudgetMs) ? opts.timeBudgetMs : SIM_TIME_BUDGET_MS;
   const deadline = createDeadline(budgetMs, opts.nowImpl);
@@ -222,6 +229,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
         }
         const state = cloneState(boardSnapshot, opts);
         state._manaStart = state.mana;
+        state._gbdtCtx = gbdtCtx;
         const oppMinionsBefore = state.opp.minions.filter((m) => m && m.hp > 0).length;
         const applied = [];
         for (const play of line.plays) {
@@ -306,6 +314,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
     ? scoredList.find((item) => !item.line.hold) || scoredList[0]
     : scoredList[0];
 
+  if (gbdtCtx && Number.isFinite(best.state._gbdtWin)) recordGbdtRoute({ best: best.state._gbdtWin });
   const outLine = { ...best.line, attack: best.strategy };
   outLine._applied = best.applied;
   outLine._attacks = best.attacks;

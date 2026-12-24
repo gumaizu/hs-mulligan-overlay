@@ -238,6 +238,9 @@ function createCoachTelemetry({
         cloudSig: sanitizeText(cloudSig, 80),
         ...(fallbackReason ? { fallbackReason: sanitizeText(fallbackReason, 60) } : {}),
         ...(gbdt.calls > 0 ? { gbdtCalls: gbdt.calls, gbdtLast: gbdt.lastWinRate } : {}),
+        ...(gbdt.best != null && gbdt.hold != null
+          ? { gbdtBest: gbdt.best, gbdtHold: gbdt.hold, gbdtDelta: Number((gbdt.best - gbdt.hold).toFixed(4)) }
+          : {}),
         latencyMs: msValue(latencyMs),
         ...usageFields(usage),
       });

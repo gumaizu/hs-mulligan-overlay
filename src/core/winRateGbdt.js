@@ -5,7 +5,7 @@ const path = require("path");
 
 const DEFAULT_MODEL_PATH = path.join(__dirname, "../../assets/v3_gbdt_model.json");
 const modelCache = new Map();
-let gbdtStats = { calls: 0, lastWinRate: null };
+let gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
 
 function loadGbdtModel(modelPath = DEFAULT_MODEL_PATH) {
   const key = path.resolve(modelPath || DEFAULT_MODEL_PATH);
@@ -69,7 +69,14 @@ function getGbdtStats() {
 }
 
 function resetGbdtStats() {
-  gbdtStats = { calls: 0, lastWinRate: null };
+  gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
+}
+
+/** 记录本回合推演的空过基准 / 最优路线胜率（遥测读 getGbdtStats().best/hold）。 */
+function recordGbdtRoute({ best, hold } = {}) {
+  const r4 = (v) => (Number.isFinite(v) ? Number(v.toFixed(4)) : null);
+  if (best !== undefined) gbdtStats.best = r4(best);
+  if (hold !== undefined) gbdtStats.hold = r4(hold);
 }
 
 module.exports = {
@@ -78,4 +85,5 @@ module.exports = {
   predictWinRate,
   getGbdtStats,
   resetGbdtStats,
+  recordGbdtRoute,
 };

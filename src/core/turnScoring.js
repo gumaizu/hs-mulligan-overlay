@@ -12,7 +12,7 @@
 const { getWeights } = require("./weightStore");
 const { getCardEffectText } = require("./cardTextIndex");
 const { tagCard, TAG_VALUE_CHAIN, TAG_SURVIVE, TAG_FACE_DMG, TAG_AOE, TAG_REMOVAL, isFullFreeze } = require("./cardRoleTagger");
-const { predictWinRate } = require("./winRateGbdt");
+const { predictWinRate, resetGbdtStats, recordGbdtRoute } = require("./winRateGbdt");
 
 const LETHAL_SCORE = 100000;
 
@@ -80,8 +80,35 @@ function scoreEndOfTurn(state, weights = null) {
   const baseScore = Math.round(boardDiff + facePressure + manaEff);
   const winRate = predictWinRate(extractGbdtFeatures(state));
   if (winRate === null || !Number.isFinite(winRate)) return baseScore;
-  const gbdtWeight = num(w.simGbdtWeight, 8);
-  return baseScore + Math.round((winRate - 0.5) * gbdtWeight);
+  // s0 分支不变性：W0 与 holdWinRate 都在回合初算一次（state._gbdtCtx），本回合所有路线共用。
+  const ctx = state._gbdtCtx;
+  state._gbdtWin = winRate;
+  const hold = ctx ? ctx.hold : 0.5;
+  const w0 = ctx ? ctx.w0 * (num(w.simGbdtWeight, 8) / 8) : num(w.simGbdtWeight, 8);
+  return baseScore + Math.round((winRate - hold) * w0);
+}
+
+/**
+ * 回合初（s0）建 GBDT 上下文并重置遥测：holdWinRate = 空过(不出牌不攻击)胜率；
+ * W0 = 6 + round(ramp * (6 + boardTerm * 0.5))，ramp 随法力上限 T2→T7 线性解锁，
+ * boardTerm 随回合初双方场攻血总和上浮（封顶 24）。模型缺失返回 null → 回退旧口径。
+ */
+function buildGbdtContext(state0, manaMax) {
+  resetGbdtStats();
+  if (!state0) return null;
+  const hold = predictWinRate(extractGbdtFeatures({ ...state0, _manaStart: state0.mana }));
+  if (hold === null || !Number.isFinite(hold)) return null;
+  const alive = (l) => (Array.isArray(l) ? l : []).filter((m) => m && num(m.hp) > 0);
+  const stats = [...alive(state0.me.minions), ...alive(state0.opp.minions)].reduce(
+    (s, m) => s + num(m.atk) + num(m.hp),
+    0
+  );
+  const mm = num(manaMax) || num(state0.turn, 1);
+  const ramp = Math.min(1, Math.max(0, (mm - 2) / 5));
+  const boardTerm = Math.min(24, stats * 0.45);
+  const w0 = 6 + Math.round(ramp * (6 + boardTerm * 0.5));
+  recordGbdtRoute({ hold });
+  return { hold, w0 };
 }
 
 /** 从推演 state 提取与 assets/v3_meta.json featureKeys 对齐的特征（缺失项留 undefined 按 NaN 分支）。 */
@@ -216,4 +243,6 @@ module.exports = {
   lineMetrics,
   scoreEndOfTurn,
   scoreCardEffects,
+  buildGbdtContext,
+  recordGbdtRoute,
 };

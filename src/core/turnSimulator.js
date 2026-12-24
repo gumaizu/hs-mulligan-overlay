@@ -78,7 +78,11 @@ function simUnit(u, mine) {
     shield: Boolean(u.shield || u.divineShield),
     poisonous: Boolean(u.poisonous),
     charge: Boolean(u.charge),
-    spellPower: num(u.sp) != null ? num(u.sp) : num(u.spellPower),
+    windfury: Boolean(u.windfury),
+    megaWindfury: Boolean(u.megaWindfury),
+    frozen: Boolean(u.frozen),
+    dormant: Boolean(u.dormant),
+    spellPower: u.sp != null ? num(u.sp) : num(u.spellPower),
     scriptDataNum1: num(u.scriptDataNum1),
     rem: mine ? Math.max(0, num(u.rem, num(u.atk) > 0 ? 1 : 0)) : 0,
     canHitFace: mine ? u.canHitFace !== false : false,
@@ -95,7 +99,7 @@ function cloneState(snap, opts = {}) {
   const hand = Array.isArray(me.hand) ? me.hand : [];
   const locs = Array.isArray(me.locations) ? me.locations : [];
   const mineUnits = (Array.isArray(me.minions) ? me.minions : []).map((m) => simUnit(m, true));
-  // 在场法强随从的 sp 要计入本回合法强（快照 me.spellPower 只含英雄/光环，不含随从自带）。
+  // 真实快照 me.spellPower 已含场上随从法强；与场内合计取较大值，避免重复累加。
   const fieldSpellPower = mineUnits.reduce((sum, u) => sum + (u && u.hp > 0 ? num(u.spellPower) : 0), 0);
   const handCopy = hand.map((c) => ({
     // D79：实体 ID 是逐张扣牌的唯一锚点；同名牌靠它区分，绝不按牌名合并。
@@ -113,7 +117,7 @@ function cloneState(snap, opts = {}) {
   return {
     mana: Math.max(0, num(s.mana && s.mana.avail)),
     turn: Math.max(1, num(s.displayTurn || s.turn, 1)),
-    spellPower: num(me.spellPower) + fieldSpellPower,
+    spellPower: Math.max(num(me.spellPower), fieldSpellPower),
     locationsCount: locs.length,
     rightmostLocationPos: locs.reduce((mx, l) => Math.max(mx, num(l && (l.pos || l.zonePos))), 0),
     herald: resolveHeraldState(s),

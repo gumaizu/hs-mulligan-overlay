@@ -33,6 +33,7 @@ const {
 const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
 const { analyzeDrawOutsAndFatigue } = require("./drawOutsAdvisor");
 const { buildPositioningHint } = require("./positioningHint");
+const { getCardEffectText } = require("./cardTextIndex");
 
 // 实测 grey-freePlan ~3KB（reasoning_effort=medium）最高 13.4s，放宽到 20s 留足余量。
 const FREE_PLAN_TIMEOUT_MS = 20000;
@@ -174,14 +175,29 @@ function buildFreePlanPrompt({
   const myWpnText = me.weapon ? ` | 武器 ${formatWeaponBrief(me.weapon, cardTextIndex)}` : "";
   // 英雄攻击状态必须与 planValidator 同口径：校验器按 me.rem 判「重复攻击」，
   // 早先把这项漏在 Prompt 外，模型只能凭空猜，两次都规划了非法英雄攻击。
-  const heroAtk = Number(me.atk);
-  const heroRem = Number(me.rem);
+  const heroAtk = Math.max(Number(me.atk) || 0, Number(me.weapon && me.weapon.atk) || 0);
+  const heroRemRaw = Number(me.rem);
   const heroBlocked = Boolean(
     me.cantAttack || me.exhausted || me.frozen || me.dormant || me.ready === false
   );
+  const heroRem =
+    Number.isFinite(heroRemRaw) && heroRemRaw > 0
+      ? heroRemRaw
+      : heroAtk > 0 && !heroBlocked
+        ? 1
+        : heroRemRaw;
   const heroCanAttack =
-    !heroBlocked && Number.isFinite(heroAtk) && heroAtk > 0 && Number.isFinite(heroRem) && heroRem > 0;
-  const myHeroText = ` | 我方英雄 攻${heroAtk > 0 ? heroAtk : 0}${heroCanAttack ? `，可攻${heroRem}` : "，不可攻"}`;
+    !heroBlocked && heroAtk > 0 && Number.isFinite(heroRem) && heroRem > 0;
+  const handCards = Array.isArray(me.hand) ? me.hand : [];
+  const handHasArm = handCards.some((c) => {
+    if (!c) return false;
+    const t = String(c.type || c.cardType || "").toUpperCase();
+    if (t === "W" || t === "WEAPON") return true;
+    const txt = String(c.text || "") || getCardEffectText(String(c.cardId || ""), cardTextIndex);
+    return /(?:你的英雄|使你的英雄)[^。；]*获得\+?\d+\s*攻击力/.test(txt);
+  });
+  const heroPending = !heroCanAttack && !heroBlocked && heroAtk <= 0 && handHasArm;
+  const myHeroText = ` | 我方英雄 攻${heroAtk > 0 ? heroAtk : 0}${heroCanAttack ? `，可攻${heroRem}` : heroPending ? "，先提刀/加攻后可攻" : "，不可攻"}`;
   const hpName = String(heroPower.name || "英雄技能");
   const hpBrief = heroPowerBrief(heroPower);
   const heroPowerText = ` | 技能「${hpName}」${heroPower.cost != null ? heroPower.cost : 2}费(${heroPower.ready === false ? "已用" : "可用"})：${hpBrief}`;

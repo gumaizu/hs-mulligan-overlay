@@ -16,8 +16,9 @@ const {
   lineMetrics,
 } = require("./turnSimulator");
 const { heroEffectiveHp, scoreEndOfTurn } = require("./turnScoring");
-const { applyPlay, applyAttack } = require("./turnSettle");
-const { oppIncomingThreat } = require("./oppCounterSim");
+const { applyPlay, applyAttack, isCoinCard } = require("./turnSettle");
+const { enrichPlayFromHand } = require("./turnSimCandidates");
+const { getCardEffectText } = require("./cardTextIndex");
 const { normalizeHeroZh } = require("./metaFeedClient");
 const { GUIDE_JARGON_RE } = require("./combatInsightsGuide");
 
@@ -54,7 +55,24 @@ function computeDedupeKey({ matchKey = "", mySlug = "", oppSlug = "", turn = 0, 
 
 function isFrozenAllPlay(p) {
   const txt = String((p && p.text) || "");
-  return Boolean(p && (p.freezeAll || p.freeze)) || /冻结.*所有敌方|冻结.*敌方随从/.test(txt);
+  return Boolean(p && (p.freezeAll || p.freeze)) ||
+    /冻结.*(?:所有|全部).*敌方|冻结.*敌方随从|(?:所有|全部).*随从.*冻结/.test(txt);
+}
+
+function simLineScore(snap, plays, attack, opts = {}) {
+  const list = Array.isArray(plays) ? plays : [];
+  try {
+    const res = simulateTurnLines(snap, [{
+      id: "eval", label: "eval", plays: list, attack: attack || "trade", hold: !list.length,
+    }], {
+      cardTextIndex: opts.cardTextIndex || null,
+      strategies: [attack || "trade"],
+      timeBudgetMs: 35,
+    });
+    return res && Number.isFinite(Number(res.score)) ? Number(res.score) : null;
+  } catch {
+    return null;
+  }
 }
 
 function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}) {
@@ -71,7 +89,6 @@ function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}
     if (r) {
       applied.push(r);
     } else if (num(p.heal) > 0 || num(p.armor) > 0 || isFrozenAllPlay(p)) {
-      state.mana -= cost;
       applied.push({ text: p.name || "保命牌" });
     }
     if (num(p.heal) > 0) state.me.hp = Math.min(30, state.me.hp + num(p.heal));
@@ -79,10 +96,11 @@ function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}
     if (isFrozenAllPlay(p)) state._oppFrozen = true;
   }
   applyAttack(state, attack);
+  const simScore = simLineScore(boardSnapshot, plays, attack, opts);
   return {
     state,
     applied,
-    score: scoreEndOfTurn(state),
+    score: simScore != null ? simScore : scoreEndOfTurn(state),
     metrics: lineMetrics(state),
     oppHp: heroEffectiveHp(state.opp),
     meHp: heroEffectiveHp(state.me),
@@ -101,17 +119,33 @@ function isDeadToVisibleBoard(endStateOrSnap, oppWeaponAtk = 0) {
     (m) => m && num(m.hp, 1) > 0 && !m.frozen && !m.dormant && num(m.atk) > 0
   );
   const wAtk = Math.max(0, num(oppWeaponAtk || (opp.weapon && opp.weapon.atk)));
-  const threat = oppIncomingThreat({
-    myMinions: me.minions || [],
-    oppMinions: activeOpp,
-    myHp: myEffHp,
-    oppWeaponAtk: wAtk,
-  });
-  if (!threat.lethal || threat.wallHolds) return false;
-  const tauntHp = (Array.isArray(me.minions) ? me.minions : [])
+  const swings = [];
+  for (const m of activeOpp) {
+    const freq = m.megaWindfury ? 3 : m.windfury ? 2 : 1;
+    for (let i = 0; i < freq; i++) swings.push(num(m.atk));
+  }
+  if (wAtk > 0) swings.push(wAtk);
+  if (!swings.length) return false;
+  const taunts = (Array.isArray(me.minions) ? me.minions : [])
     .filter((m) => m && m.taunt && num(m.hp, 1) > 0)
-    .reduce((s, m) => s + num(m.hp), 0);
-  return threat.boardAtk - tauntHp >= myEffHp;
+    .map((m) => ({ hp: num(m.hp, 1), shield: Boolean(m.shield || m.divineShield) }));
+  swings.sort((a, b) => a - b);
+  let face = 0;
+  for (const atk of swings) {
+    if (!taunts.length) {
+      face += atk;
+      continue;
+    }
+    let idx = 0;
+    for (let i = 1; i < taunts.length; i++) if (taunts[i].hp < taunts[idx].hp) idx = i;
+    const t = taunts[idx];
+    if (t.shield) t.shield = false;
+    else {
+      t.hp -= atk;
+      if (t.hp <= 0) taunts.splice(idx, 1);
+    }
+  }
+  return face >= myEffHp;
 }
 
 function playToSimItem(c) {
@@ -135,7 +169,59 @@ function playToSimItem(c) {
   };
 }
 
-function buildAutoCandidates(boardSnapshot, tactical, explicitLines = []) {
+function enrichSimPlay(raw, hand, cardTextIndex = null) {
+  if (!raw) return raw;
+  const base = playToSimItem(raw);
+  const list = Array.isArray(hand) ? hand : [];
+  const match = list.find((c) => c && (
+    (base.entityId && String(c.id || c.entityId || "") === base.entityId) ||
+    (base.cardId && c.cardId === base.cardId) ||
+    (base.name && (c.name === base.name || c.entityName === base.name))
+  )) || null;
+  const p = { ...enrichPlayFromHand(base, list, cardTextIndex) };
+  if (match) {
+    if (!p.type) p.type = match.type || (match.cardType === "MINION" ? "M" : match.cardType === "SPELL" ? "S" : "");
+    if (p.cost == null && match.cost != null) p.cost = num(match.cost, null);
+    if (p.damage == null && match.damage != null) p.damage = num(match.damage);
+    if (!p.aoe && match.aoe) p.aoe = true;
+  }
+  const txt = String(p.text || "") || getCardEffectText(p.cardId, cardTextIndex);
+  if (txt) p.text = txt;
+  if (!p.type) p.type = "S";
+  if (!(num(p.heal) > 0)) {
+    const m = txt.match(/恢复\s*(\d+)\s*点生命/);
+    if (m) p.heal = Number(m[1]) || 0;
+  }
+  if (!(num(p.armor) > 0)) {
+    const m = txt.match(/获得\s*(\d+)\s*点护甲/);
+    if (m) p.armor = Number(m[1]) || 0;
+  }
+  if (!p.freezeAll && !p.freeze && isFrozenAllPlay({ text: txt })) p.freezeAll = true;
+  if (p.damage == null && txt && !/所有|随机|每个/.test(txt)) {
+    const m = txt.match(/造成\s*(\d+)\s*点伤害/);
+    if (m) p.damage = Number(m[1]) || null;
+  }
+  return p;
+}
+
+function withCoinIfNeeded(plays, hand, avail, cardTextIndex = null) {
+  const list = Array.isArray(plays) ? plays : [];
+  if (list.some((p) => p && isCoinCard(p))) return list;
+  const coins = (Array.isArray(hand) ? hand : []).filter((c) => c && isCoinCard(c));
+  if (!coins.length) return list;
+  const total = list.reduce((s, p) => s + (p && p.cost != null ? Math.max(0, num(p.cost)) : 0), 0);
+  const need = Math.ceil(total - num(avail));
+  if (need <= 0 || coins.length < need) return list;
+  let out = list;
+  for (let i = 0; i < need; i++) out = [enrichSimPlay(coins[i], hand, cardTextIndex), ...out];
+  return out;
+}
+
+function buildAutoCandidates(boardSnapshot, tactical, explicitLines = [], opts = {}) {
+  const cardTextIndex = opts.cardTextIndex || null;
+  const hand = (boardSnapshot && boardSnapshot.me && Array.isArray(boardSnapshot.me.hand))
+    ? boardSnapshot.me.hand : [];
+  const enrich = (p) => enrichSimPlay(p, hand, cardTextIndex);
   const candidates = [];
   const seen = new Set();
   const addLine = (label, plays, attack = "trade") => {
@@ -148,31 +234,38 @@ function buildAutoCandidates(boardSnapshot, tactical, explicitLines = []) {
   };
 
   for (const c of Array.isArray(explicitLines) ? explicitLines : []) {
-    if (c && Array.isArray(c.plays)) addLine(c.label || "候选", c.plays, c.attack || "trade");
+    if (c && Array.isArray(c.plays)) addLine(c.label || "候选", c.plays.map(enrich), c.attack || "trade");
   }
 
   const sug = tactical && tactical.playSuggestion;
   if (sug && sug.plan && Array.isArray(sug.plan.plays)) {
-    const basePlays = sug.plan.plays.map(playToSimItem);
+    const basePlays = sug.plan.plays.map(enrich);
     addLine(sug.summary || "建议线", basePlays, "trade");
     addLine("走脸线", basePlays, "face");
   }
 
   const avail = num(boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.avail);
-  const hand = (boardSnapshot && boardSnapshot.me && boardSnapshot.me.hand) || [];
+  const coinCard = hand.find((c) => c && isCoinCard(c));
+  const budget = avail + (coinCard ? 1 : 0);
+  const withCoin = (plays) => {
+    if (!coinCard) return plays;
+    const total = plays.reduce((s, p) => s + num(p && p.cost), 0);
+    if (total <= avail || total > budget) return plays;
+    return [enrich(coinCard), ...plays];
+  };
   const playable = hand
-    .map(playToSimItem)
-    .filter((c) => c.name && c.cost != null && c.cost <= avail)
+    .map(enrich)
+    .filter((c) => c.name && c.cost != null && c.cost <= budget && !isCoinCard(c))
     .sort((a, b) => (b.cost || 0) - (a.cost || 0));
 
   for (const card of playable.slice(0, 3)) {
-    addLine(card.name, [card], "trade");
-    if (card.damage || card.charge) addLine(`${card.name}走脸`, [card], "face");
+    addLine(card.name, withCoin([card]), "trade");
+    if (card.damage || card.charge) addLine(`${card.name}走脸`, withCoin([card]), "face");
   }
   for (let i = 0; i < playable.length && candidates.length < 5; i++) {
     for (let j = i + 1; j < playable.length && candidates.length < 5; j++) {
-      if ((playable[i].cost || 0) + (playable[j].cost || 0) <= avail) {
-        addLine(`${playable[i].name}+${playable[j].name}`, [playable[i], playable[j]], "trade");
+      if ((playable[i].cost || 0) + (playable[j].cost || 0) <= budget) {
+        addLine(`${playable[i].name}+${playable[j].name}`, withCoin([playable[i], playable[j]]), "trade");
       }
     }
   }
@@ -226,10 +319,16 @@ function detectGameBlunder(gameRecord, opts = {}) {
     const turn = num(t.turn);
     const snap = t.boardSnapshot;
     const avail = num(snap.mana && snap.mana.avail);
-    const actualPlays = Array.isArray(t.actualPlays) ? t.actualPlays.map(playToSimItem) : [];
+    const hand = snap.me && Array.isArray(snap.me.hand) ? snap.me.hand : [];
+    const actualPlays = withCoinIfNeeded(
+      (Array.isArray(t.actualPlays) ? t.actualPlays : []).map((p) => enrichSimPlay(p, hand, opts.cardTextIndex || null)),
+      hand,
+      avail,
+      opts.cardTextIndex || null
+    );
     const actualEval = evalLineEndState(snap, actualPlays, t.actualAttack || "trade", opts);
 
-    const candidates = buildAutoCandidates(snap, t.tactical, t.candidateLines);
+    const candidates = buildAutoCandidates(snap, t.tactical, t.candidateLines, opts);
     const bestSim = candidates.length
       ? simulateTurnLines(snap, candidates, {
           cardTextIndex: opts.cardTextIndex || null,

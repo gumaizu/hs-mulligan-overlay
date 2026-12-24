@@ -23,6 +23,7 @@ const {
 const {
   checkExplicitTarget,
   activateLocation,
+  applyCardEffect,
   runAttackStep,
 } = require("./planValidatorRules");
 
@@ -85,6 +86,7 @@ function validatePlan({
   let heroPowerUsed = false;
   let boardTouched = false;
   let heroWeapon = me.weapon ? { ...me.weapon } : null;
+  let weaponPlayed = false;
   const steps = [];
   const keptActions = [];
 
@@ -261,6 +263,7 @@ function validatePlan({
         });
       } else if (isWeapon) {
         boardTouched = true;
+        weaponPlayed = true;
         heroWeapon = {
           name: cardName,
           atk: Math.max(1, num(card.atk, 1)),
@@ -270,6 +273,7 @@ function validatePlan({
       } else if (isSpell) {
         boardTouched = true;
       }
+      applyCardEffect({ card, cardType, action, oppBoard, cardTextIndex });
       steps.push(displayStep(action, { cardName }));
       keptActions.push({ ...action, resolvedId: card.id, resolvedName: cardName, cost });
       continue;
@@ -280,6 +284,7 @@ function validatePlan({
         {
           me,
           heroWeapon,
+          weaponPlayed,
           boardTouched,
           usedAttack,
           myBoard,
@@ -310,6 +315,14 @@ function validatePlan({
     totalNonCoinSpent += heroCost;
     heroPowerUsed = true;
     boardTouched = true;
+    applyCardEffect({
+      card: me.heroPower || {},
+      cardType: "S",
+      action,
+      oppBoard,
+      cardTextIndex,
+      isHeroPower: true,
+    });
     steps.push("点英雄技能");
     keptActions.push({ ...action, cost: heroCost });
   }

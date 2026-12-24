@@ -22,7 +22,6 @@ const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n :
 const normName = (v) => String(v || "").replace(/\s+/g, "").trim().toLowerCase();
 const normId = (v) => normalizeCardId(v).toUpperCase();
 
-/** 牌面文本：值可能是字符串或 `{ text }`（三源词库两种都给过）。 */
 function textOf(play, index) {
   if (!index || typeof index.get !== "function" || !play) return "";
   const base = normalizeCardId(play.cardId);
@@ -71,12 +70,15 @@ function isPureSelfBattlecry(play, cardTextIndex = null) {
 }
 
 function isSymmetricAoePlay(play, cardTextIndex = null) {
-  if (!play || isMinionPlay(play)) return false;
+  if (!play) return false;
   const spec = play.cardId ? getAoeSpec(play.cardId) : null;
   if (spec && (spec.kind === "damage" || spec.kind === "destroy")) {
+    if (isMinionPlay(play) && spec.trigger !== "battlecry") return false;
     return spec.scope === "all_minions" || spec.scope === "all_characters" || spec.scope === "all_other_minions";
   }
-  return /(?:对所有随从|所有角色|消灭所有随从)/.test(playText(play, cardTextIndex)) && !/敌方随从/.test(playText(play, cardTextIndex));
+  const txt = playText(play, cardTextIndex);
+  if (isMinionPlay(play) && !/战吼/.test(txt)) return false;
+  return /(?:对所有随从|所有角色|消灭所有随从)/.test(txt) && !/敌方随从/.test(txt);
 }
 
 function providesSpellPower(play, cardTextIndex = null) {
@@ -84,10 +86,12 @@ function providesSpellPower(play, cardTextIndex = null) {
   return num(play.spellPower) > 0 || /法术伤害\+\d+/.test(playText(play, cardTextIndex));
 }
 
-/** 0 费跳费 / 减费才前置，野性成长这类正常跳费不许误提前。 */
 function isZeroCostEnabler(play, ctx) {
   if (!play || num(play.cost, -1) !== 0) return false;
-  return RAMP_NAMES.has(normName(play.name)) || RAMP_TEXT_RE.test(textOf(play, ctx && ctx.cardTextIndex));
+  if (RAMP_NAMES.has(normName(play.name))) return true;
+  const txt = textOf(play, ctx && ctx.cardTextIndex);
+  if (/本牌.*(?:消耗减少|费用减少)/.test(txt)) return false;
+  return RAMP_TEXT_RE.test(txt);
 }
 
 const isInfoPlay = (play, ctx) => tagsOf(play, ctx).includes(TAG_VALUE_CHAIN);
@@ -297,7 +301,7 @@ function zeeDoubleBattlecryPenalty(plays, boardSnapshot, opts = {}) {
   const me = (boardSnapshot && boardSnapshot.me) || {}, opp = (boardSnapshot && boardSnapshot.opp) || {};
   const hp = me.heroPower || {};
   if (hp.cardId !== ZEE_ID || num(hp.scriptDataNum1) !== ZEE_READY_PROGRESS) return 0;
-  if (num(me.hp) + num(me.armor) <= DANGER_HP) return 0;
+  if (buildOrderContext(boardSnapshot, opts).urgent) return 0;
   const cardTextIndex = opts && opts.cardTextIndex;
   const firstMinion = list.find((p) => p && isMinionPlay(p));
   if (!firstMinion) return 0;

@@ -5,7 +5,13 @@
  * 显式目标校验、地标激活校验、攻击步骤结算。
  */
 
-const { isAoeCard } = require("./aoeSpec");
+const { isAoeCard, getAoeSpec } = require("./aoeSpec");
+const {
+  DIRECT_DAMAGE_BY_NAME,
+  DIRECT_DAMAGE_BY_CARDID,
+  HERO_POWER_EFFECTS,
+  HERO_POWER_BY_ID,
+} = require("./lethalSolver");
 const {
   HERO_UNIT_RE,
   OPP_FACE_RE,
@@ -55,10 +61,128 @@ function activateLocation({ usedLocations, fail }, loc, action, stepNo) {
   };
 }
 
+function damageOppMinion(m, dmg) {
+  if (!m || m.dead || dmg <= 0) return;
+  if (m.shield) {
+    m.shield = false;
+    return;
+  }
+  m.hp -= dmg;
+  if (m.hp <= 0) {
+    m.dead = true;
+    m.taunt = false;
+  }
+}
+
+function clearMinion(m) {
+  if (!m) return;
+  m.dead = true;
+  m.taunt = false;
+}
+
+function silenceMinion(m) {
+  if (!m || m.dead) return;
+  m.taunt = false;
+  m.shield = false;
+  m.stealth = false;
+}
+
+function applyAoeSpecToOpp(spec, oppBoard) {
+  if (!spec || !oppBoard) return false;
+  if (spec.kind === "destroy") {
+    for (const m of oppBoard) clearMinion(m);
+    return true;
+  }
+  if (spec.kind !== "damage" || spec.damage == null) return false;
+  const dmg = num(spec.damage);
+  const hits = Math.max(1, num(spec.hits, 1));
+  if (dmg <= 0) return false;
+  for (const m of oppBoard) {
+    if (!m) continue;
+    for (let i = 0; i < hits; i += 1) damageOppMinion(m, dmg);
+  }
+  return true;
+}
+
+/** 出牌/技能后按 aoeSpec 与牌面直伤/消灭/沉默/回手更新 oppBoard，供后续攻击与目标校验。 */
+function applyCardEffect({ card, cardType, action, oppBoard, cardTextIndex, isHeroPower = false }) {
+  const c = card || {};
+  const type = String(cardType || c.type || "").toUpperCase();
+  const isSpell = isHeroPower || type === "S";
+  const isMinion = type === "M";
+  if (!isSpell && !isMinion) return;
+  const text = cardTextOf(c, cardTextIndex);
+  const name = String(c.name || c.entityName || "");
+  const cardId = String(c.cardId || "").trim();
+  if (!isHeroPower) {
+    const spec = cardId ? getAoeSpec(cardId) : null;
+    if (spec && ((isSpell && spec.trigger === "spell") || (isMinion && spec.trigger === "battlecry"))) {
+      const scope = String(spec.scope || "");
+      if (
+        scope === "enemy_minions" ||
+        scope === "all_minions" ||
+        scope === "all_characters" ||
+        scope === "all_other_minions"
+      ) {
+        if (applyAoeSpecToOpp(spec, oppBoard)) return;
+      }
+    }
+  }
+  if (isMinion && !/战吼/.test(text)) return;
+  const mass = /对所有(?:敌方)?(?:随从|敌人|角色)|对所有其他随从|消灭所有(?:敌方)?随从|消灭全部/.test(text);
+  const dmgMatch = text.match(/造成\s*(\d+)\s*点伤害/);
+  const textDmg = dmgMatch ? Number(dmgMatch[1]) || 0 : 0;
+  if (mass) {
+    if (/消灭/.test(text)) {
+      for (const m of oppBoard) clearMinion(m);
+      return;
+    }
+    if (textDmg > 0) {
+      for (const m of oppBoard) damageOppMinion(m, textDmg);
+      return;
+    }
+  }
+  if (/沉默所有(?:敌方)?随从/.test(text)) {
+    for (const m of oppBoard) silenceMinion(m);
+    return;
+  }
+  const target = action && action.target;
+  if (!target || target.face || !target.ref) return;
+  const victim = resolveTargetMinion((oppBoard || []).filter((m) => m && !m.dead), target);
+  if (!victim) return;
+  if (/沉默/.test(text)) {
+    silenceMinion(victim);
+    return;
+  }
+  if (/消灭|摧毁/.test(text)) {
+    clearMinion(victim);
+    return;
+  }
+  if (/移回[^。；，]{0,10}手牌|返回[^。；，]{0,8}手牌/.test(text)) {
+    clearMinion(victim);
+    return;
+  }
+  let dmg = num(c.damage, 0);
+  if (dmg <= 0) {
+    const byName = DIRECT_DAMAGE_BY_NAME[name];
+    const idName = DIRECT_DAMAGE_BY_CARDID[cardId];
+    const direct = byName || (idName ? DIRECT_DAMAGE_BY_NAME[idName] : null);
+    if (direct && direct.type === "spell") dmg = num(direct.damage);
+  }
+  if (dmg <= 0 && textDmg > 0 && !/所有|随机|每个/.test(text)) dmg = textDmg;
+  if (isHeroPower && dmg <= 0) {
+    const hpName = HERO_POWER_BY_ID[cardId] || name;
+    const eff = HERO_POWER_EFFECTS[hpName];
+    if (eff && eff.kind === "spell_hp") dmg = num(eff.damage);
+  }
+  if (dmg > 0) damageOppMinion(victim, dmg);
+}
+
 function runAttackStep(ctx, action, stepNo) {
   const {
     me,
     heroWeapon,
+    weaponPlayed = false,
     boardTouched,
     usedAttack,
     myBoard,
@@ -91,7 +215,11 @@ function runAttackStep(ctx, action, stepNo) {
       return fail(`第${stepNo}步非法攻击：「我方英雄」攻击力为0，无法攻击`);
     }
     const heroMax = Math.max(maxAttacksOf(me), maxAttacksOf(heroWeapon));
-    const heroRem = me.rem != null ? num(me.rem, 0) : heroMax;
+    const heroRem = weaponPlayed && !me.exhausted
+      ? heroMax
+      : me.rem != null
+        ? num(me.rem, 0)
+        : heroMax;
     const already = num(usedAttack.get("hero"), 0);
     if (already >= Math.min(heroMax, heroRem)) {
       return fail(`第${stepNo}步重复攻击：「我方英雄」本回合攻击次数已用完`);
@@ -190,5 +318,6 @@ function runAttackStep(ctx, action, stepNo) {
 module.exports = {
   checkExplicitTarget,
   activateLocation,
+  applyCardEffect,
   runAttackStep,
 };

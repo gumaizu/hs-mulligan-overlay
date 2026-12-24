@@ -4,7 +4,7 @@ const fs = require("fs"), os = require("os"), path = require("path");
 const { assert } = require("../helpers");
 const { registerHubIpc, buildHubStatus } = require("../../../src/main/hubIpc");
 const ok = (c, m) => assert(c, m);
-const ENV_KEYS = ["COACH_PROVIDER", "COACH_BASE_URL", "COACH_MODEL", "COACH_API_KEY", "GEMINI_API_KEY"];
+const ENV_KEYS = ["HS_EDITION", "COACH_PROVIDER", "COACH_BASE_URL", "COACH_MODEL", "COACH_API_KEY", "GEMINI_API_KEY"];
 
 module.exports = async function testHubOpenAiSettings() {
 	console.log("\n=== 150. 圣光罗盘 Hub 设置页 OpenAI 兼容端点断言 ===");
@@ -55,6 +55,14 @@ module.exports = async function testHubOpenAiSettings() {
 		ok(d.ok && d.masked === "AIza...3456" && c.sync === 3, "d switch gemini");
 		ok(!txt.includes("COACH_BASE_URL") && txt.includes("COACH_PROVIDER=gemini") && txt.includes("GEMINI_API_KEY=AIzaSyGeminiKey123456") && txt.includes("COACH_MODEL=gemini-x"), "d env cleared");
 		ok(!Object.prototype.hasOwnProperty.call(process.env, "COACH_BASE_URL") && process.env.COACH_PROVIDER === "gemini" && process.env.GEMINI_API_KEY === "AIzaSyGeminiKey123456", "d process.env cleared");
+
+		// f) 基础版：保存密钥被安静拒绝，不写 .env.local、不触发 syncConfig
+		const beforeBasic = fs.readFileSync(env, "utf8");
+		process.env.HS_EDITION = "basic";
+		const f = save(null, "AIzaSyBasicKey1234567890");
+		ok(f.ok === false && f.configured === false && f.masked === "" && f.message.includes("基础版") && f.message.includes("纯本地") && f.edition === "basic", "f basic refuses key quietly");
+		ok(fs.readFileSync(env, "utf8") === beforeBasic && c.sync === 3 && process.env.GEMINI_API_KEY === "AIzaSyGeminiKey123456", "f basic no write/no sync");
+		delete process.env.HS_EDITION;
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 		for (const k of ENV_KEYS) {
@@ -62,5 +70,5 @@ module.exports = async function testHubOpenAiSettings() {
 			else delete process.env[k];
 		}
 	}
-	console.log("  [PASS] 字符串兼容 + OpenAI/DeepSeek 保存 + 非法 URL 拒绝 + 切回 Gemini 清空端点 + 状态回传 provider/baseUrl/masked");
+	console.log("  [PASS] 字符串兼容 + OpenAI/DeepSeek 保存 + 非法 URL 拒绝 + 切回 Gemini 清空端点 + 基础版安静拒绝保存密钥 + 状态回传 provider/baseUrl/masked");
 };

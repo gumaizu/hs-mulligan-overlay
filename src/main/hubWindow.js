@@ -18,14 +18,19 @@ function statusTextOf(state) {
   const l = st.logs || {};
   const logs = st.logWatching === true || l.watching || l.listening ? "已连接" : "未连接";
   const a = st.api || {};
-  const api = st.apiReady === true || a.configured ? "已就绪" : "未配置";
-  return { logs, api };
+  const basic = st.edition === "basic" || a.edition === "basic";
+  // 基础版 / 未配 Key 都安静显示「纯本地」，不出现「未配置」这类告警字样。
+  const api = basic ? "纯本地" : st.apiReady === true || a.configured ? "已就绪" : "纯本地";
+  return { logs, api, basic };
 }
 
 function buildHubTrayTemplate(state = null, deps = {}) {
-  const { logs, api } = statusTextOf(state);
+  const { logs, api, basic } = statusTextOf(state);
+  const statusLabel = basic
+    ? `日志监听：${logs} · 基础版 · 纯本地免费`
+    : `日志监听：${logs} · 云端模型：${api}`;
   const items = [
-    { label: `日志监听：${logs} · 云端模型：${api}`, enabled: false },
+    { label: statusLabel, enabled: false },
     { label: `打开${TITLE}`, click: deps.onOpen },
     { type: "separator" },
   ];
@@ -191,8 +196,10 @@ class HubWindow {
   }
 
   trayTooltip() {
-    const { logs, api } = statusTextOf(this.state);
-    return `${TITLE} · 日志监听${logs} · 云端模型${api}`;
+    const { logs, api, basic } = statusTextOf(this.state);
+    return basic
+      ? `${TITLE} · 基础版 · 纯本地免费 · 日志监听${logs}`
+      : `${TITLE} · 日志监听${logs} · 云端模型${api}`;
   }
 
   createTray() {

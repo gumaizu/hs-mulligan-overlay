@@ -11,6 +11,7 @@ if(!doc)return null;
 const $=(id)=>(doc.getElementById?doc.getElementById(id):null),E={};
 for(const k of "statusLogsDot statusLogsText statusApiDot statusApiText deckBtn overlayBtn settingsBtn statTotal statWinRate statWins statLosses statReviewed tabAll tabLoss tabReviewed historySearchInput historyList emptyState reviewDetail reviewHeader reviewSections reviewTurns drawerMask drawer drawerTitle closeDrawerBtn deckPanel settingsPanel deckCodeInput deckImportBtn deckStatus providerSelect baseUrlRow baseUrlInput modelInput apiKeyInput apiKeySaveBtn cloudProbeBtn apiKeyMasked apiStatus cloudMetaStatus cloudRadarStatus cloudBlunderStatus cloudGeminiStatus cloudUsageToday cloudUsageWeek cloudRefreshBtn cloudRefreshStatus historyDigest".split(" "))E[k]=$(k);
 const CV=(typeof require==="function")?require("./hubCloudView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassCloudView:null);
+const BASIC_TEXT=(CV&&CV.BASIC_TEXT)||"基础版 · 纯本地免费";
 const DV=(typeof require==="function")?require("./hubDigestView.js"):(typeof globalThis!=="undefined"?globalThis.HsLightCompassDigestView:null);
 let ents=[],filter="all",query="",sel="",st={};
 const mk=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
@@ -42,15 +43,17 @@ return q?list.filter((e)=>{const r=buildHistoryRow(e);return `${r.title} ${r.met
 }
 function setStatus(s){
 st=s&&typeof s==="object"?s:{};
-const li=Boolean((st.logs&&(st.logs.listening||st.logs.watching))||st.logWatching);
-const api=Boolean((st.api&&(st.api.configured||st.api.ready))||st.apiReady);
-tog(E.statusLogsDot,"on",li);
-if(CV&&CV.applyCloudStatus)CV.applyCloudStatus(E,st,{api,formatTime,num});else tog(E.statusApiDot,"on",api);
-if(E.statusLogsText)E.statusLogsText.textContent="日志监听";
-if(E.statusApiText)E.statusApiText.textContent="云端模型";
-if(E.apiKeyMasked)E.apiKeyMasked.textContent=api&&st.api&&st.api.masked?`当前密钥：${st.api.masked}`:"尚未配置密钥";
-if(E.apiStatus)E.apiStatus.textContent=api?`云端已就绪${st.api&&st.api.model?` · ${st.api.model}`:""}`:"云端未启用，复盘将回退本地摘要";
 const ai=st.api&&typeof st.api==="object"?st.api:null;
+const basic=String(st.edition||(ai&&ai.edition)||"pro").toLowerCase()==="basic";
+const li=Boolean((st.logs&&(st.logs.listening||st.logs.watching))||st.logWatching);
+const api=basic?false:Boolean((st.api&&(st.api.configured||st.api.ready))||st.apiReady);
+tog(E.statusLogsDot,"on",li);
+if(CV&&CV.applyCloudStatus)CV.applyCloudStatus(E,st,{api,formatTime,num});else tog(E.statusApiDot,"on",api||basic);
+if(E.statusLogsText)E.statusLogsText.textContent="日志监听";
+if(E.statusApiText)E.statusApiText.textContent=basic||!api?"纯本地":"云端模型";
+if(E.apiKeyMasked)E.apiKeyMasked.textContent=basic?BASIC_TEXT:api&&ai&&ai.masked?`当前密钥：${ai.masked}`:"纯本地运行 · 无需配置密钥";
+if(E.apiStatus)E.apiStatus.textContent=basic?BASIC_TEXT:api?`云端已就绪${ai&&ai.model?` · ${ai.model}`:""}`:"纯本地模式 · 无需配置密钥";
+for(const k of["providerSelect","baseUrlInput","apiKeyInput","apiKeySaveBtn","cloudProbeBtn"])if(E[k])E[k].disabled=basic;
 if(ai){
 if(E.providerSelect&&!focused(E.providerSelect))E.providerSelect.value=ai.provider==="openai"?"openai":"gemini";
 if(E.baseUrlInput&&!focused(E.baseUrlInput))E.baseUrlInput.value=ai.baseUrl||"";
@@ -177,6 +180,7 @@ if(E.apiStatus)E.apiStatus.textContent="正在测速…";
 call("refreshCloud",{force:false,probe:true}).then((r)=>{
 if(E.cloudProbeBtn)E.cloudProbeBtn.disabled=false;
 if(r&&r.status)setStatus(r.status);
+if(String(st.edition||(st.api&&st.api.edition)||"").toLowerCase()==="basic"){if(E.apiStatus)E.apiStatus.textContent=BASIC_TEXT;return;}
 const p=r&&r.results&&r.results.geminiProbe;
 if(p&&p.ok){if(E.apiStatus)E.apiStatus.textContent=`连通正常 · ${Number(p.latencyMs)||0}ms${p.model?` · ${p.model}`:""}`;}
 else{if(E.apiStatus)E.apiStatus.textContent=`测速失败：${(p&&p.status)||"error"}${p&&p.error?` (${p.error})`:""}`;}

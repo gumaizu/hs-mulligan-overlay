@@ -280,8 +280,32 @@ module.exports = async function testGeminiProviderExtra({ KEY }) {
     }
   }
 
+  function testEditionCoachCardQuiet() {
+    const { renderTrackerCoachCard } = require("../../../src/renderer/trackerCoach");
+    const mkCard = () => ({ hidden: false, className: "", innerHTML: "", offsetWidth: 0, classList: { add() {}, contains: () => false } });
+    const tac = { active: true, isMyTurn: true };
+    const base = { edition: "basic", cloudReason: "edition_basic" };
+    // 基础版：本地保底不写「云端复核中」；离线/发现失败都安静显示「基础版 · 纯本地免费」，无「AI 未连接 / 重试」
+    const a = mkCard();
+    renderTrackerCoachCard({ cardEl: a, side: "player", tac, coach: { ...base, status: "ready", source: "local_baseline", steps: ["打出 寒冰箭"], refreshing: true, reason: "本地保底" }, lastFlashKey: "" });
+    assert(a.innerHTML.includes("本地保底") && a.innerHTML.includes("本地推演中…") && !a.innerHTML.includes("云端复核中"), "基础版本地保底文案安静");
+    const b = mkCard();
+    renderTrackerCoachCard({ cardEl: b, side: "player", tac, coach: { ...base, status: "offline", reason: "offline" }, lastFlashKey: "" });
+    assert(b.innerHTML.includes("基础版 · 纯本地免费") && !b.innerHTML.includes("AI 未连接") && !b.innerHTML.includes("重试"), "基础版离线卡片不报错");
+    const c = mkCard();
+    renderTrackerCoachCard({ cardEl: c, side: "player", tac, coach: { ...base, mode: "discover", enabled: true, status: "offline", reason: "offline" }, lastFlashKey: "" });
+    assert(c.innerHTML.includes("基础版 · 纯本地免费") && !c.innerHTML.includes("未连接"), "基础版发现卡片不报错");
+    // 进阶版离线仍保持原「AI 未连接 + 重试」
+    const d = mkCard();
+    renderTrackerCoachCard({ cardEl: d, side: "player", tac, coach: { edition: "pro", status: "offline", reason: "offline" }, lastFlashKey: "" });
+    assert(d.innerHTML.includes("AI 未连接") && d.innerHTML.includes("重试"), "进阶版离线原行为不变");
+  }
+
   testManaGate();
   console.log("  [PASS] 云端超费线被行费闸门拦截 + 合法线放行 + 超时落本地硬算");
+
+  testEditionCoachCardQuiet();
+  console.log("  [PASS] 悬浮窗教练卡片：基础版安静显示纯本地 / 进阶版离线原行为不变");
 
   testControllerEngineLabel();
   console.log("  [PASS] 控制器引擎标签（本地硬算 / 本地 7B / Gemini 云端）");

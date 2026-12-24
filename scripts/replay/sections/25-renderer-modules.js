@@ -251,6 +251,18 @@ function testSetupView() {
     assert(els.aiCoachUrlInput.value === "http://127.0.0.1:11434", "缺省地址要兜底");
     assert(els.aiCoachModelInput.value === "qwen2.5:7b", "缺省模型要兜底");
     assert(els.aiCoachEnabledChk.checked === true, "缺省开启");
+
+    // 基础版：设置页安静显示纯本地状态并禁用 Ollama 测试/保存，不出现「未启动 / 未检测」
+    const bEls = mkSetupEls();
+    bEls.aiCoachHealthText = { textContent: "", className: "" };
+    bEls.aiCoachTestBtn = { disabled: false };
+    bEls.aiCoachSaveBtn = { disabled: false };
+    const bView = createSetupView({ els: bEls, doc: { activeElement: null } });
+    bView.renderSetup({ logConfig: { configured: true, fullyConfigured: true, path: "p" }, aiCoach: { edition: "basic" } });
+    assert(bEls.aiCoachHealthText.textContent === "基础版 · 纯本地免费" && bEls.aiCoachHealthText.className.includes("ok"), "基础版设置页安静显示纯本地");
+    assert(bEls.aiCoachTestBtn.disabled === true && bEls.aiCoachSaveBtn.disabled === true, "基础版禁用 Ollama 测试/保存");
+    bView.renderSetup({ logConfig: { configured: true, fullyConfigured: true, path: "p" }, aiCoach: { edition: "pro" } });
+    assert(bEls.aiCoachTestBtn.disabled === false && bEls.aiCoachSaveBtn.disabled === false, "进阶版控件恢复可用");
   }
 }
 

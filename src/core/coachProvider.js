@@ -11,8 +11,22 @@
  * 真正发请求在 `src/main/geminiClient.js`，这里保持可单测的纯函数。
  */
 
+const pkg = require("../../package.json");
+
 const PROVIDER_LOCAL = "ollama";
 const PROVIDER_GEMINI = "gemini";
+// 发行版本：basic = 基础版（锁死纯本地，永不发云端 LLM 请求）；pro = 进阶版（原行为）。
+const EDITION_BASIC = "basic";
+const EDITION_PRO = "pro";
+const BASIC_EDITION_LABEL = "基础版 · 纯本地免费";
+// COACH_PROVIDER 显式写这几个值都按纯本地处理（reason: provider_local）。
+const LOCAL_PROVIDERS = new Set(["", "local", "ollama", "off", "none"]);
+
+/** 版本识别：env.HS_EDITION 优先，其次打包注入的 package.hsEdition，默认 pro。 */
+function resolveEdition(env = process.env) {
+  const raw = String((env && env.HS_EDITION) || pkg.hsEdition || EDITION_PRO).trim().toLowerCase();
+  return raw === EDITION_BASIC ? EDITION_BASIC : EDITION_PRO;
+}
 // Gemini 的 OpenAI 兼容端点（官方文档口径）
 const DEFAULT_GEMINI_URL =
   "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
@@ -58,12 +72,30 @@ const INVALID_URL_REASON = "invalid_url";
  */
 function resolveProviderConfig(env = process.env) {
   const source = env || {};
-  const requested = String(source.COACH_PROVIDER || "").trim().toLowerCase() || PROVIDER_LOCAL;
+  const edition = resolveEdition(source);
+  const rawRequested = String(source.COACH_PROVIDER || "").trim().toLowerCase();
+  const requested = LOCAL_PROVIDERS.has(rawRequested) ? PROVIDER_LOCAL : rawRequested;
   const rawBaseUrl = String(source.COACH_BASE_URL || "").trim();
   const model = String(source.COACH_MODEL || "").trim() || DEFAULT_GEMINI_MODEL;
-  const wantCloud = CLOUD_PROVIDERS.has(requested);
   const url = rawBaseUrl ? normalizeChatCompletionsUrl(rawBaseUrl) : DEFAULT_GEMINI_URL;
   const invalidUrl = Boolean(rawBaseUrl) && !url;
+  const finalUrl = invalidUrl ? "" : url;
+  // 基础版：彻底短路云端通道——即使环境里有有效 Key 或 COACH_PROVIDER=gemini 也不联网。
+  if (edition === EDITION_BASIC) {
+    return {
+      provider: PROVIDER_LOCAL,
+      requested,
+      configured: false,
+      reason: "edition_basic",
+      apiKey: "",
+      model,
+      url: finalUrl,
+      timeoutMs: CLOUD_TIMEOUT_MS,
+      isCustomUrl: false,
+      edition,
+    };
+  }
+  const wantCloud = CLOUD_PROVIDERS.has(requested);
   // 自定义端点优先 COACH_API_KEY，缺省再回退 GEMINI_API_KEY；否则反之。
   const rawKey = rawBaseUrl
     ? String(source.COACH_API_KEY || source.GEMINI_API_KEY || "").trim()
@@ -75,7 +107,6 @@ function resolveProviderConfig(env = process.env) {
     else if (configured) reason = "";
     else reason = rawKey ? "placeholder_key" : "missing_key";
   }
-  const finalUrl = invalidUrl ? "" : url;
   return {
     provider: configured ? PROVIDER_GEMINI : PROVIDER_LOCAL,
     requested,
@@ -86,6 +117,7 @@ function resolveProviderConfig(env = process.env) {
     url: finalUrl,
     timeoutMs: CLOUD_TIMEOUT_MS,
     isCustomUrl: Boolean(finalUrl) && finalUrl !== DEFAULT_GEMINI_URL,
+    edition,
   };
 }
 
@@ -171,6 +203,10 @@ module.exports = {
   DEFAULT_GEMINI_URL,
   DEFAULT_GEMINI_MODEL,
   CLOUD_TIMEOUT_MS,
+  EDITION_BASIC,
+  EDITION_PRO,
+  BASIC_EDITION_LABEL,
+  resolveEdition,
   isUsableKey,
   normalizeChatCompletionsUrl,
   resolveProviderConfig,

@@ -13,6 +13,9 @@
 
   // D83：状态栏区分「本地硬算 / 本地 7B / Gemini 云端」——玩家一眼知道这条建议谁给的。
   const ENGINE_TEXT = { local: "本地硬算", ollama: "本地 7B", gemini: "Gemini 云端" };
+  // 基础版：安静显示「基础版 · 纯本地免费」，不出现「AI 未连接 / 云端超时」这类告警。
+  const BASIC_TEXT = "基础版 · 纯本地免费";
+  const isBasicCoach = (c) => Boolean(c && (c.edition === "basic" || c.cloudReason === "edition_basic"));
   function engineBadge(coach) {
     // 以本条状态自带的 engine 为准（缓存里的本地硬算不能被当前通道标签覆盖）
     const label = ENGINE_TEXT[String((coach && coach.engine) || "")] || (coach && coach.engineLabel) || "";
@@ -113,8 +116,9 @@
         }
         return flashKey;
       }
-      const hint =
-        coach.reason === "timeout"
+      const hint = isBasicCoach(coach)
+        ? BASIC_TEXT
+        : coach.reason === "timeout"
           ? "AI 发现 · 超时"
           : coach.reason === "error" || coach.reason === "invalid_format"
             ? "AI 发现 · 请求异常"
@@ -148,7 +152,7 @@
       let tagClass = "coach-tag ready";
       let cardStateClass = "ready";
       if (isBaseline) {
-        headLabel = verdict === "timeout" ? "本地保底 · 云端超时" : "本地保底";
+        headLabel = isBasicCoach(coach) ? "本地保底" : verdict === "timeout" ? "本地保底 · 云端超时" : "本地保底";
       } else if (verdict === "confirmed") {
         headLabel = "云端已确认";
         tagClass = "coach-tag ready confirmed";
@@ -160,7 +164,7 @@
       const sec = coach.latencyMs != null ? `${(Number(coach.latencyMs) / 1000).toFixed(1)}s` : "";
       // D61/路线B：无感刷新时保留步骤，只在状态栏显示「云端复核中…」/「更新中…」，不触发闪屏。
       const refreshing = coach.refreshing === true;
-      const refreshText = isBaseline ? "云端复核中…" : "更新中…";
+      const refreshText = isBaseline ? (isBasicCoach(coach) ? "本地推演中…" : "云端复核中…") : "更新中…";
       const flashVerdict = verdict === "revised" ? "revised" : "";
       const flashKey = `${coach.signature || ""}|${(coach.steps || []).join("|")}|${flashVerdict}`;
       const shouldFlash =
@@ -195,11 +199,12 @@
     }
 
     if (enabled && coach && coach.status === "loading") {
+      const basic = isBasicCoach(coach);
       cardEl.hidden = false;
       cardEl.className = "tracker-coach-card loading no-drag";
       cardEl.innerHTML =
-        `<div class="coach-head"><span class="coach-tag muted">AI 教练 · 思考中...</span>` +
-        engineBadge(coach) +
+        `<div class="coach-head"><span class="coach-tag muted">${basic ? "本地推演中..." : "AI 教练 · 思考中..."}</span>` +
+        (basic ? "" : engineBadge(coach)) +
         `</div>` +
         fallbackHtml +
         // D87：stale 时把「局面已变，重新规划中…」显示出来，别让玩家对着思考中干等。
@@ -208,13 +213,17 @@
     }
 
     if (enabled && coach && (coach.status === "offline" || coach.status === "error")) {
-      const hint = coach.reason === "timeout" ? "AI 超时" : "AI 未连接";
+      const basic = isBasicCoach(coach);
+      const hint = basic ? BASIC_TEXT : coach.reason === "timeout" ? "AI 超时" : "AI 未连接";
+      const retryBtn = basic
+        ? ""
+        : `<button type="button" class="coach-refresh-btn" data-action="refresh-coach" title="重试连线 (Alt+A)">重试</button>`;
       cardEl.hidden = false;
       cardEl.className = "tracker-coach-card offline no-drag";
       cardEl.innerHTML =
         `<div class="coach-head">` +
         `<span class="coach-tag muted">${esc(hint)}</span>` +
-        `<button type="button" class="coach-refresh-btn" data-action="refresh-coach" title="重试连线 (Alt+A)">重试</button>` +
+        retryBtn +
         `</div>` +
         fallbackHtml;
       return lastFlashKey || "";

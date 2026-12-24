@@ -10,6 +10,10 @@ const {
   DEFAULT_GEMINI_URL,
   DEFAULT_GEMINI_MODEL,
   CLOUD_TIMEOUT_MS,
+  EDITION_BASIC,
+  EDITION_PRO,
+  BASIC_EDITION_LABEL,
+  resolveEdition,
   isUsableKey,
   resolveProviderConfig,
   buildGeminiRequest,
@@ -17,6 +21,7 @@ const {
   redactSecret,
 } = require("../../../src/core/coachProvider");
 const { GeminiClient } = require("../../../src/main/geminiClient");
+const { createCoachClients } = require("../../../src/main/coachClients");
 
 /**
  * 50. D83 零依赖 `.env.local` + Gemini 云端裁判（本地硬闸门保留）。
@@ -170,12 +175,86 @@ async function testGeminiClient() {
   assert(r3.ok === false && r3.status === "timeout", `客户端: 超时必须返回 timeout（实际 ${r3.status}）`);
 }
 
+function testEditionLock() {
+  // 版本识别：env 优先，其次 package.hsEdition，默认 pro
+  assert(EDITION_BASIC === "basic" && EDITION_PRO === "pro" && BASIC_EDITION_LABEL === "基础版 · 纯本地免费", "版本: 常量");
+  assert(resolveEdition({}) === "pro", "版本: 默认 pro");
+  assert(resolveEdition({ HS_EDITION: "basic" }) === "basic", "版本: HS_EDITION=basic");
+  assert(resolveEdition({ HS_EDITION: " PRO " }) === "pro", "版本: HS_EDITION=pro 忽略大小写/空白");
+  assert(resolveEdition({ HS_EDITION: "weird" }) === "pro", "版本: 未知值回退 pro");
+
+  // 基础版：即使同时带有效 Key + COACH_PROVIDER=gemini 也必须锁死纯本地
+  const locked = resolveProviderConfig({ HS_EDITION: "basic", COACH_PROVIDER: "gemini", GEMINI_API_KEY: KEY });
+  assert(locked.edition === "basic", "基础版: edition=basic");
+  assert(locked.provider === "ollama" && locked.configured === false, "基础版: 强制本地且未配置");
+  assert(locked.reason === "edition_basic" && locked.apiKey === "", "基础版: reason=edition_basic 且 apiKey 为空");
+  const lockedOpenAi = resolveProviderConfig({
+    HS_EDITION: "basic",
+    COACH_PROVIDER: "openai",
+    COACH_BASE_URL: "https://api.deepseek.com/v1",
+    COACH_API_KEY: KEY,
+  });
+  assert(
+    lockedOpenAi.provider === "ollama" && lockedOpenAi.configured === false && lockedOpenAi.apiKey === "" && lockedOpenAi.reason === "edition_basic",
+    "基础版: OpenAI 兼容端点同样锁死"
+  );
+
+  // COACH_PROVIDER=local|off|none 统一识别为纯本地模式
+  for (const p of ["local", "off", "none"]) {
+    const r = resolveProviderConfig({ COACH_PROVIDER: p, GEMINI_API_KEY: KEY });
+    assert(
+      r.provider === "ollama" && r.configured === false && r.reason === "provider_local" && r.apiKey === "" && r.requested === "ollama",
+      `纯本地: COACH_PROVIDER=${p}`
+    );
+  }
+
+  // 进阶版：带有效 Key 正常 configured=true；无 Key 静默降级本地不抛错
+  const proOk = resolveProviderConfig({ HS_EDITION: "pro", COACH_PROVIDER: "gemini", GEMINI_API_KEY: KEY });
+  assert(proOk.edition === "pro" && proOk.configured === true && proOk.provider === "gemini" && proOk.apiKey === KEY, "进阶版: 有效 Key 走云端");
+  const proNoKey = resolveProviderConfig({ HS_EDITION: "pro", COACH_PROVIDER: "gemini" });
+  assert(proNoKey.edition === "pro" && proNoKey.configured === false && proNoKey.provider === "ollama" && proNoKey.apiKey === "", "进阶版: 无 Key 静默降级本地");
+}
+
+function testClientsEditionLock() {
+  const keys = ["HS_EDITION", "COACH_PROVIDER", "GEMINI_API_KEY", "COACH_API_KEY", "COACH_BASE_URL"];
+  const saved = {};
+  for (const k of keys) {
+    if (Object.prototype.hasOwnProperty.call(process.env, k)) saved[k] = process.env[k];
+    delete process.env[k];
+  }
+  try {
+    process.env.HS_EDITION = "basic";
+    process.env.COACH_PROVIDER = "gemini";
+    process.env.GEMINI_API_KEY = KEY;
+    const basic = createCoachClients({});
+    assert(basic.provider.reason === "edition_basic" && basic.provider.configured === false, "基础版客户端: provider 锁死");
+    assert(
+      basic.cloudClient.configured === false && basic.backgroundClient.configured === false && basic.mulliganClient.configured === false,
+      "基础版客户端: 三个云端客户端均未配置"
+    );
+    process.env.HS_EDITION = "pro";
+    const pro = createCoachClients({});
+    assert(pro.provider.configured === true && pro.cloudClient.configured === true && pro.backgroundClient.configured === true, "进阶版客户端: 有效 Key 正常配置");
+  } finally {
+    for (const k of keys) {
+      if (Object.prototype.hasOwnProperty.call(saved, k)) process.env[k] = saved[k];
+      else delete process.env[k];
+    }
+  }
+}
+
 module.exports = async function testGeminiProvider() {
   testEnvLocalLoader();
   console.log("  [PASS] .env.local 原生解析 + 不覆盖已有变量 + 缺文件静默");
 
   testProviderResolution();
   console.log("  [PASS] 通道判定 + 占位符 / 缺 Key 回退本地 + 超时 6s");
+
+  testEditionLock();
+  console.log("  [PASS] 版本识别 + 基础版强制纯本地（有效 Key/gemini 也不联网）+ local/off/none + 进阶版原行为");
+
+  testClientsEditionLock();
+  console.log("  [PASS] 客户端装配：基础版云端客户端全部未配置 / 进阶版有效 Key 正常配置");
 
   testGeminiRequestShape();
   console.log("  [PASS] Gemini URL / Bearer / reasoning_effort=low + 密钥脱敏");

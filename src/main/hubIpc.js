@@ -1,22 +1,23 @@
 "use strict";
 /** 圣光罗盘主进程 IPC（零 Electron 依赖，依赖注入便于单测）。 */
 const fs=require("fs");
-const{isUsableKey,resolveProviderConfig,normalizeChatCompletionsUrl}=require("../core/coachProvider");
+const{isUsableKey,resolveProviderConfig,normalizeChatCompletionsUrl,resolveEdition}=require("../core/coachProvider");
 const{buildCloudStatus,refreshCloudClients}=require("./hubCloudStatus");
 const{buildReviewDigest}=require("../core/reviewDigest");
 const{REPO_ENV_PATH,maskKey,upsertEnvFile,readEnvFile}=require("./hubEnv");
 function buildHubStatus(state,opts={}){
 const s=state||{},env=opts.env||process.env,cloud=s.cloudClient||null,provider=resolveProviderConfig(env);
+const edition=provider.edition||"pro",basic=edition==="basic";
 const repoEnvPath=opts.repoEnvPath===undefined?REPO_ENV_PATH:opts.repoEnvPath;
 const envPaths=Array.isArray(s._hubEnvPaths)&&s._hubEnvPaths.length?s._hubEnvPaths:[repoEnvPath,opts.envFilePath||s._hubEnvFilePath||""];
-const prov=String(env.COACH_PROVIDER||"").trim().toLowerCase()==="openai"?"openai":"gemini";
+const prov=basic?"local":String(env.COACH_PROVIDER||"").trim().toLowerCase()==="openai"?"openai":"gemini";
 const keyOrder=prov==="openai"?["COACH_API_KEY","GEMINI_API_KEY"]:["GEMINI_API_KEY","COACH_API_KEY"];
-const files=envPaths.map((p)=>readEnvFile(p));
+const files=basic?[]:envPaths.map((p)=>readEnvFile(p));
 let key="";
-for(const c of[cloud&&cloud.configured?cloud.apiKey:"",...keyOrder.map((k)=>env[k]),...files.flatMap((e)=>e?keyOrder.map((k)=>e[k]):[])]){
+if(!basic)for(const c of[cloud&&cloud.configured?cloud.apiKey:"",...keyOrder.map((k)=>env[k]),...files.flatMap((e)=>e?keyOrder.map((k)=>e[k]):[])]){
 if(isUsableKey(c)){key=String(c).trim();break;}
 }
-const configured=Boolean((cloud&&cloud.configured)||provider.configured||key);
+const configured=basic?false:Boolean((cloud&&cloud.configured)||provider.configured||key);
 const ws=s.watcherStatus||{},w=s.watcher||null,logsStatus=String(ws.status||(w?"watching":"init"));
 const running=Boolean(w)&&(typeof w._running!=="boolean"||w._running);
 const listening=running&&logsStatus!=="error"&&logsStatus!=="stopped"&&logsStatus!=="no_logs_dir";
@@ -26,11 +27,12 @@ if(s.windowManager&&typeof s.windowManager.isAnyTrackerVisible==="function")over
 }catch{
 overlayVisible=false;
 }
-const deck=s.selectedDeckFull||null,model=(cloud&&cloud.model)||provider.model||env.COACH_MODEL||"";
+const deck=s.selectedDeckFull||null,model=basic?"":(cloud&&cloud.model)||provider.model||env.COACH_MODEL||"";
 return{
 logs:{status:logsStatus,listening,watching:listening,logsDir:ws.logsDir||ws.filePath||""},
-api:{configured,ready:configured,model,masked:key?maskKey(key):"",provider:prov,baseUrl:String(env.COACH_BASE_URL||"").trim()},
+api:{configured,ready:configured,model,masked:key?maskKey(key):"",provider:prov,baseUrl:basic?"":String(env.COACH_BASE_URL||"").trim(),edition},
 apiReady:configured,
+edition,
 logWatching:listening,
 overlay:{visible:overlayVisible},
 cloud:buildCloudStatus(s),
@@ -153,6 +155,7 @@ else if(typeof hubWindow.show==="function")hubWindow.show();
 return{ok:true,id};
 },
 "hub:save-api-key":(_ev,raw)=>{
+if(resolveEdition(env||process.env)==="basic")return{ok:false,configured:false,masked:"",message:"基础版 · 纯本地免费（无需配置密钥）",edition:"basic"};
 const obj=raw&&typeof raw==="object";
 const src=obj?raw:{apiKey:raw};
 const prov=obj&&String(src.provider||"").trim().toLowerCase()==="openai"?"openai":"gemini";

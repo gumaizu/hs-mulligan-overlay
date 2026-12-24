@@ -1,6 +1,6 @@
 {
   "name": "hs-mulligan-overlay",
-  "version": "0.4.0",
+  "version": "1.0.0",
   "license": "MIT",
   "description": "Standalone Hearthstone mulligan overlay consuming hs-mulligan.pages.dev live data",
   "main": "src/main/main.js",
@@ -14,6 +14,8 @@
     "audit:replay": "node scripts/audit-replay.js",
     "check:size": "node scripts/check-file-size.mjs --all",
     "build:exe": "electron-builder --win portable",
+    "build:basic": "electron-builder --win portable --config.extraMetadata.hsEdition=basic --config.win.artifactName=圣光罗盘-v1.0.0-基础版.exe",
+    "build:pro": "electron-builder --win portable --config.extraMetadata.hsEdition=pro --config.win.artifactName=圣光罗盘-v1.0.0-进阶版.exe",
     "coach:learn": "node scripts/coach-learn.js",
     "export:insights": "node scripts/export-combat-insights.js",
     "sync:cards": "node scripts/sync-hearthstonejson.mjs",

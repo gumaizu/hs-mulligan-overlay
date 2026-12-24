@@ -5,6 +5,8 @@
   else root.HsLightCompassCloudView = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const SRC_ZH = { remote: "远端", cache: "缓存", seed: "种子" };
+  // 基础版 / 未配 Key 的安静状态文案（不出现「未配置 / 缺密钥 / 连接失败」）。
+  const BASIC_TEXT = "基础版 · 纯本地免费";
   const GEM_ZH = {
     ready: "正常",
     auth_error: "鉴权失败",
@@ -53,13 +55,21 @@
   function applyCloudStatus(E, st, { api, formatTime, num }) {
     const cl = st && st.cloud && typeof st.cloud === "object" ? st.cloud : null;
     const gm = cl && cl.gemini ? cl.gemini : null;
+    const edition = String((st && st.edition) || (st && st.api && st.api.edition) || "pro").toLowerCase();
+    const basic = edition === "basic";
     const gs = gm && gm.lastStatus ? String(gm.lastStatus) : "";
     const gErr = gs === "auth_error" || gs === "server_error" || gs === "offline" || gs === "error";
     const gWarn = gs === "rate_limited" || gs === "timeout" || gs === "invalid_format";
-    tog(E.statusApiDot, "on", api && !gErr && !gWarn);
-    tog(E.statusApiDot, "err", gErr);
-    tog(E.statusApiDot, "warn", gWarn);
-    if (!cl) return;
+    tog(E.statusApiDot, "on", basic || (api && !gErr && !gWarn));
+    tog(E.statusApiDot, "err", !basic && gErr);
+    tog(E.statusApiDot, "warn", !basic && gWarn);
+    if (!cl) {
+      if (basic && E.cloudGeminiStatus) {
+        E.cloudGeminiStatus.textContent = BASIC_TEXT;
+        setTone(E.cloudGeminiStatus, false, false, false);
+      }
+      return;
+    }
 
     const mf = cl.metaFeed || {};
     const rd = cl.opponentRadar || {};
@@ -78,12 +88,14 @@
       setTone(E.cloudBlunderStatus, pc === 0, false, pc > 0);
     }
     if (E.cloudGeminiStatus) {
-      E.cloudGeminiStatus.textContent = gs
-        ? `${GEM_ZH[gs] || gs}${gm && gm.lastError ? ` · ${gm.lastError}` : ""}`
-        : api
-          ? "尚无请求"
-          : "未配置";
-      setTone(E.cloudGeminiStatus, gs === "ready", gErr, gWarn);
+      E.cloudGeminiStatus.textContent = basic
+        ? BASIC_TEXT
+        : gs
+          ? `${GEM_ZH[gs] || gs}${gm && gm.lastError ? ` · ${gm.lastError}` : ""}`
+          : api
+            ? "尚无请求"
+            : "纯本地 · 未启用云端";
+      setTone(E.cloudGeminiStatus, !basic && gs === "ready", !basic && gErr, !basic && gWarn);
     }
     if (cl.usage) {
       if (E.cloudUsageToday) E.cloudUsageToday.textContent = formatUsage(cl.usage.today);
@@ -94,5 +106,5 @@
     }
   }
 
-  return { SRC_ZH, GEM_ZH, formatFeed, formatUsage, applyCloudStatus };
+  return { SRC_ZH, GEM_ZH, BASIC_TEXT, formatFeed, formatUsage, applyCloudStatus };
 });

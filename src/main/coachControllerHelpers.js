@@ -36,7 +36,8 @@ function buildCoachStateSnapshot(activeState, cfg, activeEngine, boardSnapshot) 
     ...activeState,
     enabled: cfg.enabled, autoTrigger: cfg.autoTrigger, url: cfg.url, model, hotkey: cfg.hotkey,
     provider: cfg.provider.provider, cloudReady: Boolean(cfg.provider.configured),
-    cloudReason: cfg.provider.reason || "", engineLabel: engineLabel(activeEngine),
+    cloudReason: cfg.provider.reason || "", edition: cfg.provider.edition || "pro",
+    engineLabel: engineLabel(activeEngine),
     guardAudit: auditCoachPlan(activeState, boardSnapshot || null),
   };
 }

@@ -90,6 +90,11 @@ function testTrayMerge() {
   for (const l of ["打开圣光罗盘", "打开设置", "切换记牌器显隐", "显示我方牌库", "显示对手记录", "锁定记牌器位置（鼠标穿透）", "刷新线上留牌数据", "彻底退出"]) ok(labels.some((x) => x.startsWith(l)), l);
   ok(!labels.includes("退出悬浮窗"), "single exit item");
   ok(statusTextOf({ _hubStatus: { logWatching: false, apiReady: false } }).logs === "未连接", "offline status");
+  ok(statusTextOf({ _hubStatus: { logWatching: false, apiReady: false } }).api === "纯本地", "no-key status quiet local");
+  const basicTpl = buildHubTrayTemplate({ _hubStatus: { logWatching: true, edition: "basic", apiReady: false } }, { onOpen() {}, onQuit() {} });
+  const basicLabels = basicTpl.map((i) => (i && i.label) || "");
+  ok(basicLabels.some((l) => l.includes("日志监听：已连接") && l.includes("基础版 · 纯本地免费")), "basic tray quiet label");
+  ok(!basicLabels.some((l) => /未配置|未启用|缺密钥|失败/.test(l)), "basic tray no alarming prompt");
   const click = (prefix) => {
     const it = tpl.find((i) => i && typeof i.label === "string" && i.label.startsWith(prefix));
     ok(it && typeof it.click === "function", prefix + " clickable");

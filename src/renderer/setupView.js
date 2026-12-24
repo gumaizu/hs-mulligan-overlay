@@ -46,6 +46,14 @@
       }
 
       const ac = st.aiCoach || {};
+      const basicEdition = String(ac.edition || "").toLowerCase() === "basic";
+      // 基础版：设置页安静显示纯本地状态，不出现「未启动 / 未检测」这类 Ollama 告警。
+      if (els.aiCoachHealthText && basicEdition) {
+        els.aiCoachHealthText.textContent = "基础版 · 纯本地免费";
+        els.aiCoachHealthText.className = "setup-health-pill ok";
+      }
+      if (els.aiCoachTestBtn) els.aiCoachTestBtn.disabled = basicEdition;
+      if (els.aiCoachSaveBtn) els.aiCoachSaveBtn.disabled = basicEdition;
       els.aiCoachEnabledChk.checked = ac.enabled !== false;
       els.aiCoachAutoChk.checked = ac.autoTrigger !== false;
       // 正在输入的框不许被推送覆盖，否则打字打到一半会被旧值顶回去。

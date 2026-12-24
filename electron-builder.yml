@@ -21,10 +21,9 @@ files:
 
 win:
   icon: assets/lightcompass.ico
+  # 便携版产物名放在 win 层：build:exe 沿用 圣光罗盘.exe，build:basic/build:pro 可用 --config.win.artifactName 覆盖。
+  artifactName: 圣光罗盘.exe
   target:
     - target: portable
       arch:
         - x64
-
-portable:
-  artifactName: 圣光罗盘.exe

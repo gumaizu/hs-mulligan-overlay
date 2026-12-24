@@ -71,7 +71,7 @@ function setupHub({
       const sent = hubWindow.send("hub:status-updated", st);
       // 仅托盘状态字变化时重设菜单，避免 3s 重扫把展开的右键菜单关掉。
       const l = st.logs || {}, a = st.api || {};
-      const trayKey = `${st.logWatching === true || l.watching || l.listening ? "已连接" : "未连接"}|${st.apiReady === true || a.configured ? "已就绪" : "未配置"}`;
+      const trayKey = `${st.logWatching === true || l.watching || l.listening ? "已连接" : "未连接"}|${st.edition === "basic" ? "基础版" : st.apiReady === true || a.configured ? "已就绪" : "纯本地"}`;
       if (trayKey !== lastTrayStatusKey && typeof hubWindow.refreshTrayMenu === "function") {
         lastTrayStatusKey = trayKey;
         hubWindow.refreshTrayMenu();

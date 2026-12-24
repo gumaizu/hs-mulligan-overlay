@@ -21,12 +21,21 @@ function createCoachClients({ configStore = null, smokeTest = false, cloudFetch 
       }
     : null;
   const cloudFetchImpl = offlineStub || (typeof cloudFetch === "function" ? cloudFetch : null);
+  const provider = resolveProviderConfig(process.env);
+  // 基础版：不仅云端 Key 为空，本地 7B 通道也不碰（快速失败交给本地硬算，不出现「连接 Ollama 失败」）。
+  const basicLocalOnly = provider.reason === "edition_basic";
+  const localFetchImpl =
+    offlineStub ||
+    (basicLocalOnly
+      ? async () => {
+          throw new Error("edition_basic: local only");
+        }
+      : null);
   const ollamaClient = new OllamaClient({
     baseUrl: configStore ? configStore.get("aiCoachUrl") : undefined,
     model: configStore ? configStore.get("aiCoachModel") : undefined,
-    fetchImpl: offlineStub,
+    fetchImpl: localFetchImpl,
   });
-  const provider = resolveProviderConfig(process.env);
   const cloudClient = new GeminiClient({
     apiKey: provider.apiKey,
     model: provider.model,

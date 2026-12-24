@@ -199,13 +199,59 @@ async function testBootstrapPush() {
 	} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+async function testEditionStatus() {
+	const tmp = tmpDir("hs-lc92-ed-");
+	try {
+		const none = path.join(tmp, "none.env");
+		const keyFile = path.join(tmp, "key.env");
+		fs.writeFileSync(keyFile, `COACH_PROVIDER=gemini\nGEMINI_API_KEY=${GOOD_KEY}\n`, "utf8");
+		// 基础版：即使 cloudClient / 环境变量 / .env.local 都带有效 Key，状态也必须是纯本地未配置
+		const basicState = {
+			cloudClient: { configured: true, apiKey: GOOD_KEY, model: "gemini-x" },
+			watcher: { _running: true }, watcherStatus: { status: "watching" },
+		};
+		const st = buildHubStatus(basicState, { env: { HS_EDITION: "basic", COACH_PROVIDER: "gemini", GEMINI_API_KEY: GOOD_KEY }, envFilePath: keyFile, repoEnvPath: none });
+		ok(st.edition === "basic" && st.api.edition === "basic", "basic edition carried");
+		ok(st.apiReady === false && st.api.configured === false && st.api.ready === false && st.api.masked === "", "basic hub status locked");
+		ok(st.api.provider === "local" && st.api.model === "" && st.api.baseUrl === "", "basic api local/quiet");
+		ok(st.logWatching === true && st.logs.listening === true, "basic logs still work");
+
+		const { m, doc } = H.D();
+		const bridge = { getStatus: async () => st, listHistory: async () => ({ ok: true, entries: [] }), getHistory: async () => ({ ok: true, entry: null }) };
+		hub.createHubApp({ doc, bridge });
+		await wait(20);
+		ok(m.apiStatus.textContent === "基础版 · 纯本地免费" && m.apiKeyMasked.textContent === "基础版 · 纯本地免费", "basic hub api texts quiet");
+		ok(m.cloudGeminiStatus.textContent === "基础版 · 纯本地免费" && m.statusApiText.textContent === "纯本地", "basic cloud status quiet");
+		ok(m.statusApiDot.classList.contains("on") && !m.statusApiDot.classList.contains("err") && !m.statusApiDot.classList.contains("warn"), "basic dot healthy");
+		ok(m.cloudProbeBtn.disabled === true && m.apiKeySaveBtn.disabled === true && m.apiKeyInput.disabled === true, "basic settings disabled");
+		ok(!/未配置|缺|失败|未启用|密钥/.test([m.apiStatus.textContent, m.apiKeyMasked.textContent, m.cloudGeminiStatus.textContent].join("|")), "basic no alarming prompt");
+
+		// 进阶版带 Key：原行为不变（已配置 + 正常密钥回显）
+		const proOk = buildHubStatus({}, { env: { HS_EDITION: "pro", COACH_PROVIDER: "gemini", GEMINI_API_KEY: GOOD_KEY }, envFilePath: none, repoEnvPath: none });
+		ok(proOk.edition === "pro" && proOk.apiReady === true && proOk.api.configured === true && proOk.api.masked === "AIza...7890", "pro with key unchanged");
+
+		// 进阶版未配 Key：安静纯本地文案，不出现「未配置 / 缺少密钥」，控件仍可用
+		const proNoKey = buildHubStatus({}, { env: { HS_EDITION: "pro" }, envFilePath: none, repoEnvPath: none });
+		ok(proNoKey.edition === "pro" && proNoKey.apiReady === false && proNoKey.api.configured === false && proNoKey.api.masked === "", "pro no-key local");
+		const { m: m2, doc: d2 } = H.D();
+		const bridge2 = { getStatus: async () => proNoKey, listHistory: async () => ({ ok: true, entries: [] }), getHistory: async () => ({ ok: true, entry: null }) };
+		hub.createHubApp({ doc: d2, bridge: bridge2 });
+		await wait(20);
+		ok(m2.apiStatus.textContent === "纯本地模式 · 无需配置密钥" && m2.cloudGeminiStatus.textContent === "纯本地 · 未启用云端", "pro no-key quiet texts");
+		ok(m2.apiKeyMasked.textContent === "纯本地运行 · 无需配置密钥" && m2.statusApiText.textContent === "纯本地", "pro no-key quiet labels");
+		ok(!/未配置|尚未配置|缺少密钥/.test([m2.apiStatus.textContent, m2.apiKeyMasked.textContent, m2.cloudGeminiStatus.textContent].join("|")), "pro no-key no alarming prompt");
+		ok(m2.cloudProbeBtn.disabled === false && m2.apiKeySaveBtn.disabled === false && m2.apiKeyInput.disabled === false, "pro settings stay enabled");
+	} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 module.exports = async function testLightCompassStatusBackfill() {
 	console.log("\n=== 92. 圣光罗盘状态灯 / 全量入库 / 历史遥测回填断言 ===");
 	testStatus();
+	await testEditionStatus();
 	testUpsert();
 	await testGameEndFlow();
 	testBackfill();
 	await testAutoBoot();
 	await testBootstrapPush();
-	console.log("  [PASS] apiReady/logWatching 判定 + upsert 原位更新 + 胜局即时入库与异步复盘 + 遥测回填幂等 + 前端自动初始化");
+	console.log("  [PASS] apiReady/logWatching 判定 + 双版本安静状态文案 + upsert 原位更新 + 胜局即时入库与异步复盘 + 遥测回填幂等 + 前端自动初始化");
 };

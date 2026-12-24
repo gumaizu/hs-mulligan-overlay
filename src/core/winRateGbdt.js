@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULT_MODEL_PATH = path.join(__dirname, "../../assets/v3_gbdt_model.json");
+const SIM_MODEL_PATH = path.join(__dirname, "../../assets/sim_prior_gbdt_model.json");
 const modelCache = new Map();
 let gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
 
@@ -23,8 +24,8 @@ function loadGbdtModel(modelPath = DEFAULT_MODEL_PATH) {
   return model;
 }
 
-function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH) {
-  const model = loadGbdtModel(modelPath);
+/** 单模型纯推理：对象或数组特征均可，缺失/非数值特征走树内 missing 分支。 */
+function predictModel(features, model) {
   if (!model || !features) return null;
 
   const keys = model.featureKeys;
@@ -58,6 +59,24 @@ function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH) {
   }
 
   const p = 1 / (1 + Math.exp(-logit));
+  return Number.isFinite(p) ? p : null;
+}
+
+/** 线上胜率：(1 - blendWeight) * p_v3 + blendWeight * p_sim；sim 模型缺失/异常时静默回退纯 v3。 */
+function predictWinRate(features, modelPath = DEFAULT_MODEL_PATH, simModelPath = SIM_MODEL_PATH) {
+  const model = loadGbdtModel(modelPath);
+  if (!model || !features) return null;
+  const pV3 = predictModel(features, model);
+  if (pV3 === null) return null;
+
+  let p = pV3;
+  const sim = loadGbdtModel(simModelPath);
+  const w = sim ? Number(sim.blendWeight) : NaN;
+  if (sim && Number.isFinite(w) && w >= 0 && w <= 1) {
+    const pSim = predictModel(features, sim);
+    if (pSim !== null) p = (1 - w) * pV3 + w * pSim;
+  }
+
   if (!Number.isFinite(p)) return null;
   gbdtStats.calls += 1;
   gbdtStats.lastWinRate = Number(p.toFixed(4));
@@ -81,7 +100,9 @@ function recordGbdtRoute({ best, hold } = {}) {
 
 module.exports = {
   DEFAULT_MODEL_PATH,
+  SIM_MODEL_PATH,
   loadGbdtModel,
+  predictModel,
   predictWinRate,
   getGbdtStats,
   resetGbdtStats,

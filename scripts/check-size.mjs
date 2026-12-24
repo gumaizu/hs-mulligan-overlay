@@ -17,6 +17,8 @@ const EXACT_SKIP = new Set([
   "assets/resmlp_ensemble_model.json", // 训练导出的 5 种子 ResMLP 权重数据
   "assets/hgb_65_model.json", // 训练导出的 65 维 HGB 权重数据
   "assets/lgb_65_model.json", // 训练导出的 65 维 LGB 权重数据
+  "assets/lgb_75_model.json", // 训练导出的 75 维 LGB 权重数据
+  "assets/cat_75_model.json", // 训练导出的 75 维 CatBoost 权重数据
 ]);
 const PREFIX_SKIP = [
   "node_modules/",

@@ -23,6 +23,11 @@ function isValidLogitBlendWeights(lbw) {
   return [lbw.hgb, lbw.lgb, lbw.mlp, lbw.bias].every((w) => typeof w === "number" && Number.isFinite(w));
 }
 
+function isValidLogit75BlendWeights(bw) {
+  if (!bw) return false;
+  return [bw.lgb, bw.cat, bw.mlp, bw.bias].every((w) => typeof w === "number" && Number.isFinite(w));
+}
+
 function isValidBlock(m, p, h) {
   return isVec(m[p + "0.weight"], h) && isVec(m[p + "0.bias"], h)
     && isMat(m[p + "3.weight"], h, h) && isVec(m[p + "3.bias"], h)
@@ -45,7 +50,9 @@ function isValidBundle(raw) {
     && raw.scalerScale.every((s) => s > 0)
     && Number.isInteger(raw.hidden) && raw.hidden > 0
     && Array.isArray(raw.models) && raw.models.length === MODEL_COUNT
-    && (isValidBlendWeights(raw.blendWeights) || isValidLogitBlendWeights(raw.logitBlendWeights))
+    && (raw.blendMode === "logit"
+      ? isValidLogit75BlendWeights(raw.blendWeights)
+      : (isValidBlendWeights(raw.blendWeights) || isValidLogitBlendWeights(raw.logitBlendWeights)))
     && raw.models.every((m) => isValidWeights(m, raw.hidden, dim));
 }
 
@@ -163,6 +170,7 @@ module.exports = {
   loadResMlpModel,
   isValidBlendWeights,
   isValidLogitBlendWeights,
+  isValidLogit75BlendWeights,
   predictSingleModel,
   predictResMlp,
 };

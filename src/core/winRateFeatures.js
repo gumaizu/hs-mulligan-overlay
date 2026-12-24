@@ -12,9 +12,28 @@ const DERIVED_FEATURE_KEYS = [
   "ttkDiff", "boardAtkHpRatioDiff", "handCostPressure", "boardTauntValueDiff",
 ];
 
-/** 在基础特征之上补齐 65 维模型所需的 16 个派生特征（返回新对象，不修改入参）。 */
+const V4_FEATURE_KEYS = [
+  "myHandPlayableNextTurn", "myHandMaxSpendableNextTurn", "myHandAvgCost",
+  "myHandBoardClearCount", "myHandHealOrArmorCount", "cardAdvantageDiff",
+  "oppCardsHeldTurnsAvg", "deckRemainingDiff", "effectiveBoardAttackDiff", "stickyMinionDiff",
+];
+
+/** 对齐 export_v4_dataset.py 的 0/1 背包最大可花费费用。 */
+function maxSpendable(costs, budget) {
+  if (budget <= 0 || !costs.length) return 0;
+  const reach = new Set([0]);
+  for (const c of costs) {
+    if (c < 0 || c > budget) continue;
+    for (const s of Array.from(reach)) {
+      if (s + c <= budget) reach.add(s + c);
+    }
+  }
+  return Math.max(...reach);
+}
+
+/** 在基础特征之上补齐 65 维 16 个派生特征与 75 维新增 v4 特征（返回新对象，缺失兜底 0，不改入参）。 */
 function withDerivedFeatures(features) {
-  if (!features || typeof features !== "object") return features;
+  if (!features || typeof features !== "object" || Array.isArray(features)) return features;
   const f = { ...features };
   const myEhp = num(f.myHp) + num(f.myArmor);
   const oppEhp = num(f.oppHp) + num(f.oppArmor);
@@ -48,7 +67,24 @@ function withDerivedFeatures(features) {
     handCostPressure: num(f.myHandCostSum) / Math.max(manaMax, 1),
     boardTauntValueDiff: (myBoardAtk + myTauntCount) - (oppBoardAtk + oppTauntCount),
   });
+
+  // 75 维相对 65 维新增 10 键：v4 中尚未在基础/派生特征里的 9 键 + __isCoin。
+  const nextMana = Math.max(0, Math.min(10, num(f.manaMax) + 1) - Math.max(0, num(f.overload)));
+  const costs = Array.isArray(f.myHandCosts) ? f.myHandCosts.map((c) => Math.max(0, num(c))) : null;
+  Object.assign(f, {
+    myHandPlayableNextTurn: costs ? costs.filter((c) => c <= nextMana).length : num(f.myHandPlayableNextTurn),
+    myHandMaxSpendableNextTurn: costs ? maxSpendable(costs, nextMana) : num(f.myHandMaxSpendableNextTurn),
+    myHandAvgCost: num(f.myHandAvgCost),
+    myHandBoardClearCount: num(f.myHandBoardClearCount),
+    myHandHealOrArmorCount: num(f.myHandHealOrArmorCount),
+    cardAdvantageDiff: (myHandCount + myBoardCount) - (oppHandCount + oppBoardCount),
+    oppCardsHeldTurnsAvg: num(f.oppCardsHeldTurnsAvg),
+    deckRemainingDiff: myDeckCount - oppDeckCount,
+    effectiveBoardAttackDiff: num(f.effectiveBoardAttackDiff),
+    stickyMinionDiff: num(f.stickyMinionDiff),
+    __isCoin: num(f.__isCoin != null ? f.__isCoin : f.isCoin === true ? 1 : f.isCoin),
+  });
   return f;
 }
 
-module.exports = { DERIVED_FEATURE_KEYS, withDerivedFeatures };
+module.exports = { DERIVED_FEATURE_KEYS, V4_FEATURE_KEYS, withDerivedFeatures };

@@ -59,10 +59,11 @@ module.exports = async function testSimPriorBlend() {
     assert(Math.abs(predictModel(features, sim) - pSim) < 1e-12, "sim 推理应与参考一致");
     assert(Math.abs(pV3 - pSim) > 1e-6, "测试特征下 v3 与 sim 概率应有差异");
 
-    // 本节只测两模融合：第 4 参数显式指向不存在的 ResMLP，默认三模融合由 179 节覆盖。
+    // 本节只测两模融合：第 4 参数指向不存在的 ResMLP、第 11 参数指向不存在的 TCN，默认三模融合由 179/180 节覆盖。
     const noResMlp = path.join(dir, "no-resmlp.json");
+    const noTcn = path.join(dir, "no-tcn.json");
     resetGbdtStats();
-    const blended = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, noResMlp);
+    const blended = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, noResMlp, undefined, undefined, undefined, undefined, undefined, undefined, noTcn);
     const expected = (1 - blendW) * pV3 + blendW * pSim;
     assert(blended !== null && Math.abs(blended - expected) < 1e-12, `默认融合概率错误：${blended} != ${expected}`);
     const st1 = getGbdtStats();
@@ -71,22 +72,22 @@ module.exports = async function testSimPriorBlend() {
     // 缺字段（部分缺失 / 全空对象）复用同一特征对象按 missing 分支推理，结果有限且符合融合公式。
     const partial = { manaMax: 3, myHandCount: 6, oppBoardAtk: 4 };
     for (const f of [partial, {}]) {
-      const p = predictWinRate(f, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, noResMlp);
+      const p = predictWinRate(f, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, noResMlp, undefined, undefined, undefined, undefined, undefined, undefined, noTcn);
       const exp = (1 - blendW) * refPredict(v3, f) + blendW * refPredict(sim, f);
       assert(p !== null && Number.isFinite(p) && Math.abs(p - exp) < 1e-12, "缺字段时应按 missing 分支正常融合");
     }
 
     // sim 模型缺失或损坏：静默回退纯 v3。
     const missingSim = path.join(dir, "missing-sim.json");
-    assert.strictEqual(predictWinRate(features, DEFAULT_MODEL_PATH, missingSim, noResMlp), predictModel(features, v3), "sim 缺失应回退纯 v3");
+    assert.strictEqual(predictWinRate(features, DEFAULT_MODEL_PATH, missingSim, noResMlp, undefined, undefined, undefined, undefined, undefined, undefined, noTcn), predictModel(features, v3), "sim 缺失应回退纯 v3");
     const badSim = path.join(dir, "bad-sim.json");
     fs.writeFileSync(badSim, "{broken json", "utf8");
-    assert.strictEqual(predictWinRate(features, DEFAULT_MODEL_PATH, badSim, noResMlp), predictModel(features, v3), "sim 损坏应回退纯 v3");
+    assert.strictEqual(predictWinRate(features, DEFAULT_MODEL_PATH, badSim, noResMlp, undefined, undefined, undefined, undefined, undefined, undefined, noTcn), predictModel(features, v3), "sim 损坏应回退纯 v3");
 
     // blendWeight 从 JSON 读取：自定义 0.3 时按 0.7/0.3 融合。
     const customSimPath = path.join(dir, "custom-sim.json");
     fs.writeFileSync(customSimPath, JSON.stringify({ ...sim, blendWeight: 0.3 }), "utf8");
-    const custom = predictWinRate(features, DEFAULT_MODEL_PATH, customSimPath, noResMlp);
+    const custom = predictWinRate(features, DEFAULT_MODEL_PATH, customSimPath, noResMlp, undefined, undefined, undefined, undefined, undefined, undefined, noTcn);
     assert(Math.abs(custom - (0.7 * pV3 + 0.3 * pSim)) < 1e-12, "自定义 blendWeight 未生效");
 
     // 遥测 gbdtBest / gbdtHold / gbdtDelta 字段兼容。

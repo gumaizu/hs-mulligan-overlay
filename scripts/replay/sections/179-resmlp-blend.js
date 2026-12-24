@@ -96,10 +96,13 @@ function makeTinyBundle(featureKeys, blendWeights, seedBase) {
   };
 }
 
-/** 179. 85 维三模非负 Logit 融合（XGB/LGB/ResMLP + slog1p）、交叉特征、75d 回退与缺失回退。 */
+/** 179. 85 维 ResMLP 三模非负 Logit 融合（XGB/LGB/ResMLP + slog1p）、交叉特征、75d 回退与缺失回退（TCN 默认优先路径由 180 节覆盖）。 */
 module.exports = async function testResMlpBlend() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-resmlp85-blend-"));
   try {
+    // 第 11 参数指向不存在的 TCN：本节专测 85d ResMLP 路径，避免默认 TCN 优先分支抢先命中。
+    const noTcn = path.join(dir, "no-tcn.json");
+    const baseArgs = [DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, undefined, undefined, undefined, undefined, undefined, undefined, noTcn];
     const bundle = loadResMlpModel(RES_MLP_MODEL_PATH);
     const xgb = loadGbdtModel(XGB85_MODEL_PATH);
     const lgb85 = loadGbdtModel(LGB85_MODEL_PATH);
@@ -191,13 +194,13 @@ module.exports = async function testResMlpBlend() {
       assert(v !== null && v > 0 && v < 1, `${name} 单模概率应在 (0,1) 内`);
     }
     resetGbdtStats();
-    const blended = predictWinRate(features);
+    const blended = predictWinRate(features, ...baseArgs);
     assert(blended !== null && Math.abs(blended - refMix85(features)) < 1e-12, `默认 85 维 Logit 融合概率错误：${blended}`);
     assert(Math.abs(blended - expectedFallback) > 1e-4, "85 维三模融合结果应与回退两模结果有区分度");
     const st = getGbdtStats();
     assert(st.calls === 1 && st.lastWinRate === Number(blended.toFixed(4)), "三模融合遥测口径保持不变");
     for (const f of [{ manaMax: 3, myHandCount: 6 }, {}]) {
-      const p = predictWinRate(f);
+      const p = predictWinRate(f, ...baseArgs);
       assert(Number.isFinite(p) && Math.abs(p - refMix85(f)) < 1e-12, "缺字段时 85 维三模仍应按公式融合");
     }
 
@@ -205,19 +208,19 @@ module.exports = async function testResMlpBlend() {
     const customW = { xgb: 0.5, lgb: 0.2, mlp: 0.3, bias: -0.05 };
     const customResPath = path.join(dir, "custom-resmlp.json");
     fs.writeFileSync(customResPath, JSON.stringify({ ...bundle, blendWeights: customW }), "utf8");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, customResPath) - refMix85(features, customW)) < 1e-12,
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, customResPath, undefined, undefined, undefined, undefined, undefined, undefined, noTcn) - refMix85(features, customW)) < 1e-12,
       "自定义 85 维 blendWeights 未生效");
 
     const missingRes = path.join(dir, "missing-resmlp.json");
     assert.strictEqual(loadResMlpModel(missingRes), null, "缺失文件应返回 null");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, missingRes) - expectedFallback) < 1e-12, "ResMLP 缺失应回退两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, missingRes, undefined, undefined, undefined, undefined, undefined, undefined, noTcn) - expectedFallback) < 1e-12, "ResMLP 缺失应回退两模");
     const badJsonPath = path.join(dir, "bad-resmlp.json");
     fs.writeFileSync(badJsonPath, "{broken json", "utf8");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badJsonPath) - expectedFallback) < 1e-12, "ResMLP 损坏应回退两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badJsonPath, undefined, undefined, undefined, undefined, undefined, undefined, noTcn) - expectedFallback) < 1e-12, "ResMLP 损坏应回退两模");
     const badWPath = path.join(dir, "bad-85-weight.json");
     fs.writeFileSync(badWPath, JSON.stringify({ ...bundle, blendWeights: { xgb: 0.5, lgb: 0.5, mlp: 0.2 } }), "utf8");
     assert(loadResMlpModel(badWPath) === null, "85d logit 模式缺少 bias 的 blendWeights 必须判为无效");
-    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badWPath) - expectedFallback) < 1e-12, "非法 85d blendWeights 应回退两模");
+    assert(Math.abs(predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, badWPath, undefined, undefined, undefined, undefined, undefined, undefined, noTcn) - expectedFallback) < 1e-12, "非法 85d blendWeights 应回退两模");
 
     // 4) 85d XGB/LGB 缺失、损坏、非 85 维时回退 75d（若 ResMLP 也是 75d）或 v3+sim17。
     const missingTree = path.join(dir, "missing-tree.json");
@@ -229,7 +232,7 @@ module.exports = async function testResMlpBlend() {
       ["XGB85 缺失", missingTree, undefined], ["XGB85 损坏", badTreeJson, undefined], ["XGB85 非85维", non85Path, undefined],
       ["LGB85 缺失", undefined, missingTree], ["LGB85 损坏", undefined, badTreeJson],
     ]) {
-      const p = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, undefined, undefined, undefined, undefined, xp, lp);
+      const p = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, RES_MLP_MODEL_PATH, undefined, undefined, undefined, undefined, xp, lp, noTcn);
       assert(Math.abs(p - expectedFallback) < 1e-12, `${label} 且 ResMLP 为 85d 时应回退 v3+sim17`);
     }
 
@@ -241,11 +244,11 @@ module.exports = async function testResMlpBlend() {
     assert(loaded75, "75d {lgb,cat,mlp,bias} 结构的 ResMLP 应继续通过校验");
     const f75 = withDerivedFeatures(features);
     const expected75 = logitMix75(predictModel(f75, lgb75), predictModel(f75, cat75), predictResMlp(f75, loaded75), bw75);
-    const pVia75 = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, res75Path, undefined, undefined, undefined, undefined, missingTree);
+    const pVia75 = predictWinRate(features, DEFAULT_MODEL_PATH, SIM_MODEL_PATH, res75Path, undefined, undefined, undefined, undefined, missingTree, undefined, noTcn);
     assert(Math.abs(pVia75 - expected75) < 1e-12, "XGB85 缺失且提供 75d ResMLP 时应回退 75d 三模融合");
 
     const missingSim = path.join(dir, "missing-sim.json");
-    assert.strictEqual(predictWinRate(features, DEFAULT_MODEL_PATH, missingSim, missingRes), pV3, "回退末端 ResMLP 与 sim 均缺失时应回退纯 v3");
+    assert.strictEqual(predictWinRate(features, DEFAULT_MODEL_PATH, missingSim, missingRes, undefined, undefined, undefined, undefined, undefined, undefined, noTcn), pV3, "回退末端 ResMLP 与 sim 均缺失时应回退纯 v3");
     assert.strictEqual(predictWinRate(null), null, "features 为空应返回 null");
 
     console.log(`  [PASS] 85 维 Logit 三模融合: p_xgb=${pXgb.toFixed(6)} p_lgb=${pLgb.toFixed(6)} p_mlp=${pMlp.toFixed(6)} p_blend=${blended.toFixed(6)}（slog1p/交叉特征/75d回退/缺失回退均通过）`);

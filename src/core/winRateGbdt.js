@@ -12,6 +12,12 @@ const {
   isValidLogit85BlendWeights,
 } = require("./winRateResMlp");
 const { withDerivedFeatures } = require("./winRateFeatures");
+const {
+  DEFAULT_TCN_PATH,
+  loadCausalTcnModel,
+  predictCausalTcnStep,
+  isValidLogitTcnBlendWeights,
+} = require("./winRateCausalTcn");
 
 const DEFAULT_MODEL_PATH = path.join(__dirname, "../../assets/v3_gbdt_model.json");
 const SIM_MODEL_PATH = path.join(__dirname, "../../assets/sim_prior_gbdt_model.json");
@@ -22,6 +28,7 @@ const CAT_MODEL_PATH = path.join(__dirname, "../../assets/cat_75_model.json");
 const LGB75_MODEL_PATH = path.join(__dirname, "../../assets/lgb_75_model.json");
 const XGB85_MODEL_PATH = path.join(__dirname, "../../assets/xgb_85_model.json");
 const LGB85_MODEL_PATH = path.join(__dirname, "../../assets/lgb_85_model.json");
+const TCN85_MODEL_PATH = DEFAULT_TCN_PATH;
 const modelCache = new Map();
 let gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
 
@@ -87,9 +94,14 @@ const logit = (p) => {
   return Math.log(c / (1 - c));
 };
 
+const sameKeys = (a, b) =>
+  Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((k, i) => k === b[i]);
+
 /**
- * 线上胜率：优先 xgb85 / lgb85 / resmlp85 三模 Logit 融合（preprocess="slog1p"）；
- * 缺失/异常平滑回退 75d → 65d → v3+sim17+旧 ResMLP → v3+sim17 → 纯 v3。
+ * 线上胜率：优先 xgb85 / lgb85 / tcn85 三模 Logit 融合（Causal-TCN-64，preprocess="slog1p"）；
+ * 缺失/异常平滑回退 xgb85+lgb85+resmlp85 → 75d → 65d → v3+sim17+旧 ResMLP → v3+sim17 → 纯 v3。
+ * 第 11 参数 tcn85ModelPath、第 12 参数 gameKey（字符串或 { gameKey, reset }）为可选扩展；
+ * gameKey 缺失时 TCN 按单帧退化推理，不抛错、不串局。
  */
 function predictWinRate(
   features,
@@ -101,19 +113,38 @@ function predictWinRate(
   catModelPath = CAT_MODEL_PATH,
   lgb75ModelPath = LGB75_MODEL_PATH,
   xgb85ModelPath = XGB85_MODEL_PATH,
-  lgb85ModelPath = LGB85_MODEL_PATH
+  lgb85ModelPath = LGB85_MODEL_PATH,
+  tcn85ModelPath = TCN85_MODEL_PATH,
+  gameKey = ""
 ) {
   const model = loadGbdtModel(modelPath);
   if (!model || !features) return null;
   const pV3 = predictModel(features, model);
   if (pV3 === null) return null;
 
-  const resModel = loadResMlpModel(resMlpModelPath);
+  const xgb85 = loadGbdtModel(xgb85ModelPath);
+  const lgb85 = loadGbdtModel(lgb85ModelPath);
+  const tcn85 = loadCausalTcnModel(tcn85ModelPath);
   let p = null;
-  if (resModel && resModel.blendMode === "logit" && resModel.featureKeys.length === 85
+  if (isGbdt85(xgb85) && isGbdt85(lgb85) && tcn85 && tcn85.featureKeys.length === 85
+    && sameKeys(xgb85.featureKeys, lgb85.featureKeys) && sameKeys(xgb85.featureKeys, tcn85.featureKeys)
+    && isValidLogitTcnBlendWeights(tcn85.blendWeights)) {
+    const f85 = withDerivedFeatures(features);
+    const pXgb = predictModel(f85, xgb85);
+    const pLgb = predictModel(f85, lgb85);
+    const stepOpts = gameKey && typeof gameKey === "object" ? gameKey : { gameKey };
+    const pTcn = pXgb !== null && pLgb !== null ? predictCausalTcnStep(f85, stepOpts, tcn85) : null;
+    if (pXgb !== null && pLgb !== null && pTcn !== null) {
+      const w = tcn85.blendWeights;
+      const z = w.xgb * logit(pXgb) + w.lgb * logit(pLgb) + w.tcn * logit(pTcn) + w.bias;
+      const lp = 1 / (1 + Math.exp(-z));
+      if (Number.isFinite(lp)) p = lp;
+    }
+  }
+
+  const resModel = p === null ? loadResMlpModel(resMlpModelPath) : null;
+  if (p === null && resModel && resModel.blendMode === "logit" && resModel.featureKeys.length === 85
     && isValidLogit85BlendWeights(resModel.blendWeights)) {
-    const xgb85 = loadGbdtModel(xgb85ModelPath);
-    const lgb85 = loadGbdtModel(lgb85ModelPath);
     if (isGbdt85(xgb85) && isGbdt85(lgb85)) {
       const f85 = withDerivedFeatures(features);
       const pXgb = predictModel(f85, xgb85);
@@ -214,6 +245,7 @@ module.exports = {
   LGB75_MODEL_PATH,
   XGB85_MODEL_PATH,
   LGB85_MODEL_PATH,
+  TCN85_MODEL_PATH,
   loadGbdtModel,
   predictModel,
   predictWinRate,

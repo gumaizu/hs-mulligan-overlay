@@ -28,6 +28,11 @@ function isValidLogit75BlendWeights(bw) {
   return [bw.lgb, bw.cat, bw.mlp, bw.bias].every((w) => typeof w === "number" && Number.isFinite(w));
 }
 
+function isValidLogit85BlendWeights(bw) {
+  if (!bw) return false;
+  return [bw.xgb, bw.lgb, bw.mlp, bw.bias].every((w) => typeof w === "number" && Number.isFinite(w));
+}
+
 function isValidBlock(m, p, h) {
   return isVec(m[p + "0.weight"], h) && isVec(m[p + "0.bias"], h)
     && isMat(m[p + "3.weight"], h, h) && isVec(m[p + "3.bias"], h)
@@ -51,7 +56,7 @@ function isValidBundle(raw) {
     && Number.isInteger(raw.hidden) && raw.hidden > 0
     && Array.isArray(raw.models) && raw.models.length === MODEL_COUNT
     && (raw.blendMode === "logit"
-      ? isValidLogit75BlendWeights(raw.blendWeights)
+      ? (isValidLogit75BlendWeights(raw.blendWeights) || isValidLogit85BlendWeights(raw.blendWeights))
       : (isValidBlendWeights(raw.blendWeights) || isValidLogitBlendWeights(raw.logitBlendWeights)))
     && raw.models.every((m) => isValidWeights(m, raw.hidden, dim));
 }
@@ -112,16 +117,19 @@ function resBlock(x, m, prefix) {
   return x.map((v, i) => v + h[i]);
 }
 
-/** StandardScaler + clip(-8, 8)；缺失/非数值原始特征按 0 处理，保证前向有限。 */
+/** [slog1p 可选] + StandardScaler + clip(-8, 8)；缺失/非数值原始特征按 0 处理，保证前向有限。 */
 function scaleFeatures(features, bundle) {
   const keys = bundle.featureKeys;
   const dim = keys.length;
   const isArr = Array.isArray(features);
+  const slog = bundle.preprocess === "slog1p";
   const out = new Array(dim);
   for (let i = 0; i < dim; i++) {
     const raw = features == null ? undefined : isArr ? features[i] : features[keys[i]];
     const n = raw === null || raw === undefined || raw === "" ? 0 : Number(raw);
-    const scaled = ((Number.isFinite(n) ? n : 0) - bundle.scalerMean[i]) / bundle.scalerScale[i];
+    const v = Number.isFinite(n) ? n : 0;
+    const x = slog ? Math.sign(v) * Math.log1p(Math.abs(v)) : v;
+    const scaled = (x - bundle.scalerMean[i]) / bundle.scalerScale[i];
     out[i] = Math.max(-8, Math.min(8, scaled));
   }
   return out;
@@ -171,6 +179,7 @@ module.exports = {
   isValidBlendWeights,
   isValidLogitBlendWeights,
   isValidLogit75BlendWeights,
+  isValidLogit85BlendWeights,
   predictSingleModel,
   predictResMlp,
 };

@@ -18,6 +18,11 @@ const V4_FEATURE_KEYS = [
   "oppCardsHeldTurnsAvg", "deckRemainingDiff", "effectiveBoardAttackDiff", "stickyMinionDiff",
 ];
 
+const CROSS85_FEATURE_KEYS = [
+  "turnXboardPowerDiff", "turnXeffHpDiff", "turnXcardAdv", "hpBalanceRatio", "manaSpendRatioNext",
+  "lethalPressureDiff", "tempoPerHand", "stickyXboard", "clearVsOppBoard", "healVsLowHp",
+];
+
 /** 对齐 export_v4_dataset.py 的 0/1 背包最大可花费费用。 */
 function maxSpendable(costs, budget) {
   if (budget <= 0 || !costs.length) return 0;
@@ -84,7 +89,27 @@ function withDerivedFeatures(features) {
     stickyMinionDiff: num(f.stickyMinionDiff),
     __isCoin: num(f.__isCoin != null ? f.__isCoin : f.isCoin === true ? 1 : f.isCoin),
   });
+
+  // 85 维新增 10 个交叉特征（复用上面已算好的派生值，缺失字段兜底 0）。
+  const turnRaw = num(f.turn != null ? f.turn : f.displayTurn);
+  const tNorm = Math.min(20, Math.max(1, turnRaw)) / 10;
+  const effHpDiff = f.effHpDiff;
+  const boardPowerDiff = f.boardPowerDiff;
+  const boardAtkDiff = f.boardAtkDiff;
+  const myHeroHp = num(f.myHeroHp != null ? f.myHeroHp : f.myHp);
+  Object.assign(f, {
+    turnXboardPowerDiff: boardPowerDiff / (tNorm + 0.5),
+    turnXeffHpDiff: effHpDiff * tNorm,
+    turnXcardAdv: f.cardAdv * tNorm,
+    hpBalanceRatio: effHpDiff / (Math.abs(effHpDiff) + 30),
+    manaSpendRatioNext: f.myHandMaxSpendableNextTurn / Math.max(manaMax + 1, 1),
+    lethalPressureDiff: (boardAtkDiff + f.effectiveBoardAttackDiff) * 0.5,
+    tempoPerHand: boardPowerDiff / Math.max(myHandCount + oppHandCount, 1),
+    stickyXboard: f.stickyMinionDiff * Math.sign(boardPowerDiff),
+    clearVsOppBoard: f.myHandBoardClearCount * Math.max(oppBoardCount, 0),
+    healVsLowHp: f.myHandHealOrArmorCount * Math.max(20 - myHeroHp, 0) / 20,
+  });
   return f;
 }
 
-module.exports = { DERIVED_FEATURE_KEYS, V4_FEATURE_KEYS, withDerivedFeatures };
+module.exports = { DERIVED_FEATURE_KEYS, V4_FEATURE_KEYS, CROSS85_FEATURE_KEYS, withDerivedFeatures };

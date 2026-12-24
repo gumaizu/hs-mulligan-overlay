@@ -9,6 +9,7 @@ const {
   isValidBlendWeights,
   isValidLogitBlendWeights,
   isValidLogit75BlendWeights,
+  isValidLogit85BlendWeights,
 } = require("./winRateResMlp");
 const { withDerivedFeatures } = require("./winRateFeatures");
 
@@ -19,6 +20,8 @@ const HGB_MODEL_PATH = path.join(__dirname, "../../assets/hgb_65_model.json");
 const LGB_MODEL_PATH = path.join(__dirname, "../../assets/lgb_65_model.json");
 const CAT_MODEL_PATH = path.join(__dirname, "../../assets/cat_75_model.json");
 const LGB75_MODEL_PATH = path.join(__dirname, "../../assets/lgb_75_model.json");
+const XGB85_MODEL_PATH = path.join(__dirname, "../../assets/xgb_85_model.json");
+const LGB85_MODEL_PATH = path.join(__dirname, "../../assets/lgb_85_model.json");
 const modelCache = new Map();
 let gbdtStats = { calls: 0, lastWinRate: null, best: null, hold: null };
 
@@ -78,14 +81,15 @@ function predictModel(features, model) {
 
 const isGbdt65 = (m) => !!(m && Array.isArray(m.featureKeys) && m.featureKeys.length === 65);
 const isGbdt75 = (m) => !!(m && Array.isArray(m.featureKeys) && m.featureKeys.length === 75);
+const isGbdt85 = (m) => !!(m && Array.isArray(m.featureKeys) && m.featureKeys.length === 85);
 const logit = (p) => {
   const c = Math.min(1 - 1e-9, Math.max(1e-9, p));
   return Math.log(c / (1 - c));
 };
 
 /**
- * 线上胜率：优先 lgb75 / cat75 / resmlp75 三模 Logit 融合（blendMode="logit"）；
- * 缺失/异常平滑回退 65d 三模（logitBlendWeights）→ v3+sim17+旧 ResMLP → v3+sim17 → 纯 v3。
+ * 线上胜率：优先 xgb85 / lgb85 / resmlp85 三模 Logit 融合（preprocess="slog1p"）；
+ * 缺失/异常平滑回退 75d → 65d → v3+sim17+旧 ResMLP → v3+sim17 → 纯 v3。
  */
 function predictWinRate(
   features,
@@ -95,7 +99,9 @@ function predictWinRate(
   hgbModelPath = HGB_MODEL_PATH,
   lgbModelPath = LGB_MODEL_PATH,
   catModelPath = CAT_MODEL_PATH,
-  lgb75ModelPath = LGB75_MODEL_PATH
+  lgb75ModelPath = LGB75_MODEL_PATH,
+  xgb85ModelPath = XGB85_MODEL_PATH,
+  lgb85ModelPath = LGB85_MODEL_PATH
 ) {
   const model = loadGbdtModel(modelPath);
   if (!model || !features) return null;
@@ -104,7 +110,25 @@ function predictWinRate(
 
   const resModel = loadResMlpModel(resMlpModelPath);
   let p = null;
-  if (resModel && resModel.blendMode === "logit" && resModel.featureKeys.length === 75
+  if (resModel && resModel.blendMode === "logit" && resModel.featureKeys.length === 85
+    && isValidLogit85BlendWeights(resModel.blendWeights)) {
+    const xgb85 = loadGbdtModel(xgb85ModelPath);
+    const lgb85 = loadGbdtModel(lgb85ModelPath);
+    if (isGbdt85(xgb85) && isGbdt85(lgb85)) {
+      const f85 = withDerivedFeatures(features);
+      const pXgb = predictModel(f85, xgb85);
+      const pLgb = predictModel(f85, lgb85);
+      const pMlp = predictResMlp(f85, resModel);
+      if (pXgb !== null && pLgb !== null && pMlp !== null) {
+        const w = resModel.blendWeights;
+        const z = w.xgb * logit(pXgb) + w.lgb * logit(pLgb) + w.mlp * logit(pMlp) + w.bias;
+        const lp = 1 / (1 + Math.exp(-z));
+        if (Number.isFinite(lp)) p = lp;
+      }
+    }
+  }
+
+  if (p === null && resModel && resModel.blendMode === "logit" && resModel.featureKeys.length === 75
     && isValidLogit75BlendWeights(resModel.blendWeights)) {
     const cat = loadGbdtModel(catModelPath);
     const lgb75 = loadGbdtModel(lgb75ModelPath);
@@ -188,6 +212,8 @@ module.exports = {
   LGB_MODEL_PATH,
   CAT_MODEL_PATH,
   LGB75_MODEL_PATH,
+  XGB85_MODEL_PATH,
+  LGB85_MODEL_PATH,
   loadGbdtModel,
   predictModel,
   predictWinRate,

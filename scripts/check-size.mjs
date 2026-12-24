@@ -19,6 +19,8 @@ const EXACT_SKIP = new Set([
   "assets/lgb_65_model.json", // 训练导出的 65 维 LGB 权重数据
   "assets/lgb_75_model.json", // 训练导出的 75 维 LGB 权重数据
   "assets/cat_75_model.json", // 训练导出的 75 维 CatBoost 权重数据
+  "assets/xgb_85_model.json", // 训练导出的 85 维 XGBoost 权重数据
+  "assets/lgb_85_model.json", // 训练导出的 85 维 LGB 权重数据
 ]);
 const PREFIX_SKIP = [
   "node_modules/",

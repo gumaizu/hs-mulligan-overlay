@@ -38,7 +38,7 @@ function registerOne(globalShortcut, accelerator, handler) {
  * @returns {{ trackerHotkey: boolean, aiCoachHotkey: boolean }}
  */
 function registerHotkeys(ctx) {
-  const { state, globalShortcut, flushTrackerPush } = ctx;
+  const { state, globalShortcut, flushTrackerPush, onArenaDraftHotkey = null } = ctx;
   const cfg = state.configStore;
 
   state.trackerHotkeyRegistered = registerOne(
@@ -63,10 +63,21 @@ function registerHotkeys(ctx) {
     }
   );
 
-  return {
+  const res = {
     trackerHotkey: state.trackerHotkeyRegistered,
     aiCoachHotkey: state.aiCoachHotkeyRegistered,
   };
+  if (typeof onArenaDraftHotkey === "function") {
+    state.arenaDraftHotkeyRegistered = registerOne(
+      globalShortcut,
+      (cfg && typeof cfg.get === "function" && cfg.get("arenaDraftHotkey")) || "Alt+R",
+      () => {
+        Promise.resolve(onArenaDraftHotkey()).catch(() => {});
+      }
+    );
+    res.arenaDraftHotkey = state.arenaDraftHotkeyRegistered;
+  }
+  return res;
 }
 
 /**

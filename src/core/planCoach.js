@@ -19,6 +19,7 @@ const { oppSecretBrief } = require("./oppEffect");
 const { heroPowerBrief } = require("./heroPowerBrief");
 const { formatMetaPromptLine } = require("./metaFeedClient");
 const { buildOppLethalWatchLine } = require("./reviewDigest");
+const { formatArenaHint } = require("./arenaTierDb");
 const {
   MAX_ANCHOR_CHARS,
   MAX_PLAN_CHARS,
@@ -95,7 +96,7 @@ function sideLabel(isCoin) {
   return isCoin ? "后手（有硬币）" : "先手（无硬币）";
 }
 
-function formatHandLine(card, index, { cardIdIndex, cardTextIndex, statMap }) {
+function formatHandLine(card, index, { cardIdIndex, cardTextIndex, statMap, isArena = false }) {
   const cardId = String((card && card.cardId) || "");
   const meta = lookupCardMeta(cardId, cardIdIndex, (card && card.entityName) || "");
   const cost = meta.numericCost < 999 ? meta.numericCost : "?";
@@ -113,6 +114,8 @@ function formatHandLine(card, index, { cardIdIndex, cardTextIndex, statMap }) {
     }
     if (bits.length) ref = `（本地：${bits.join(" ")}）`;
   }
+  const arenaHint = isArena ? formatArenaHint(cardId, { includeCurve: true, includePick: false }) : "";
+  if (arenaHint) ref += `（${arenaHint}）`;
   const head = `${index + 1}. [${cost}费] ${trimEllipsis(meta.name, 12)}`;
   const body = text ? `：${text}` : "";
   return `${head}${body}${ref}`;
@@ -136,6 +139,7 @@ function buildMulliganPrompt({
   metaMatch = null,
   lessonLine = "",
   oppLethalLine = "",
+  isArena = false,
 } = {}) {
   const list = Array.isArray(cards) ? cards.slice(0, 5) : [];
   const statMap = new Map();
@@ -145,21 +149,22 @@ function buildMulliganPrompt({
     statMap.set(id, { keepRate: item.keepRate, impact: item.baseImpact });
   }
 
-  const myDesc = [deckName || "我方", deckClass].filter(Boolean).join("·");
+  const myDesc = [deckName || (isArena ? "地下竞技场" : "我方"), deckClass].filter(Boolean).join("·");
   const oppDesc = [opponentClassZh || "对手", oppArchetype].filter(Boolean).join("-");
   const handLines = list
-    .map((card, idx) => formatHandLine(card, idx, { cardIdIndex, cardTextIndex, statMap }))
+    .map((card, idx) => formatHandLine(card, idx, { cardIdIndex, cardTextIndex, statMap, isArena }))
     .join("\n");
 
   const metaLine = formatMetaPromptLine(metaMatch, opponentClassZh);
   const lesson = String(lessonLine || "").replace(/\s+/g, " ").trim();
   const oppLethal = String(oppLethalLine || "").replace(/\s+/g, " ").trim();
-  const ruleLine = `留牌规矩：1~2 费能站住或能解的优先留；高费且前三回合打不出的换掉；同名牌只留用得上的张数；对快攻多留低费解，对控制留资源与关键组件。${
+  const arenaRule = isArena ? "地下竞技场重曲线与单卡质量，标注准时拍大幅增幅的低费节奏牌优先留。" : "";
+  const ruleLine = `留牌规矩：1~2 费能站住或能解的优先留；高费且前三回合打不出的换掉；同名牌只留用得上的张数；对快攻多留低费解，对控制留资源与关键组件。${arenaRule}${
     oppLethal ? "结合对手职业常见赢法权衡留稳/留反制；若有【防意外斩杀】留意防对应回合爆发。" : ""
   }`;
 
   const header = [
-    `你是${COACH_PERSONA}。现在是起手换牌，逐张告诉我留还是换。`,
+    `你是${COACH_PERSONA}。现在是${isArena ? "地下竞技场" : ""}起手换牌，逐张告诉我留还是换。`,
     `【开局】${sideLabel(isCoin)} | 我方 ${trimEllipsis(myDesc, 16)} | 对手 ${trimEllipsis(oppDesc, 16)}`,
     ...(metaLine ? [metaLine] : []),
     ...(lesson ? [lesson] : []),

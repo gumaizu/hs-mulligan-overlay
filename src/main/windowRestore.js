@@ -171,6 +171,7 @@ function createWindowRestore(ctx) {
     if (!state.configStore || state.configStore.get("counterStripEnabled") !== false) {
       if (snap) return buildCounterStripData(snap);
     }
+    if (state.arenaDraftStrip) return state.arenaDraftStrip;
     return null;
   }
 
@@ -315,7 +316,7 @@ function createWindowRestore(ctx) {
       return;
     }
 
-    const layout = layoutFor(data.kind, data.slots.length);
+    const layout = layoutFor(data.kind === "arenaDraft" ? "discover" : data.kind, data.slots.length);
     if (!layout) {
       hide();
       return;

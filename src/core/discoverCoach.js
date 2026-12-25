@@ -27,6 +27,7 @@ const {
   parseDiscoverResponse,
 } = require("./discoverCoachFormat");
 const di = require("./discoverIntel");
+const { formatArenaHint } = require("./arenaTierDb");
 
 const MAX_DISCOVER_PROMPT_CHARS = 2900;
 const UNKNOWN_EFFECT_LABEL = "[效果未知]";
@@ -177,6 +178,7 @@ function buildDiscoverPrompt({
   ruleLine = "",
   oppWarnLine = "",
   candTags = null,
+  isArena = false,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -207,7 +209,9 @@ function buildDiscoverPrompt({
       const typePart = c.statsLabel ? `${c.typeLabel} ${c.statsLabel}` : c.typeLabel;
       const bonusPart = c.bonusLabel ? ` ${c.bonusLabel}` : "";
       const tag = tagAt(idx);
-      return `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${typePart})${bonusPart}：${c.effect}${tag ? ` ${tag}` : ""}`;
+      const arenaHint = isArena ? formatArenaHint(c.cardId) : "";
+      const arenaPart = arenaHint ? ` [${arenaHint}]` : "";
+      return `${idx + 1}. [${c.costLabel || `${c.cost}费`}] ${c.name}(${typePart})${bonusPart}：${c.effect}${arenaPart}${tag ? ` ${tag}` : ""}`;
     })
     .join("\n");
   const sourceLine = buildSourceLine(source, cardTextIndex);

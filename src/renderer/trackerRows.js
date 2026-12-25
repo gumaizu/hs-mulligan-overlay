@@ -49,13 +49,17 @@
           isPlayer && Number.isFinite(oddsVal) && oddsVal > 0
             ? `<span class="row-odds" title="下一张抽到概率">${esc(oddsVal.toFixed(1))}%</span>`
             : "";
+        const arenaHtml =
+          c.arenaTier && c.arenaScore != null
+            ? `<span class="row-arena-tier tier-${esc(c.arenaTier)}" title="地下竞技场评分 ${esc(c.arenaScore)}">${esc(c.arenaTier)} ${esc(c.arenaScore)}</span>`
+            : "";
 
         return `<div class="tracker-card-row${createdCls}${depletedCls}${c.isKey ? " key-row" : ""}" title="${esc(c.name)} (${esc(c.cardId)})${probTip}">
           <img class="row-art" src="${esc(c.artUrl)}" alt="" loading="lazy" />
           <div class="row-shade"></div>
           <span class="row-cost">${esc(c.cost)}</span>
           <span class="row-name">${esc(c.name)}</span>
-          ${tagHtml}${probHtml}${oddsHtml}
+          ${tagHtml}${arenaHtml}${probHtml}${oddsHtml}
           <span class="row-count">${esc(countDisplay)}</span>
         </div>`;
       })

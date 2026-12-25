@@ -67,6 +67,7 @@ function startDiscover(
     oppInference = null,
     oppPlayed = null,
     db = null,
+    isArena = false,
   } = {}
 ) {
   ctrl._clearDebounce();
@@ -121,6 +122,7 @@ function startDiscover(
     oppInference,
     oppPlayed,
     db,
+    isArena: Boolean(isArena),
   };
   ctrl._discoverState = {
     mode: "discover",

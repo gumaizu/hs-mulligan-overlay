@@ -46,6 +46,7 @@ function setupParserEvents(ctx) {
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
     state.mulliganAi = null;
+    state.arenaDraftStrip = null;
     if (state.coachController && typeof state.coachController.reset === "function") {
       safe(() => state.coachController.reset());
     }
@@ -86,6 +87,8 @@ function setupParserEvents(ctx) {
       ? ctrl.gamePlan.promptText()
       : "";
   }
+  const isArenaMatch = () =>
+    Boolean(state.isArenaMatch || (state.sceneSync && typeof state.sceneSync.isArenaMatch === "function" && state.sceneSync.isArenaMatch()));
 
   state.parser.on("tracker:update", () => {
     collector.collectTracker();
@@ -93,6 +96,7 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("mulligan:start", (payload) => {
+    state.arenaDraftStrip = null;
     setMatchActive(true);
     recomputeMulliganAdvice();
     const game =
@@ -115,6 +119,7 @@ function setupParserEvents(ctx) {
           cardTextIndex: state.cardTextIndex || null,
           stats: state.mulliganAdvice,
           metaMatch: typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null,
+          isArena: isArenaMatch(),
         });
       });
     }
@@ -229,6 +234,7 @@ function setupParserEvents(ctx) {
             trackerSnapshot.boardSnapshot.opp.playedCards) ||
           null,
         db: state.dataClient || null,
+        isArena: isArenaMatch(),
       });
     } catch {
       // Discover coach failure must never break overlay

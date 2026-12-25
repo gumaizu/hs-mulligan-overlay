@@ -417,6 +417,11 @@ body {
   border-color: var(--sd-cyan) !important;
   color: var(--sd-cyan) !important;
 }
+.row-arena-tier { position: relative; z-index: 1; flex-shrink: 0; margin-right: 3px; padding: 0 4px; border-radius: 2px; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; background: rgba(148,163,184,.16); color: #cbd5e1; }
+.row-arena-tier.tier-S { background: rgba(234,179,8,.26); color: #fde047; }
+.row-arena-tier.tier-A { background: rgba(168,85,247,.26); color: #e9d5ff; }
+.row-arena-tier.tier-B { background: rgba(59,130,246,.22); color: #93c5fd; }
+.row-arena-tier.tier-D { background: rgba(148,163,184,.12); color: #94a3b8; }
 
 .hand-pill.redraw {
   border-color: var(--sd-hair-2) !important;

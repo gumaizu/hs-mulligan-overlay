@@ -59,6 +59,7 @@ function createSceneSync({ onLeaveGameplay = null } = {}) {
     getScene: () => scene,
     getPrevScene: () => prevScene,
     getPendingNext: () => pendingNext,
+    isArenaMatch: () => scene === "GAMEPLAY" && prevScene === "DRAFT",
     reset: () => {
       scene = "";
       prevScene = "";

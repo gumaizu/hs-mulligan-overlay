@@ -120,10 +120,27 @@ function discoverRows(slot) {
   return rows.join("");
 }
 
+function arenaDraftRows(slot) {
+  const rec = slot.recommend ? `<span class="rec">推荐</span>` : "";
+  const delta = slot.delta
+    ? `<span class="delta ${esc(slot.deltaTone || "flat")}">${esc(slot.delta)}</span>`
+    : "";
+  const row1 = `<div class="row">${rec}<span class="badge tone-${esc(slot.tone || "unknown")}">${esc(
+    slot.badge || "未识别"
+  )}</span>${delta}</div>`;
+  const row2 = slot.ref ? `<div class="row row-ref">${esc(slot.ref)}</div>` : "";
+  return row1 + row2;
+}
+
 function slotHtml(slot) {
   const left = Math.max(0, Math.round(Number(slot.left) || 0));
   const width = Math.max(24, Math.round(Number(slot.width) || 0));
-  const inner = slot.kind === "discover" ? discoverRows(slot) : mulliganRows(slot);
+  const inner =
+    slot.kind === "discover"
+      ? discoverRows(slot)
+      : slot.kind === "arenaDraft"
+        ? arenaDraftRows(slot)
+        : mulliganRows(slot);
   return `<div class="slot" style="left:${left}px;width:${width}px">${inner}</div>`;
 }
 

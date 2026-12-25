@@ -10,6 +10,7 @@ const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../core/
 const { createMyDeckTracker } = require("../core/myDeckTracker");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
+const { annotateArenaTrackerRows } = require("../core/arenaTierDb");
 
 const PUSH_INTERVAL_MS = 100;
 
@@ -138,8 +139,11 @@ function createTrackerPush(ctx) {
       }
     }
 
+    const isArena = annotateArenaTrackerRows(snapshot, state);
+
     return {
       ...snapshot,
+      isArena,
       overlayIntel: typeof intel === "function" ? intel() : null,
       mulliganMeta,
       myDeck,

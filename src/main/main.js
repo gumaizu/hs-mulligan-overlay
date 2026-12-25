@@ -220,7 +220,13 @@ function setupLogWatcher() {
 }
 
 function registerHotkey() {
-  registerHotkeys({ state, globalShortcut, flushTrackerPush });
+  const { toggleArenaDraftScan } = require("./arenaDraftOcr");
+  registerHotkeys({
+    state,
+    globalShortcut,
+    flushTrackerPush,
+    onArenaDraftHotkey: () => toggleArenaDraftScan({ state, screen, syncSlotStrip }),
+  });
 }
 
 function registerIpcHandlers() {

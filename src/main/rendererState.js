@@ -14,6 +14,9 @@
 
 const { buildDeckCardStatsIndex } = require("../core/slotAdvisor");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
+const { detectPlanBAlert } = require("../core/tacticalPosture");
+const { boardSnapshotToFeatures } = require("../core/winRateCurveReview");
+const { predictWinRate: defaultPredictWinRate } = require("../core/winRateGbdt");
 
 /**
  * @param {object} ctx
@@ -32,7 +35,11 @@ function createRendererState(ctx) {
     derivePosture,
     buildKeyTurnWarning,
     attachPosture,
+    predictWinRate = defaultPredictWinRate,
   } = ctx;
+
+  // 局内 85d 胜率连跌追踪：按 gameId+回合号去重，每回合只算一次，新对局自动重置。
+  const liveWinRate = { gameId: null, lastTurn: -1, turns: [] };
 
   // D62：当前卡组来自 dataClient 内存（selectedDeckFull 是它的完整对象），按对象身份缓存，
   // 100ms 推送不会反复归一化整张统计表；选卡组换了对象自然重算，零请求、零读盘。
@@ -73,6 +80,28 @@ function createRendererState(ctx) {
    * D45 战术定调：把本地四态挂到 tactical 上给教练与玩家记牌卡用，
    * 同时把「防关键回合」并进 warnings。异常一律吞掉，绝不阻塞 100ms 推送。
    */
+  function recordLiveWinRate(boardSnapshot) {
+    const gState = state.parser && typeof state.parser.getState === "function" ? state.parser.getState() : null;
+    const gameId = String((gState && (gState.gameId || gState.startedAt)) || boardSnapshot.gameId || "live");
+    if (liveWinRate.gameId !== gameId) {
+      liveWinRate.gameId = gameId;
+      liveWinRate.lastTurn = -1;
+      liveWinRate.turns = [];
+    }
+    const turn = Number(boardSnapshot.turn || boardSnapshot.displayTurn || 0);
+    if (!Number.isFinite(turn) || turn <= 0 || turn <= liveWinRate.lastTurn) return;
+    const features = boardSnapshotToFeatures(boardSnapshot);
+    if (!features) return;
+    const isFirst = liveWinRate.turns.length === 0;
+    const raw = predictWinRate(...[features, ...new Array(10).fill(undefined), { gameKey: `live-planb:${gameId}`, reset: isFirst }]);
+    if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return;
+    const p = Number(raw);
+    if (p < 0 || p > 1) return;
+    liveWinRate.lastTurn = turn;
+    liveWinRate.turns.push({ turn, winRate: p });
+    if (liveWinRate.turns.length > 20) liveWinRate.turns.shift();
+  }
+
   function withPosture(tactical, { boardSnapshot, deckName, oppArchetype, oppKeyCards }) {
     if (!tactical || !tactical.active || !tactical.isMyTurn || !boardSnapshot) return tactical;
     try {
@@ -83,7 +112,9 @@ function createRendererState(ctx) {
         oppArchetype,
         cardTextIndex: state.cardTextIndex || null,
       });
-      attachPosture(tactical, posture);
+      recordLiveWinRate(boardSnapshot);
+      const planBAlert = detectPlanBAlert({ winRateHistory: liveWinRate.turns, tactical, posture });
+      attachPosture(tactical, posture, planBAlert);
       const warn = buildKeyTurnWarning({ boardSnapshot, oppKeyCards });
       if (posture && warn) {
         tactical.warnings = [

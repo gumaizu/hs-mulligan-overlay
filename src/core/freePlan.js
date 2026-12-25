@@ -221,7 +221,7 @@ function buildFreePlanPrompt({
     boardSnapshot: snap,
     oppKeyCards: (extraContext && extraContext.oppKeyCards) || [],
   });
-  const postureLine = buildPostureLine(posture, keyWarning);
+  const postureLine = buildPostureLine(posture, keyWarning, tactical && tactical.planBAlert);
   const positioningLine = buildPositioningHint(snap, cardTextIndex);
   const heraldBonus = resolveHeraldState(snap).atkBonus;
   const omen = omenLine(snap, cardTextIndex, heraldBonus);

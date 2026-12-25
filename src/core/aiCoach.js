@@ -151,7 +151,7 @@ function buildCoachPrompt({
   // D45 战术定调：本地四态（保命/叫杀/抢血/运营）决定这一回合的第一优先级，
   // 并附一条「对手下回合到费就要防的那一手」。7B 一次只记得住一句，所以放 header 最前。
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
-  const postureLine = buildPostureLine(posture, keyWarning);
+  const postureLine = buildPostureLine(posture, keyWarning, tactical && tactical.planBAlert);
 
   // D63：本地硬算优先于模型心算。必杀线用 tactical 真值（缺时用 combatSolver 兜底）；
   // 没斩杀才给最多两条已证明赚的交换，绝不把「可能是好交换」甩给 7B 自己加身材。

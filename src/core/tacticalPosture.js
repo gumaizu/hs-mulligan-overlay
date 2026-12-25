@@ -61,9 +61,7 @@ function boardAttack(hero) {
   return boardAttackPotential({ me: hero });
 }
 
-/** 手牌里能当回合或下回合打出的「直伤 / 冲锋」估算，只看已知牌。
- *  两张牌同时装不进法力预算时，按「伤害高的先算」——挑最贵那张直伤，
- *  而不是贪便宜先塞两张小伤害把预算占满（叫杀判定宁可算足，也不能少算成不叫杀）。 */
+/** 手牌直伤/冲锋估算：装不下两张时伤害高的先算，宁可算足也不少算成不叫杀。 */
 function estimateBurn(boardSnapshot, cardTextIndex) {
   const hand = ((boardSnapshot && boardSnapshot.me && boardSnapshot.me.hand) || []).slice(0, 10);
   if (!hand.length) return 0;
@@ -295,19 +293,36 @@ function buildKeyTurnWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
   return "";
 }
 
+/** Plan B 止损：最近 3 个有效胜率严格连跌、累计跌 ≥0.15 且末点 <0.45。 */
+function detectPlanBAlert(opts = {}) {
+  const { winRateHistory = null, tactical = null, posture = null } = opts || {};
+  if (tactical?.hasLethal || posture?.code === POSTURE_TWO_TURN_LETHAL || !Array.isArray(winRateHistory)) return null;
+  const pts = [];
+  for (const p of winRateHistory) {
+    const v = typeof p === "number" ? p : p?.winRate;
+    if (Number.isFinite(v) && v >= 0 && v <= 1) pts.push(v);
+  }
+  if (pts.length < 3) return null;
+  const [w0, w1, w2] = pts.slice(-3), drop = w0 - w2;
+  if (!(w0 > w1 && w1 > w2) || drop < 0.15 - 1e-9 || w2 >= 0.45) return null;
+  return { active: true, from: w0, to: w2, drop, text: `胜率连跌(${Math.round(w0*100)}%→${Math.round(w2*100)}%)，稳打易输，考虑止损切 Plan B` };
+}
+
 /** 【战术】一行：姿态 + 一句动作 + 一句预警，供出牌 Prompt 复用。 */
-function buildPostureLine(posture, keyWarning = "") {
+function buildPostureLine(posture, keyWarning = "", planBAlert = null) {
   if (!posture) return "";
   const head = `【战术 · ${posture.label}】${POSTURE_ORDER[posture.code] || ""}`;
-  return keyWarning ? `${head} 防关键回合：${keyWarning}` : head;
+  const line = keyWarning ? `${head} 防关键回合：${keyWarning}` : head;
+  return planBAlert?.text ? `${line} ${planBAlert.text}` : line;
 }
 
 /** 挂到 tactical 上给横幅用；不含任何 Electron 依赖。 */
-function attachPosture(tactical, posture) {
+function attachPosture(tactical, posture, planBAlert = null) {
   if (!tactical || typeof tactical !== "object") return tactical;
   tactical.posture = posture
     ? { code: posture.code, label: posture.label, reason: posture.reason }
     : null;
+  if (planBAlert != null) tactical.planBAlert = planBAlert;
   return tactical;
 }
 
@@ -333,4 +348,5 @@ module.exports = {
   buildKeyTurnWarning,
   buildPostureLine,
   attachPosture,
+  detectPlanBAlert,
 };

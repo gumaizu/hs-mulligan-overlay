@@ -1,6 +1,7 @@
 "use strict";
 
 const { createMulliganCollector } = require("./mulliganCollector");
+const { clearArenaDraftState } = require("./arenaDraftOcr");
 
 /**
  * 解析事件装配（D50）：承接 PowerLogParser / DecksLogParser 事件订阅与对局流转。
@@ -46,7 +47,7 @@ function setupParserEvents(ctx) {
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
     state.mulliganAi = null;
-    state.arenaDraftStrip = null;
+    clearArenaDraftState(state);
     if (state.coachController && typeof state.coachController.reset === "function") {
       safe(() => state.coachController.reset());
     }
@@ -96,7 +97,7 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("mulligan:start", (payload) => {
-    state.arenaDraftStrip = null;
+    clearArenaDraftState(state);
     setMatchActive(true);
     recomputeMulliganAdvice();
     const game =
@@ -144,8 +145,6 @@ function setupParserEvents(ctx) {
       state.dataClient
         .loadArchShard(missingShardDeck["卡组原型英文"])
         .then(() => {
-          // 异步回来时对局可能已经换了：序号与卡组代码都要复核，否则会把上一局的
-          // 留牌建议贴到这一局（切卡组比一次 shard 请求快得多）。
           if (
             expectedSeq === state.gameSeq &&
             state.selectedDeckFull &&
@@ -350,6 +349,7 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("game:create", () => {
+    clearArenaDraftState(state);
     setMatchActive(true);
     state.gameSeq += 1;
     collector.resetCollect();
@@ -362,8 +362,6 @@ function setupParserEvents(ctx) {
     if (state.blunderLoop) {
       safe(() => state.blunderLoop.onGameCreate());
     }
-    // Decks.log 的选卡组行可能比 CREATE_GAME 早一点点，留 90 秒窗口复用；
-    // 超时视为上一局的残留，不能带到新局。
     if (
       state.recentDecksLogMatch &&
       Date.now() - state.recentDecksLogMatch.matchedAt > 90000
@@ -373,7 +371,6 @@ function setupParserEvents(ctx) {
     if (state.autoMatch && state.autoMatch.source === "power_fallback") {
       state.autoMatch = null;
     }
-    // 开局自动收起主控台大窗：仅当它当前可见时隐藏，静默托盘态无操作。
     safe(() => {
       const hubWindow = state.hub && state.hub.window;
       const hubWin = hubWindow && hubWindow.win;

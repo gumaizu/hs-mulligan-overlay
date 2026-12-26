@@ -9,7 +9,6 @@ export const WARN_BYTES = 16000;
 
 const EXACT_SKIP = new Set([
   "package-lock.json",
-  "src/core/aoeSpec.js",
   "src/core/secretSpec.js", // 生成物，随卡池增长，不按手写文件算
   "data/cards-open.json", // 开放卡牌数据生成物（CC0），不计入手写代码体积
   "data/arena-pool-catalog.json", // 地下竞技场活卡池与衍生卡底座生成物，不计入手写代码体积

@@ -255,7 +255,7 @@ function render(payload) {
       lastKey = "";
       return;
     }
-    const key = `arenaCut|${payload.uniqueCount || 0}|${JSON.stringify(cuts)}`;
+    const key = `arenaCut|${payload.source || ""}|${payload.totalCards || 0}|${payload.uniqueCount || 0}|${JSON.stringify(cuts)}`;
     if (key === lastKey) return;
     lastKey = key;
     strip.innerHTML = arenaCutBarHtml(payload);

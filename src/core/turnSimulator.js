@@ -123,7 +123,7 @@ function simulateTurnLines(boardSnapshot, candidates, opts = {}) {
           // 法力不够的动作直接跳过，不把整条路线判废（保留其余已生效动作）
         }
         const attacks = applyAttack(state, strategy);
-        const lethal = heroEffectiveHp(state.opp) <= 0;
+        const lethal = heroEffectiveHp(state.opp) <= 0 && heroEffectiveHp(state.me) > 0;
         const boardKill = Math.max(
           0,
           oppMinionsBefore - state.opp.minions.filter((m) => m && m.hp > 0).length

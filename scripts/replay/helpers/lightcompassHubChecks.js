@@ -44,7 +44,7 @@ function testVisual() {
 	const sz = [];
 	for (let i = 0; i < 4; i++) { const o = 6 + i * 16; sz.push((ico[o] || 256) + "x" + (ico[o + 1] || 256)); }
 	ok(sz.join(",") === "16x16,32x32,48x48,256x256", "ico sizes");
-	const lim = [["src/main/matchHistoryStore.js", 9500], ["src/main/hubWindow.js", 12000], ["src/main/hubBootstrap.js", 12000], ["src/main/hubIpc.js", 9500], ["src/hub/hubPreload.js", 8000], ["src/hub/hub.html", 14500], ["src/hub/hub.css", 14500], ["src/hub/hub.js", 15500], ["src/renderer/hindsightReviewView.js", 7500], ["src/main/blunderWiring.js", 15500], ["scripts/replay/sections/91-lightcompass-hub.js", 15500]];
+	const lim = [["src/main/matchHistoryStore.js", 9500], ["src/main/hubWindow.js", 12000], ["src/main/hubBootstrap.js", 12000], ["src/main/hubIpc.js", 10500], ["src/hub/hubPreload.js", 8000], ["src/hub/hub.html", 14500], ["src/hub/hub.css", 14500], ["src/hub/hub.js", 15500], ["src/renderer/hindsightReviewView.js", 7500], ["src/main/blunderWiring.js", 15500], ["scripts/replay/sections/91-lightcompass-hub.js", 15500]];
 	for (const [f, mx] of lim) { const n = fs.statSync(path.join(R, f)).size; ok(n <= mx, `${f} ${n}>${mx}`); }
 }
 

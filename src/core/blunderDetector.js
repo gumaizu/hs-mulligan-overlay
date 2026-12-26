@@ -77,6 +77,11 @@ function simLineScore(snap, plays, attack, opts = {}) {
 
 function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}) {
   const state = cloneState(boardSnapshot, opts);
+  const heroMaxHp = Math.max(
+    30,
+    num(boardSnapshot && boardSnapshot.me && (boardSnapshot.me.maxHp || boardSnapshot.me.health), 30),
+    state.me.hp
+  );
   state._manaStart = state.mana;
   const applied = [];
   for (const raw of Array.isArray(plays) ? plays : []) {
@@ -91,7 +96,7 @@ function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}
     } else if (num(p.heal) > 0 || num(p.armor) > 0 || isFrozenAllPlay(p)) {
       applied.push({ text: p.name || "保命牌" });
     }
-    if (num(p.heal) > 0) state.me.hp = Math.min(30, state.me.hp + num(p.heal));
+    if (num(p.heal) > 0) state.me.hp = Math.min(heroMaxHp, state.me.hp + num(p.heal));
     if (num(p.armor) > 0) state.me.armor += num(p.armor);
     if (isFrozenAllPlay(p)) state._oppFrozen = true;
   }
@@ -116,19 +121,23 @@ function isDeadToVisibleBoard(endStateOrSnap, oppWeaponAtk = 0) {
   if (myEffHp <= 0) return true;
 
   const activeOpp = (Array.isArray(opp.minions) ? opp.minions : []).filter(
-    (m) => m && num(m.hp, 1) > 0 && !m.frozen && !m.dormant && num(m.atk) > 0
+    (m) => m && num(m.hp, 1) > 0 && !m.frozen && !m.dormant && !m.cantAttack && num(m.atk) > 0
   );
-  const wAtk = Math.max(0, num(oppWeaponAtk || (opp.weapon && opp.weapon.atk)));
+  const wAtk = opp.frozen ? 0 : Math.max(0, num(oppWeaponAtk || (opp.weapon && opp.weapon.atk)));
   const swings = [];
   for (const m of activeOpp) {
-    const freq = m.megaWindfury ? 3 : m.windfury ? 2 : 1;
+    const freq = m.megaWindfury ? 4 : m.windfury ? 2 : 1;
     for (let i = 0; i < freq; i++) swings.push(num(m.atk));
   }
   if (wAtk > 0) swings.push(wAtk);
   if (!swings.length) return false;
   const taunts = (Array.isArray(me.minions) ? me.minions : [])
-    .filter((m) => m && m.taunt && num(m.hp, 1) > 0)
-    .map((m) => ({ hp: num(m.hp, 1), shield: Boolean(m.shield || m.divineShield) }));
+    .filter((m) => m && m.taunt && !m.stealth && !m.dormant && num(m.hp, 1) > 0)
+    .map((m) => ({
+      hp: num(m.hp, 1),
+      shield: Boolean(m.shield || m.divineShield),
+      reborn: Boolean(m.reborn),
+    }));
   swings.sort((a, b) => a - b);
   let face = 0;
   for (const atk of swings) {
@@ -142,7 +151,15 @@ function isDeadToVisibleBoard(endStateOrSnap, oppWeaponAtk = 0) {
     if (t.shield) t.shield = false;
     else {
       t.hp -= atk;
-      if (t.hp <= 0) taunts.splice(idx, 1);
+      if (t.hp <= 0) {
+        if (t.reborn) {
+          t.hp = 1;
+          t.shield = false;
+          t.reborn = false;
+        } else {
+          taunts.splice(idx, 1);
+        }
+      }
     }
   }
   return face >= myEffHp;
@@ -188,11 +205,12 @@ function enrichSimPlay(raw, hand, cardTextIndex = null) {
   const txt = String(p.text || "") || getCardEffectText(p.cardId, cardTextIndex);
   if (txt) p.text = txt;
   if (!p.type) p.type = "S";
-  if (!(num(p.heal) > 0)) {
+  const isInstantSelf = !/亡语/.test(txt) && !/为敌方|所有敌方/.test(txt);
+  if (!(num(p.heal) > 0) && isInstantSelf) {
     const m = txt.match(/恢复\s*(\d+)\s*点生命/);
     if (m) p.heal = Number(m[1]) || 0;
   }
-  if (!(num(p.armor) > 0)) {
+  if (!(num(p.armor) > 0) && isInstantSelf) {
     const m = txt.match(/获得\s*(\d+)\s*点护甲/);
     if (m) p.armor = Number(m[1]) || 0;
   }
@@ -344,7 +362,12 @@ function detectGameBlunder(gameRecord, opts = {}) {
 
     // 1) 严苛档错斩：有确切斩杀线却未斩且对手活过本回合
     const tacLethal = Boolean(t.tactical && t.tactical.hasLethal);
-    const simLethal = Boolean(bestSim && bestSim.oppEffectiveHp <= 0 && bestSim.score >= LETHAL_SCORE);
+    const bestMetrics =
+      bestSim && Array.isArray(bestSim.lines) && bestSim.lines[0] && bestSim.lines[0].metrics;
+    const simMeAlive = !bestMetrics || bestMetrics.meHp > 0;
+    const simLethal = Boolean(
+      bestSim && simMeAlive && bestSim.oppEffectiveHp <= 0 && bestSim.score >= LETHAL_SCORE
+    );
     if (oppSurvived && actualEval.oppHp > 0 && (tacLethal || simLethal)) {
       const lethalNames =
         tacLethal && Array.isArray(t.tactical.lethalSteps) && t.tactical.lethalSteps.length

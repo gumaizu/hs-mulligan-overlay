@@ -59,9 +59,15 @@ function simUnit(u, mine) {
     megaWindfury: Boolean(u.megaWindfury),
     frozen: Boolean(u.frozen),
     dormant: Boolean(u.dormant),
+    stealth: Boolean(u.stealth),
+    immune: Boolean(u.immune),
+    cantAttack: Boolean(u.cantAttack),
     spellPower: u.sp != null ? num(u.sp) : num(u.spellPower),
     scriptDataNum1: num(u.scriptDataNum1),
-    rem: mine ? Math.max(0, num(u.rem, num(u.atk) > 0 ? 1 : 0)) : 0,
+    rem:
+      mine && !u.frozen && !u.dormant && !u.cantAttack
+        ? Math.max(0, num(u.rem, num(u.atk) > 0 ? 1 : 0))
+        : 0,
     canHitFace: mine ? u.canHitFace !== false : false,
     race: u.race || (Array.isArray(u.races) ? u.races[0] : "") || u.cardRace || "",
     text: u.text || "",
@@ -107,6 +113,8 @@ function cloneState(snap, opts = {}) {
     opp: {
       hp: Math.max(0, num(opp.hp, 30) - num(opp.damage)),
       armor: num(opp.armor),
+      frozen: Boolean(opp.frozen),
+      weapon: opp.weapon ? { ...opp.weapon } : null,
       minions: (Array.isArray(opp.minions) ? opp.minions : []).map((m) => simUnit(m, false)),
     },
     hand: handCopy,
@@ -136,7 +144,11 @@ function buildSummary(line, state, score) {
   for (const p of line._applied || []) if (p.text) acts.push(p.text);
   for (const n of line._attacks || []) acts.push(n);
   const oppHp = heroEffectiveHp(state.opp);
-  const tail = oppHp <= 0 ? "回合末斩杀" : `回合末敌${oppHp}血/我方${state.me.minions.filter((m) => m && m.hp > 0).length}随从`;
+  const meHp = heroEffectiveHp(state.me);
+  const tail =
+    oppHp <= 0 && meHp > 0
+      ? "回合末斩杀"
+      : `回合末敌${oppHp}血/我方${state.me.minions.filter((m) => m && m.hp > 0).length}随从`;
   const body = acts.length ? acts.slice(0, 3).join("→") : "空过";
   return clip(`${body}；${tail}（评分${score}）`, MAX_SUMMARY_CHARS);
 }
@@ -172,13 +184,14 @@ function buildTacticalCandidates(snap, tactical, opts = {}) {
   if (!base.length) return null;
 
   const handList = (snap && snap.me && snap.me.hand) || [];
-  const plays = base.map((p) =>
+  const enrichPlanPlay = (p) =>
     enrichPlayFromHand(
       {
         name: p.name || p.shortName || "",
         cardId: p.cardId || "",
         entityId: p.id || p.entityId || "",
         isTempMana: Boolean(p.isTempMana),
+        isHeroPower: Boolean(p.isHeroPower),
         cost: p.cost,
         type: p.type || (p.isHeroPower ? "HP" : ""),
         damage: p.damage != null ? p.damage : null,
@@ -191,8 +204,8 @@ function buildTacticalCandidates(snap, tactical, opts = {}) {
       },
       handList,
       opts.cardTextIndex || null
-    )
-  );
+    );
+  const plays = base.map(enrichPlanPlay);
   const candidates = [];
   const availMana = num(snap && snap.mana && snap.mana.avail);
   const pushWithCoinFree = (labelPrefix, srcPlays, attack) => {
@@ -219,18 +232,9 @@ function buildTacticalCandidates(snap, tactical, opts = {}) {
   }
   const alts = Array.isArray(sug.alternatives) ? sug.alternatives : [];
   for (const alt of alts.slice(0, 3)) {
-    const altPlays = (alt.plan && Array.isArray(alt.plan.plays) ? alt.plan.plays : []).map((p) => ({
-      name: p.name || p.shortName || "",
-      cardId: p.cardId || "",
-      entityId: p.id || p.entityId || "",
-      isTempMana: Boolean(p.isTempMana),
-      cost: p.cost,
-      type: p.type || "",
-      damage: p.damage,
-      aoe: Boolean(p.aoe),
-      atk: p.atk,
-      hp: p.hp,
-    }));
+    const altPlays = (alt.plan && Array.isArray(alt.plan.plays) ? alt.plan.plays : []).map(
+      enrichPlanPlay
+    );
     if (altPlays.length) {
       candidates.push({ id: alt.label || "alt", label: trimLabel(alt.summary, "备选"), plays: altPlays, attack: "trade" });
     }

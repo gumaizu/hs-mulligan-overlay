@@ -183,7 +183,7 @@ async function testIpcProbe() {
       userDataDir: tmp,
       smokeTest: true,
     });
-    eq(Object.keys(h).length, 15, "IPC channel count must stay 15");
+    eq(Object.keys(h).length, 17, "IPC channel count must stay 17");
     eq(typeof h["hub:refresh-cloud"], "function");
 
     const plain = await h["hub:refresh-cloud"](null, { force: false });

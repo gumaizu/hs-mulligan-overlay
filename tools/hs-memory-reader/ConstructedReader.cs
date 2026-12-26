@@ -246,8 +246,11 @@ namespace HsMemoryReader
                 {
                     long cidPtr = mono.ReadInstancePtr(slot, slotCls, "m_cardId");
                     if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(slot, slotCls, "CardID");
+                    if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(slot, slotCls, "m_cardID");
                     string cid = mono.ReadMonoString(cidPtr);
-                    if (!string.IsNullOrEmpty(cid)) sideIds.Add(cid);
+                    if (string.IsNullOrEmpty(cid)) continue;
+                    int count = Program.ReadSlotCount(mono, slot, slotCls);
+                    for (int c = 0; c < Math.Min(count, 10); c++) sideIds.Add(cid);
                 }
             }
             return sideIds;
@@ -377,9 +380,14 @@ namespace HsMemoryReader
                     var slotList = mono.ReadMonoObjectList(slots, 5);
                     if (slotList.Count == 0) continue;
                     long mc = mono.ReadInstancePtr(slotList[0], slotCls, "m_count");
+                    MonoClassInfo mcCls = (mc > 0x100000 && mc < 0x7FFFFFFFFFFF) ? mono.InspectObjectClass(mc) : null;
+                    int resolved = Program.ReadSlotCount(mono, slotList[0], slotCls);
                     var hex = new StringBuilder();
-                    hex.Append("ptr=").Append(mc.ToString("X"));
-                    if (mc > 0x100000)
+                    hex.Append("cls=").Append(mcCls != null ? mcCls.Name : "int")
+                       .Append(" fields=").Append(mcCls != null ? mcCls.FieldOffsets.Count : 0)
+                       .Append(" resolved=").Append(resolved)
+                       .Append(" ptr=").Append(mc.ToString("X"));
+                    if (mcCls != null)
                     {
                         for (int o = 0x10; o <= 0x38; o += 8)
                             hex.Append(" +").Append(o.ToString("X")).Append("=").Append(mem.ReadPtr(mc + o).ToString("X"));

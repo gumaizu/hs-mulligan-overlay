@@ -15,6 +15,7 @@ const {
   searchLethal,
 } = require("./lethalSolver");
 const { planTurnPlay } = require("./playAdvisor");
+const { findRightmostMinion } = require("./heraldCombat");
 
 function formatBoardContext(bs, cardIdIndex) {
   if (!bs || !bs.active) return "";
@@ -115,6 +116,7 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null, cardT
     };
   }
 
+  const rightMinion = findRightmostMinion(bs.friendlyMinions, bs.friendlyLocations);
   const attackers = [];
   for (const m of bs.friendlyMinions || []) {
     const atkCap = getRemainingAttacks(m, { isHero: false });
@@ -132,6 +134,7 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null, cardT
       reborn: Boolean(m.reborn),
       rem: atkCap.attacks,
       canHitFace: atkCap.canHitFace,
+      isRightmost: Boolean(rightMinion && m.id === rightMinion.id),
     });
   }
 
@@ -139,12 +142,16 @@ function evaluateBoard(boardState, { cardIdIndex = null, cardStats = null, cardT
   if (friendlyHero) {
     const heroCap = getRemainingAttacks(friendlyHero, { isHero: true });
     if (heroCap.attacks > 0) {
+      const heroBaseHp = friendlyHero.health != null ? Number(friendlyHero.health) : 30;
+      const heroEffHp =
+        Math.max(0, heroBaseHp - (Number(friendlyHero.damage) || 0)) +
+        Math.max(0, Number(friendlyHero.armor) || 0);
       attackers.push({
         id: friendlyHero.id,
         isHero: true,
         name: "我方英雄",
         atk: friendlyHero.atk,
-        hp: Math.max(1, (Number(friendlyHero.health) || 30) - (Number(friendlyHero.damage) || 0)),
+        hp: Math.max(1, heroEffHp),
         shield: Boolean(friendlyHero.immune),
         poisonous: Boolean(friendlyHero.poisonous || (bs.friendlyWeapon && bs.friendlyWeapon.poisonous)),
         lifesteal: Boolean(friendlyHero.lifesteal || (bs.friendlyWeapon && bs.friendlyWeapon.lifesteal)),

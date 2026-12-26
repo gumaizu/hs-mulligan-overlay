@@ -117,6 +117,11 @@ const DIRECT_DAMAGE_BY_CARDID = {
   EX1_137: "暴风城骑士",
 };
 
+function ntAtkKillsHero(heroUnit, tauntUnit) {
+  const atk = Number(tauntUnit && tauntUnit.atk) || 0;
+  return atk > 0 && (Number(heroUnit && heroUnit.hp) || 0) <= atk;
+}
+
 function canHeroGainAttackAndHitFace(hero) {
   if (!hero || hero.dormant || hero.frozen || hero.cantAttack || hero.cantAttackHeroes) {
     return 0;
@@ -184,7 +189,8 @@ function solveTauntClear(attackers, taunts) {
     for (let i = 0; i < aState.length; i++) {
       const a = aState[i];
       if (a.rem <= 0 || a.atk <= 0) continue;
-      const sig = `${a.isHero ? 1 : 0}:${a.atk}:${a.hp}:${a.shield ? 1 : 0}:${a.poisonous ? 1 : 0}:${a.rem}:${a.canHitFace ? 1 : 0}`;
+      if (a.isHero && !a.shield && ntAtkKillsHero(a, target)) continue;
+      const sig = `${a.isHero ? 1 : 0}:${a.atk}:${a.hp}:${a.shield ? 1 : 0}:${a.poisonous ? 1 : 0}:${a.rem}:${a.canHitFace ? 1 : 0}:${a.isRightmost ? 1 : 0}`;
       if (seen.has(sig)) continue;
       seen.add(sig);
       candidates.push(i);
@@ -194,6 +200,7 @@ function solveTauntClear(attackers, taunts) {
       const a = aState[ia];
       const b = aState[ib];
       if (a.canHitFace !== b.canHitFace) return a.canHitFace ? 1 : -1;
+      if (Boolean(a.isRightmost) !== Boolean(b.isRightmost)) return a.isRightmost ? 1 : -1;
       if (target.shield) return a.atk - b.atk;
       const aKills = a.atk >= target.hp || Boolean(a.poisonous);
       const bKills = b.atk >= target.hp || Boolean(b.poisonous);
@@ -227,7 +234,10 @@ function solveTauntClear(attackers, taunts) {
       }
 
       na.rem -= 1;
-      if (!na.isHero && nt.atk > 0) {
+      if (na.isHero && nt.atk > 0 && !na.shield) {
+        na.hp -= nt.atk;
+        if (na.hp <= 0) continue;
+      } else if (!na.isHero && nt.atk > 0) {
         if (na.shield) {
           na.shield = false;
         } else {
@@ -352,6 +362,13 @@ function collectHandActions(friendlyHand, cardIdIndex, spellPower, opts = {}) {
     const cost = getCardCost(card, spec.defaultCost, cardIdIndex);
     const dmg =
       spec.type === "spell" ? spec.damage + Math.max(0, spellPower || 0) : spec.damage;
+    if (keyName === "地狱烈焰" && bs && bs.friendlyHero && !bs.friendlyHero.immune) {
+      const heroBaseHp = bs.friendlyHero.health != null ? Number(bs.friendlyHero.health) : 30;
+      const myEffHp =
+        Math.max(0, heroBaseHp - (Number(bs.friendlyHero.damage) || 0)) +
+        Math.max(0, Number(bs.friendlyHero.armor) || 0);
+      if (myEffHp <= dmg) continue;
+    }
 
     actions.push({
       kind: spec.type,
@@ -374,7 +391,11 @@ function optimizeSpendableDamage(actions, { manaBudget, freeBoardSlots, heroFace
     return true;
   });
 
-  const items = usable.slice(0, 12);
+  const gainOf = (a) => (a.kind === "hero_buff" ? a.damage * Math.max(1, heroFaceSwings) : a.damage);
+  const items = usable
+    .slice()
+    .sort((a, b) => gainOf(b) - gainOf(a) || a.cost - b.cost)
+    .slice(0, 12);
   let bestDmg = 0;
   let bestSpent = 0;
   let bestChosen = [];

@@ -481,6 +481,7 @@ class WindowManager {
     );
     this._slotStripFrame = null;
     this._slotStripPending = null;
+    this.sendSlotStrip("slotstrip:data", null);
     this._hideSlotStripWindow();
     if (!this.smokeTest && wasDraft) this._visibilityGuard.refresh();
   }

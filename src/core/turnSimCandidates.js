@@ -40,8 +40,21 @@ function enrichPlayFromHand(play, hand, cardTextIndex = null) {
   );
   if (!match) return play;
   const txt = cardTextOf(match, cardTextIndex);
+  const matchType =
+    match.type ||
+    (match.cardType === "MINION"
+      ? "M"
+      : match.cardType === "SPELL"
+        ? "S"
+        : match.cardType === "LOCATION"
+          ? "L"
+          : match.cardType === "WEAPON"
+            ? "W"
+            : "");
   return {
     ...play,
+    type: play.type || matchType,
+    cost: play.cost != null ? play.cost : match.cost,
     atk: play.atk != null ? play.atk : match.atk,
     hp: play.hp != null ? play.hp : match.hp,
     taunt: Boolean(play.taunt || match.taunt || /嘲讽/.test(txt)),

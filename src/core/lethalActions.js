@@ -25,10 +25,10 @@ const REMOVAL_BY_NAME = {
   变形术: { kind: "transform", defaultCost: 4, label: "变形" },
   妖术: { kind: "transform", defaultCost: 4, label: "变形" },
   沉默: { kind: "silence", defaultCost: 0, label: "沉默" },
-  破法者: { kind: "silence", defaultCost: 4, label: "沉默" },
-  铁喙猫头鹰: { kind: "silence", defaultCost: 3, label: "沉默" },
+  破法者: { kind: "silence", defaultCost: 4, label: "沉默", needsSlot: true },
+  铁喙猫头鹰: { kind: "silence", defaultCost: 3, label: "沉默", needsSlot: true },
   刺杀: { kind: "destroy", defaultCost: 5, label: "消灭" },
-  斩杀: { kind: "destroy", defaultCost: 1, label: "消灭" },
+  斩杀: { kind: "destroy", defaultCost: 1, label: "消灭", damagedOnly: true },
   闷棍: { kind: "bounce", defaultCost: 2, label: "回手" },
 };
 const REMOVAL_BY_CARDID = {
@@ -56,7 +56,7 @@ const SPELL_POWER_BY_NAME = {
 // AOE：只按「打到所有敌方嘲讽」建模（不折算成打脸）。
 // 把 AOE 当单体打脸会凭空造出斩杀，宁可保守。
 const AOE_BY_NAME = {
-  地狱烈焰: { damage: 3, defaultCost: 4 },
+  地狱烈焰: { damage: 3, defaultCost: 4, allCharacters: true },
   横扫: { damage: 1, defaultCost: 3 },
   烈焰风暴: { damage: 4, defaultCost: 7 },
   神圣新星: { damage: 2, defaultCost: 5 },
@@ -98,13 +98,22 @@ function buildActions(boardState, cardIdIndex, spellPower, cardTextIndex = null)
         name,
         cost: costOf(spec.defaultCost),
         label: spec.label,
+        needsSlot: Boolean(spec.needsSlot),
+        damagedOnly: Boolean(spec.damagedOnly),
       });
       continue;
     }
 
     const aoeKey = AOE_BY_NAME[name];
     if (aoeKey) {
-      actions.push({ id, kind: "aoe", name, cost: costOf(aoeKey.defaultCost), damage: aoeKey.damage });
+      actions.push({
+        id,
+        kind: "aoe",
+        name,
+        cost: costOf(aoeKey.defaultCost),
+        damage: aoeKey.damage,
+        allCharacters: Boolean(aoeKey.allCharacters),
+      });
       continue;
     }
 
@@ -160,7 +169,7 @@ function buildActions(boardState, cardIdIndex, spellPower, cardTextIndex = null)
     const hpName =
       HERO_POWER_BY_ID[rawId] || HERO_POWER_BY_ID[baseId] || getCardMetaName(hp, cardIdIndex) || "";
     const effect = HERO_POWER_EFFECTS[hpName];
-    if (effect) {
+    if (effect && !(effect.kind === "dagger_mastery" && bs.friendlyHero && Number(bs.friendlyHero.atk) > 0)) {
       actions.push({
         id: `hp`,
         kind: effect.kind === "hero_buff" || effect.kind === "dagger_mastery" ? "heroBuff" : "damage",
@@ -169,6 +178,7 @@ function buildActions(boardState, cardIdIndex, spellPower, cardTextIndex = null)
         baseDamage: effect.damage,
         bypassTaunt: effect.kind === "spell_hp",
         isHeroPower: true,
+        spellScaling: false,
       });
     }
   }

@@ -30,7 +30,8 @@ const DEFAULT_SOURCE = path.resolve(
   ".preview",
   "cards.latest.json"
 );
-const OUTPUT_PATH = path.resolve(__dirname, "..", "src", "core", "aoeSpec.js");
+const OUTPUT_DIR = path.resolve(__dirname, "..", "src", "core");
+const OUTPUT_PATH = path.join(OUTPUT_DIR, "aoeSpec.js");
 
 const TAG_RE = /<[^>]*>/g;
 const CN_NUM = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
@@ -227,46 +228,46 @@ function describeForReview(spec) {
   return `${scope} ${amount}${times} [${TRIGGER_LABEL[spec.trigger] || spec.trigger}]`;
 }
 
-function renderModule({ entries, sourcePath, totalCards, generatedAt }) {
+function renderShard(label, lines) {
+  return `"use strict";\n\n// AUTO-GENERATED SHARD ${label} — 由 scripts/gen-aoe-spec.js 生成，勿手工编辑。\nmodule.exports = {\n${lines.join("\n")}\n};\n`;
+}
+
+function renderModules({ entries, sourcePath, totalCards, generatedAt }) {
   const ids = Object.keys(entries).sort();
-  const lines = ids.map((id) => {
+  const buckets = { A: [], B: [], C: [] };
+  for (const id of ids) {
     const e = entries[id];
     const tuple = [e.name, e.cost, e.scope, e.kind, e.damage, e.hits, e.trigger]
       .map((v) => (v === null ? "null" : JSON.stringify(v)))
       .join(",");
-    return `  ${JSON.stringify(id)}: [${tuple}],`;
-  });
+    const line = `  ${JSON.stringify(id)}: [${tuple}],`;
+    const ch = id.charAt(0).toUpperCase();
+    if (ch <= "C") buckets.A.push(line);
+    else if (ch <= "O") buckets.B.push(line);
+    else buckets.C.push(line);
+  }
 
-  return `"use strict";
+  const entry = `"use strict";
 
 /**
- * AUTO-GENERATED FILE — 请勿手工编辑。
+ * AUTO-GENERATED ENTRY — 请勿手工编辑。
  *
  * 由 \`scripts/gen-aoe-spec.js\` 从 HearthstoneJSON 卡牌 dump 生成。
  * 源文件：${path.basename(sourcePath)}（共 ${totalCards} 张卡）
  * 生成时间：${generatedAt}
  *
- * 为什么需要这个文件：站点自带的 dbf-map 只有 \`isDamage\`，它对「火球术」
- * 和「烈焰风暴」一视同仁，分不出单体还是群体。只有卡牌文本能分。
- *
- * 每条记录是定长元组，顺序固定：
- *   [名称, 费用, 范围, 类型, 伤害, 段数, 触发方式]
- *
- *   范围 scope:   enemy_minions | all_minions | all_characters | random_enemy_minions | chain
- *   类型 kind:    damage（固定伤害） | destroy（直接消灭） | stat（改属性） | copy（复制对撞）
- *                 | variable（伤害随条件变化）
- *   伤害 damage:  数字，variable/destroy 时为 null
- *   段数 hits:    打几次，默认 1
- *   触发 trigger: battlecry | deathrattle | end_of_turn | frenzy | spell | other
- *
- * 重新生成：node scripts/gen-aoe-spec.js
+ * 数据按首字母域分片在 \`aoeSpecDataA/B/C.js\`（各 <= 16 KB），本文件保留统一查询与导出入口。
+ * 每条记录是定长元组：[名称, 费用, 范围, 类型, 伤害, 段数, 触发方式]
  */
 
-const FIELDS = ["name", "cost", "scope", "kind", "damage", "hits", "trigger"];
+const RAW = Object.assign(
+  {},
+  require("./aoeSpecDataA"),
+  require("./aoeSpecDataB"),
+  require("./aoeSpecDataC")
+);
 
-const RAW = {
-${lines.join("\n")}
-};
+const FIELDS = ["name", "cost", "scope", "kind", "damage", "hits", "trigger"];
 
 const SCOPE_LABEL = {
   enemy_minions: "群体",
@@ -314,12 +315,21 @@ function describeAoe(spec) {
 module.exports = {
   GENERATED_AT: ${JSON.stringify(generatedAt)},
   SOURCE: ${JSON.stringify(path.basename(sourcePath))},
-  CARD_COUNT: ${ids.length},
+  CARD_COUNT: Object.keys(RAW).length,
   getAoeSpec,
   isAoeCard,
   describeAoe,
 };
 `;
+
+  return {
+    entry,
+    shards: [
+      { file: "aoeSpecDataA.js", content: renderShard("A (A-C)", buckets.A) },
+      { file: "aoeSpecDataB.js", content: renderShard("B (D-O)", buckets.B) },
+      { file: "aoeSpecDataC.js", content: renderShard("C (P-Z)", buckets.C) },
+    ],
+  };
 }
 
 function main() {
@@ -369,14 +379,17 @@ function main() {
   }
 
   const generatedAt = new Date().toISOString().slice(0, 10);
-  const content = renderModule({
+  const { entry, shards } = renderModules({
     entries,
     sourcePath,
     totalCards: cards.length,
     generatedAt,
   });
-  fs.writeFileSync(OUTPUT_PATH, content, "utf8");
-  console.log(`[GEN-AOE] 已写入 ${OUTPUT_PATH}（${ids.length} 条）`);
+  for (const s of shards) {
+    fs.writeFileSync(path.join(OUTPUT_DIR, s.file), s.content, "utf8");
+  }
+  fs.writeFileSync(OUTPUT_PATH, entry, "utf8");
+  console.log(`[GEN-AOE] 已写入 ${OUTPUT_PATH} 与 3 个数据分片（共 ${ids.length} 条）`);
 }
 
 if (require.main === module) {

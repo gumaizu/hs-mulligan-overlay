@@ -39,7 +39,7 @@ function lineMetrics(state) {
     meMinions: meMinions.length,
     handLeft: (state.hand || []).length,
     manaLeft: num(state.mana),
-    lethal: heroEffectiveHp(state.opp) <= 0,
+    lethal: heroEffectiveHp(state.opp) <= 0 && heroEffectiveHp(state.me) > 0,
   };
 }
 
@@ -54,8 +54,9 @@ function scoreEndOfTurn(state, weights = null) {
   const w = weights || getWeights("");
   const oppDead = heroEffectiveHp(state.opp) <= 0;
   const meDead = heroEffectiveHp(state.me) <= 0;
-  if (oppDead) return LETHAL_SCORE + (meDead ? 0 : 1000);
+  // 己方阵亡（含同归于尽自杀 AOE）一律判负，严禁按 +LETHAL_SCORE 诱导自爆。
   if (meDead) return -LETHAL_SCORE;
+  if (oppDead) return LETHAL_SCORE + 1000;
 
   const pref = (k) => num(w[k], 1);
   const hpCap = num(w.simHpCap, 6);

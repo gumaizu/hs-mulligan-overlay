@@ -1,11 +1,6 @@
 "use strict";
 
-/**
- * 记牌器推送（D51）：Power.log 高频 update 经 100ms 节流合成一帧，
- * 同一份盘面分发给 AI 教练与记牌窗；战术 / 情报都只算一次。
- * 依赖由外层注入，不 require electron；情报统一走 core/turnIntelligence。
- */
-
+// 记牌器推送（D51）：Power.log 高频 update 经 100ms 节流合成一帧分发给 AI 教练与记牌窗。
 const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../core/turnIntelligence");
 const { createMyDeckTracker } = require("../core/myDeckTracker");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
@@ -14,13 +9,6 @@ const { annotateArenaTrackerRows } = require("../core/arenaTierDb");
 
 const PUSH_INTERVAL_MS = 100;
 
-/**
- * @param {object} ctx.state 共享状态（读 parser/dataClient/coachController，写 _trackerPushTimer）
- * @param {object} ctx.CLASS_COLORS 职业配色表
- * @param {Function} ctx.buildTacticalState 战术引擎评估
- * @param {Function} ctx.withPosture 姿态挂载（与横幅共用同一实现）
- * @param {Function} [ctx.resolvePlaybookHint] 卡组攻略（命中才有一行）
- */
 function createTrackerPush(ctx) {
   const {
     state,
@@ -214,19 +202,14 @@ function createTrackerPush(ctx) {
           oppArchetype,
           oppKeyCards,
           oppDeckInference,
-          // 阶段二：同帧情报总线结果，Prompt 与云端规划共用一份，杜绝重复推演
           turnIntelligence: trackerSnapshot ? trackerSnapshot.turnIntelligence || null : null,
           secretState: trackerSnapshot ? trackerSnapshot.secretState || null : null,
           cardTextIndex: state.cardTextIndex || null,
-          // D75：零手写卡组画像（速度标签 / 核心牌）随盘面一起进教练，攻防定位要用
           deckProfile: state.deckProfile || null,
           metaMatch,
-          // D76：读牌要读对手手牌留存（`opponent.hand[*].turnsInHand`），整份快照一起给
           trackerSnapshot,
-          // 结构化 Prompt：克苏恩组件进度从实体表只读扫描，不额外写状态
           entities: state.parser ? state.parser.entities : null,
           localPlayerId: state.parser ? state.parser.localPlayerId : null,
-          // D85：剩余牌库 + 双方已交牌（空串时 Prompt 一个字都不加）
           ledgerLines:
             (trackerSnapshot &&
               trackerSnapshot.ledger &&
@@ -244,11 +227,8 @@ function createTrackerPush(ctx) {
                   oppArchetype,
                 })
               : "",
-          // 赛后复盘回流：历史复盘条目供意外斩杀 / 复盘提醒注入
           reviewEntries: state.reviewHistory ? state.reviewHistory.list() : null,
         };
-        // D98：运行时由 logWatchers 挂上动画尾门控（安静 280ms 才推最终盘面给教练）；
-        // 单测 / 冒烟没有这层门控时保持同步直推。
         const gate = state.coachUpdateGate;
         if (gate && typeof gate.push === "function") gate.push(coachPayload);
         else state.coachController.onBoardUpdate(coachPayload);
@@ -273,12 +253,7 @@ function createTrackerPush(ctx) {
     }
   }
 
-  /**
-   * 节流合并：窗口内只留一个定时器，到点补一帧最新状态（不是排队，是覆盖）。
-   * D90：`Power.log` 复杂场面短时吐几十行时，多行只触发一次 flush，
-   * 避免同一秒向透明窗口推几十次重绘 + 重复跑 buildTacticalState。
-   * 句柄挂在 state._trackerPushTimer 上，flush 时先清（见上文），保持与历史一致的语义。
-   */
+  // 节流合并：窗口内只留一个定时器，到点补一帧最新状态。
   function scheduleTrackerPush() {
     if (state._trackerPushTimer) return;
     state._trackerPushTimer = setTimeout(() => {

@@ -63,6 +63,11 @@ namespace HsMemoryReader
                     ConstructedReader.RunCollection(mono);
                     return 0;
                 }
+                if (mode == "inspect")
+                {
+                    ConstructedReader.RunInspect(mono);
+                    return 0;
+                }
                 WriteJsonError("unsupported_mode:" + mode);
                 return 0;
             }
@@ -247,59 +252,148 @@ namespace HsMemoryReader
             return deckIds;
         }
 
-        private static int ReadSlotCount(MonoInspector mono, long slotAddr, MonoClassInfo slotCls)
+        private static int SumIntArray(ProcessMem mem, long arrAddr, int limit)
+        {
+            if (arrAddr <= 0x100000 || arrAddr >= 0x7FFFFFFFFFFF) return 0;
+            int arrLen = mem.ReadInt32(arrAddr + 0x18);
+            if (arrLen <= 0 || arrLen > 64) return 0;
+            int cnt = (limit > 0 && limit <= arrLen) ? limit : Math.Min(arrLen, 16);
+            int sum = 0;
+            for (int i = 0; i < cnt; i++)
+            {
+                int v = mem.ReadInt32(arrAddr + 0x20 + i * 4L);
+                if (v > 0 && v < 100) sum += v;
+            }
+            return sum;
+        }
+
+        private static int SumDictEntries(ProcessMem mem, long entriesAddr, int usedLimit)
+        {
+            if (entriesAddr <= 0x100000 || entriesAddr >= 0x7FFFFFFFFFFF) return 0;
+            int arrLen = mem.ReadInt32(entriesAddr + 0x18);
+            if (arrLen <= 0 || arrLen > 64) return 0;
+            int cnt = (usedLimit > 0 && usedLimit <= arrLen) ? usedLimit : Math.Min(arrLen, 16);
+            int sum = 0;
+            for (int i = 0; i < cnt; i++)
+            {
+                long eAddr = entriesAddr + 0x20 + i * 16L;
+                int hash = mem.ReadInt32(eAddr);
+                if (hash < 0) continue;
+                int v = mem.ReadInt32(eAddr + 12L);
+                if (v > 0 && v < 100) sum += v;
+            }
+            return sum;
+        }
+
+        internal static int ReadSlotCount(MonoInspector mono, long slotAddr, MonoClassInfo slotCls)
         {
             long rawPtr = mono.ReadInstancePtr(slotAddr, slotCls, "m_count");
-            if (rawPtr > 0x100000 && rawPtr < 0x7FFFFFFFFFFF)
+            MonoClassInfo cntCls = (rawPtr > 0x100000 && rawPtr < 0x7FFFFFFFFFFF)
+                ? mono.InspectObjectClass(rawPtr)
+                : null;
+
+            if (cntCls != null)
             {
                 ProcessMem mem = mono.Mem;
-                // 1) List<int>: _items at +0x10, _size at +0x18
-                long itemsArr = mem.ReadPtr(rawPtr + 0x10);
-                int size = mem.ReadInt32(rawPtr + 0x18);
-                if (itemsArr > 0x100000 && size > 0 && size <= 32)
+                // 1) Metadata-exact Blizzard Map<TAG_PREMIUM, int> (valueSlots + linkSlots + touchedSlots)
+                if (cntCls.FieldOffsets.ContainsKey("valueSlots"))
                 {
-                    int arrLen = mem.ReadInt32(itemsArr + 0x18);
-                    int cnt = Math.Min(size, Math.Max(0, arrLen));
-                    int sum = 0;
-                    for (int i = 0; i < cnt; i++)
+                    long valSlots = mono.ReadInstancePtr(rawPtr, cntCls, "valueSlots");
+                    long linkSlots = mono.ReadInstancePtr(rawPtr, cntCls, "linkSlots");
+                    int touched = mono.ReadInstanceInt(rawPtr, cntCls, "touchedSlots");
+                    if (valSlots > 0x100000 && valSlots < 0x7FFFFFFFFFFF)
                     {
-                        int v = mem.ReadInt32(itemsArr + 0x20 + i * 4L);
-                        if (v > 0 && v < 100) sum += v;
-                    }
-                    if (sum > 0) return sum;
-                }
-                // 2) Blizzard Map<TAG_PREMIUM, int>: valueSlots (int[]) at +0x28, touchedSlots at +0x30
-                long valSlots = mem.ReadPtr(rawPtr + 0x28);
-                if (valSlots > 0x100000 && valSlots < 0x7FFFFFFFFFFF)
-                {
-                    int vLen = mem.ReadInt32(valSlots + 0x18);
-                    int touched = mem.ReadInt32(rawPtr + 0x30);
-                    int cnt = (touched > 0 && touched <= vLen) ? touched : Math.Min(vLen, 16);
-                    if (vLen > 0 && vLen <= 32 && cnt > 0)
-                    {
-                        int sum = 0;
-                        for (int i = 0; i < cnt; i++)
+                        int vLen = mem.ReadInt32(valSlots + 0x18);
+                        int lLen = (linkSlots > 0x100000 && linkSlots < 0x7FFFFFFFFFFF) ? mem.ReadInt32(linkSlots + 0x18) : 0;
+                        if (vLen > 0 && vLen <= 64)
                         {
-                            int v = mem.ReadInt32(valSlots + 0x20 + i * 4L);
-                            if (v > 0 && v < 100) sum += v;
+                            int cnt = (touched > 0 && touched <= vLen) ? touched : Math.Min(vLen, 16);
+                            int activeSum = 0;
+                            int rawSum = 0;
+                            for (int i = 0; i < cnt; i++)
+                            {
+                                int v = mem.ReadInt32(valSlots + 0x20 + i * 4L);
+                                if (v <= 0 || v >= 100) continue;
+                                rawSum += v;
+                                if (lLen >= cnt)
+                                {
+                                    int linkHash = mem.ReadInt32(linkSlots + 0x20 + i * 8L);
+                                    if ((linkHash & unchecked((int)0x80000000)) != 0) activeSum += v;
+                                }
+                            }
+                            int resolved = activeSum > 0 ? activeSum : rawSum;
+                            if (resolved > 0) return resolved;
                         }
-                        if (sum > 0) return sum;
                     }
                 }
-                // 3) Direct int[]: length at +0x18, elements at +0x20
-                int directLen = mem.ReadInt32(rawPtr + 0x18);
-                if (directLen > 0 && directLen <= 16)
+
+                // 2) Metadata-exact BCL Dictionary<TAG_PREMIUM, int> (_entries / entries, 16B Entry stride)
+                if (cntCls.FieldOffsets.ContainsKey("_entries") || cntCls.FieldOffsets.ContainsKey("entries"))
                 {
-                    int sum = 0;
-                    for (int i = 0; i < directLen; i++)
-                    {
-                        int v = mem.ReadInt32(rawPtr + 0x20 + i * 4L);
-                        if (v > 0 && v < 100) sum += v;
-                    }
-                    if (sum > 0) return sum;
+                    string entField = cntCls.FieldOffsets.ContainsKey("_entries") ? "_entries" : "entries";
+                    string cntField = cntCls.FieldOffsets.ContainsKey("_count") ? "_count" : "count";
+                    string freeField = cntCls.FieldOffsets.ContainsKey("_freeCount") ? "_freeCount" : "freeCount";
+                    long entriesArr = mono.ReadInstancePtr(rawPtr, cntCls, entField);
+                    int used = mono.ReadInstanceInt(rawPtr, cntCls, cntField) + Math.Max(0, mono.ReadInstanceInt(rawPtr, cntCls, freeField));
+                    int dictSum = SumDictEntries(mem, entriesArr, used);
+                    if (dictSum > 0) return dictSum;
                 }
+
+                // 3) Metadata-exact List<int> (_items + _size)
+                if (cntCls.FieldOffsets.ContainsKey("_items"))
+                {
+                    long itemsArr = mono.ReadInstancePtr(rawPtr, cntCls, "_items");
+                    int size = mono.ReadInstanceInt(rawPtr, cntCls, "_size");
+                    if (size > 0 && size <= 32)
+                    {
+                        int listSum = SumIntArray(mem, itemsArr, size);
+                        if (listSum > 0) return listSum;
+                    }
+                }
+
+                // 4) Direct Int32[] or uninflated generic structural fallback by runtime class name
+                string cname = cntCls.Name ?? "";
+                if (cname == "Int32[]")
+                {
+                    int arrSum = SumIntArray(mem, rawPtr, 0);
+                    if (arrSum > 0) return arrSum;
+                }
+                else if (cname.StartsWith("Map", StringComparison.Ordinal))
+                {
+                    // Skip +0x10 (int[] table buckets) and TAG_PREMIUM[] keySlots; locate actual Int32[] valueSlots at +0x20..+0x30
+                    for (int off = 0x20; off <= 0x30; off += 8)
+                    {
+                        long candArr = mem.ReadPtr(rawPtr + off);
+                        MonoClassInfo arrCls = mono.InspectObjectClass(candArr);
+                        if (arrCls == null || arrCls.Name != "Int32[]") continue;
+                        int vLen = mem.ReadInt32(candArr + 0x18);
+                        int t1 = mem.ReadInt32(rawPtr + off + 8);
+                        int t2 = mem.ReadInt32(rawPtr + off + 16);
+                        int touched = (t1 > 0 && t1 <= vLen) ? t1 : ((t2 > 0 && t2 <= vLen) ? t2 : 0);
+                        int mapSum = SumIntArray(mem, candArr, touched);
+                        if (mapSum > 0) return mapSum;
+                    }
+                }
+                else if (cname.StartsWith("Dictionary", StringComparison.Ordinal))
+                {
+                    int dictSum = SumDictEntries(mem, mem.ReadPtr(rawPtr + 0x18), 0);
+                    if (dictSum > 0) return dictSum;
+                }
+                else if (cname.StartsWith("List", StringComparison.Ordinal))
+                {
+                    int size = mem.ReadInt32(rawPtr + 0x18);
+                    if (size > 0 && size <= 32)
+                    {
+                        int listSum = SumIntArray(mem, mem.ReadPtr(rawPtr + 0x10), size);
+                        if (listSum > 0) return listSum;
+                    }
+                }
+                return 1;
             }
+
+            // Primitive int fallback (only reached when m_count is not a managed heap reference)
             int direct = mono.ReadInstanceInt(slotAddr, slotCls, "m_count");
+            if (direct <= 0 || direct >= 100) direct = mono.ReadInstanceInt(slotAddr, slotCls, "<Count>k__BackingField");
             return direct > 0 && direct < 100 ? direct : 1;
         }
 

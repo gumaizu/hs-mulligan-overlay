@@ -55,6 +55,7 @@ namespace HsMemoryReader
         private const int MONO_ARRAY_FIRST_OFFSET = 0x20;
 
         private readonly Dictionary<string, MonoClassInfo> _classCache = new Dictionary<string, MonoClassInfo>(StringComparer.Ordinal);
+        private readonly Dictionary<long, MonoClassInfo> _addrClassCache = new Dictionary<long, MonoClassInfo>();
 
         public MonoInspector(ProcessMem mem)
         {
@@ -340,7 +341,7 @@ namespace HsMemoryReader
             return null;
         }
 
-        private MonoClassInfo LoadClassInfo(long clsAddr, string name)
+        private MonoClassInfo LoadClassInfo(long clsAddr, string name, bool resolveStatic = true)
         {
             var info = new MonoClassInfo
             {
@@ -367,7 +368,22 @@ namespace HsMemoryReader
                     info.FieldIsStatic[fName] = isStatic;
                 }
             }
-            info.StaticDataPtr = ResolveStaticDataPtr(clsAddr, info.FieldOffsets);
+            if (resolveStatic) info.StaticDataPtr = ResolveStaticDataPtr(clsAddr, info.FieldOffsets);
+            return info;
+        }
+
+        public MonoClassInfo InspectObjectClass(long objAddr)
+        {
+            long clsAddr = GetObjectClassAddress(objAddr);
+            if (!IsValidPtr(clsAddr)) return null;
+            MonoClassInfo cached;
+            if (_addrClassCache.TryGetValue(clsAddr, out cached)) return cached;
+            long namePtr = _mem.ReadPtr(clsAddr + _classNameOff);
+            if (!IsValidPtr(namePtr)) return null;
+            string name = _mem.ReadAsciiZ(namePtr, 80);
+            if (string.IsNullOrEmpty(name) || !(char.IsLetter(name[0]) || name[0] == '<')) return null;
+            MonoClassInfo info = LoadClassInfo(clsAddr, name, false);
+            _addrClassCache[clsAddr] = info;
             return info;
         }
 

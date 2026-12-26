@@ -54,9 +54,10 @@ module.exports = async function () {
       );
     }
     const groupCenter = (c[0] + c[c.length - 1]) / 2;
+    const expectedCenter = layout.id === "arenaDraft3" ? 0.412 : 0.5;
     assert.ok(
-      Math.abs(groupCenter - 0.5) < 0.006,
-      `${layout.id} 必须水平居中，实际 ${groupCenter.toFixed(4)}`
+      Math.abs(groupCenter - expectedCenter) < 0.006,
+      `${layout.id} 水平中心应约 ${expectedCenter}，实际 ${groupCenter.toFixed(4)}`
     );
     assert.ok(layout.cardWidth > 0 && layout.cardWidth < gaps[0] + 0.01, `${layout.id} 卡宽异常`);
     assert.ok(

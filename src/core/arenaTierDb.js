@@ -87,7 +87,11 @@ function getArenaTier(cardId) {
   if (cardId == null) return null;
   const key = String(cardId).trim().toUpperCase();
   if (!key) return null;
-  return loadIndex().byId.get(key) || null;
+  const byId = loadIndex().byId;
+  const direct = byId.get(key);
+  if (direct) return direct;
+  if (key.startsWith("CORE_")) return byId.get(key.slice(5)) || null;
+  return byId.get(`CORE_${key}`) || null;
 }
 
 function getArenaTierByName(name) {

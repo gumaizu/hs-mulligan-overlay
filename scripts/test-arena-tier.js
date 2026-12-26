@@ -182,7 +182,34 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
   const minionFull = matchArenaCardByOcrText("列车机务工\n亡语：获取一张淤泥桶。有毒废弃物：请妥善处理。");
   assert.ok(minionFull && minionFull.card.id === "WW_044" && minionFull.confidence === 1, "clean first-line title should still match with confidence 1");
 
-  console.log("[test-arena-tier] PASS: 13/13 assertions passed.");
+  // 14. 选牌开启后下一选自动刷新（不需再按两次 F8，切后台暂停，二次按 F8 停表）
+  const autoState = {};
+  let autoSync = 0;
+  let round = 0;
+  const mockRounds = [
+    ["列车机务工", "统一着装", "力敌万世"],
+    ["", "", ""], // 模拟翻牌动画瞬间空白：应保留旧条不闪烁
+    ["圣者麦迪文", "扭曲虚空", "废物清理工"],
+  ];
+  await toggleArenaDraftScan({
+    state: autoState,
+    syncSlotStrip: () => {
+      autoSync += 1;
+    },
+    runOcr: async () => mockRounds[Math.min(round++, mockRounds.length - 1)],
+    isForeground: () => true,
+    pollMs: 40,
+    logCheckMs: 25,
+  });
+  assert.strictEqual(autoState.arenaDraftStrip.slots[0].name, "列车机务工");
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(autoState.arenaDraftStrip.slots[0].name, "圣者麦迪文", "next pick should auto-refresh without pressing F8");
+  assert.strictEqual(autoSync, 2, "blank transition frame should not cause extra redraw");
+  await toggleArenaDraftScan({ state: autoState, syncSlotStrip: () => {} });
+  assert.strictEqual(autoState.arenaDraftStrip, null);
+  assert.strictEqual(autoState._arenaDraftWatchTimer, null);
+
+  console.log("[test-arena-tier] PASS: 14/14 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

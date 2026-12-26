@@ -225,7 +225,13 @@ function registerHotkey() {
     state,
     globalShortcut,
     flushTrackerPush,
-    onArenaDraftHotkey: () => toggleArenaDraftScan({ state, screen, syncSlotStrip }),
+    onArenaDraftHotkey: () =>
+      toggleArenaDraftScan({
+        state,
+        screen,
+        syncSlotStrip,
+        isForeground: () => !state.windowManager || state.windowManager._guardAllowsOverlay(),
+      }),
   });
 }
 

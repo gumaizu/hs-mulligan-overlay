@@ -173,38 +173,87 @@ function resolveDraftContext(state, override) {
   };
 }
 
-/** Alt+R 热键切换：已显示则收起；未显示则截屏识别 3 张牌并结合已选卡组配合加分贴条。 */
-async function toggleArenaDraftScan({
+function computeScaledBounds(screen) {
+  const display =
+    screen && typeof screen.getPrimaryDisplay === "function"
+      ? screen.getPrimaryDisplay()
+      : null;
+  const rawBounds = (display && display.bounds) || { x: 0, y: 0, width: 1920, height: 1080 };
+  const sf = Number(display && display.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
+  return {
+    x: Math.round((Number(rawBounds.x) || 0) * sf),
+    y: Math.round((Number(rawBounds.y) || 0) * sf),
+    width: Math.round((Number(rawBounds.width) || 1920) * sf),
+    height: Math.round((Number(rawBounds.height) || 1080) * sf),
+  };
+}
+
+function stripSignature(strip) {
+  if (!strip || !Array.isArray(strip.slots)) return "";
+  return strip.slots
+    .map((s) => `${s.cardId || ""}:${s.score || 0}:${s.synergyBonus || 0}`)
+    .join("|");
+}
+
+function readArenaLogSize(state) {
+  const logsDir =
+    (state && (state.logsDir || (state.bootLogs && state.bootLogs.logsDir))) || null;
+  if (!logsDir) return -1;
+  try {
+    return fs.statSync(path.join(String(logsDir), "Arena.log")).size;
+  } catch {
+    return -1;
+  }
+}
+
+/** 停止竞技场选牌自动刷新定时器（收起贴条或开局时调用）。 */
+function stopArenaDraftWatch(state) {
+  if (!state) return;
+  if (state._arenaDraftWatchTimer) {
+    clearInterval(state._arenaDraftWatchTimer);
+    state._arenaDraftWatchTimer = null;
+  }
+  if (state._arenaDraftLogDelay) {
+    clearTimeout(state._arenaDraftLogDelay);
+    state._arenaDraftLogDelay = null;
+  }
+}
+
+async function runDraftScanOnce({
   state,
   screen,
   syncSlotStrip,
   runOcr = captureDraftCardNames,
   draftContext = null,
+  isAuto = false,
 }) {
-  if (!state) return null;
-  if (state.arenaDraftStrip) {
-    state.arenaDraftStrip = null;
-    if (typeof syncSlotStrip === "function") syncSlotStrip();
-    return null;
-  }
-  if (state._arenaDraftScanning) return null;
+  if (!state || state._arenaDraftScanning) return null;
+  if (isAuto && !state.arenaDraftStrip) return null;
   state._arenaDraftScanning = true;
   try {
-    const display =
-      screen && typeof screen.getPrimaryDisplay === "function"
-        ? screen.getPrimaryDisplay()
-        : null;
-    const rawBounds = (display && display.bounds) || { x: 0, y: 0, width: 1920, height: 1080 };
-    const sf = Number(display && display.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
-    const bounds = {
-      x: Math.round((Number(rawBounds.x) || 0) * sf),
-      y: Math.round((Number(rawBounds.y) || 0) * sf),
-      width: Math.round((Number(rawBounds.width) || 1920) * sf),
-      height: Math.round((Number(rawBounds.height) || 1080) * sf),
-    };
+    const bounds = computeScaledBounds(screen);
     const texts = await runOcr(bounds);
+    if (isAuto && !state.arenaDraftStrip) return null;
     const ctx = resolveDraftContext(state, draftContext);
     const strip = buildArenaDraftStrip(texts, ctx);
+    if (isAuto) {
+      if (strip.matchedCount === 0) {
+        state._arenaDraftEmptyTicks = (state._arenaDraftEmptyTicks || 0) + 1;
+        if (state._arenaDraftEmptyTicks >= 4) {
+          stopArenaDraftWatch(state);
+          state.arenaDraftStrip = null;
+          if (typeof syncSlotStrip === "function") syncSlotStrip();
+        }
+        return null;
+      }
+      state._arenaDraftEmptyTicks = 0;
+      if (stripSignature(strip) !== stripSignature(state.arenaDraftStrip)) {
+        state.arenaDraftStrip = strip;
+        if (typeof syncSlotStrip === "function") syncSlotStrip();
+      }
+      return strip;
+    }
+    state._arenaDraftEmptyTicks = 0;
     state.arenaDraftStrip = strip;
     if (typeof syncSlotStrip === "function") syncSlotStrip();
     return strip;
@@ -213,10 +262,99 @@ async function toggleArenaDraftScan({
   }
 }
 
+function startArenaDraftWatch({
+  state,
+  screen,
+  syncSlotStrip,
+  runOcr = captureDraftCardNames,
+  draftContext = null,
+  isForeground = null,
+  pollMs = 1600,
+  logCheckMs = 400,
+  logDelayMs = 650,
+}) {
+  stopArenaDraftWatch(state);
+  let lastLogSize = readArenaLogSize(state);
+  let lastPollAt = Date.now();
+
+  const timer = setInterval(() => {
+    if (!state.arenaDraftStrip) {
+      stopArenaDraftWatch(state);
+      return;
+    }
+    if (typeof isForeground === "function" && !isForeground()) return;
+
+    const curLogSize = readArenaLogSize(state);
+    if (curLogSize >= 0 && lastLogSize >= 0 && curLogSize !== lastLogSize) {
+      lastLogSize = curLogSize;
+      lastPollAt = Date.now();
+      if (state._arenaDraftLogDelay) clearTimeout(state._arenaDraftLogDelay);
+      const delay = setTimeout(() => {
+        state._arenaDraftLogDelay = null;
+        runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, draftContext, isAuto: true }).catch(() => {});
+      }, logDelayMs);
+      if (typeof delay.unref === "function") delay.unref();
+      state._arenaDraftLogDelay = delay;
+      return;
+    }
+
+    const now = Date.now();
+    if (now - lastPollAt >= pollMs) {
+      lastPollAt = now;
+      runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, draftContext, isAuto: true }).catch(() => {});
+    }
+  }, logCheckMs);
+  if (typeof timer.unref === "function") timer.unref();
+  state._arenaDraftWatchTimer = timer;
+}
+
+/** F8 / Alt+E 热键切换：已显示则收起并停表；未显示则首扫并开启自动刷新（换下一选自动更新，无需再按两次 F8）。 */
+async function toggleArenaDraftScan({
+  state,
+  screen,
+  syncSlotStrip,
+  runOcr = captureDraftCardNames,
+  draftContext = null,
+  isForeground = null,
+  autoRefresh = true,
+  pollMs = 1600,
+  logCheckMs = 400,
+}) {
+  if (!state) return null;
+  if (state.arenaDraftStrip) {
+    stopArenaDraftWatch(state);
+    state.arenaDraftStrip = null;
+    if (typeof syncSlotStrip === "function") syncSlotStrip();
+    return null;
+  }
+  const strip = await runDraftScanOnce({
+    state,
+    screen,
+    syncSlotStrip,
+    runOcr,
+    draftContext,
+    isAuto: false,
+  });
+  if (strip && autoRefresh) {
+    startArenaDraftWatch({
+      state,
+      screen,
+      syncSlotStrip,
+      runOcr,
+      draftContext,
+      isForeground,
+      pollMs,
+      logCheckMs,
+    });
+  }
+  return strip;
+}
+
 module.exports = {
   DRAFT_NAME_REGIONS,
   parseArenaLogDraft,
   readArenaLogDraft,
   captureDraftCardNames,
+  stopArenaDraftWatch,
   toggleArenaDraftScan,
 };

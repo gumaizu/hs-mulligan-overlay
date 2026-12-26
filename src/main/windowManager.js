@@ -95,11 +95,10 @@ class WindowManager {
 
     // 显隐双条件守卫：(对局中 或 竞技场选牌条激活) + 炉石在前台；openPlayerPanel 可临时放行面板。
     this._overlayInMatch = false;
+    const isArenaStrip = (p) => Boolean(p && (p.kind === "arenaDraft" || p.kind === "arenaCut"));
     this._visibilityGuard = createOverlayVisibilityGuard({
       isHearthstoneForeground,
-      isInMatch: () =>
-        this._overlayInMatch ||
-        Boolean(this._slotStripPending && this._slotStripPending.kind === "arenaDraft"),
+      isInMatch: () => this._overlayInMatch || isArenaStrip(this._slotStripPending),
       pollIntervalMs: foregroundPollMs,
       onVisibilityChange: (next) => this._applyOverlayVisibility(next),
     });
@@ -444,10 +443,11 @@ class WindowManager {
   /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
   showSlotStrip(frame, payload) {
     if (!frame) return;
-    const wasDraft = Boolean(this._slotStripPending && this._slotStripPending.kind === "arenaDraft");
+    const isArena = (p) => Boolean(p && (p.kind === "arenaDraft" || p.kind === "arenaCut"));
+    const wasDraft = isArena(this._slotStripPending);
     this._slotStripFrame = frame;
     this._slotStripPending = payload || null;
-    if (!this.smokeTest && payload && payload.kind === "arenaDraft" && !wasDraft) {
+    if (!this.smokeTest && isArena(payload) && !wasDraft) {
       this._visibilityGuard.refresh();
     }
     if (!this._guardAllowsOverlay()) return;
@@ -475,7 +475,10 @@ class WindowManager {
   }
 
   hideSlotStrip() {
-    const wasDraft = Boolean(this._slotStripPending && this._slotStripPending.kind === "arenaDraft");
+    const wasDraft = Boolean(
+      this._slotStripPending &&
+        (this._slotStripPending.kind === "arenaDraft" || this._slotStripPending.kind === "arenaCut")
+    );
     this._slotStripFrame = null;
     this._slotStripPending = null;
     this._hideSlotStripWindow();

@@ -221,6 +221,33 @@ function createWindowRestore(ctx) {
     const display = screen.getPrimaryDisplay();
     const offset = state.configStore.get("slotStripOffset") || {};
 
+    if (data.kind === "arenaCut") {
+      const b = display.bounds;
+      const frame = clampFrameToBounds(
+        {
+          x: Math.round(b.x + b.width * 0.08),
+          width: Math.round(b.width * 0.62),
+          bottom: Math.round(b.y + b.height * 0.215),
+          maxHeight: 74,
+        },
+        b
+      );
+      const key = [
+        "arenaCut",
+        frame.x,
+        frame.bottom,
+        frame.width,
+        data.totalCards,
+        JSON.stringify(data.cuts),
+      ].join("|");
+      if (key === state.slotStripKey) return;
+      clearBeforeKindSwitch("arenaCut");
+      state.slotStripKey = key;
+      state.slotStripKind = "arenaCut";
+      wm.showSlotStrip(frame, { ...data, compact: false });
+      return;
+    }
+
     if (data.kind === "coach") {
       if (data.loading) {
         const frame = computeCounterFrame({

@@ -209,7 +209,35 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
   assert.strictEqual(autoState.arenaDraftStrip, null);
   assert.strictEqual(autoState._arenaDraftWatchTimer, null);
 
-  console.log("[test-arena-tier] PASS: 14/14 assertions passed.");
+  // 15. 战败重选「弃掉5张牌」删牌推荐（按 F8 无 3 选 1 候选时自动扫右侧套牌栏，低分优先弃并保护有配合牌）
+  const { matchArenaDeckListByOcrLines, buildArenaCutStrip } = require("../src/core/arenaDraftAdvisor");
+  const sidebarSample = [
+    "1 奇迹推销员",
+    "1 混乱触须",
+    "新! 1 闪电反射",
+    "2 巫毒图腾",
+    "2 干鳞警官",
+    "4 统一着装",
+    "10 圣者麦迪文",
+  ].join("\n");
+  const parsedDeckIds = matchArenaDeckListByOcrLines(sidebarSample);
+  assert.ok(parsedDeckIds.length >= 6, `expected >=6 parsed sidebar cards, got ${parsedDeckIds.length}`);
+  const cutStrip = buildArenaCutStrip(parsedDeckIds, { heroClass: "SHAMAN", cutCount: 5 });
+  assert.strictEqual(cutStrip.kind, "arenaCut");
+  assert.strictEqual(cutStrip.cuts.length, 5);
+  assert.ok(cutStrip.cuts[0].keepScore <= cutStrip.cuts[4].keepScore, "cuts must be sorted weakest first");
+  assert.ok(!cutStrip.cuts.some((c) => c.name === "圣者麦迪文"), "S-tier Medivh must not be recommended to cut");
+
+  const cutState = {};
+  const cutRes = await toggleArenaDraftScan({
+    state: cutState,
+    syncSlotStrip: () => {},
+    runOcr: async () => ["", "", ""],
+    runDeckOcr: async () => sidebarSample,
+  });
+  assert.ok(cutRes && cutRes.kind === "arenaCut" && cutRes.cuts.length === 5, "F8 on discard screen should auto-show 5 cut picks");
+
+  console.log("[test-arena-tier] PASS: 15/15 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -155,6 +155,19 @@ function counterBarHtml(items) {
   return `<div class="counter-bar">${pills.join("")}</div>`;
 }
 
+/** 竞技场战败重选「弃掉5张牌」推荐条（HDT 风格，按留存分从低到高排序）。 */
+function arenaCutBarHtml(payload) {
+  const cuts = Array.isArray(payload && payload.cuts) ? payload.cuts : [];
+  const meta = payload && payload.uniqueCount ? `已扫${payload.uniqueCount}张` : "";
+  const pills = cuts.map((c) => {
+    const syn = c.synergyBonus > 0 ? `<span class="cut-syn">配+${c.synergyBonus}</span>` : "";
+    return `<span class="cut-pill"><span class="cut-rank">#${c.rank}</span><span class="cut-name">${esc(
+      c.name
+    )}</span><span class="cut-score">${esc(c.tier)} ${c.score}</span>${syn}</span>`;
+  });
+  return `<div class="cut-bar"><span class="cut-head">建议弃掉${meta ? `·${esc(meta)}` : ""}</span><div class="cut-list">${pills.join("")}</div></div>`;
+}
+
 /** 云端出牌步骤精简为短胶囊文案，保留目标箭头。 */
 function shortCoachStep(raw) {
   const s = String(raw || "").trim();
@@ -201,6 +214,7 @@ function render(payload) {
     clearLoadingTimer();
     strip.classList.toggle("counter-mode", false);
     strip.classList.toggle("coach-mode", false);
+    strip.classList.toggle("cut-mode", false);
     strip.classList.toggle("compact", false);
     strip.innerHTML = "";
     lastKey = "";
@@ -209,8 +223,25 @@ function render(payload) {
   const kind = payload.kind;
   const isCounter = kind === "counter";
   const isCoach = kind === "coach";
+  const isCut = kind === "arenaCut";
   strip.classList.toggle("counter-mode", isCounter);
   strip.classList.toggle("coach-mode", isCoach);
+  strip.classList.toggle("cut-mode", isCut);
+  if (isCut) {
+    clearLoadingTimer();
+    strip.classList.remove("compact");
+    const cuts = Array.isArray(payload.cuts) ? payload.cuts : [];
+    if (!cuts.length) {
+      strip.innerHTML = "";
+      lastKey = "";
+      return;
+    }
+    const key = `arenaCut|${payload.uniqueCount || 0}|${JSON.stringify(cuts)}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    strip.innerHTML = arenaCutBarHtml(payload);
+    return;
+  }
   if (isCoach) {
     strip.classList.remove("compact");
     if (payload.loading) {

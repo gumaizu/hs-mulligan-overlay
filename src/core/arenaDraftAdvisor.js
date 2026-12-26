@@ -271,8 +271,99 @@ function buildArenaDraftStrip(ocrTexts, options = {}) {
   };
 }
 
+/** 从右侧套牌栏的多行 OCR 文本解析已识别卡牌 ID 列表（供「弃掉5张牌」删牌推荐兜底）。 */
+function matchArenaDeckListByOcrLines(rawText) {
+  const lines = String(rawText == null ? "" : rawText)
+    .split(/[\r\n]+/)
+    .map((s) => s.replace(/^(新[!！]?|\d+)\s*/g, "").trim())
+    .filter((s) => s.length >= 2);
+  if (!lines.length) return [];
+  const allCards = getAllArenaTiers();
+  const matched = [];
+  for (const line of lines) {
+    const exact = getArenaTierByName(line);
+    if (exact) {
+      matched.push(exact.id);
+      continue;
+    }
+    const query = cleanOcrName(line);
+    if (query.length < 2) continue;
+    let best = null;
+    let bestScore = 0;
+    for (const card of allCards) {
+      const target = cleanOcrName(card.name);
+      if (!target) continue;
+      const sim = similarity(query, target);
+      if (sim > bestScore || (sim === bestScore && best && (card.drawn || 0) > (best.drawn || 0))) {
+        bestScore = sim;
+        best = card;
+      }
+    }
+    if (best && bestScore >= 0.65) matched.push(best.id);
+  }
+  return matched;
+}
+
+/** 战败重选「弃掉5张牌」推荐：综合单卡评分与套牌配合加分，按留存价值从低到高挑出最该弃的 5 张牌。 */
+function buildArenaCutStrip(deckCardIds, { heroClass = null, cutCount = 5, source = "ocr" } = {}) {
+  const rawIds = Array.isArray(deckCardIds) ? deckCardIds.filter(Boolean) : [];
+  const counts = new Map();
+  for (const id of rawIds) counts.set(id, (counts.get(id) || 0) + 1);
+
+  const uniqueCards = [];
+  for (const [id, copies] of counts.entries()) {
+    const card = getArenaTier(id);
+    if (card) uniqueCards.push({ card, copies });
+  }
+  const resolvedClass = inferHeroClass(
+    uniqueCards.map((u) => ({ card: u.card })),
+    rawIds,
+    heroClass
+  );
+
+  const ranked = uniqueCards.map(({ card, copies }) => {
+    const baseScore = Number(card.score) || 0;
+    const others = rawIds.filter((x) => x !== card.id);
+    const synergy = scoreDraftSynergy(card.id, others, resolvedClass);
+    const keepScore = +(baseScore + synergy.bonus).toFixed(1);
+    return {
+      cardId: card.id,
+      name: card.name,
+      tier: card.tier,
+      copies,
+      score: Math.round(baseScore),
+      synergyBonus: synergy.bonus,
+      keepScore,
+      delta: Number(card.delta) || 0,
+    };
+  });
+
+  ranked.sort((a, b) => a.keepScore - b.keepScore || a.score - b.score || a.delta - b.delta);
+  const cuts = ranked.slice(0, Math.max(1, Number(cutCount) || 5)).map((item, idx) => ({
+    rank: idx + 1,
+    cardId: item.cardId,
+    name: item.name,
+    tier: item.tier,
+    copies: item.copies,
+    score: item.score,
+    synergyBonus: item.synergyBonus,
+    keepScore: Math.round(item.keepScore),
+  }));
+
+  return {
+    kind: "arenaCut",
+    totalCards: rawIds.length,
+    uniqueCount: uniqueCards.length,
+    heroClass: resolvedClass,
+    source,
+    cuts,
+  };
+}
+
 module.exports = {
   cleanOcrName,
   matchArenaCardByOcrText,
+  matchArenaDeckListByOcrLines,
   buildArenaDraftStrip,
+  buildArenaCutStrip,
 };

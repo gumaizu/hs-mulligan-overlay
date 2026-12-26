@@ -4,7 +4,11 @@
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
-const { buildArenaDraftStrip } = require("../core/arenaDraftAdvisor");
+const {
+  buildArenaDraftStrip,
+  buildArenaCutStrip,
+  matchArenaDeckListByOcrLines,
+} = require("../core/arenaDraftAdvisor");
 
 // 炉石 16:9 竞技场选牌界面 3 张候选牌（牌名横条 + 下方白底黑字效果框，双通道识别）。
 const DRAFT_NAME_REGIONS = [
@@ -12,6 +16,9 @@ const DRAFT_NAME_REGIONS = [
   { x: 0.348, y: 0.34, w: 0.13, h: 0.195 },
   { x: 0.496, y: 0.34, w: 0.13, h: 0.195 },
 ];
+
+// 炉石 16:9 竞技场右侧套牌栏区域（「弃掉5张牌」界面兜底读取可见卡表）。
+const DRAFT_DECK_REGION = [{ x: 0.724, y: 0.078, w: 0.114, h: 0.805 }];
 
 const HERO_PREFIX_TO_CLASS = {
   HERO_01: "WARRIOR",
@@ -74,13 +81,13 @@ function readArenaLogDraft(logsDir) {
   }
 }
 
-function buildPowerShellOcrScript(bounds) {
+function buildPowerShellOcrScript(bounds, regions = DRAFT_NAME_REGIONS) {
   const bx = Math.round(Number(bounds?.x) || 0);
   const by = Math.round(Number(bounds?.y) || 0);
   const bw = Math.round(Number(bounds?.width) || 1920);
   const bh = Math.round(Number(bounds?.height) || 1080);
   const coords = [];
-  for (const r of DRAFT_NAME_REGIONS) {
+  for (const r of regions) {
     coords.push(
       Math.round(bx + bw * r.x),
       Math.round(by + bh * r.y),
@@ -133,27 +140,43 @@ function buildPowerShellOcrScript(bounds) {
   ].join(";");
 }
 
-function captureDraftCardNames(bounds, { timeoutMs = 8000 } = {}) {
+function captureRegionsOcr(bounds, regions, { timeoutMs = 8000 } = {}) {
+  const count = regions.length;
+  const empty = Array.from({ length: count }, () => "");
   return new Promise((resolve) => {
-    if (process.platform !== "win32") return resolve(["", "", ""]);
-    const script = buildPowerShellOcrScript(bounds);
+    if (process.platform !== "win32") return resolve(empty);
+    const script = buildPowerShellOcrScript(bounds, regions);
     execFile(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
       { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
       (err, stdout) => {
-        if (err || !stdout) return resolve(["", "", ""]);
+        if (err || !stdout) return resolve(empty);
         try {
           const parsed = JSON.parse(String(stdout).trim());
-          if (Array.isArray(parsed)) return resolve(parsed.slice(0, 3).map((s) => String(s || "")));
-          if (typeof parsed === "string") return resolve([parsed, "", ""]);
+          if (Array.isArray(parsed)) {
+            return resolve(Array.from({ length: count }, (_, i) => String(parsed[i] || "")));
+          }
+          if (typeof parsed === "string") {
+            const out = empty.slice();
+            out[0] = parsed;
+            return resolve(out);
+          }
         } catch {
           // ignore parse failure
         }
-        resolve(["", "", ""]);
+        resolve(empty);
       }
     );
   });
+}
+
+function captureDraftCardNames(bounds, opts) {
+  return captureRegionsOcr(bounds, DRAFT_NAME_REGIONS, opts);
+}
+
+function captureDraftDeckSidebar(bounds, opts) {
+  return captureRegionsOcr(bounds, DRAFT_DECK_REGION, opts).then((arr) => arr[0] || "");
 }
 
 function resolveDraftContext(state, override) {
@@ -219,11 +242,33 @@ function stopArenaDraftWatch(state) {
   }
 }
 
+async function tryBuildCutStrip({ bounds, ctx, runDeckOcr }) {
+  const logIds = Array.isArray(ctx && ctx.draftedCardIds) ? ctx.draftedCardIds : [];
+  let ocrIds = [];
+  if (typeof runDeckOcr === "function") {
+    try {
+      const rawSidebar = await runDeckOcr(bounds);
+      ocrIds = matchArenaDeckListByOcrLines(rawSidebar);
+    } catch {
+      ocrIds = [];
+    }
+  }
+  const merged = logIds.length >= 25 ? logIds.slice() : logIds.concat(ocrIds);
+  if (merged.length < 5) return null;
+  const source = logIds.length >= 25 ? "log" : logIds.length ? "mixed" : "ocr";
+  return buildArenaCutStrip(merged, {
+    heroClass: ctx && ctx.heroClass,
+    cutCount: 5,
+    source,
+  });
+}
+
 async function runDraftScanOnce({
   state,
   screen,
   syncSlotStrip,
   runOcr = captureDraftCardNames,
+  runDeckOcr = captureDraftDeckSidebar,
   draftContext = null,
   isAuto = false,
 }) {
@@ -239,6 +284,15 @@ async function runDraftScanOnce({
     if (isAuto) {
       if (strip.matchedCount === 0) {
         state._arenaDraftEmptyTicks = (state._arenaDraftEmptyTicks || 0) + 1;
+        if (state._arenaDraftEmptyTicks >= 2 && state.arenaDraftStrip.kind === "arenaDraft") {
+          const cutStrip = await tryBuildCutStrip({ bounds, ctx, runDeckOcr });
+          if (cutStrip) {
+            stopArenaDraftWatch(state);
+            state.arenaDraftStrip = cutStrip;
+            if (typeof syncSlotStrip === "function") syncSlotStrip();
+            return cutStrip;
+          }
+        }
         if (state._arenaDraftEmptyTicks >= 4) {
           stopArenaDraftWatch(state);
           state.arenaDraftStrip = null;
@@ -254,6 +308,14 @@ async function runDraftScanOnce({
       return strip;
     }
     state._arenaDraftEmptyTicks = 0;
+    if (strip.matchedCount === 0) {
+      const cutStrip = await tryBuildCutStrip({ bounds, ctx, runDeckOcr });
+      if (cutStrip) {
+        state.arenaDraftStrip = cutStrip;
+        if (typeof syncSlotStrip === "function") syncSlotStrip();
+        return cutStrip;
+      }
+    }
     state.arenaDraftStrip = strip;
     if (typeof syncSlotStrip === "function") syncSlotStrip();
     return strip;
@@ -267,6 +329,7 @@ function startArenaDraftWatch({
   screen,
   syncSlotStrip,
   runOcr = captureDraftCardNames,
+  runDeckOcr = captureDraftDeckSidebar,
   draftContext = null,
   isForeground = null,
   pollMs = 1600,
@@ -278,7 +341,7 @@ function startArenaDraftWatch({
   let lastPollAt = Date.now();
 
   const timer = setInterval(() => {
-    if (!state.arenaDraftStrip) {
+    if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaDraft") {
       stopArenaDraftWatch(state);
       return;
     }
@@ -291,7 +354,7 @@ function startArenaDraftWatch({
       if (state._arenaDraftLogDelay) clearTimeout(state._arenaDraftLogDelay);
       const delay = setTimeout(() => {
         state._arenaDraftLogDelay = null;
-        runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, draftContext, isAuto: true }).catch(() => {});
+        runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, runDeckOcr, draftContext, isAuto: true }).catch(() => {});
       }, logDelayMs);
       if (typeof delay.unref === "function") delay.unref();
       state._arenaDraftLogDelay = delay;
@@ -301,19 +364,20 @@ function startArenaDraftWatch({
     const now = Date.now();
     if (now - lastPollAt >= pollMs) {
       lastPollAt = now;
-      runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, draftContext, isAuto: true }).catch(() => {});
+      runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, runDeckOcr, draftContext, isAuto: true }).catch(() => {});
     }
   }, logCheckMs);
   if (typeof timer.unref === "function") timer.unref();
   state._arenaDraftWatchTimer = timer;
 }
 
-/** F8 / Alt+E 热键切换：已显示则收起并停表；未显示则首扫并开启自动刷新（换下一选自动更新，无需再按两次 F8）。 */
+/** F8 / Alt+E 热键切换：3选1界面自动续扫，弃掉5张牌界面自动扫套牌给删牌推荐；再按一次收起。 */
 async function toggleArenaDraftScan({
   state,
   screen,
   syncSlotStrip,
   runOcr = captureDraftCardNames,
+  runDeckOcr = captureDraftDeckSidebar,
   draftContext = null,
   isForeground = null,
   autoRefresh = true,
@@ -332,15 +396,17 @@ async function toggleArenaDraftScan({
     screen,
     syncSlotStrip,
     runOcr,
+    runDeckOcr,
     draftContext,
     isAuto: false,
   });
-  if (strip && autoRefresh) {
+  if (strip && strip.kind === "arenaDraft" && autoRefresh) {
     startArenaDraftWatch({
       state,
       screen,
       syncSlotStrip,
       runOcr,
+      runDeckOcr,
       draftContext,
       isForeground,
       pollMs,

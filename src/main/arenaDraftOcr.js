@@ -10,7 +10,7 @@ const {
   buildArenaCutStrip,
   matchArenaDeckListByOcrLines,
 } = require("../core/arenaDraftAdvisor");
-const { readArenaMemory } = require("./hsMemoryBridge");
+const { readArenaMemory, heroCardIdToClass } = require("./hsMemoryBridge");
 
 // 炉石 16:9 竞技场选牌界面 3 张候选牌（牌名横条 + 下方白底黑字效果框，双通道识别）。
 const DRAFT_NAME_REGIONS = [
@@ -22,20 +22,6 @@ const DRAFT_NAME_REGIONS = [
 // 炉石 16:9 竞技场右侧套牌栏区域（「弃掉5张牌」界面兜底读取可见卡表）。
 const DRAFT_DECK_REGION = [{ x: 0.724, y: 0.078, w: 0.114, h: 0.805 }];
 
-const HERO_PREFIX_TO_CLASS = {
-  HERO_01: "WARRIOR",
-  HERO_02: "SHAMAN",
-  HERO_03: "ROGUE",
-  HERO_04: "PALADIN",
-  HERO_05: "HUNTER",
-  HERO_06: "DRUID",
-  HERO_07: "WARLOCK",
-  HERO_08: "MAGE",
-  HERO_09: "PRIEST",
-  HERO_10: "DEMONHUNTER",
-  HERO_11: "DEATHKNIGHT",
-};
-
 /** 从 Arena.log 文本解析当前轮已选英雄职业与已选卡牌 ID 列表（遇到新选英雄自动重置）。 */
 function parseArenaLogDraft(rawText) {
   let heroClass = null;
@@ -46,8 +32,7 @@ function parseArenaLogDraft(rawText) {
       line.match(/Client chooses:.*?\((HERO_\d{2}[A-Za-z0-9_]*)\)/) ||
       line.match(/DraftManager\.OnChosen\(\).*?hero(?:CardId)?=(HERO_\d{2}[A-Za-z0-9_]*)/i);
     if (heroMatch) {
-      const prefix = heroMatch[1].slice(0, 7).toUpperCase();
-      heroClass = HERO_PREFIX_TO_CLASS[prefix] || heroClass;
+      heroClass = heroCardIdToClass(heroMatch[1]) || heroClass;
       draftedCardIds = [];
       continue;
     }
@@ -403,17 +388,25 @@ function startArenaDraftWatch({
   state._arenaDraftWatchTimer = timer;
 }
 
-/** 弃掉5张牌界面：滚动右侧卡表时每 1.2s 自动扫描新露出的牌并累加合并，实时重排最弱 5 张。 */
+/** 弃掉5张牌界面：内存模式监听离开弃牌/退出竞技场自动隐藏；OCR 模式滚屏累加并在离开界面后自动隐藏。 */
 function startArenaCutWatch({
   state,
   screen,
   syncSlotStrip,
   runDeckOcr = captureDraftDeckSidebar,
+  readMemory = readArenaMemory,
   draftContext = null,
   isForeground = null,
   pollMs = 1200,
 }) {
   stopArenaDraftWatch(state);
+  let emptyTicks = 0;
+  const hide = () => {
+    stopArenaDraftWatch(state);
+    state._arenaCutCardSet = null;
+    state.arenaDraftStrip = null;
+    if (typeof syncSlotStrip === "function") syncSlotStrip();
+  };
   const timer = setInterval(async () => {
     if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") {
       stopArenaDraftWatch(state);
@@ -423,14 +416,44 @@ function startArenaCutWatch({
     if (typeof isForeground === "function" && !isForeground()) return;
     state._arenaDraftScanning = true;
     try {
+      if (state.arenaDraftStrip.source === "memory" && typeof readMemory === "function") {
+        const mem = await readMemory().catch(() => null);
+        if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
+        const doneCut =
+          !mem ||
+          !mem.ok ||
+          (mem.choices.length === 0 &&
+            (!Array.isArray(mem.redraftCardIds) || mem.redraftCardIds.length === 0) &&
+            mem.deckCardIds.length <= 30);
+        if (doneCut) {
+          emptyTicks += 1;
+          if (emptyTicks >= 2) hide();
+          return;
+        }
+        emptyTicks = 0;
+        return;
+      }
       const prevSize = state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet.size : 0;
       const bounds = computeScaledBounds(screen);
-      const ctx = resolveDraftContext(state, draftContext);
-      const cutStrip = await tryBuildCutStrip({ state, bounds, ctx, runDeckOcr });
+      const rawSidebar = typeof runDeckOcr === "function" ? await runDeckOcr(bounds).catch(() => "") : "";
       if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
-      const nextSize = state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet.size : 0;
-      if (cutStrip && nextSize > prevSize) {
-        state.arenaDraftStrip = cutStrip;
+      const ocrIds = matchArenaDeckListByOcrLines(rawSidebar);
+      if (ocrIds.length < 3) {
+        emptyTicks += 1;
+        if (emptyTicks >= 2) hide();
+        return;
+      }
+      emptyTicks = 0;
+      const ctx = resolveDraftContext(state, draftContext);
+      const prevSet = state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet : new Set();
+      for (const id of ocrIds) prevSet.add(id);
+      state._arenaCutCardSet = prevSet;
+      if (prevSet.size > prevSize) {
+        state.arenaDraftStrip = buildArenaCutStrip(Array.from(prevSet), {
+          heroClass: ctx && ctx.heroClass,
+          cutCount: 5,
+          source: "ocr",
+        });
         if (typeof syncSlotStrip === "function") syncSlotStrip();
       }
     } finally {
@@ -486,8 +509,8 @@ async function toggleArenaDraftScan({
       pollMs,
       logCheckMs,
     });
-  } else if (strip && strip.kind === "arenaCut" && autoRefresh && strip.source !== "log" && strip.source !== "memory") {
-    startArenaCutWatch({ state, screen, syncSlotStrip, runDeckOcr, draftContext, isForeground, pollMs: Math.min(pollMs, 1200) });
+  } else if (strip && strip.kind === "arenaCut" && autoRefresh) {
+    startArenaCutWatch({ state, screen, syncSlotStrip, runDeckOcr, readMemory, draftContext, isForeground, pollMs: Math.min(pollMs, 1200) });
   }
   return strip;
 }

@@ -1,8 +1,53 @@
 "use strict";
 
-// 地下竞技场选牌 3 选 1 推荐与中文 OCR 模糊匹配（纯 Node，零 Electron 依赖）。
+// 地下竞技场选牌 3 选 1 推荐与中文 OCR 双通道匹配（牌名 + 效果描述，纯 Node 零 Electron 依赖）。
+const fs = require("fs");
+const path = require("path");
 const { getAllArenaTiers, getArenaTier, getArenaTierByName } = require("./arenaTierDb");
 const { scoreDraftSynergy } = require("./arenaComboDb");
+
+const CATALOG_PATH = path.resolve(__dirname, "..", "..", "data", "arena-pool-catalog.json");
+let cachedCardTextMap = null;
+
+function cleanOcrBody(raw) {
+  return String(raw == null ? "" : raw)
+    .replace(/<[^>]+>/g, "")
+    .replace(/[^\u4e00-\u9fff0-9]/g, "");
+}
+
+function getCardTextMap() {
+  if (cachedCardTextMap) return cachedCardTextMap;
+  const map = new Map();
+  try {
+    const data = JSON.parse(fs.readFileSync(CATALOG_PATH, "utf8"));
+    const pool = Array.isArray(data?.pool) ? data.pool : [];
+    for (const c of pool) {
+      if (!c || !c.id || !c.text) continue;
+      const cleaned = cleanOcrBody(c.text);
+      if (cleaned.length >= 4) map.set(c.id, cleaned);
+    }
+  } catch {
+    // 目录缺失时安全降级为仅牌名匹配
+  }
+  cachedCardTextMap = map;
+  return map;
+}
+
+function toBigrams(str) {
+  const set = new Set();
+  for (let i = 0; i < str.length - 1; i++) set.add(str.slice(i, i + 2));
+  return set;
+}
+
+function bigramDice(qSet, targetStr) {
+  if (!qSet.size || !targetStr || targetStr.length < 2) return 0;
+  const tSet = toBigrams(targetStr);
+  let hit = 0;
+  for (const bg of qSet) {
+    if (tSet.has(bg)) hit += 1;
+  }
+  return hit ? (2 * hit) / (qSet.size + tSet.size) : 0;
+}
 
 function cleanOcrName(raw) {
   return String(raw == null ? "" : raw)
@@ -49,26 +94,62 @@ function similarity(a, b) {
   return Math.max(levSim, overlapSim);
 }
 
-/** 根据 OCR 中文文本模糊匹配地下竞技场评分卡（支持轻微错字/漏字/标点误差）。 */
+/** 根据 OCR 文本双通道匹配地下竞技场评分卡：优先匹配牌名，弯曲花体字失真时用效果框白底黑字兜底。 */
 function matchArenaCardByOcrText(rawText) {
-  const exact = getArenaTierByName(rawText);
+  const text = String(rawText == null ? "" : rawText).trim();
+  if (!text) return null;
+  const exact = getArenaTierByName(text);
   if (exact) return { card: exact, confidence: 1 };
-  const query = cleanOcrName(rawText);
-  if (query.length < 2) return null;
 
-  let best = null;
-  let bestScore = 0;
-  for (const card of getAllArenaTiers()) {
-    const target = cleanOcrName(card.name);
-    if (!target) continue;
-    const sim = similarity(query, target);
-    if (sim > bestScore || (sim === bestScore && best && (card.drawn || 0) > (best.drawn || 0))) {
-      bestScore = sim;
-      best = card;
+  const lines = text.split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean);
+  const firstLine = lines[0] || text;
+  if (firstLine !== text) {
+    const exactFirst = getArenaTierByName(firstLine);
+    if (exactFirst) return { card: exactFirst, confidence: 1 };
+  }
+
+  const allCards = getAllArenaTiers();
+  const nameQuery = cleanOcrName(firstLine);
+  let bestTitle = null;
+  let bestTitleScore = 0;
+  if (nameQuery.length >= 2) {
+    for (const card of allCards) {
+      const target = cleanOcrName(card.name);
+      if (!target) continue;
+      const sim = similarity(nameQuery, target);
+      if (sim > bestTitleScore || (sim === bestTitleScore && bestTitle && (card.drawn || 0) > (bestTitle.drawn || 0))) {
+        bestTitleScore = sim;
+        bestTitle = card;
+      }
     }
   }
-  if (!best || bestScore < 0.55) return null;
-  return { card: best, confidence: +bestScore.toFixed(3) };
+  if (bestTitle && bestTitleScore >= 0.7) {
+    return { card: bestTitle, confidence: +bestTitleScore.toFixed(3) };
+  }
+
+  const bodyRaw = lines.length >= 2 ? lines.slice(1).join("") : text;
+  const bodyClean = cleanOcrBody(bodyRaw);
+  if (bodyClean.length >= 4) {
+    const qBigrams = toBigrams(bodyClean);
+    const textMap = getCardTextMap();
+    let bestBody = null;
+    let bestBodyScore = 0;
+    for (const card of allCards) {
+      const cardBody = textMap.get(card.id);
+      if (!cardBody) continue;
+      const dice = bigramDice(qBigrams, cardBody);
+      if (dice > bestBodyScore || (dice === bestBodyScore && bestBody && (card.drawn || 0) > (bestBody.drawn || 0))) {
+        bestBodyScore = dice;
+        bestBody = card;
+      }
+    }
+    if (bestBody && bestBodyScore >= 0.35 && (bestBodyScore >= bestTitleScore || bestTitleScore < 0.55)) {
+      return { card: bestBody, confidence: +bestBodyScore.toFixed(3) };
+    }
+  }
+
+  if (!bestTitle || bestTitleScore < 0.55) return null;
+  return { card: bestTitle, confidence: +bestTitleScore.toFixed(3) };
 }
 
 function tierTone(tier) {
@@ -136,7 +217,7 @@ function buildArenaDraftStrip(ocrTexts, options = {}) {
 
   const slots = evaluated.map((ev, idx) => {
     if (!ev) {
-      const raw = String(list[idx] || "").trim().slice(0, 10);
+      const raw = String(list[idx] || "").replace(/\s+/g, " ").trim().slice(0, 10);
       return {
         kind: "arenaDraft",
         matched: false,

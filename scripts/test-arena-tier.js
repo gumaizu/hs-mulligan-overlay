@@ -172,7 +172,15 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
   assert.strictEqual(arenaSlots[1].delta, "S 100");
   assert.strictEqual(arenaSlots[2].badge, "换", "7费非90+牌应推荐换");
 
-  console.log("[test-arena-tier] PASS: 12/12 assertions passed.");
+  // 13. 弯曲法术牌名失真时通过下方效果框文字双通道兜底匹配
+  const spellUniform = matchArenaCardByOcrText(": 4上\n将一个随从随机变形成为一个法力值消耗增加（1）点的随从，然后召唤一个它的复制。");
+  assert.ok(spellUniform && spellUniform.card.id === "VAC_324" && spellUniform.card.name === "统一着装", "garbled spell title should match 统一着装 via description");
+  const spellMight = matchArenaCardByOcrText("一力芒万世\n消灭所有攻击力小于或等于4的随从。过载：（2）。");
+  assert.ok(spellMight && spellMight.card.id === "END_028" && spellMight.card.name === "力敌万世", "garbled spell title should match 力敌万世 via description");
+  const minionFull = matchArenaCardByOcrText("列车机务工\n亡语：获取一张淤泥桶。有毒废弃物：请妥善处理。");
+  assert.ok(minionFull && minionFull.card.id === "WW_044" && minionFull.confidence === 1, "clean first-line title should still match with confidence 1");
+
+  console.log("[test-arena-tier] PASS: 13/13 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

@@ -6,11 +6,11 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { buildArenaDraftStrip } = require("../core/arenaDraftAdvisor");
 
-// 炉石 16:9 竞技场选牌界面 3 张候选牌中文名横条区域（避开法力水晶与边框，按真机 16:9 截图实测校准）。
+// 炉石 16:9 竞技场选牌界面 3 张候选牌（牌名横条 + 下方白底黑字效果框，双通道识别）。
 const DRAFT_NAME_REGIONS = [
-  { x: 0.212, y: 0.346, w: 0.108, h: 0.052 },
-  { x: 0.36, y: 0.346, w: 0.108, h: 0.052 },
-  { x: 0.508, y: 0.346, w: 0.108, h: 0.052 },
+  { x: 0.205, y: 0.342, w: 0.122, h: 0.175 },
+  { x: 0.353, y: 0.342, w: 0.122, h: 0.175 },
+  { x: 0.501, y: 0.342, w: 0.122, h: 0.175 },
 ];
 
 const HERO_PREFIX_TO_CLASS = {
@@ -125,7 +125,8 @@ function buildPowerShellOcrScript(bounds) {
     "    $sb=Await($dec.GetSoftwareBitmapAsync())([Windows.Graphics.Imaging.SoftwareBitmap])",
     "    $res=Await($ocr.RecognizeAsync($sb))([Windows.Media.Ocr.OcrResult])",
     "    $st.Dispose()",
-    "    $out+=($res.Text -replace '\\s+','')",
+    "    $lines=@($res.Lines | ForEach-Object { ($_.Text -replace '\\s+','') })",
+    "    $out+=($lines -join \"`n\")",
     "  }catch{$out+=''}finally{if(Test-Path $tmp){Remove-Item $tmp -Force -ErrorAction SilentlyContinue}}",
     "}",
     "ConvertTo-Json -InputObject $out -Compress",

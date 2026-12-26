@@ -177,6 +177,8 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
   assert.ok(spellUniform && spellUniform.card.id === "VAC_324" && spellUniform.card.name === "统一着装", "garbled spell title should match 统一着装 via description");
   const spellMight = matchArenaCardByOcrText("一力芒万世\n消灭所有攻击力小于或等于4的随从。过载：（2）。");
   assert.ok(spellMight && spellMight.card.id === "END_028" && spellMight.card.name === "力敌万世", "garbled spell title should match 力敌万世 via description");
+  const spellPartial = matchArenaCardByOcrText("力小于 1 从。过");
+  assert.ok(spellPartial && spellPartial.card.id === "END_028" && spellPartial.card.name === "力敌万世", "partial description OCR should still match 力敌万世");
   const minionFull = matchArenaCardByOcrText("列车机务工\n亡语：获取一张淤泥桶。有毒废弃物：请妥善处理。");
   assert.ok(minionFull && minionFull.card.id === "WW_044" && minionFull.confidence === 1, "clean first-line title should still match with confidence 1");
 

@@ -39,14 +39,20 @@ function toBigrams(str) {
   return set;
 }
 
-function bigramDice(qSet, targetStr) {
+function bigramBodyScore(qSet, targetStr) {
   if (!qSet.size || !targetStr || targetStr.length < 2) return 0;
   const tSet = toBigrams(targetStr);
   let hit = 0;
   for (const bg of qSet) {
     if (tSet.has(bg)) hit += 1;
   }
-  return hit ? (2 * hit) / (qSet.size + tSet.size) : 0;
+  if (!hit) return 0;
+  const dice = (2 * hit) / (qSet.size + tSet.size);
+  if (hit >= 3) {
+    const cont = hit / Math.min(qSet.size, tSet.size);
+    return Math.max(dice, cont * 0.72);
+  }
+  return dice;
 }
 
 function cleanOcrName(raw) {
@@ -127,8 +133,7 @@ function matchArenaCardByOcrText(rawText) {
     return { card: bestTitle, confidence: +bestTitleScore.toFixed(3) };
   }
 
-  const bodyRaw = lines.length >= 2 ? lines.slice(1).join("") : text;
-  const bodyClean = cleanOcrBody(bodyRaw);
+  const bodyClean = cleanOcrBody(text);
   if (bodyClean.length >= 4) {
     const qBigrams = toBigrams(bodyClean);
     const textMap = getCardTextMap();
@@ -137,9 +142,9 @@ function matchArenaCardByOcrText(rawText) {
     for (const card of allCards) {
       const cardBody = textMap.get(card.id);
       if (!cardBody) continue;
-      const dice = bigramDice(qBigrams, cardBody);
-      if (dice > bestBodyScore || (dice === bestBodyScore && bestBody && (card.drawn || 0) > (bestBody.drawn || 0))) {
-        bestBodyScore = dice;
+      const score = bigramBodyScore(qBigrams, cardBody);
+      if (score > bestBodyScore || (score === bestBodyScore && bestBody && (card.drawn || 0) > (bestBody.drawn || 0))) {
+        bestBodyScore = score;
         bestBody = card;
       }
     }
@@ -217,7 +222,6 @@ function buildArenaDraftStrip(ocrTexts, options = {}) {
 
   const slots = evaluated.map((ev, idx) => {
     if (!ev) {
-      const raw = String(list[idx] || "").replace(/\s+/g, " ").trim().slice(0, 10);
       return {
         kind: "arenaDraft",
         matched: false,
@@ -226,7 +230,7 @@ function buildArenaDraftStrip(ocrTexts, options = {}) {
         tone: "unknown",
         delta: "",
         deltaTone: "flat",
-        ref: raw || "按F8重试",
+        ref: "按F8重试",
       };
     }
     const { m, baseScore, synergy, totalScore } = ev;

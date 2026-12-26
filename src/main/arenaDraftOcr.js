@@ -8,9 +8,9 @@ const { buildArenaDraftStrip } = require("../core/arenaDraftAdvisor");
 
 // 炉石 16:9 竞技场选牌界面 3 张候选牌（牌名横条 + 下方白底黑字效果框，双通道识别）。
 const DRAFT_NAME_REGIONS = [
-  { x: 0.205, y: 0.342, w: 0.122, h: 0.175 },
-  { x: 0.353, y: 0.342, w: 0.122, h: 0.175 },
-  { x: 0.501, y: 0.342, w: 0.122, h: 0.175 },
+  { x: 0.2, y: 0.34, w: 0.13, h: 0.195 },
+  { x: 0.348, y: 0.34, w: 0.13, h: 0.195 },
+  { x: 0.496, y: 0.34, w: 0.13, h: 0.195 },
 ];
 
 const HERO_PREFIX_TO_CLASS = {

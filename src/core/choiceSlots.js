@@ -63,14 +63,14 @@ const LAYOUTS = {
     cardTop: 0.303,
     bannerBottom: 0.163,
   },
-  // 竞技场选牌 3 选 1：右侧 22% 为已选卡组栏，3 张卡实测中心 26.4 / 41.2 / 56.0，卡顶 21.5%
+  // 竞技场选牌 3 选 1：右侧 22% 为已选卡组栏，3 张卡实测中心 26.4 / 41.2 / 56.0；贴条抬到“为你的套牌选择新卡牌”红底空白上方，避免与标题文字重叠
   arenaDraft3: {
     id: "arenaDraft3",
     label: "竞技场选牌",
     centers: [0.264, 0.412, 0.56],
     cardWidth: 0.132,
-    cardTop: 0.215,
-    bannerBottom: 0.14,
+    cardTop: 0.172,
+    bannerBottom: 0.085,
   },
 };
 

@@ -145,7 +145,7 @@ function buildArenaDraftStrip(ocrTexts, options = {}) {
         tone: "unknown",
         delta: "",
         deltaTone: "flat",
-        ref: raw || "按Alt+E重试",
+        ref: raw || "按F8重试",
       };
     }
     const { m, baseScore, synergy, totalScore } = ev;

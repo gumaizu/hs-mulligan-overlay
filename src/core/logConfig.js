@@ -15,7 +15,7 @@ const DEFAULT_SECTION_ENTRIES = [
   ["FileSizeLimit", "0"],
 ];
 
-const MANAGED_SECTIONS = ["Power", "Decks"];
+const MANAGED_SECTIONS = ["Power", "Decks", "Arena"];
 
 function getDefaultLogConfigPath() {
   const localAppData =
@@ -180,6 +180,7 @@ function inspectLogConfig(configPath = getDefaultLogConfigPath()) {
 
   const power = inspectSection(sections, "Power");
   const decks = inspectSection(sections, "Decks");
+  const arena = inspectSection(sections, "Arena");
 
   const missingKeys = [
     ...power.missingKeys.map((k) => `[Power].${k}`),
@@ -191,6 +192,7 @@ function inspectLogConfig(configPath = getDefaultLogConfigPath()) {
     path: resolved,
     configured: power.configured && decks.configured,
     fullyConfigured: power.fullyConfigured && decks.fullyConfigured,
+    arenaConfigured: arena.configured,
     hasPowerSection: power.hasSection,
     powerConfigured: power.configured,
     logLevel: power.logLevel,

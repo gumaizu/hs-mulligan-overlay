@@ -255,6 +255,9 @@ function registerIpcHandlers() {
 
 app.whenReady().then(async () => {
   loadPackagedEnv({ app, smokeTest: CLI.smokeTest }); const userDataDir = app.getPath("userData");
+  if (!CLI.smokeTest) {
+    try { const st = inspectLogConfig(); if (st.exists && !st.arenaConfigured) ensurePowerLogConfig(st.path); } catch {}
+  }
   state.configStore = new ConfigStore(path.join(userDataDir, "config.json"));
   // 个人关注牌名（D12）：改完需重启，与 localDataDir 一致。
   state.trackerEngine.setFocusCards(state.configStore.get("focusCards"));

@@ -69,7 +69,12 @@ assert.strictEqual(getArenaTier("TIME_890").tier, "S");
 
 // 7. 选牌 OCR 模糊匹配与 3 选 1 推荐
 const { matchArenaCardByOcrText, buildArenaDraftStrip } = require("../src/core/arenaDraftAdvisor");
-const { toggleArenaDraftScan } = require("../src/main/arenaDraftOcr");
+const {
+  getArenaComboMeta,
+  scoreDraftSynergy,
+  setArenaComboFile,
+} = require("../src/core/arenaComboDb");
+const { toggleArenaDraftScan, parseArenaLogDraft } = require("../src/main/arenaDraftOcr");
 const fuzzyYogg = matchArenaCardByOcrText("7 尤格萨隆的监狱");
 assert.ok(fuzzyYogg && fuzzyYogg.card.name === "尤格-萨隆的监狱", "fuzzy OCR should match Yogg prison");
 const fuzzyTypo = matchArenaCardByOcrText("废物清埋工");
@@ -82,8 +87,49 @@ assert.strictEqual(strip.bestIndex, 1);
 assert.strictEqual(strip.slots[1].recommend, true);
 assert.strictEqual(strip.slots[1].badge, "S 100");
 assert.strictEqual(strip.slots[0].recommend, false);
+assert.strictEqual(strip.slots[1].synergyBonus, 0);
 
-// 8. Alt+R 切换逻辑（首次识别贴条，再次按下收起）
+// 8. 配合库加载、加分与缺失文件降级
+const comboMeta = getArenaComboMeta();
+assert.strictEqual(comboMeta.counts && comboMeta.counts.classes, 11, "arena-combos.json should have 11 classes");
+assert.strictEqual(comboMeta.counts && comboMeta.counts.totalPairs, 1100, "arena-combos.json should have 1100 pairs");
+const synDruid = scoreDraftSynergy("WW_826", ["WW_819"], "DRUID");
+assert.ok(synDruid.bonus > 0 && synDruid.bonus <= 15, `expected positive capped bonus, got ${synDruid.bonus}`);
+assert.strictEqual(synDruid.hits[0].partner, "WW_819");
+setArenaComboFile("__nonexistent_combo_file__.json");
+assert.strictEqual(scoreDraftSynergy("WW_826", ["WW_819"], "DRUID").bonus, 0);
+setArenaComboFile(null);
+assert.ok(scoreDraftSynergy("WW_826", ["WW_819"], "DRUID").bonus > 0);
+
+// 9. 选牌条配合加分翻盘推荐（无已选牌时保持原推荐，有已选牌时反超）
+const baseStrip = buildArenaDraftStrip(["沙漠巢母", "昨日之影", "扭曲虚空"]);
+assert.strictEqual(baseStrip.bestIndex, 1, "without drafted cards, higher base score should win");
+const synStrip = buildArenaDraftStrip(["沙漠巢母", "昨日之影", "扭曲虚空"], {
+  draftedCardIds: ["WW_819"],
+  heroClass: "DRUID",
+});
+assert.strictEqual(synStrip.bestIndex, 0, "synergy bonus should flip bestIndex to 沙漠巢母");
+assert.strictEqual(synStrip.slots[0].recommend, true);
+assert.strictEqual(synStrip.slots[1].recommend, false);
+assert.ok(synStrip.slots[0].synergyBonus > 0);
+assert.strictEqual(synStrip.slots[0].delta, `配+${synStrip.slots[0].synergyBonus}`);
+assert.strictEqual(synStrip.slots[0].deltaTone, "up");
+assert.ok(synStrip.slots[0].ref.includes("配戏水雏龙"), `unexpected ref: ${synStrip.slots[0].ref}`);
+
+// 10. Arena.log 解析（识别职业与已选牌，新选英雄自动重置）
+const sampleArenaLog = [
+  "D 12:00:01.000 Client chooses: 巫妖王 (HERO_11)",
+  "D 12:00:05.000 Client chooses: 鲜血邪魔 (BE_283)",
+  "D 12:01:00.000 Client chooses: 玛法里奥 (HERO_06)",
+  "D 12:01:08.000 Client chooses: 戏水雏龙 (WW_819)",
+  "D 12:01:12.000 DraftManager.OnChosen(): hero=HERO_06 premium=NORMAL",
+  "D 12:01:20.000 DraftManager.OnChosen(): card=WW_826 premium=NORMAL",
+].join("\n");
+const parsedDraft = parseArenaLogDraft(sampleArenaLog);
+assert.strictEqual(parsedDraft.heroClass, "DRUID");
+assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
+
+// 11. Alt+R 切换逻辑（透传 draftContext 并在二次按下时收起）
 (async () => {
   const fakeState = {};
   let syncCalls = 0;
@@ -92,9 +138,11 @@ assert.strictEqual(strip.slots[0].recommend, false);
     syncSlotStrip: () => {
       syncCalls += 1;
     },
-    runOcr: async () => ["废物清理工", "圣者麦迪文", "扭曲虚空"],
+    runOcr: async () => ["沙漠巢母", "昨日之影", "扭曲虚空"],
+    draftContext: { heroClass: "DRUID", draftedCardIds: ["WW_819"] },
   });
-  assert.ok(res1 && fakeState.arenaDraftStrip && fakeState.arenaDraftStrip.bestIndex === 1);
+  assert.ok(res1 && fakeState.arenaDraftStrip && fakeState.arenaDraftStrip.bestIndex === 0);
+  assert.ok(fakeState.arenaDraftStrip.slots[0].synergyBonus > 0);
   assert.strictEqual(syncCalls, 1);
   const res2 = await toggleArenaDraftScan({
     state: fakeState,
@@ -106,7 +154,7 @@ assert.strictEqual(strip.slots[0].recommend, false);
   assert.strictEqual(res2, null);
   assert.strictEqual(fakeState.arenaDraftStrip, null);
   assert.strictEqual(syncCalls, 2);
-  console.log("[test-arena-tier] PASS: 8/8 assertions passed.");
+  console.log("[test-arena-tier] PASS: 11/11 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

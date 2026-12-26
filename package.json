@@ -20,6 +20,7 @@
     "export:insights": "node scripts/export-combat-insights.js",
     "sync:cards": "node scripts/sync-hearthstonejson.mjs",
     "sync:arena-pool": "node scripts/sync-arena-pool.mjs",
+    "gen:arena-combos": "node scripts/gen-arena-combos.mjs",
     "eval:badcases": "node scripts/eval-badcases.js",
     "eval:cloud": "node scripts/eval-cloud-live.js",
     "verify:all": "set ELECTRON_RUN_AS_NODE=&& npm run check:size && npm run eval:badcases && npm run replay:test && npm run smoke"

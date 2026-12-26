@@ -1,7 +1,8 @@
 "use strict";
 
 // 地下竞技场选牌 3 选 1 推荐与中文 OCR 模糊匹配（纯 Node，零 Electron 依赖）。
-const { getAllArenaTiers, getArenaTierByName } = require("./arenaTierDb");
+const { getAllArenaTiers, getArenaTier, getArenaTierByName } = require("./arenaTierDb");
+const { scoreDraftSynergy } = require("./arenaComboDb");
 
 function cleanOcrName(raw) {
   return String(raw == null ? "" : raw)
@@ -68,8 +69,29 @@ function tierTone(tier) {
   return "toss";
 }
 
-function formatRefLine(card) {
+function inferHeroClass(matches, draftedCardIds, explicitClass) {
+  if (explicitClass) return String(explicitClass).trim().toUpperCase();
+  const isSingleClass = (c) =>
+    c && c.cardClass && c.cardClass !== "NEUTRAL" && (!Array.isArray(c.classes) || c.classes.length <= 1);
+  for (const m of matches) {
+    if (m && isSingleClass(m.card)) return m.card.cardClass;
+  }
+  if (Array.isArray(draftedCardIds)) {
+    for (const id of draftedCardIds) {
+      const c = getArenaTier(id);
+      if (isSingleClass(c)) return c.cardClass;
+    }
+  }
+  return null;
+}
+
+function formatRefLine(card, synergy) {
   const bits = [card.name];
+  if (synergy && synergy.bonus > 0 && synergy.hits.length > 0) {
+    const top = synergy.hits[0].partnerName;
+    bits.push(synergy.hits.length > 1 ? `配${top}等${synergy.hits.length}张` : `配${top}`);
+    return bits.join(" · ");
+  }
   if (card.onCurveDelta != null && Number(card.onCurveDelta) >= 0.04) {
     bits.push(`准时+${Math.round(Number(card.onCurveDelta) * 100)}%`);
   } else if (card.pickRateHighWins != null) {
@@ -78,23 +100,34 @@ function formatRefLine(card) {
   return bits.join(" · ");
 }
 
-/** 把 3 个 OCR 文本转成贴牌条可直接渲染的 arenaDraft 3 槽位载荷。 */
-function buildArenaDraftStrip(ocrTexts) {
+/** 把 3 个 OCR 文本转成贴牌条可直接渲染的 arenaDraft 3 槽位载荷（含已选卡组配合加分）。 */
+function buildArenaDraftStrip(ocrTexts, options = {}) {
   const list = Array.isArray(ocrTexts) ? ocrTexts.slice(0, 3) : [];
   while (list.length < 3) list.push("");
 
+  const draftedCardIds = Array.isArray(options?.draftedCardIds) ? options.draftedCardIds : [];
   const matches = list.map((txt) => matchArenaCardByOcrText(txt));
+  const heroClass = inferHeroClass(matches, draftedCardIds, options?.heroClass || null);
+
+  const evaluated = matches.map((m) => {
+    if (!m) return null;
+    const baseScore = Number(m.card.score) || 0;
+    const synergy = scoreDraftSynergy(m.card.id, draftedCardIds, heroClass);
+    const totalScore = +(baseScore + synergy.bonus).toFixed(1);
+    return { m, baseScore, synergy, totalScore };
+  });
+
   let bestIdx = -1;
   let bestScore = -1;
-  matches.forEach((m, i) => {
-    if (m && Number(m.card.score) > bestScore) {
-      bestScore = Number(m.card.score);
+  evaluated.forEach((ev, i) => {
+    if (ev && ev.totalScore > bestScore) {
+      bestScore = ev.totalScore;
       bestIdx = i;
     }
   });
 
-  const slots = matches.map((m, idx) => {
-    if (!m) {
+  const slots = evaluated.map((ev, idx) => {
+    if (!ev) {
       const raw = String(list[idx] || "").trim().slice(0, 10);
       return {
         kind: "arenaDraft",
@@ -107,30 +140,38 @@ function buildArenaDraftStrip(ocrTexts) {
         ref: raw || "按Alt+R重试",
       };
     }
+    const { m, baseScore, synergy, totalScore } = ev;
     const c = m.card;
     const dPct = c.delta != null ? +(Number(c.delta) * 100).toFixed(1) : null;
-    const delta = dPct == null ? "" : `${dPct > 0 ? "+" : ""}${dPct}%`;
-    const deltaTone = dPct == null ? "flat" : dPct >= 1 ? "up" : dPct <= -1 ? "down" : "flat";
+    const baseDelta = dPct == null ? "" : `${dPct > 0 ? "+" : ""}${dPct}%`;
+    const baseDeltaTone = dPct == null ? "flat" : dPct >= 1 ? "up" : dPct <= -1 ? "down" : "flat";
+    const hasSyn = synergy.bonus > 0;
+    const displayScore = Math.round(totalScore);
     return {
       kind: "arenaDraft",
       matched: true,
       cardId: c.id,
       name: c.name,
       tier: c.tier,
-      score: Math.round(Number(c.score)),
+      score: displayScore,
+      baseScore: Math.round(baseScore),
+      synergyBonus: synergy.bonus,
+      synergies: synergy.hits.slice(0, 3),
       confidence: m.confidence,
       recommend: idx === bestIdx,
-      badge: `${c.tier} ${Math.round(Number(c.score))}`,
+      badge: `${c.tier} ${displayScore}`,
       tone: tierTone(c.tier),
-      delta,
-      deltaTone,
-      ref: formatRefLine(c),
+      delta: hasSyn ? `配+${synergy.bonus}` : baseDelta,
+      deltaTone: hasSyn ? "up" : baseDeltaTone,
+      ref: formatRefLine(c, synergy),
     };
   });
 
   return {
     kind: "arenaDraft",
     count: 3,
+    heroClass,
+    draftedCount: draftedCardIds.length,
     matchedCount: matches.filter(Boolean).length,
     bestIndex: bestIdx,
     slots,

@@ -155,7 +155,14 @@ function counterBarHtml(items) {
   return `<div class="counter-bar">${pills.join("")}</div>`;
 }
 
-/** 竞技场战败重选「弃掉5张牌」推荐条（HDT 风格，按留存分从低到高排序）。 */
+function formatCutSample(n) {
+  const v = Number(n) || 0;
+  if (v >= 10000) return `${(v / 10000).toFixed(1)}万`;
+  if (v >= 1000) return `${(v / 1000).toFixed(1)}k`;
+  return v > 0 ? `${v}` : "";
+}
+
+/** 竞技场战败重选「弃掉5张牌」推荐条（HDT 风格，按留存分从低到高排序，附抽到胜率差与样本量）。 */
 function arenaCutBarHtml(payload) {
   const cuts = Array.isArray(payload && payload.cuts) ? payload.cuts : [];
   let meta = "";
@@ -168,9 +175,14 @@ function arenaCutBarHtml(payload) {
   }
   const pills = cuts.map((c) => {
     const syn = c.synergyBonus > 0 ? `<span class="cut-syn">配+${c.synergyBonus}</span>` : "";
+    const deltaPct = Number.isFinite(Number(c.delta)) && Number(c.delta) !== 0
+      ? `${Number(c.delta) > 0 ? "+" : ""}${(Number(c.delta) * 100).toFixed(1)}%`
+      : `${esc(c.tier)} ${c.score}`;
+    const sample = formatCutSample(c.drawn);
+    const stat = sample ? `${deltaPct}·${sample}` : deltaPct;
     return `<span class="cut-pill"><span class="cut-rank">#${c.rank}</span><span class="cut-name">${esc(
       c.name
-    )}</span><span class="cut-score">${esc(c.tier)} ${c.score}</span>${syn}</span>`;
+    )}</span><span class="cut-score">${esc(stat)}</span>${syn}</span>`;
   });
   return `<div class="cut-bar"><span class="cut-head">建议弃掉${meta ? `·${esc(meta)}` : ""}</span><div class="cut-list">${pills.join("")}</div></div>`;
 }

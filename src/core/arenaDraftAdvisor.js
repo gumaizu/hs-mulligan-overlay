@@ -335,6 +335,7 @@ function buildArenaCutStrip(deckCardIds, { heroClass = null, cutCount = 5, sourc
       synergyBonus: synergy.bonus,
       keepScore,
       delta: Number(card.delta) || 0,
+      drawn: Number(card.drawn) || 0,
     };
   });
 
@@ -348,6 +349,8 @@ function buildArenaCutStrip(deckCardIds, { heroClass = null, cutCount = 5, sourc
     score: item.score,
     synergyBonus: item.synergyBonus,
     keepScore: Math.round(item.keepScore),
+    delta: item.delta,
+    drawn: item.drawn,
   }));
 
   return {

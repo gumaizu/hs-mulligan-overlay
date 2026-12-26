@@ -183,10 +183,18 @@ async function toggleArenaDraftScan({
   if (state._arenaDraftScanning) return null;
   state._arenaDraftScanning = true;
   try {
-    const bounds =
+    const display =
       screen && typeof screen.getPrimaryDisplay === "function"
-        ? screen.getPrimaryDisplay().bounds
-        : { x: 0, y: 0, width: 1920, height: 1080 };
+        ? screen.getPrimaryDisplay()
+        : null;
+    const rawBounds = (display && display.bounds) || { x: 0, y: 0, width: 1920, height: 1080 };
+    const sf = Number(display && display.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
+    const bounds = {
+      x: Math.round((Number(rawBounds.x) || 0) * sf),
+      y: Math.round((Number(rawBounds.y) || 0) * sf),
+      width: Math.round((Number(rawBounds.width) || 1920) * sf),
+      height: Math.round((Number(rawBounds.height) || 1080) * sf),
+    };
     const texts = await runOcr(bounds);
     const ctx = resolveDraftContext(state, draftContext);
     const strip = buildArenaDraftStrip(texts, ctx);

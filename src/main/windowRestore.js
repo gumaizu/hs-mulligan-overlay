@@ -87,6 +87,7 @@ function createWindowRestore(ctx) {
    * 返回 null 表示「不该贴」。
    */
   function resolveSlotStripData(precomputedSnap = null) {
+    if (state.arenaDraftStrip) return state.arenaDraftStrip;
     const game = state.parser.getState();
     if (game.discoverCards && game.discoverCards.length) {
       // D75：发现推荐要看局势（血线/场面/法力），快照取不到就退化成「只贴牌不推荐」。
@@ -176,9 +177,9 @@ function createWindowRestore(ctx) {
       clearCoachWait();
     }
     if (!state.configStore || state.configStore.get("counterStripEnabled") !== false) {
-      if (snap) return buildCounterStripData(snap);
+      const counter = snap ? buildCounterStripData(snap) : null;
+      if (counter) return counter;
     }
-    if (state.arenaDraftStrip) return state.arenaDraftStrip;
     return null;
   }
 

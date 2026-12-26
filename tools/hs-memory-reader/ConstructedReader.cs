@@ -85,9 +85,10 @@ namespace HsMemoryReader
             MonoClassInfo entityDefCls = mono.FindClass("EntityDef");
             if (listPtr > 0x10000 && cardCls != null)
             {
-                foreach (long cardObj in mono.ReadMonoObjectList(listPtr, 8000))
+                foreach (long cardObj in mono.ReadMonoObjectList(listPtr, 32000))
                 {
-                    int cnt = mono.ReadInstanceInt(cardObj, cardCls, "m_OwnedCount");
+                    int cnt = mono.ReadInstanceInt(cardObj, cardCls, "<OwnedCount>k__BackingField");
+                    if (cnt <= 0) cnt = mono.ReadInstanceInt(cardObj, cardCls, "m_OwnedCount");
                     if (cnt <= 0) cnt = mono.ReadInstanceInt(cardObj, cardCls, "OwnedCount");
                     if (cnt <= 0 || cnt > 99) continue;
 

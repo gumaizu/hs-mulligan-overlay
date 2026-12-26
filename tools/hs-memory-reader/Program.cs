@@ -253,6 +253,7 @@ namespace HsMemoryReader
             if (rawPtr > 0x100000 && rawPtr < 0x7FFFFFFFFFFF)
             {
                 ProcessMem mem = mono.Mem;
+                // 1) List<int>: _items at +0x10, _size at +0x18
                 long itemsArr = mem.ReadPtr(rawPtr + 0x10);
                 int size = mem.ReadInt32(rawPtr + 0x18);
                 if (itemsArr > 0x100000 && size > 0 && size <= 32)
@@ -267,6 +268,25 @@ namespace HsMemoryReader
                     }
                     if (sum > 0) return sum;
                 }
+                // 2) Blizzard Map<TAG_PREMIUM, int>: valueSlots (int[]) at +0x28, touchedSlots at +0x30
+                long valSlots = mem.ReadPtr(rawPtr + 0x28);
+                if (valSlots > 0x100000 && valSlots < 0x7FFFFFFFFFFF)
+                {
+                    int vLen = mem.ReadInt32(valSlots + 0x18);
+                    int touched = mem.ReadInt32(rawPtr + 0x30);
+                    int cnt = (touched > 0 && touched <= vLen) ? touched : Math.Min(vLen, 16);
+                    if (vLen > 0 && vLen <= 32 && cnt > 0)
+                    {
+                        int sum = 0;
+                        for (int i = 0; i < cnt; i++)
+                        {
+                            int v = mem.ReadInt32(valSlots + 0x20 + i * 4L);
+                            if (v > 0 && v < 100) sum += v;
+                        }
+                        if (sum > 0) return sum;
+                    }
+                }
+                // 3) Direct int[]: length at +0x18, elements at +0x20
                 int directLen = mem.ReadInt32(rawPtr + 0x18);
                 if (directLen > 0 && directLen <= 16)
                 {

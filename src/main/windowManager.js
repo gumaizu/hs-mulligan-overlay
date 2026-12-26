@@ -444,7 +444,7 @@ class WindowManager {
     if (!frame) return;
     this._slotStripFrame = frame;
     this._slotStripPending = payload || null;
-    if (!this._guardAllowsOverlay()) return;
+    if ((!payload || payload.kind !== "arenaDraft") && !this._guardAllowsOverlay()) return;
     if ((!this.slotStripWin || this.slotStripWin.isDestroyed()) && this.slotStripHtmlPath) {
       this.createSlotStrip(this.slotStripHtmlPath);
     }

@@ -6,11 +6,11 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { buildArenaDraftStrip } = require("../core/arenaDraftAdvisor");
 
-// 炉石 16:9 竞技场选牌界面 3 张候选牌中文名横条区域（相对主屏比例，右侧约 22% 为已选卡组栏）。
+// 炉石 16:9 竞技场选牌界面 3 张候选牌中文名横条区域（按真机 16:9 截图实测校准）。
 const DRAFT_NAME_REGIONS = [
-  { x: 0.145, y: 0.435, w: 0.18, h: 0.095 },
-  { x: 0.345, y: 0.435, w: 0.18, h: 0.095 },
-  { x: 0.545, y: 0.435, w: 0.18, h: 0.095 },
+  { x: 0.2, y: 0.34, w: 0.13, h: 0.06 },
+  { x: 0.348, y: 0.34, w: 0.13, h: 0.06 },
+  { x: 0.495, y: 0.34, w: 0.13, h: 0.06 },
 ];
 
 const HERO_PREFIX_TO_CLASS = {
@@ -79,10 +79,15 @@ function buildPowerShellOcrScript(bounds) {
   const by = Math.round(Number(bounds?.y) || 0);
   const bw = Math.round(Number(bounds?.width) || 1920);
   const bh = Math.round(Number(bounds?.height) || 1080);
-  const rects = DRAFT_NAME_REGIONS.map(
-    (r) =>
-      `@(${Math.round(bx + bw * r.x)},${Math.round(by + bh * r.y)},${Math.round(bw * r.w)},${Math.round(bh * r.h)})`
-  ).join(",");
+  const coords = [];
+  for (const r of DRAFT_NAME_REGIONS) {
+    coords.push(
+      Math.round(bx + bw * r.x),
+      Math.round(by + bh * r.y),
+      Math.max(16, Math.round(bw * r.w)),
+      Math.max(16, Math.round(bh * r.h))
+    );
+  }
 
   return [
     "$ErrorActionPreference='Stop'",
@@ -98,16 +103,17 @@ function buildPowerShellOcrScript(bounds) {
     "$lang=[Windows.Globalization.Language]::new('zh-Hans-CN')",
     "$ocr=[Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)",
     "if(-not $ocr){$ocr=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()}",
-    `$rects=@(${rects})`,
+    `$coords=@(${coords.join(",")})`,
     "$out=@()",
-    "foreach($r in $rects){",
+    "for($i=0;$i -lt $coords.Count;$i+=4){",
+    "  $rx=$coords[$i];$ry=$coords[$i+1];$rw=$coords[$i+2];$rh=$coords[$i+3]",
     "  $tmp=[System.IO.Path]::Combine([System.IO.Path]::GetTempPath(),'hs-arena-'+[guid]::NewGuid().ToString('N')+'.png')",
     "  try{",
-    "    $bmp=New-Object System.Drawing.Bitmap($r[2],$r[3])",
+    "    $bmp=New-Object System.Drawing.Bitmap($rw,$rh)",
     "    $g=[System.Drawing.Graphics]::FromImage($bmp)",
-    "    $g.CopyFromScreen($r[0],$r[1],0,0,$bmp.Size)",
+    "    $g.CopyFromScreen($rx,$ry,0,0,$bmp.Size)",
     "    $g.Dispose()",
-    "    $big=New-Object System.Drawing.Bitmap(($r[2]*2),($r[3]*2))",
+    "    $big=New-Object System.Drawing.Bitmap(($rw*2),($rh*2))",
     "    $g2=[System.Drawing.Graphics]::FromImage($big)",
     "    $g2.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic",
     "    $g2.DrawImage($bmp,0,0,$big.Width,$big.Height)",
@@ -122,7 +128,7 @@ function buildPowerShellOcrScript(bounds) {
     "    $out+=($res.Text -replace '\\s+','')",
     "  }catch{$out+=''}finally{if(Test-Path $tmp){Remove-Item $tmp -Force -ErrorAction SilentlyContinue}}",
     "}",
-    "$out | ConvertTo-Json -Compress",
+    "ConvertTo-Json -InputObject $out -Compress",
   ].join(";");
 }
 

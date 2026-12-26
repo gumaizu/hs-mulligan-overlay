@@ -69,19 +69,20 @@ function registerHotkeys(ctx) {
   };
   if (typeof onArenaDraftHotkey === "function") {
     const custom = cfg && typeof cfg.get === "function" && cfg.get("arenaDraftHotkey");
-    const candidates = custom ? [custom] : ["Alt+E", "Alt+Q"];
+    const candidates = custom ? [custom] : ["F8", "Alt+E", "Alt+Q"];
     const trigger = () => {
       Promise.resolve(onArenaDraftHotkey()).catch(() => {});
     };
-    let registeredKey = null;
+    const registered = [];
     for (const key of candidates) {
       if (registerOne(globalShortcut, key, trigger)) {
-        registeredKey = key;
-        break;
+        registered.push(key);
+        if (custom) break;
       }
     }
-    state.arenaDraftHotkeyRegistered = Boolean(registeredKey);
-    state.arenaDraftHotkey = registeredKey || candidates[0];
+    state.arenaDraftHotkeyRegistered = registered.length > 0;
+    state.arenaDraftHotkey = registered[0] || candidates[0];
+    state.arenaDraftHotkeys = registered;
     res.arenaDraftHotkey = state.arenaDraftHotkeyRegistered;
   }
   return res;

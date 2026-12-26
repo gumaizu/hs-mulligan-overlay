@@ -242,7 +242,7 @@ function stopArenaDraftWatch(state) {
   }
 }
 
-async function tryBuildCutStrip({ bounds, ctx, runDeckOcr }) {
+async function tryBuildCutStrip({ state, bounds, ctx, runDeckOcr }) {
   const logIds = Array.isArray(ctx && ctx.draftedCardIds) ? ctx.draftedCardIds : [];
   let ocrIds = [];
   if (typeof runDeckOcr === "function") {
@@ -253,7 +253,11 @@ async function tryBuildCutStrip({ bounds, ctx, runDeckOcr }) {
       ocrIds = [];
     }
   }
-  const merged = logIds.length >= 25 ? logIds.slice() : logIds.concat(ocrIds);
+  const prevSet = state && state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet : new Set();
+  const base = logIds.length >= 25 ? logIds : logIds.concat(ocrIds);
+  for (const id of base) prevSet.add(id);
+  if (state) state._arenaCutCardSet = prevSet;
+  const merged = logIds.length >= 25 ? logIds.slice() : Array.from(prevSet);
   if (merged.length < 5) return null;
   const source = logIds.length >= 25 ? "log" : logIds.length ? "mixed" : "ocr";
   return buildArenaCutStrip(merged, {
@@ -285,7 +289,8 @@ async function runDraftScanOnce({
       if (strip.matchedCount === 0) {
         state._arenaDraftEmptyTicks = (state._arenaDraftEmptyTicks || 0) + 1;
         if (state._arenaDraftEmptyTicks >= 2 && state.arenaDraftStrip.kind === "arenaDraft") {
-          const cutStrip = await tryBuildCutStrip({ bounds, ctx, runDeckOcr });
+          state._arenaCutCardSet = new Set();
+          const cutStrip = await tryBuildCutStrip({ state, bounds, ctx, runDeckOcr });
           if (cutStrip) {
             stopArenaDraftWatch(state);
             state.arenaDraftStrip = cutStrip;
@@ -309,7 +314,8 @@ async function runDraftScanOnce({
     }
     state._arenaDraftEmptyTicks = 0;
     if (strip.matchedCount === 0) {
-      const cutStrip = await tryBuildCutStrip({ bounds, ctx, runDeckOcr });
+      state._arenaCutCardSet = new Set();
+      const cutStrip = await tryBuildCutStrip({ state, bounds, ctx, runDeckOcr });
       if (cutStrip) {
         state.arenaDraftStrip = cutStrip;
         if (typeof syncSlotStrip === "function") syncSlotStrip();
@@ -371,6 +377,44 @@ function startArenaDraftWatch({
   state._arenaDraftWatchTimer = timer;
 }
 
+/** 弃掉5张牌界面：滚动右侧卡表时每 1.2s 自动扫描新露出的牌并累加合并，实时重排最弱 5 张。 */
+function startArenaCutWatch({
+  state,
+  screen,
+  syncSlotStrip,
+  runDeckOcr = captureDraftDeckSidebar,
+  draftContext = null,
+  isForeground = null,
+  pollMs = 1200,
+}) {
+  stopArenaDraftWatch(state);
+  const timer = setInterval(async () => {
+    if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") {
+      stopArenaDraftWatch(state);
+      return;
+    }
+    if (state._arenaDraftScanning) return;
+    if (typeof isForeground === "function" && !isForeground()) return;
+    state._arenaDraftScanning = true;
+    try {
+      const prevSize = state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet.size : 0;
+      const bounds = computeScaledBounds(screen);
+      const ctx = resolveDraftContext(state, draftContext);
+      const cutStrip = await tryBuildCutStrip({ state, bounds, ctx, runDeckOcr });
+      if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
+      const nextSize = state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet.size : 0;
+      if (cutStrip && nextSize > prevSize) {
+        state.arenaDraftStrip = cutStrip;
+        if (typeof syncSlotStrip === "function") syncSlotStrip();
+      }
+    } finally {
+      state._arenaDraftScanning = false;
+    }
+  }, Math.max(30, Number(pollMs) || 1200));
+  if (typeof timer.unref === "function") timer.unref();
+  state._arenaDraftWatchTimer = timer;
+}
+
 /** F8 / Alt+E 热键切换：3选1界面自动续扫，弃掉5张牌界面自动扫套牌给删牌推荐；再按一次收起。 */
 async function toggleArenaDraftScan({
   state,
@@ -387,6 +431,7 @@ async function toggleArenaDraftScan({
   if (!state) return null;
   if (state.arenaDraftStrip) {
     stopArenaDraftWatch(state);
+    state._arenaCutCardSet = null;
     state.arenaDraftStrip = null;
     if (typeof syncSlotStrip === "function") syncSlotStrip();
     return null;
@@ -412,6 +457,8 @@ async function toggleArenaDraftScan({
       pollMs,
       logCheckMs,
     });
+  } else if (strip && strip.kind === "arenaCut" && autoRefresh && strip.source !== "log") {
+    startArenaCutWatch({ state, screen, syncSlotStrip, runDeckOcr, draftContext, isForeground, pollMs: Math.min(pollMs, 1200) });
   }
   return strip;
 }

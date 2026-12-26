@@ -229,13 +229,24 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
   assert.ok(!cutStrip.cuts.some((c) => c.name === "圣者麦迪文"), "S-tier Medivh must not be recommended to cut");
 
   const cutState = {};
+  let deckPage = 0;
+  const deckPages = [
+    sidebarSample,
+    ["5 破地钻机", "5 雷电崩鸣", "6 失控龙蛙", "6 始源领主", "6 火元素"].join("\n"),
+  ];
   const cutRes = await toggleArenaDraftScan({
     state: cutState,
     syncSlotStrip: () => {},
     runOcr: async () => ["", "", ""],
-    runDeckOcr: async () => sidebarSample,
+    runDeckOcr: async () => deckPages[Math.min(deckPage++, deckPages.length - 1)],
+    isForeground: () => true,
+    pollMs: 40,
   });
   assert.ok(cutRes && cutRes.kind === "arenaCut" && cutRes.cuts.length === 5, "F8 on discard screen should auto-show 5 cut picks");
+  const initialCount = cutState.arenaDraftStrip.uniqueCount;
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(cutState.arenaDraftStrip.uniqueCount > initialCount, "scrolling right sidebar should auto-merge more cards into cut ranking");
+  await toggleArenaDraftScan({ state: cutState, syncSlotStrip: () => {} });
 
   console.log("[test-arena-tier] PASS: 15/15 assertions passed.");
 })().catch((err) => {

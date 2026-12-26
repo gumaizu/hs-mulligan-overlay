@@ -131,6 +131,53 @@ function annotateArenaTrackerRows(snapshot, state) {
   return true;
 }
 
+/** 竞技场起手留牌兜底（无天梯构筑统计时，按费用曲线 + 竞技场评分给确定性留/换与评级）。 */
+function evaluateArenaMulliganCard(card) {
+  const hit = getArenaTier(card && card.cardId);
+  if (!hit || !hit.tier || hit.score == null) return null;
+  const score = Number(hit.score);
+  if (!Number.isFinite(score)) return null;
+  const rawCost = card && card.cost != null && card.cost !== "-" ? Number(card.cost) : Number(hit.cost);
+  const cost = Number.isFinite(rawCost) ? rawCost : null;
+
+  let badge = "换";
+  let tone = "drop";
+  if (
+    (cost != null && cost <= 2 && score >= 55) ||
+    (cost === 3 && score >= 68) ||
+    (cost === 4 && score >= 82)
+  ) {
+    badge = "留";
+    tone = "keep";
+  } else if (
+    (cost != null && cost <= 4 && score >= 55) ||
+    (cost != null && cost >= 5 && score >= 90) ||
+    (cost == null && score >= 75)
+  ) {
+    badge = "酌情";
+    tone = "maybe";
+  }
+
+  let ref = "";
+  if (hit.onCurveDelta != null && Number(hit.onCurveDelta) >= 0.04) {
+    ref = `准时拍+${Math.round(Number(hit.onCurveDelta) * 100)}%`;
+  } else if (hit.pickRateHighWins != null && Number(hit.pickRateHighWins) >= 0.5) {
+    ref = `6胜选${Math.round(Number(hit.pickRateHighWins) * 100)}%`;
+  } else if (cost != null) {
+    ref = `${cost}费 竞技场${hit.tier}`;
+  } else {
+    ref = `竞技场${hit.tier} ${Math.round(score)}分`;
+  }
+
+  return {
+    badge,
+    tone,
+    delta: `${hit.tier} ${Math.round(score)}`,
+    deltaTone: score >= 75 ? "up" : score >= 55 ? "flat" : "down",
+    ref,
+  };
+}
+
 function getAllArenaTiers() {
   return Array.from(loadIndex().byId.values());
 }
@@ -142,6 +189,7 @@ module.exports = {
   getAllArenaTiers,
   formatArenaHint,
   annotateArenaTrackerRows,
+  evaluateArenaMulliganCard,
   setArenaTierIndex,
   setArenaTierFile,
 };

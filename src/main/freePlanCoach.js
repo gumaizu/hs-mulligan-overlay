@@ -141,6 +141,7 @@ async function maybeRunFreePlan({
     plan: ctrl.gamePlan ? ctrl.gamePlan.snapshot() : null,
     deckName: ctx.deckName || "",
     oppArchetype: ctx.oppArchetype || "",
+    isArena: Boolean(ctx.isArena || (ctx.trackerSnapshot && ctx.trackerSnapshot.isArena)),
     cardTextIndex: ctx.cardTextIndex || null,
     tactical: ctx.tactical || null,
     metaMatch: ctx.metaMatch || null,

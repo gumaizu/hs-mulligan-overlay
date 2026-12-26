@@ -154,7 +154,25 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
   assert.strictEqual(res2, null);
   assert.strictEqual(fakeState.arenaDraftStrip, null);
   assert.strictEqual(syncCalls, 2);
-  console.log("[test-arena-tier] PASS: 11/11 assertions passed.");
+
+  // 12. 竞技场起手留牌贴条兜底（标准模式保持“无数据”，竞技场显示留/酌情/换 + 评级）
+  const { buildMulliganSlots } = require("../src/core/slotAdvisor");
+  const sampleOpening = [
+    { slot: 1, cardId: "WW_819", name: "戏水雏龙", cost: 2, verdict: { code: "unknown", label: "无数据", tone: "unknown" } },
+    { slot: 2, cardId: "TIME_890", name: "圣者麦迪文", cost: 10, verdict: { code: "unknown", label: "无数据", tone: "unknown" } },
+    { slot: 3, cardId: "WW_826", name: "沙漠巢母", cost: 7, verdict: { code: "unknown", label: "无数据", tone: "unknown" } },
+  ];
+  const stdSlots = buildMulliganSlots(sampleOpening, { isArena: false });
+  assert.strictEqual(stdSlots[0].badge, "无数据");
+  const arenaSlots = buildMulliganSlots(sampleOpening, { isArena: true });
+  assert.strictEqual(arenaSlots[0].badge, "留", "2费高分戏水雏龙应推荐留");
+  assert.strictEqual(arenaSlots[0].tone, "keep");
+  assert.ok(arenaSlots[0].delta.startsWith("S "), `unexpected delta: ${arenaSlots[0].delta}`);
+  assert.strictEqual(arenaSlots[1].badge, "酌情", "10费满分圣者麦迪文应标酌情");
+  assert.strictEqual(arenaSlots[1].delta, "S 100");
+  assert.strictEqual(arenaSlots[2].badge, "换", "7费非90+牌应推荐换");
+
+  console.log("[test-arena-tier] PASS: 12/12 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

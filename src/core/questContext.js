@@ -16,7 +16,7 @@ const DISCOUNT_TEXT_RE = /法力值消耗(?:减少|变为|为[（(]0[）)]|为0)
 const GROUNDING_RULE =
   "严格以本次提供的实时费用、身材与中文原文为准，严禁沿用旧版本记忆、严禁自己编效果；标了[效果未知]的牌只谈费用身材类型；当规则模拟方案与牌面特殊异能冲突时，以牌面原文收益为准。";
 const COIN_DISCIPLINE_RULE =
-  "严禁无意义交幸运币，当前水晶够用时不要空打激活或幸运币：若其余出牌总费用≤本回合原本可用法力且无连击/法术迸发/刷法术需求，必须保留幸运币。";
+  "默认留币，当前水晶够用时不要空打激活或幸运币（无连击/迸发必留）；1~3费跳币须下回接曲线，否则除非解场或斩杀一律留币。";
 
 function normalizeQuestList(boardSnapshot) {
   const me = (boardSnapshot && boardSnapshot.me) || {};

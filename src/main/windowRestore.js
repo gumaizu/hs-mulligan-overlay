@@ -110,10 +110,17 @@ function createWindowRestore(ctx) {
       });
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
+      const isArena = Boolean(
+        state.isArenaMatch ||
+          (state.sceneSync &&
+            typeof state.sceneSync.isArenaMatch === "function" &&
+            state.sceneSync.isArenaMatch())
+      );
       // D86：有 AI 结论就叠一层——只加 `ai` 字段，本地统计口径一字不动。
       return buildStripData({
         kind: "mulligan",
         mulliganAdvice: mergeAiMulligan(state.mulliganAdvice, state.mulliganAi),
+        isArena,
       });
     }
     const snap = precomputedSnap || safeSnapshot();

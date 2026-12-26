@@ -21,6 +21,7 @@ const { deriveBeatdown } = require("./tacticalPosture");
 const { speedFromText } = require("./deckProfile");
 // D76：读牌结果决定「空场纯解」要不要扣分（对面捏着返场牌时不扣）。
 const { buildHandRead } = require("./handReadAdvisor");
+const { evaluateArenaMulliganCard } = require("./arenaTierDb");
 
 const {
   DISCOVER_COUNT,
@@ -114,7 +115,7 @@ function buildDeckCardStatsIndex(deck) {
  * `ref` 只给一条，优先级＝对位参考 > 留牌率 > 胜率。三条一起塞会撑到三行，
  * 贴牌条就要顶到「起始手牌」横幅了。
  */
-function buildMulliganSlots(cards = []) {
+function buildMulliganSlots(cards = [], { isArena = false } = {}) {
   return (Array.isArray(cards) ? cards : []).map((card, index) => {
     const verdict = card.verdict || {};
     const ref = formatMulliganRef(card);
@@ -122,8 +123,25 @@ function buildMulliganSlots(cards = []) {
     // D86：AI 结论只覆盖「徽章 + 第二行」，本地增益仍留在 delta 上——
     // 两者口径不同（AI 看这局的曲线与对手形态，delta 看全服样本），不许互相顶掉。
     const ai = card.ai;
-    const badge = ai ? (ai.keep ? "AI留" : "AI换") : verdict.label || "无数据";
-    const tone = ai ? (ai.keep ? "keep" : "drop") : verdict.tone || "unknown";
+    const isUnknown = !verdict.code || verdict.code === "unknown";
+    const arenaFb = isArena && isUnknown ? evaluateArenaMulliganCard(card) : null;
+    const badge = ai
+      ? ai.keep
+        ? "AI留"
+        : "AI换"
+      : arenaFb
+        ? arenaFb.badge
+        : verdict.label || "无数据";
+    const tone = ai
+      ? ai.keep
+        ? "keep"
+        : "drop"
+      : arenaFb
+        ? arenaFb.tone
+        : verdict.tone || "unknown";
+    const delta = arenaFb && card.baseImpact == null ? arenaFb.delta : formatImpact(card.baseImpact);
+    const deltaTone =
+      arenaFb && card.baseImpact == null ? arenaFb.deltaTone : impactTone(card.baseImpact);
 
     return {
       slot: Number(card.slot) || index + 1,
@@ -131,9 +149,9 @@ function buildMulliganSlots(cards = []) {
       name: card.name || card.cardId || "",
       badge,
       tone,
-      delta: formatImpact(card.baseImpact),
-      deltaTone: impactTone(card.baseImpact),
-      ref: ai && ai.reason ? ai.reason : ref,
+      delta,
+      deltaTone,
+      ref: ai && ai.reason ? ai.reason : arenaFb ? arenaFb.ref : ref,
     };
   });
 }
@@ -288,6 +306,7 @@ function buildStripData({
   oppArchetype = "",
   entities = null,
   trackerSnapshot = null,
+  isArena = false,
 } = {}) {
   if (kind === "discover") {
     const slots = buildDiscoverSlots(discoverCards, {
@@ -305,7 +324,7 @@ function buildStripData({
   }
 
   const cards = (mulliganAdvice && mulliganAdvice.cards) || [];
-  const slots = buildMulliganSlots(cards);
+  const slots = buildMulliganSlots(cards, { isArena });
   if (slots.length < 3) return null;
   return { kind: "mulligan", slots };
 }

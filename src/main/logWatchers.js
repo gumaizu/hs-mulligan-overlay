@@ -99,12 +99,38 @@ function setupLogWatchers(ctx) {
     state.decksWatcher.start();
 
     // D98：LoadingScreen.log 双日志同步——GAMEPLAY → 大厅时触发切局清理。
-    // 文件不存在时 watcher 静默等待（waiting_file），不影响任何流程。
+    // 启动时先回读末尾 16KB 历史场景（静默不触发切局回调），确保中途进场/开工具也能识别竞技场对局。
+    let seedingScene = true;
     state.sceneSync = createSceneSync({
       onLeaveGameplay: (info) => {
-        if (typeof state.onSceneLeaveGameplay === "function") state.onSceneLeaveGameplay(info);
+        if (!seedingScene && typeof state.onSceneLeaveGameplay === "function") {
+          state.onSceneLeaveGameplay(info);
+        }
       },
     });
+    try {
+      const loadingPath = require("path").join(state.logsLocator.logsDir, "LoadingScreen.log");
+      if (require("fs").existsSync(loadingPath)) {
+        const fsMod = require("fs");
+        const st = fsMod.statSync(loadingPath);
+        const readSize = Math.min(st.size, 16384);
+        if (readSize > 0) {
+          const fd = fsMod.openSync(loadingPath, "r");
+          try {
+            const buf = Buffer.alloc(readSize);
+            fsMod.readSync(fd, buf, 0, readSize, st.size - readSize);
+            for (const line of buf.toString("utf8").split(/\r?\n/)) {
+              state.sceneSync.feedLine(line);
+            }
+          } finally {
+            fsMod.closeSync(fd);
+          }
+        }
+      }
+    } catch {
+      // 预热失败静默忽略，后续增量监听照常工作
+    }
+    seedingScene = false;
     state.loadingWatcher = new PowerLogWatcher({
       logsDir: state.logsLocator.logsDir,
       fileName: "LoadingScreen.log",

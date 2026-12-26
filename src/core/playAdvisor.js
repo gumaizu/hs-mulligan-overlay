@@ -219,12 +219,26 @@ function planTurnPlay(
 
   // 硬规则（D41）：去掉这张跳费牌后，方案里其余牌的总费用没超过基础水晶 → 白打，不许入选
   const coinNeeded = planWithCoin.spentMana > availableMana;
-  // D91：只为多拍低费白板交币不值。交币必须换来跨水晶上限的高费牌，或斩杀/解场救命。
+  // D91+：默认优先留币。前期(1~3费)跳币跨水晶拍牌必须下回合有牌接曲线，否则仅斩杀/解场救命/防爆牌才交币。
   const coinCards = planWithCoin.chosen.filter((x) => !x.isHeroPower);
   const jumpsCurve = coinCards.some((x) => Number(x.cost) > availableMana);
+  const chosenKeys = new Set(coinCards.map((x) => (x.id != null ? x.id : x.cardId || x.name)));
+  const nextMana = Math.min(10, availableMana + 1);
+  const hasNextTurnFollowup = allItems.some(
+    (x) =>
+      !x.isHeroPower &&
+      !chosenKeys.has(x.id != null ? x.id : x.cardId || x.name) &&
+      Number(x.cost) >= Math.max(1, nextMana - 1) &&
+      Number(x.cost) <= nextMana
+  );
   const lethalPush = oppEffectiveHp > 0 && oppEffectiveHp <= coinCards.reduce((s, x) => s + (x.isDamage ? Number(x.cost) || 1 : 0), 0);
   const rescueClear = survivingEnemies >= 2 && coinCards.some((x) => x.isDamage);
-  const coinWorth = jumpsCurve || lethalPush || rescueClear;
+  const canPlayWithoutCoin = planNoCoin.chosen.length > 0;
+  const coinWorth =
+    (jumpsCurve && (hasNextTurnFollowup || !canPlayWithoutCoin || availableMana >= 4)) ||
+    lethalPush ||
+    rescueClear ||
+    handCount >= 9;
   const usedCoin = planWithCoin.score > planNoCoin.score && planWithCoin.score > 0 && coinNeeded && coinWorth;
   const bestPlan = usedCoin ? planWithCoin : planNoCoin;
   const orderedChosen = sortPlayActions(bestPlan.chosen, handCount);

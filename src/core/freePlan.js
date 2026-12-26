@@ -148,6 +148,7 @@ function buildFreePlanPrompt({
   metaMatch = null,
   reviewEntries = null,
   extraContext = null,
+  isArena = false,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -238,7 +239,8 @@ function buildFreePlanPrompt({
     { k: "intro", t: "炉石老哥：规划本回合出牌序列。" },
     { k: "ground", t: GROUNDING_RULE },
     ...(hasCoinInHand(snap) ? [{ k: "coin", t: COIN_DISCIPLINE_RULE }] : []),
-    { k: "pos", t: `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || "我方", 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费` },
+    ...(isArena ? [{ k: "arena", t: "【地下竞技场】重场面交换、曲线与单卡质量，非必要不交幸运币。" }] : []),
+    { k: "pos", t: `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(deckName || (isArena ? "地下竞技场" : "我方"), 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail != null ? mana.avail : 0}/${mana.max || 0} | 血甲 ${hpPart(me)} vs ${hpPart(opp)} | 手牌 ${handCount}/10 | 敌下回${oppNextMana}费` },
     ...(postureLine ? [{ k: "posture", t: postureLine }] : []),
     ...(intelSnippet ? [{ k: "intel", t: intelSnippet }] : []),
     ...(lethalWatchLine ? [{ k: "lethal", t: lethalWatchLine }] : []),

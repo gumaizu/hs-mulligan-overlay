@@ -23,6 +23,7 @@ namespace HsMemoryReader
     internal sealed class MonoInspector
     {
         private readonly ProcessMem _mem;
+        internal ProcessMem Mem { get { return _mem; } }
         public long MonoBase { get; private set; }
         public long RootDomain { get; private set; }
         public long AssemblyCSharpImage { get; private set; }
@@ -403,33 +404,19 @@ namespace HsMemoryReader
             return b != null && b.Length > 0 && b[0] != 0;
         }
 
-        public int ReadMonoIntListSum(long listAddr)
+        public long ReadInstanceInt64(long objAddr, MonoClassInfo cls, string fieldName)
         {
-            if (!IsValidPtr(listAddr)) return 0;
-            long itemsArr = _mem.ReadPtr(listAddr + 0x10);
-            int size = _mem.ReadInt32(listAddr + 0x18);
-            if (!IsValidPtr(itemsArr) || size <= 0 || size > 32) return 0;
-            int arrLen = _mem.ReadInt32(itemsArr + MONO_ARRAY_LEN_OFFSET);
-            int count = Math.Min(size, Math.Max(0, arrLen));
-            int sum = 0;
-            for (int i = 0; i < count; i++)
-            {
-                int v = _mem.ReadInt32(itemsArr + MONO_ARRAY_FIRST_OFFSET + i * 4L);
-                if (v > 0 && v < 100) sum += v;
-            }
-            return sum;
+            int off;
+            if (!IsValidPtr(objAddr) || cls == null || !cls.FieldOffsets.TryGetValue(fieldName, out off))
+                return 0;
+            return _mem.ReadPtr(objAddr + off);
         }
 
-        public int ReadSlotCount(long slotAddr, MonoClassInfo slotCls)
+        public long GetObjectClassAddress(long objAddr)
         {
-            long rawPtr = ReadInstancePtr(slotAddr, slotCls, "m_count");
-            if (IsValidPtr(rawPtr))
-            {
-                int sum = ReadMonoIntListSum(rawPtr);
-                if (sum > 0) return sum;
-            }
-            int direct = ReadInstanceInt(slotAddr, slotCls, "m_count");
-            return direct > 0 && direct < 100 ? direct : 1;
+            if (!IsValidPtr(objAddr)) return 0;
+            long vt = _mem.ReadPtr(objAddr);
+            return IsValidPtr(vt) ? _mem.ReadPtr(vt) : 0;
         }
 
         public string ReadMonoString(long strAddr)
@@ -441,13 +428,13 @@ namespace HsMemoryReader
             return bytes == null ? null : Encoding.Unicode.GetString(bytes);
         }
 
-        public List<long> ReadMonoObjectList(long listAddr)
+        public List<long> ReadMonoObjectList(long listAddr, int maxItems = 200)
         {
             var result = new List<long>();
             if (!IsValidPtr(listAddr)) return result;
             long itemsArr = _mem.ReadPtr(listAddr + 0x10);
             int size = _mem.ReadInt32(listAddr + 0x18);
-            if (!IsValidPtr(itemsArr) || size <= 0 || size > 200) return result;
+            if (!IsValidPtr(itemsArr) || size <= 0 || size > maxItems) return result;
             int arrLen = _mem.ReadInt32(itemsArr + MONO_ARRAY_LEN_OFFSET);
             int count = Math.Min(size, Math.Max(0, arrLen));
             for (int i = 0; i < count; i++)

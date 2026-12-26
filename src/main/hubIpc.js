@@ -4,6 +4,8 @@ const fs=require("fs");
 const{isUsableKey,resolveProviderConfig,normalizeChatCompletionsUrl,resolveEdition}=require("../core/coachProvider");
 const{buildCloudStatus,refreshCloudClients}=require("./hubCloudStatus");
 const{buildReviewDigest}=require("../core/reviewDigest");
+const{recommendMetaDecksByCollection}=require("../core/collectionDeckRecommender");
+const{readConstructedMemory,readCollectionMemory}=require("./hsMemoryBridge");
 const{REPO_ENV_PATH,maskKey,upsertEnvFile,readEnvFile}=require("./hubEnv");
 function buildHubStatus(state,opts={}){
 const s=state||{},env=opts.env||process.env,cloud=s.cloudClient||null,provider=resolveProviderConfig(env);
@@ -210,6 +212,18 @@ configured,
 masked,
 message:configured?`已保存：${masked}`:"已写入配置，但密钥未通过校验",
 };
+},
+"hub:memory:constructed":async(_ev,opts)=>{
+const r=await readConstructedMemory(opts||{});
+if(!r||!r.ok)return{ok:false,reason:(r&&r.reason)||"unavailable"};
+return r;
+},
+"hub:memory:collection-recommend":async(_ev,opts)=>{
+const coll=await readCollectionMemory(opts||{});
+if(!coll||!coll.ok)return{ok:false,reason:(coll&&coll.reason)||"unavailable"};
+const decks=(state&&state.dataClient&&Array.isArray(state.dataClient.decks))?state.dataClient.decks:[];
+const rec=recommendMetaDecksByCollection({ownedCards:coll.cards,arcaneDust:coll.dust,decks,limit:(opts&&opts.limit)||10});
+return{ok:true,source:"memory",uniqueCards:coll.uniqueCards,totalOwned:coll.totalOwned,...rec};
 },
 };
 for(const[channel,fn]of Object.entries(handlers))ipcMain.handle(channel,fn);

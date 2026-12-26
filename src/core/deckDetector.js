@@ -2,6 +2,7 @@
 
 const EventEmitter = require("events");
 const { parseDeckstring } = require("./deckstringDecoder");
+const { getCardMeta } = require("./openCardDb");
 
 const _decodedCache = new Map();
 
@@ -244,9 +245,62 @@ class DecksLogParser extends EventEmitter {
   }
 }
 
+/**
+ * Match a memory-read cardId list (e.g. from CollectionDeck.m_slots) against meta decks.
+ */
+function matchDeckByCardIds(cardIds = [], decks = [], options = {}) {
+  if (!Array.isArray(cardIds) || cardIds.length === 0 || !Array.isArray(decks) || decks.length === 0) {
+    return null;
+  }
+  const resolveMeta = typeof options.getCardMeta === "function" ? options.getCardMeta : getCardMeta;
+  const userCards = new Map();
+  let totalCards = 0;
+  for (const cid of cardIds) {
+    const meta = resolveMeta(cid);
+    const dbfId = meta && Number(meta.dbfId);
+    if (!Number.isFinite(dbfId) || dbfId <= 0) continue;
+    userCards.set(dbfId, (userCards.get(dbfId) || 0) + 1);
+    totalCards += 1;
+  }
+  if (totalCards <= 0) return null;
+
+  const minOverlap = options.minOverlap != null ? options.minOverlap : 12;
+  const minRatio = options.minRatio != null ? options.minRatio : 0.4;
+  let best = null;
+  for (const deck of decks) {
+    const refCode = deck && deck["卡组代码"];
+    if (!refCode) continue;
+    const refDeck = decodeDeckstring(refCode);
+    if (!refDeck || refDeck.totalCards <= 0) continue;
+    const overlap = computeDeckOverlap(userCards, refDeck.cards);
+    if (overlap <= 0) continue;
+    const denom = Math.max(totalCards, refDeck.totalCards);
+    const ratio = overlap / denom;
+    const games = Number(deck["总场次"] || 0);
+    const candidate = { deck, overlap, total: totalCards, refTotal: refDeck.totalCards, ratio, games, source: "memory" };
+    if (
+      !best ||
+      candidate.overlap > best.overlap ||
+      (candidate.overlap === best.overlap && candidate.ratio > best.ratio) ||
+      (candidate.overlap === best.overlap && candidate.ratio === best.ratio && candidate.games > best.games)
+    ) {
+      best = candidate;
+    }
+  }
+  if (!best) return null;
+  const userRatio = best.overlap / totalCards;
+  if (totalCards >= minOverlap) {
+    if (best.overlap < minOverlap || userRatio < minRatio) return null;
+  } else if (userRatio < 0.5) {
+    return null;
+  }
+  return best;
+}
+
 module.exports = {
   decodeDeckstring,
   matchDeckByCode,
+  matchDeckByCardIds,
   matchDeckByClassAndHand,
   DecksLogParser,
 };

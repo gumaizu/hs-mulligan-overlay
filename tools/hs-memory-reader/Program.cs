@@ -53,6 +53,16 @@ namespace HsMemoryReader
                     RunArena(mono);
                     return 0;
                 }
+                if (mode == "constructed")
+                {
+                    ConstructedReader.RunConstructed(mono);
+                    return 0;
+                }
+                if (mode == "collection")
+                {
+                    ConstructedReader.RunCollection(mono);
+                    return 0;
+                }
                 WriteJsonError("unsupported_mode:" + mode);
                 return 0;
             }
@@ -231,10 +241,46 @@ namespace HsMemoryReader
                 if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(slot, slotCls, "m_cardID");
                 string cid = mono.ReadMonoString(cidPtr);
                 if (string.IsNullOrEmpty(cid)) continue;
-                int count = mono.ReadSlotCount(slot, slotCls);
+                int count = ReadSlotCount(mono, slot, slotCls);
                 for (int c = 0; c < Math.Min(count, 10); c++) deckIds.Add(cid);
             }
             return deckIds;
+        }
+
+        private static int ReadSlotCount(MonoInspector mono, long slotAddr, MonoClassInfo slotCls)
+        {
+            long rawPtr = mono.ReadInstancePtr(slotAddr, slotCls, "m_count");
+            if (rawPtr > 0x100000 && rawPtr < 0x7FFFFFFFFFFF)
+            {
+                ProcessMem mem = mono.Mem;
+                long itemsArr = mem.ReadPtr(rawPtr + 0x10);
+                int size = mem.ReadInt32(rawPtr + 0x18);
+                if (itemsArr > 0x100000 && size > 0 && size <= 32)
+                {
+                    int arrLen = mem.ReadInt32(itemsArr + 0x18);
+                    int cnt = Math.Min(size, Math.Max(0, arrLen));
+                    int sum = 0;
+                    for (int i = 0; i < cnt; i++)
+                    {
+                        int v = mem.ReadInt32(itemsArr + 0x20 + i * 4L);
+                        if (v > 0 && v < 100) sum += v;
+                    }
+                    if (sum > 0) return sum;
+                }
+                int directLen = mem.ReadInt32(rawPtr + 0x18);
+                if (directLen > 0 && directLen <= 16)
+                {
+                    int sum = 0;
+                    for (int i = 0; i < directLen; i++)
+                    {
+                        int v = mem.ReadInt32(rawPtr + 0x20 + i * 4L);
+                        if (v > 0 && v < 100) sum += v;
+                    }
+                    if (sum > 0) return sum;
+                }
+            }
+            int direct = mono.ReadInstanceInt(slotAddr, slotCls, "m_count");
+            return direct > 0 && direct < 100 ? direct : 1;
         }
 
         private static string Escape(string s)

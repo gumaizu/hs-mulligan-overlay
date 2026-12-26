@@ -158,7 +158,38 @@ function createDeckSelection(ctx) {
     return true;
   }
 
-  return { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback };
+  async function applyMemoryDeckMatch(memDeck) {
+    if (!memDeck || !Array.isArray(memDeck.cardIds) || !memDeck.cardIds.length) return false;
+    if (!state.dataClient || !state.dataClient.decks.length) return false;
+    if (state.manualDeckOverrideInGame) return false;
+    const matchByIds = ctx.matchDeckByCardIds;
+    if (typeof matchByIds !== "function") return false;
+
+    const matched = matchByIds(memDeck.cardIds, state.dataClient.decks);
+    if (!matched || !matched.deck) return false;
+
+    const deck = matched.deck;
+    const code = deck["卡组代码"] || "";
+    state.recentDecksLogMatch = {
+      deckCode: code,
+      classZh: deck["职业"] || "",
+      matchedAt: Date.now(),
+    };
+    const autoMatch = {
+      source: "memory",
+      archetype: deck["卡组原型"] || "",
+      classZh: deck["职业"] || "",
+      overlap: matched.overlap,
+      total: matched.total,
+      userDeckName: memDeck.name || "",
+      sideboardCardIds: Array.isArray(memDeck.sideboardCardIds) ? memDeck.sideboardCardIds : [],
+      label: `内存直读：${deck["卡组原型"]} (${matched.overlap}/${matched.total})`,
+    };
+    await selectDeckByCode(code, { autoMatch });
+    return true;
+  }
+
+  return { selectDeckByCode, applyDecksLogMatch, applyMemoryDeckMatch, maybeApplyPowerFallback };
 }
 
 module.exports = { createDeckSelection, DECKS_MATCH_TTL_MS };

@@ -87,14 +87,90 @@ async function readArenaMemory(opts = {}) {
   const deckCardIds = Array.isArray(raw.deckCardIds)
     ? raw.deckCardIds.map((s) => String(s || "").trim()).filter(Boolean)
     : [];
+  const redraftCardIds = Array.isArray(raw.redraftCardIds)
+    ? raw.redraftCardIds.map((s) => String(s || "").trim()).filter(Boolean)
+    : [];
   const heroClass = heroCardIdToClass(raw.heroCardId) || raw.heroClass || null;
   return {
     ok: true,
     source: "memory",
+    underground: Boolean(raw.underground),
+    deckSource: raw.deckSource || "",
     heroCardId: raw.heroCardId || "",
     heroClass,
     choices,
     deckCardIds,
+    redraftCardIds,
+  };
+}
+
+function normalizeConstructedDeck(d) {
+  if (!d || typeof d !== "object") return null;
+  const cardIds = Array.isArray(d.cardIds) ? d.cardIds.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  const sideboardCardIds = Array.isArray(d.sideboardCardIds)
+    ? d.sideboardCardIds.map((s) => String(s || "").trim()).filter(Boolean)
+    : [];
+  return {
+    id: Number(d.id || 0),
+    name: String(d.name || "").trim(),
+    heroCardId: String(d.heroCardId || "").trim(),
+    heroClass: heroCardIdToClass(d.heroCardId) || null,
+    cardIds,
+    sideboardCardIds,
+  };
+}
+
+/** Phase 2：只读读取天梯大厅当前选中卡组（含牛头人侧板与奇利亚斯模块）、全部卡组列表与对局玩家名。 */
+async function readConstructedMemory(opts = {}) {
+  const runner = typeof opts.runner === "function" ? opts.runner : defaultExecReader;
+  let raw = null;
+  try {
+    raw = await runner("constructed", opts);
+  } catch {
+    return { ok: false, reason: "runner_threw" };
+  }
+  if (!raw || raw.ok !== true) {
+    return { ok: false, reason: (raw && raw.reason) || "unavailable" };
+  }
+  const decks = Array.isArray(raw.decks) ? raw.decks.map(normalizeConstructedDeck).filter(Boolean) : [];
+  const selectedDeck = normalizeConstructedDeck(raw.selectedDeck) || decks[0] || null;
+  const players = Array.isArray(raw.players) ? raw.players.map((s) => String(s || "").trim()).filter(Boolean) : [];
+  return {
+    ok: true,
+    source: "memory",
+    selectedDeckId: Number(raw.selectedDeckId || (selectedDeck && selectedDeck.id) || 0),
+    selectedDeck,
+    decks,
+    players,
+  };
+}
+
+/** Phase 3：只读读取账号全量卡牌收藏与奥术之尘。 */
+async function readCollectionMemory(opts = {}) {
+  const runner = typeof opts.runner === "function" ? opts.runner : defaultExecReader;
+  let raw = null;
+  try {
+    raw = await runner("collection", opts);
+  } catch {
+    return { ok: false, reason: "runner_threw" };
+  }
+  if (!raw || raw.ok !== true) {
+    return { ok: false, reason: (raw && raw.reason) || "unavailable" };
+  }
+  const cards = {};
+  if (raw.cards && typeof raw.cards === "object") {
+    for (const [k, v] of Object.entries(raw.cards)) {
+      const n = Number(v);
+      if (k && Number.isFinite(n) && n > 0) cards[String(k)] = n;
+    }
+  }
+  return {
+    ok: true,
+    source: "memory",
+    dust: Number.isFinite(Number(raw.dust)) ? Number(raw.dust) : -1,
+    uniqueCards: Object.keys(cards).length,
+    totalOwned: Number(raw.totalOwned || 0),
+    cards,
   };
 }
 
@@ -103,4 +179,6 @@ module.exports = {
   heroCardIdToClass,
   probeMemory,
   readArenaMemory,
+  readConstructedMemory,
+  readCollectionMemory,
 };

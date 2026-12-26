@@ -30,6 +30,7 @@ const { buildDeckProfile } = require("../core/deckProfile");
 const { createPlaybookHint } = require("./playbookHint");
 const {
   matchDeckByCode,
+  matchDeckByCardIds,
   matchDeckByClassAndHand,
 } = require("../core/deckDetector");
 const { MatchHistoryStore } = require("../core/matchHistory");
@@ -167,9 +168,10 @@ const {
   diag: writeDataDiag,
 });
 
-const { selectDeckByCode, applyDecksLogMatch, maybeApplyPowerFallback } = createDeckSelection({
+const { selectDeckByCode, applyDecksLogMatch, applyMemoryDeckMatch, maybeApplyPowerFallback } = createDeckSelection({
   state,
   matchDeckByCode,
+  matchDeckByCardIds,
   matchDeckByClassAndHand,
   recomputeMulliganAdvice,
   pushPanelState,

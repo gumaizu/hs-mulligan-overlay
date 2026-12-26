@@ -158,7 +158,14 @@ function counterBarHtml(items) {
 /** 竞技场战败重选「弃掉5张牌」推荐条（HDT 风格，按留存分从低到高排序）。 */
 function arenaCutBarHtml(payload) {
   const cuts = Array.isArray(payload && payload.cuts) ? payload.cuts : [];
-  const meta = payload && payload.uniqueCount ? `已扫${payload.uniqueCount}张` : "";
+  let meta = "";
+  if (payload && payload.source === "memory") {
+    const total = payload.totalCards || payload.uniqueCount || 0;
+    const scored = payload.uniqueCount || 0;
+    meta = total ? (scored && scored < total ? `内存${total}种·${scored}有分` : `内存直读${total}张`) : "";
+  } else if (payload && payload.uniqueCount) {
+    meta = `已扫${payload.uniqueCount}张`;
+  }
   const pills = cuts.map((c) => {
     const syn = c.synergyBonus > 0 ? `<span class="cut-syn">配+${c.synergyBonus}</span>` : "";
     return `<span class="cut-pill"><span class="cut-rank">#${c.rank}</span><span class="cut-name">${esc(

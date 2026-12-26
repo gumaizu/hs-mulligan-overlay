@@ -38,7 +38,15 @@ function similarity(a, b) {
     return 0.72 + 0.28 * ratio;
   }
   const dist = levenshtein(a, b);
-  return Math.max(0, 1 - dist / Math.max(a.length, b.length));
+  const levSim = Math.max(0, 1 - dist / Math.max(a.length, b.length));
+  // 容忍花体字单字误认（如“一力芒万世”命中“力敌万世” 3/4 个同序字）
+  const setA = new Set(a);
+  let shared = 0;
+  for (const ch of new Set(b)) {
+    if (setA.has(ch)) shared += 1;
+  }
+  const overlapSim = shared >= 2 ? (shared / Math.max(b.length, 1)) * 0.85 : 0;
+  return Math.max(levSim, overlapSim);
 }
 
 /** 根据 OCR 中文文本模糊匹配地下竞技场评分卡（支持轻微错字/漏字/标点误差）。 */

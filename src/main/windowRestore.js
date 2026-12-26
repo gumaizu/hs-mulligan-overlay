@@ -324,7 +324,7 @@ function createWindowRestore(ctx) {
       return;
     }
 
-    const layout = layoutFor(data.kind === "arenaDraft" ? "discover" : data.kind, data.slots.length);
+    const layout = layoutFor(data.kind, data.slots.length);
     if (!layout) {
       hide();
       return;

@@ -6,11 +6,11 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { buildArenaDraftStrip } = require("../core/arenaDraftAdvisor");
 
-// 炉石 16:9 竞技场选牌界面 3 张候选牌中文名横条区域（按真机 16:9 截图实测校准）。
+// 炉石 16:9 竞技场选牌界面 3 张候选牌中文名横条区域（避开法力水晶与边框，按真机 16:9 截图实测校准）。
 const DRAFT_NAME_REGIONS = [
-  { x: 0.2, y: 0.34, w: 0.13, h: 0.06 },
-  { x: 0.348, y: 0.34, w: 0.13, h: 0.06 },
-  { x: 0.495, y: 0.34, w: 0.13, h: 0.06 },
+  { x: 0.212, y: 0.346, w: 0.108, h: 0.052 },
+  { x: 0.36, y: 0.346, w: 0.108, h: 0.052 },
+  { x: 0.508, y: 0.346, w: 0.108, h: 0.052 },
 ];
 
 const HERO_PREFIX_TO_CLASS = {
@@ -113,11 +113,14 @@ function buildPowerShellOcrScript(bounds) {
     "    $g=[System.Drawing.Graphics]::FromImage($bmp)",
     "    $g.CopyFromScreen($rx,$ry,0,0,$bmp.Size)",
     "    $g.Dispose()",
-    "    $big=New-Object System.Drawing.Bitmap(($rw*2),($rh*2))",
+    "    $big=New-Object System.Drawing.Bitmap(($rw*3),($rh*3))",
     "    $g2=[System.Drawing.Graphics]::FromImage($big)",
     "    $g2.InterpolationMode=[System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic",
-    "    $g2.DrawImage($bmp,0,0,$big.Width,$big.Height)",
-    "    $g2.Dispose();$bmp.Dispose()",
+    "    $m=[float[][]]::new(5);$m[0]=[float[]]@(0.6,0.6,0.6,0,0);$m[1]=[float[]]@(1.18,1.18,1.18,0,0);$m[2]=[float[]]@(0.22,0.22,0.22,0,0);$m[3]=[float[]]@(0,0,0,1,0);$m[4]=[float[]]@(-0.35,-0.35,-0.35,0,1)",
+    "    $cm=New-Object System.Drawing.Imaging.ColorMatrix(,$m)",
+    "    $ia=New-Object System.Drawing.Imaging.ImageAttributes;$ia.SetColorMatrix($cm)",
+    "    $g2.DrawImage($bmp,(New-Object System.Drawing.Rectangle(0,0,$big.Width,$big.Height)),0,0,$bmp.Width,$bmp.Height,[System.Drawing.GraphicsUnit]::Pixel,$ia)",
+    "    $ia.Dispose();$g2.Dispose();$bmp.Dispose()",
     "    $big.Save($tmp,[System.Drawing.Imaging.ImageFormat]::Png);$big.Dispose()",
     "    $sf=Await([Windows.Storage.StorageFile]::GetFileFromPathAsync($tmp))([Windows.Storage.StorageFile])",
     "    $st=Await($sf.OpenAsync([Windows.Storage.FileAccessMode]::Read))([Windows.Storage.Streams.IRandomAccessStream])",

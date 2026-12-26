@@ -63,6 +63,15 @@ const LAYOUTS = {
     cardTop: 0.303,
     bannerBottom: 0.163,
   },
+  // 竞技场选牌 3 选 1：右侧 22% 为已选卡组栏，3 张卡实测中心 26.4 / 41.2 / 56.0，卡顶 21.5%
+  arenaDraft3: {
+    id: "arenaDraft3",
+    label: "竞技场选牌",
+    centers: [0.264, 0.412, 0.56],
+    cardWidth: 0.132,
+    cardTop: 0.215,
+    bannerBottom: 0.14,
+  },
 };
 
 /**
@@ -71,7 +80,14 @@ const LAYOUTS = {
  */
 function layoutFor(kind, count) {
   const n = Number(count) || 0;
-  const id = kind === "discover" ? "discover3" : n >= 4 ? "mulligan4" : "mulligan3";
+  const id =
+    kind === "discover"
+      ? "discover3"
+      : kind === "arenaDraft"
+        ? "arenaDraft3"
+        : n >= 4
+          ? "mulligan4"
+          : "mulligan3";
   const layout = LAYOUTS[id];
   if (!layout || layout.centers.length !== n) return null;
   return layout;

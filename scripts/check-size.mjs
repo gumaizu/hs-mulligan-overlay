@@ -25,6 +25,7 @@ const EXACT_SKIP = new Set([
   "assets/xgb_85_model.json", // 训练导出的 85 维 XGBoost 权重数据
   "assets/lgb_85_model.json", // 训练导出的 85 维 LGB 权重数据
   "assets/tcn_85_64_ensemble.json", // 训练导出的 85 维 5-Fold Causal-TCN-64 权重数据
+  "tools/hs-memory-reader/hs-mem-reader.exe", // build.ps1 本机编译产物，不计入手写源码体积
 ]);
 const PREFIX_SKIP = [
   "node_modules/",

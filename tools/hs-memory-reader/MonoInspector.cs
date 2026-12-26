@@ -16,9 +16,9 @@ namespace HsMemoryReader
     }
 
     /// <summary>
-    /// Minimal 64-bit Unity Mono (mono-2.0-bdwgc.dll) read-only metadata walker.
-    /// Locates MonoRootDomain via mono_get_root_domain RIP-relative instruction, walks Assembly-CSharp,
-    /// and reads fields/strings/lists without hardcoded game-version static addresses.
+    /// Self-calibrating 64-bit Unity Mono (mono-2.0-bdwgc.dll) read-only metadata walker.
+    /// Automatically discovers domain_assemblies, assembly->image, image->name, and class_cache offsets
+    /// at runtime so it survives Unity runtime updates cleanly.
     /// </summary>
     internal sealed class MonoInspector
     {
@@ -26,27 +26,27 @@ namespace HsMemoryReader
         public long MonoBase { get; private set; }
         public long RootDomain { get; private set; }
         public long AssemblyCSharpImage { get; private set; }
+        public string DiscoveredOffsets { get; private set; }
 
-        // Standard 64-bit Unity Mono (mono-2.0-bdwgc.dll) struct offsets (matches UnitySpy x64 layout)
-        private const int DOMAIN_ASSEMBLIES_OFFSET = 0xA0;
-        private const int ASSEMBLY_IMAGE_OFFSET = 0x60;
-        private const int IMAGE_NAME_OFFSET = 0x18;
-        private const int IMAGE_CLASS_CACHE_OFFSET = 0x4C0; // MonoInternalHashTable
+        private int _domAssmOff = 0xA0;
+        private int _assmImgOff = 0x60;
+        private int _classCacheOff = -1;
+        private int _classNameOff = 0x48;
+        private int _classNsOff = 0x50;
+        private int _classNextOff = 0x108;
+        private int _runtimeInfoOff = 0xD0;
+        private int _vtableDataOff = 0x48;
+        public int VtableDataOff { get { return _vtableDataOff; } }
+
         private const int HASHTABLE_SIZE_OFFSET = 0x18;
         private const int HASHTABLE_TABLE_OFFSET = 0x20;
-
-        private const int CLASS_NAME_OFFSET = 0x48;
-        private const int CLASS_NAMESPACE_OFFSET = 0x50;
         private const int CLASS_FIELD_COUNT_OFFSET = 0x100;
         private const int CLASS_FIELDS_OFFSET = 0x98;
-        private const int CLASS_RUNTIME_INFO_OFFSET = 0xD0;
-        private const int CLASS_NEXT_CACHE_OFFSET = 0x108;
         private const int FIELD_SIZE = 0x20;
         private const int FIELD_TYPE_OFFSET = 0x00;
         private const int FIELD_NAME_OFFSET = 0x08;
         private const int FIELD_OFFSET_OFFSET = 0x18;
         private const int TYPE_ATTRS_OFFSET = 0x08;
-        private const int VTABLE_DATA_OFFSET = 0x48;
 
         private const int MONO_STRING_LEN_OFFSET = 0x10;
         private const int MONO_STRING_CHARS_OFFSET = 0x14;
@@ -88,6 +88,7 @@ namespace HsMemoryReader
                 error = "assembly_csharp_not_found";
                 return false;
             }
+            CalibrateClassCache();
             return true;
         }
 
@@ -95,7 +96,6 @@ namespace HsMemoryReader
         {
             byte[] code = _mem.ReadBytes(fnAddr, 24);
             if (code == null) return 0;
-            // Match `48 8B 05 <disp32>` (mov rax, [rip + disp32])
             for (int i = 0; i <= code.Length - 7; i++)
             {
                 if (code[i] == 0x48 && code[i + 1] == 0x8B && code[i + 2] == 0x05)
@@ -109,64 +109,231 @@ namespace HsMemoryReader
             return 0;
         }
 
+        private static bool IsValidPtr(long p)
+        {
+            return p > 0x100000 && p < 0x7FFFFFFFFFFF;
+        }
+
         private long FindAssemblyImage(string targetName)
         {
-            // Try common MonoDomain.domain_assemblies offsets (0xA0, 0xA8, 0xC8) for cross-Unity resilience
-            int[] candidates = new[] { DOMAIN_ASSEMBLIES_OFFSET, 0xA8, 0xC8, 0x98 };
-            foreach (int off in candidates)
+            int[] imgOffs = new[] { 0x60, 0x58, 0x68, 0x50, 0x70, 0x48 };
+            int[] nameOffs = new[] { 0x18, 0x10, 0x20, 0x28, 0x30 };
+
+            for (int domOff = 0x50; domOff <= 0x1B0; domOff += 8)
             {
-                long list = _mem.ReadPtr(RootDomain + off);
+                long head = _mem.ReadPtr(RootDomain + domOff);
+                if (!IsValidPtr(head)) continue;
+
+                long node = head;
                 int guard = 0;
-                while (list > 0x10000 && guard++ < 512)
+                while (IsValidPtr(node) && guard++ < 400)
                 {
-                    long assembly = _mem.ReadPtr(list);
-                    long next = _mem.ReadPtr(list + 8);
-                    if (assembly > 0x10000)
+                    long assembly = _mem.ReadPtr(node);
+                    long next = _mem.ReadPtr(node + 8);
+                    if (IsValidPtr(assembly))
                     {
-                        long img = _mem.ReadPtr(assembly + ASSEMBLY_IMAGE_OFFSET);
-                        if (img > 0x10000)
+                        foreach (int imgOff in imgOffs)
                         {
-                            long namePtr = _mem.ReadPtr(img + IMAGE_NAME_OFFSET);
-                            string name = _mem.ReadAsciiZ(namePtr, 96);
-                            if (name != null && name.IndexOf(targetName, StringComparison.OrdinalIgnoreCase) >= 0)
-                                return img;
+                            long img = _mem.ReadPtr(assembly + imgOff);
+                            if (!IsValidPtr(img)) continue;
+                            foreach (int nameOff in nameOffs)
+                            {
+                                long namePtr = _mem.ReadPtr(img + nameOff);
+                                if (!IsValidPtr(namePtr)) continue;
+                                string name = _mem.ReadAsciiZ(namePtr, 96);
+                                if (name != null &&
+                                    name.IndexOf(targetName, StringComparison.OrdinalIgnoreCase) >= 0 &&
+                                    name.IndexOf("Firstpass", StringComparison.OrdinalIgnoreCase) < 0)
+                                {
+                                    _domAssmOff = domOff;
+                                    _assmImgOff = imgOff;
+                                    DiscoveredOffsets = string.Format("dom=0x{0:X},img=0x{1:X},name=0x{2:X}", domOff, imgOff, nameOff);
+                                    return img;
+                                }
+                            }
                         }
                     }
-                    list = next;
+                    if (next == 0) break;
+                    node = next;
                 }
             }
             return 0;
         }
 
+        private void CalibrateClassCache()
+        {
+            int[] nameOffs = new[] { 0x48, 0x40, 0x50, 0x38, 0x58 };
+            for (int off = 0x380; off <= 0x600; off += 8)
+            {
+                long ht = AssemblyCSharpImage + off;
+                int size = _mem.ReadInt32(ht + HASHTABLE_SIZE_OFFSET);
+                long table = _mem.ReadPtr(ht + HASHTABLE_TABLE_OFFSET);
+                if (size < 64 || size > 65536 || !IsValidPtr(table)) continue;
+
+                int sampleHits = 0;
+                foreach (int nOff in nameOffs)
+                {
+                    sampleHits = 0;
+                    int scanMax = Math.Min(size, 64);
+                    for (int i = 0; i < scanMax; i++)
+                    {
+                        long cls = _mem.ReadPtr(table + i * 8L);
+                        if (!IsValidPtr(cls)) continue;
+                        long np = _mem.ReadPtr(cls + nOff);
+                        if (!IsValidPtr(np)) continue;
+                        string n = _mem.ReadAsciiZ(np, 48);
+                        if (!string.IsNullOrEmpty(n) && char.IsLetter(n[0])) sampleHits++;
+                    }
+                    if (sampleHits >= 8)
+                    {
+                        _classCacheOff = off;
+                        _classNameOff = nOff;
+                        _classNsOff = nOff + 8;
+                        CalibrateNextClassOffset(table, size);
+                        DiscoveredOffsets += string.Format(",cache=0x{0:X},cname=0x{1:X},next=0x{2:X},size={3}", off, nOff, _classNextOff, size);
+                        return;
+                    }
+                }
+            }
+        }
+
+        private void CalibrateNextClassOffset(long table, int size)
+        {
+            int bestOff = _classNextOff;
+            int bestHits = -1;
+            int scanMax = Math.Min(size, 256);
+            for (int cand = 0xE8; cand <= 0x150; cand += 8)
+            {
+                if (cand == _classNameOff || cand == _classNsOff || cand == CLASS_FIELDS_OFFSET || cand == _runtimeInfoOff)
+                    continue;
+                int hits = 0;
+                for (int i = 0; i < scanMax; i++)
+                {
+                    long cls = _mem.ReadPtr(table + i * 8L);
+                    if (!IsValidPtr(cls)) continue;
+                    long nxt = _mem.ReadPtr(cls + cand);
+                    if (!IsValidPtr(nxt) || nxt == cls) continue;
+                    long np = _mem.ReadPtr(nxt + _classNameOff);
+                    if (!IsValidPtr(np)) continue;
+                    string n = _mem.ReadAsciiZ(np, 48);
+                    if (!string.IsNullOrEmpty(n) && char.IsLetter(n[0])) hits++;
+                }
+                if (hits > bestHits)
+                {
+                    bestHits = hits;
+                    bestOff = cand;
+                }
+            }
+            if (bestHits > 0) _classNextOff = bestOff;
+        }
+
+        private long ResolveStaticDataPtr(long clsAddr, Dictionary<string, int> fieldOffsets)
+        {
+            int[] rtCandidates = new[] { _runtimeInfoOff, 0xD0, 0xD8, 0xC8, 0xE0, 0xC0 };
+            long vtable = 0;
+            foreach (int rtOff in rtCandidates)
+            {
+                long rt = _mem.ReadPtr(clsAddr + rtOff);
+                if (!IsValidPtr(rt)) continue;
+                long vt = _mem.ReadPtr(rt + 0x08);
+                if (!IsValidPtr(vt)) continue;
+                if (_mem.ReadPtr(vt) == clsAddr)
+                {
+                    _runtimeInfoOff = rtOff;
+                    vtable = vt;
+                    break;
+                }
+            }
+            if (vtable == 0) return 0;
+
+            // Exact self-verifying invariant: *( *(vtable + vdOff) + s_instance_off ) -> MonoObject->vtable == vtable!
+            int instOff = -1;
+            if (fieldOffsets != null)
+            {
+                if (!fieldOffsets.TryGetValue("s_instance", out instOff))
+                {
+                    foreach (var kv in fieldOffsets)
+                    {
+                        if (kv.Key.IndexOf("instance", StringComparison.OrdinalIgnoreCase) >= 0) { instOff = kv.Value; break; }
+                    }
+                }
+            }
+            if (instOff >= 0)
+            {
+                for (int vdOff = 0x18; vdOff <= 0xA0; vdOff += 8)
+                {
+                    long data = _mem.ReadPtr(vtable + vdOff);
+                    if (!IsValidPtr(data)) continue;
+                    long obj = _mem.ReadPtr(data + instOff);
+                    if (IsValidPtr(obj) && _mem.ReadPtr(obj) == vtable)
+                    {
+                        _vtableDataOff = vdOff;
+                        return data;
+                    }
+                }
+            }
+            long fallback = _mem.ReadPtr(vtable + _vtableDataOff);
+            return IsValidPtr(fallback) ? fallback : 0;
+        }
+
         public MonoClassInfo FindClass(string className)
+        {
+            return FindClassInImage(AssemblyCSharpImage, className);
+        }
+
+        public MonoClassInfo FindClassAnyAssembly(string className)
+        {
+            MonoClassInfo info = FindClassInImage(AssemblyCSharpImage, className);
+            if (info != null) return info;
+            if (!IsValidPtr(RootDomain) || _classCacheOff < 0) return null;
+
+            long node = _mem.ReadPtr(RootDomain + _domAssmOff);
+            int guard = 0;
+            while (IsValidPtr(node) && guard++ < 400)
+            {
+                long assembly = _mem.ReadPtr(node);
+                long next = _mem.ReadPtr(node + 8);
+                if (IsValidPtr(assembly))
+                {
+                    long img = _mem.ReadPtr(assembly + _assmImgOff);
+                    if (IsValidPtr(img) && img != AssemblyCSharpImage)
+                    {
+                        info = FindClassInImage(img, className);
+                        if (info != null) return info;
+                    }
+                }
+                if (next == 0) break;
+                node = next;
+            }
+            return null;
+        }
+
+        private MonoClassInfo FindClassInImage(long imageAddr, string className)
         {
             MonoClassInfo cached;
             if (_classCache.TryGetValue(className, out cached)) return cached;
+            if (_classCacheOff < 0 || !IsValidPtr(imageAddr)) return null;
 
-            int[] cacheOffsets = new[] { IMAGE_CLASS_CACHE_OFFSET, 0x4D0, 0x4E0, 0x4B0 };
-            foreach (int cacheOff in cacheOffsets)
+            long ht = imageAddr + _classCacheOff;
+            int size = _mem.ReadInt32(ht + HASHTABLE_SIZE_OFFSET);
+            long table = _mem.ReadPtr(ht + HASHTABLE_TABLE_OFFSET);
+            if (size <= 0 || size > 65536 || !IsValidPtr(table)) return null;
+
+            for (int i = 0; i < size; i++)
             {
-                long ht = AssemblyCSharpImage + cacheOff;
-                int size = _mem.ReadInt32(ht + HASHTABLE_SIZE_OFFSET);
-                long table = _mem.ReadPtr(ht + HASHTABLE_TABLE_OFFSET);
-                if (size <= 0 || size > 65536 || table <= 0x10000) continue;
-
-                for (int i = 0; i < size; i++)
+                long cls = _mem.ReadPtr(table + i * 8L);
+                int chainGuard = 0;
+                while (IsValidPtr(cls) && chainGuard++ < 64)
                 {
-                    long cls = _mem.ReadPtr(table + i * 8L);
-                    int chainGuard = 0;
-                    while (cls > 0x10000 && chainGuard++ < 64)
+                    long namePtr = _mem.ReadPtr(cls + _classNameOff);
+                    string name = IsValidPtr(namePtr) ? _mem.ReadAsciiZ(namePtr, 80) : null;
+                    if (name == className)
                     {
-                        long namePtr = _mem.ReadPtr(cls + CLASS_NAME_OFFSET);
-                        string name = _mem.ReadAsciiZ(namePtr, 80);
-                        if (name == className)
-                        {
-                            MonoClassInfo info = LoadClassInfo(cls, name);
-                            _classCache[className] = info;
-                            return info;
-                        }
-                        cls = _mem.ReadPtr(cls + CLASS_NEXT_CACHE_OFFSET);
+                        MonoClassInfo info = LoadClassInfo(cls, name);
+                        _classCache[className] = info;
+                        return info;
                     }
+                    cls = _mem.ReadPtr(cls + _classNextOff);
                 }
             }
             return null;
@@ -178,42 +345,35 @@ namespace HsMemoryReader
             {
                 Address = clsAddr,
                 Name = name,
-                Namespace = _mem.ReadAsciiZ(_mem.ReadPtr(clsAddr + CLASS_NAMESPACE_OFFSET), 80) ?? ""
+                Namespace = _mem.ReadAsciiZ(_mem.ReadPtr(clsAddr + _classNsOff), 80) ?? ""
             };
-
-            long runtimeInfo = _mem.ReadPtr(clsAddr + CLASS_RUNTIME_INFO_OFFSET);
-            if (runtimeInfo > 0x10000)
-            {
-                long vtable = _mem.ReadPtr(runtimeInfo + 0x08);
-                if (vtable > 0x10000)
-                    info.StaticDataPtr = _mem.ReadPtr(vtable + VTABLE_DATA_OFFSET);
-            }
 
             int fieldCount = _mem.ReadInt32(clsAddr + CLASS_FIELD_COUNT_OFFSET);
             long fieldsPtr = _mem.ReadPtr(clsAddr + CLASS_FIELDS_OFFSET);
-            if (fieldCount > 0 && fieldCount < 512 && fieldsPtr > 0x10000)
+            if (fieldCount > 0 && fieldCount < 512 && IsValidPtr(fieldsPtr))
             {
                 for (int i = 0; i < fieldCount; i++)
                 {
                     long fAddr = fieldsPtr + i * FIELD_SIZE;
                     long fNamePtr = _mem.ReadPtr(fAddr + FIELD_NAME_OFFSET);
-                    string fName = _mem.ReadAsciiZ(fNamePtr, 80);
+                    string fName = IsValidPtr(fNamePtr) ? _mem.ReadAsciiZ(fNamePtr, 80) : null;
                     if (string.IsNullOrEmpty(fName)) continue;
                     int fOff = _mem.ReadInt32(fAddr + FIELD_OFFSET_OFFSET);
                     long fType = _mem.ReadPtr(fAddr + FIELD_TYPE_OFFSET);
-                    ushort attrs = fType > 0x10000 ? _mem.ReadUInt16(fType + TYPE_ATTRS_OFFSET) : (ushort)0;
-                    bool isStatic = (attrs & 0x0010) != 0; // FIELD_ATTRIBUTE_STATIC
+                    ushort attrs = IsValidPtr(fType) ? _mem.ReadUInt16(fType + TYPE_ATTRS_OFFSET) : (ushort)0;
+                    bool isStatic = (attrs & 0x0010) != 0;
                     info.FieldOffsets[fName] = fOff;
                     info.FieldIsStatic[fName] = isStatic;
                 }
             }
+            info.StaticDataPtr = ResolveStaticDataPtr(clsAddr, info.FieldOffsets);
             return info;
         }
 
         public long ReadStaticPtr(MonoClassInfo cls, string fieldName)
         {
             int off;
-            if (cls == null || cls.StaticDataPtr <= 0x10000 || !cls.FieldOffsets.TryGetValue(fieldName, out off))
+            if (cls == null || !IsValidPtr(cls.StaticDataPtr) || !cls.FieldOffsets.TryGetValue(fieldName, out off))
                 return 0;
             return _mem.ReadPtr(cls.StaticDataPtr + off);
         }
@@ -221,7 +381,7 @@ namespace HsMemoryReader
         public long ReadInstancePtr(long objAddr, MonoClassInfo cls, string fieldName)
         {
             int off;
-            if (objAddr <= 0x10000 || cls == null || !cls.FieldOffsets.TryGetValue(fieldName, out off))
+            if (!IsValidPtr(objAddr) || cls == null || !cls.FieldOffsets.TryGetValue(fieldName, out off))
                 return 0;
             return _mem.ReadPtr(objAddr + off);
         }
@@ -229,37 +389,71 @@ namespace HsMemoryReader
         public int ReadInstanceInt(long objAddr, MonoClassInfo cls, string fieldName)
         {
             int off;
-            if (objAddr <= 0x10000 || cls == null || !cls.FieldOffsets.TryGetValue(fieldName, out off))
+            if (!IsValidPtr(objAddr) || cls == null || !cls.FieldOffsets.TryGetValue(fieldName, out off))
                 return 0;
             return _mem.ReadInt32(objAddr + off);
         }
 
+        public bool ReadInstanceBool(long objAddr, MonoClassInfo cls, string fieldName)
+        {
+            int off;
+            if (!IsValidPtr(objAddr) || cls == null || !cls.FieldOffsets.TryGetValue(fieldName, out off))
+                return false;
+            byte[] b = _mem.ReadBytes(objAddr + off, 1);
+            return b != null && b.Length > 0 && b[0] != 0;
+        }
+
+        public int ReadMonoIntListSum(long listAddr)
+        {
+            if (!IsValidPtr(listAddr)) return 0;
+            long itemsArr = _mem.ReadPtr(listAddr + 0x10);
+            int size = _mem.ReadInt32(listAddr + 0x18);
+            if (!IsValidPtr(itemsArr) || size <= 0 || size > 32) return 0;
+            int arrLen = _mem.ReadInt32(itemsArr + MONO_ARRAY_LEN_OFFSET);
+            int count = Math.Min(size, Math.Max(0, arrLen));
+            int sum = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int v = _mem.ReadInt32(itemsArr + MONO_ARRAY_FIRST_OFFSET + i * 4L);
+                if (v > 0 && v < 100) sum += v;
+            }
+            return sum;
+        }
+
+        public int ReadSlotCount(long slotAddr, MonoClassInfo slotCls)
+        {
+            long rawPtr = ReadInstancePtr(slotAddr, slotCls, "m_count");
+            if (IsValidPtr(rawPtr))
+            {
+                int sum = ReadMonoIntListSum(rawPtr);
+                if (sum > 0) return sum;
+            }
+            int direct = ReadInstanceInt(slotAddr, slotCls, "m_count");
+            return direct > 0 && direct < 100 ? direct : 1;
+        }
+
         public string ReadMonoString(long strAddr)
         {
-            if (strAddr <= 0x10000) return null;
+            if (!IsValidPtr(strAddr)) return null;
             int len = _mem.ReadInt32(strAddr + MONO_STRING_LEN_OFFSET);
             if (len <= 0 || len > 512) return "";
             byte[] bytes = _mem.ReadBytes(strAddr + MONO_STRING_CHARS_OFFSET, len * 2);
             return bytes == null ? null : Encoding.Unicode.GetString(bytes);
         }
 
-        /// <summary>
-        /// Reads a managed List&lt;T&gt; of reference types (T* elements).
-        /// </summary>
         public List<long> ReadMonoObjectList(long listAddr)
         {
             var result = new List<long>();
-            if (listAddr <= 0x10000) return result;
-            // Standard .NET/Mono List<T>: _items at +0x10, _size at +0x18
+            if (!IsValidPtr(listAddr)) return result;
             long itemsArr = _mem.ReadPtr(listAddr + 0x10);
             int size = _mem.ReadInt32(listAddr + 0x18);
-            if (itemsArr <= 0x10000 || size <= 0 || size > 200) return result;
+            if (!IsValidPtr(itemsArr) || size <= 0 || size > 200) return result;
             int arrLen = _mem.ReadInt32(itemsArr + MONO_ARRAY_LEN_OFFSET);
             int count = Math.Min(size, Math.Max(0, arrLen));
             for (int i = 0; i < count; i++)
             {
                 long elem = _mem.ReadPtr(itemsArr + MONO_ARRAY_FIRST_OFFSET + i * 8L);
-                if (elem > 0x10000) result.Add(elem);
+                if (IsValidPtr(elem)) result.Add(elem);
             }
             return result;
         }

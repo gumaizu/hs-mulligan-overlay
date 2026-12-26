@@ -37,6 +37,17 @@ namespace HsMemoryReader
                     RunProbe(mono);
                     return 0;
                 }
+                if (mode == "dump")
+                {
+                    string clsName = "DraftManager";
+                    foreach (string arg in args)
+                    {
+                        if (arg.StartsWith("--class=", StringComparison.OrdinalIgnoreCase))
+                            clsName = arg.Substring(8).Trim();
+                    }
+                    RunDump(mono, clsName);
+                    return 0;
+                }
                 if (mode == "arena")
                 {
                     RunArena(mono);
@@ -49,81 +60,138 @@ namespace HsMemoryReader
 
         private static void RunProbe(MonoInspector mono)
         {
-            MonoClassInfo draft = mono.FindClass("DraftManager");
+            // Look up CollectionManager first so _vtableDataOff is calibrated via s_instance!
             MonoClassInfo coll = mono.FindClass("CollectionManager");
+            MonoClassInfo draft = mono.FindClass("DraftManager");
             MonoClassInfo deckPicker = mono.FindClass("DeckPickerTrayDisplay");
+            MonoClassInfo netCache = mono.FindClass("NetCache");
+            MonoClassInfo svc = mono.FindClass("ServiceManager");
             var sb = new StringBuilder();
             sb.Append("{\"ok\":true,\"mode\":\"probe\"");
             sb.Append(",\"monoBase\":\"").Append(mono.MonoBase.ToString("X")).Append("\"");
             sb.Append(",\"rootDomain\":\"").Append(mono.RootDomain.ToString("X")).Append("\"");
             sb.Append(",\"assemblyImage\":\"").Append(mono.AssemblyCSharpImage.ToString("X")).Append("\"");
+            sb.Append(",\"offsets\":\"").Append(Escape(mono.DiscoveredOffsets)).Append(",vd=0x").Append(mono.VtableDataOff.ToString("X")).Append("\"");
             sb.Append(",\"classes\":{");
             sb.Append("\"DraftManager\":").Append(draft != null ? draft.FieldOffsets.Count : -1);
             sb.Append(",\"CollectionManager\":").Append(coll != null ? coll.FieldOffsets.Count : -1);
             sb.Append(",\"DeckPickerTrayDisplay\":").Append(deckPicker != null ? deckPicker.FieldOffsets.Count : -1);
+            sb.Append(",\"NetCache\":").Append(netCache != null ? netCache.FieldOffsets.Count : -1);
+            sb.Append(",\"ServiceManager\":").Append(svc != null ? svc.FieldOffsets.Count : -1);
+            sb.Append("},\"staticPtrs\":{");
+            sb.Append("\"DraftManager\":\"").Append(draft != null ? draft.StaticDataPtr.ToString("X") : "0").Append("\"");
+            sb.Append(",\"CollectionManager\":\"").Append(coll != null ? coll.StaticDataPtr.ToString("X") : "0").Append("\"");
+            sb.Append(",\"ServiceManager\":\"").Append(svc != null ? svc.StaticDataPtr.ToString("X") : "0").Append("\"");
             sb.Append("}}");
+            Console.WriteLine(sb.ToString());
+        }
+
+        private static void RunDump(MonoInspector mono, string clsName)
+        {
+            mono.FindClass("CollectionManager");
+            MonoClassInfo cls = mono.FindClassAnyAssembly(clsName);
+            if (cls == null)
+            {
+                WriteJsonError("class_not_found:" + clsName);
+                return;
+            }
+            var sb = new StringBuilder();
+            sb.Append("{\"ok\":true,\"mode\":\"dump\",\"class\":\"").Append(Escape(clsName)).Append("\"");
+            sb.Append(",\"staticData\":\"").Append(cls.StaticDataPtr.ToString("X")).Append("\"");
+            sb.Append(",\"vdOff\":\"0x").Append(mono.VtableDataOff.ToString("X")).Append("\"");
+            sb.Append(",\"fields\":[");
+            bool first = true;
+            foreach (var kv in cls.FieldOffsets)
+            {
+                if (!first) sb.Append(',');
+                first = false;
+                bool isSt = cls.FieldIsStatic.ContainsKey(kv.Key) && cls.FieldIsStatic[kv.Key];
+                sb.Append("{\"n\":\"").Append(Escape(kv.Key)).Append("\",\"o\":\"0x").Append(kv.Value.ToString("X")).Append("\",\"s\":").Append(isSt ? "true" : "false");
+                if (isSt)
+                {
+                    long val = mono.ReadStaticPtr(cls, kv.Key);
+                    sb.Append(",\"v\":\"").Append(val.ToString("X")).Append("\"");
+                }
+                sb.Append('}');
+            }
+            sb.Append("]}");
             Console.WriteLine(sb.ToString());
         }
 
         private static void RunArena(MonoInspector mono)
         {
+            // Calibrate _vtableDataOff via CollectionManager.s_instance first
+            mono.FindClass("CollectionManager");
+            MonoClassInfo dispCls = mono.FindClass("DraftDisplay");
             MonoClassInfo draftCls = mono.FindClass("DraftManager");
-            if (draftCls == null)
+            if (dispCls == null || draftCls == null)
             {
-                WriteJsonError("draft_manager_class_not_found");
-                return;
-            }
-            long inst = mono.ReadStaticPtr(draftCls, "s_instance");
-            if (inst <= 0x10000)
-            {
-                WriteJsonError("draft_manager_not_active");
+                WriteJsonError("draft_classes_not_found");
                 return;
             }
 
-            // 1. Read offered choices (DraftManager.m_choices -> List<DraftChoice>)
+            long dispInst = mono.ReadStaticPtr(dispCls, "s_instance");
+            if (dispInst <= 0x10000)
+            {
+                WriteJsonError("draft_display_not_active");
+                return;
+            }
+
+            // 1. Read offered choices (DraftDisplay.m_choices -> List<DraftChoice>)
             var choices = new List<string>();
             MonoClassInfo choiceCls = mono.FindClass("DraftChoice");
-            long choicesList = mono.ReadInstancePtr(inst, draftCls, "m_choices");
+            long choicesList = mono.ReadInstancePtr(dispInst, dispCls, "m_choices");
             if (choiceCls != null && choicesList > 0x10000)
             {
                 foreach (long item in mono.ReadMonoObjectList(choicesList))
                 {
                     long cidPtr = mono.ReadInstancePtr(item, choiceCls, "m_cardID");
+                    if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(item, choiceCls, "m_cardId");
                     string cid = mono.ReadMonoString(cidPtr);
                     if (!string.IsNullOrEmpty(cid)) choices.Add(cid);
                 }
             }
 
-            // 2. Read full drafted deck (DraftManager.m_draftDeck -> CollectionDeck)
+            // 2. Read full drafted deck from DraftDisplay.m_draftManager -> CollectionDeck
+            long draftInst = mono.ReadInstancePtr(dispInst, dispCls, "m_draftManager");
+            bool underground = draftInst > 0x10000 && mono.ReadInstanceBool(draftInst, draftCls, "m_undergroundActive");
+            string[] mainDeckFields = underground
+                ? new[] { "m_undergroundDraftDeck", "m_baseUndergroundDraftDeck", "m_draftDeck", "m_baseDraftDeck" }
+                : new[] { "m_draftDeck", "m_baseDraftDeck", "m_undergroundDraftDeck", "m_baseUndergroundDraftDeck" };
+            string redraftField = underground ? "m_undergroundRedraftDeck" : "m_redraftDeck";
+
             var deckIds = new List<string>();
+            var redraftIds = new List<string>();
             string heroCardId = "";
+            string deckSource = "";
             MonoClassInfo deckCls = mono.FindClass("CollectionDeck");
             MonoClassInfo slotCls = mono.FindClass("CollectionDeckSlot");
-            long draftDeck = mono.ReadInstancePtr(inst, draftCls, "m_draftDeck");
-            if (deckCls != null && draftDeck > 0x10000)
+            if (draftInst > 0x10000 && deckCls != null && slotCls != null)
             {
-                long heroPtr = mono.ReadInstancePtr(draftDeck, deckCls, "HeroCardID");
-                if (heroPtr <= 0x10000) heroPtr = mono.ReadInstancePtr(draftDeck, deckCls, "m_heroCardID");
-                heroCardId = mono.ReadMonoString(heroPtr) ?? "";
-
-                long slotsList = mono.ReadInstancePtr(draftDeck, deckCls, "m_slots");
-                if (slotCls != null && slotsList > 0x10000)
+                foreach (string field in mainDeckFields)
                 {
-                    foreach (long slot in mono.ReadMonoObjectList(slotsList))
+                    long deckPtr = mono.ReadInstancePtr(draftInst, draftCls, field);
+                    if (deckPtr <= 0x10000) continue;
+                    var ids = ReadCollectionDeckCards(mono, deckPtr, deckCls, slotCls, out heroCardId);
+                    if (ids.Count > 0)
                     {
-                        long cidPtr = mono.ReadInstancePtr(slot, slotCls, "m_cardId");
-                        if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(slot, slotCls, "CardID");
-                        string cid = mono.ReadMonoString(cidPtr);
-                        if (string.IsNullOrEmpty(cid)) continue;
-                        int count = mono.ReadInstanceInt(slot, slotCls, "m_count");
-                        if (count <= 0) count = 1;
-                        for (int c = 0; c < Math.Min(count, 10); c++) deckIds.Add(cid);
+                        deckIds = ids;
+                        deckSource = field;
+                        break;
                     }
+                }
+                long redraftPtr = mono.ReadInstancePtr(draftInst, draftCls, redraftField);
+                if (redraftPtr > 0x10000)
+                {
+                    string ignoreHero;
+                    redraftIds = ReadCollectionDeckCards(mono, redraftPtr, deckCls, slotCls, out ignoreHero);
                 }
             }
 
             var sb = new StringBuilder();
             sb.Append("{\"ok\":true,\"mode\":\"arena\"");
+            sb.Append(",\"underground\":").Append(underground ? "true" : "false");
+            sb.Append(",\"deckSource\":\"").Append(Escape(deckSource)).Append("\"");
             sb.Append(",\"heroCardId\":\"").Append(Escape(heroCardId)).Append("\"");
             sb.Append(",\"choices\":[");
             for (int i = 0; i < choices.Count; i++)
@@ -137,8 +205,36 @@ namespace HsMemoryReader
                 if (i > 0) sb.Append(',');
                 sb.Append('"').Append(Escape(deckIds[i])).Append('"');
             }
+            sb.Append("],\"redraftCardIds\":[");
+            for (int i = 0; i < redraftIds.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append('"').Append(Escape(redraftIds[i])).Append('"');
+            }
             sb.Append("]}");
             Console.WriteLine(sb.ToString());
+        }
+
+        internal static List<string> ReadCollectionDeckCards(MonoInspector mono, long deckPtr, MonoClassInfo deckCls, MonoClassInfo slotCls, out string heroCardId)
+        {
+            var deckIds = new List<string>();
+            long heroPtr = mono.ReadInstancePtr(deckPtr, deckCls, "HeroCardID");
+            if (heroPtr <= 0x10000) heroPtr = mono.ReadInstancePtr(deckPtr, deckCls, "m_heroCardID");
+            heroCardId = mono.ReadMonoString(heroPtr) ?? "";
+
+            long slotsList = mono.ReadInstancePtr(deckPtr, deckCls, "m_slots");
+            if (slotsList <= 0x10000) return deckIds;
+            foreach (long slot in mono.ReadMonoObjectList(slotsList))
+            {
+                long cidPtr = mono.ReadInstancePtr(slot, slotCls, "m_cardId");
+                if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(slot, slotCls, "CardID");
+                if (cidPtr <= 0x10000) cidPtr = mono.ReadInstancePtr(slot, slotCls, "m_cardID");
+                string cid = mono.ReadMonoString(cidPtr);
+                if (string.IsNullOrEmpty(cid)) continue;
+                int count = mono.ReadSlotCount(slot, slotCls);
+                for (int c = 0; c < Math.Min(count, 10); c++) deckIds.Add(cid);
+            }
+            return deckIds;
         }
 
         private static string Escape(string s)

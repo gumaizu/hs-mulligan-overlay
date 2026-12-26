@@ -33,7 +33,7 @@ function evaluateDeckAgainstCollection(deck, ownedCards = {}, arcaneDust = -1, r
   for (const [dbfId, needCnt] of decoded.cards.entries()) {
     const meta = resolveByDbf(dbfId);
     const cardId = (meta && meta.id) || String(dbfId);
-    const haveRaw = Number(ownedCards[cardId] || 0);
+    const haveRaw = Number(ownedCards[cardId] || ownedCards[String(dbfId)] || 0);
     const unitCost = getCraftCostForCard(meta);
     // 核心/免费牌默认视为全员可用（不计缺尘）
     const have = unitCost === 0 ? needCnt : Math.min(needCnt, Math.max(0, haveRaw));

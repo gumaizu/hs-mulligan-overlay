@@ -93,11 +93,13 @@ class WindowManager {
     this._slotStripPending = null;
     this._slotStripFrame = null;
 
-    // 显隐双条件守卫：对局中 + 炉石在前台；openPlayerPanel 可临时放行面板。
+    // 显隐双条件守卫：(对局中 或 竞技场选牌条激活) + 炉石在前台；openPlayerPanel 可临时放行面板。
     this._overlayInMatch = false;
     this._visibilityGuard = createOverlayVisibilityGuard({
       isHearthstoneForeground,
-      isInMatch: () => this._overlayInMatch,
+      isInMatch: () =>
+        this._overlayInMatch ||
+        Boolean(this._slotStripPending && this._slotStripPending.kind === "arenaDraft"),
       pollIntervalMs: foregroundPollMs,
       onVisibilityChange: (next) => this._applyOverlayVisibility(next),
     });
@@ -205,7 +207,7 @@ class WindowManager {
 
   _showOverlayWindows() {
     if (this.smokeTest) return;
-    this.showTrackers({ inactive: true });
+    if (this._overlayInMatch) this.showTrackers({ inactive: true });
     if (this._slotStripFrame && this._slotStripPending) {
       this.showSlotStrip(this._slotStripFrame, this._slotStripPending);
     }
@@ -442,8 +444,12 @@ class WindowManager {
   /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
   showSlotStrip(frame, payload) {
     if (!frame) return;
+    const wasDraft = Boolean(this._slotStripPending && this._slotStripPending.kind === "arenaDraft");
     this._slotStripFrame = frame;
     this._slotStripPending = payload || null;
+    if (!this.smokeTest && payload && payload.kind === "arenaDraft" && !wasDraft) {
+      this._visibilityGuard.refresh();
+    }
     if (!this._guardAllowsOverlay()) return;
     if ((!this.slotStripWin || this.slotStripWin.isDestroyed()) && this.slotStripHtmlPath) {
       this.createSlotStrip(this.slotStripHtmlPath);
@@ -469,9 +475,11 @@ class WindowManager {
   }
 
   hideSlotStrip() {
+    const wasDraft = Boolean(this._slotStripPending && this._slotStripPending.kind === "arenaDraft");
     this._slotStripFrame = null;
     this._slotStripPending = null;
     this._hideSlotStripWindow();
+    if (!this.smokeTest && wasDraft) this._visibilityGuard.refresh();
   }
 
   sendSlotStrip(channel, payload) {

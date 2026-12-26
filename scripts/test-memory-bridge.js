@@ -244,7 +244,29 @@ const { toggleArenaDraftScan } = require("../src/main/arenaDraftOcr");
   assert.strictEqual(stReady.arenaDraftStrip, undefined, "arenaDraftStrip must remain empty");
   assert.strictEqual(readyOcrCalled, 0, "OCR must not run when memory confirms ready screen");
 
-  console.log("[test-memory-bridge] PASS: 13/13 assertions passed.");
+  // 14. 竞技场对局中，禁止触发任何标准卡组自动匹配（内存 / Decks.log / 起手兜底）
+  let arenaMatched = false;
+  const arenaState = {
+    isArenaMatch: true,
+    dataClient: { decks: [deckA], getDeckFull: async () => deckA, decksByCode: new Map([[validCode, deckA]]) },
+    parser: { getState: () => ({ phase: "MULLIGAN", friendlyClassZh: "法师", mulliganCards: [{ cardId: "CARD_101" }] }) },
+    configStore: { set: () => { arenaMatched = true; } },
+    manualDeckOverrideInGame: false,
+  };
+  const arenaSel = createDeckSelection({
+    state: arenaState,
+    matchDeckByCode: () => ({ deck: deckA, overlap: 3, total: 3 }),
+    matchDeckByCardIds: () => ({ deck: deckA, overlap: 3, total: 3 }),
+    matchDeckByClassAndHand: () => ({ deck: deckA, handHits: 1, handTotal: 1 }),
+    recomputeMulliganAdvice: () => {},
+    pushPanelState: () => {},
+  });
+  assert.strictEqual(await arenaSel.applyMemoryDeckMatch({ name: "元素法", cardIds: ["CARD_101"] }), false);
+  assert.strictEqual(await arenaSel.applyDecksLogMatch({ code: validCode, name: "元素法" }), false);
+  assert.strictEqual(await arenaSel.maybeApplyPowerFallback(0), false);
+  assert.strictEqual(arenaMatched, false, "Arena match must never select a Standard deck");
+
+  console.log("[test-memory-bridge] PASS: 14/14 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

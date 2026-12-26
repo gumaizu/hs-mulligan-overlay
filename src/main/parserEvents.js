@@ -106,20 +106,21 @@ function setupParserEvents(ctx) {
           ? state.parser.getState()
           : null;
     collector.startMulligan(game && game.mulliganCards);
+    const arena = isArenaMatch();
     if (state.coachController && game) {
       safe(() => {
         state.coachController.onMulliganStart({
           cards: game.mulliganCards,
-          deckName: (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
-          deckClass: (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
+          deckName: arena ? "地下竞技场" : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
+          deckClass: arena ? (game.friendlyClassZh || "") : (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
           isCoin: Boolean(game.isCoin),
           opponentClassZh: game.opponentClassZh || "",
-          oppArchetype: state.lastOppArchetype || "",
+          oppArchetype: arena ? "" : state.lastOppArchetype || "",
           cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
           cardTextIndex: state.cardTextIndex || null,
-          stats: state.mulliganAdvice,
-          metaMatch: typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null,
-          isArena: isArenaMatch(),
+          stats: arena ? null : state.mulliganAdvice,
+          metaMatch: arena ? null : typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null,
+          isArena: arena,
         });
       });
     }
@@ -129,7 +130,7 @@ function setupParserEvents(ctx) {
     }
     pushPanelState();
     flushTrackerPush();
-    maybeApplyPowerFallback(state.gameSeq).catch(() => {});
+    if (!arena) maybeApplyPowerFallback(state.gameSeq).catch(() => {});
 
     const missingShardDeck = state.selectedDeckFull;
     if (
@@ -180,13 +181,15 @@ function setupParserEvents(ctx) {
   state.parser.on("choice:start", (payload) => {
     if (!state.coachController || !payload || !Array.isArray(payload.cards)) return;
     try {
+      const arena = isArenaMatch();
       const trackerSnapshot = buildTrackerState();
-      const deckName =
-        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-        (state.autoMatch && state.autoMatch.userDeckName) ||
-        "";
+      const deckName = arena
+        ? "地下竞技场"
+        : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+          (state.autoMatch && state.autoMatch.userDeckName) ||
+          "";
       const oppPred =
-        trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
+        !arena && trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
       state.coachController.onDiscoverStart({
         choiceId: payload.choiceId,
         cards: payload.cards,
@@ -198,14 +201,14 @@ function setupParserEvents(ctx) {
         oppKeyCards: (oppPred && oppPred.keyCards) || [],
         cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
         entities: state.parser.entities,
-        deck: state.selectedDeckFull,
+        deck: arena ? null : state.selectedDeckFull,
         // D42：发现找牌要判「是不是在斩杀射程内」，必须带上战术态
         tactical: buildTacticalState(),
         // D46：光环随从的效果要从词库取，否则三选一看不到对面的持续收益
         cardTextIndex: state.cardTextIndex || null,
         // D59：发现侧只按卡组赢法给一句极简思路，不给配合锁也不给对阵预警
         playbookHint:
-          typeof state.resolvePlaybookHint === "function"
+          !arena && typeof state.resolvePlaybookHint === "function"
             ? state.resolvePlaybookHint({
                 boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
                 deckName,
@@ -226,7 +229,7 @@ function setupParserEvents(ctx) {
         // D86：本局锚点 / 下回合前瞻（还没定调时是空串）
         anchorLines: planLines(),
         // 对手视角闭环：剩余牌推断 + 已出牌（含发现牌），供发现三选一情报层使用
-        oppInference: (trackerSnapshot && trackerSnapshot.oppDeckInference) || null,
+        oppInference: arena ? null : (trackerSnapshot && trackerSnapshot.oppDeckInference) || null,
         oppPlayed:
           (trackerSnapshot &&
             trackerSnapshot.boardSnapshot &&
@@ -234,7 +237,7 @@ function setupParserEvents(ctx) {
             trackerSnapshot.boardSnapshot.opp.playedCards) ||
           null,
         db: state.dataClient || null,
-        isArena: isArenaMatch(),
+        isArena: arena,
       });
     } catch {
       // Discover coach failure must never break overlay

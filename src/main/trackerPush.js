@@ -45,28 +45,36 @@ function createTrackerPush(ctx) {
   function buildTrackerState(precomputedTactical = null) {
     const cfg = state.configStore ? state.configStore.getAll() : {};
     const parserState = state.parser.getTrackerInput();
-    const deck = state.selectedDeckFull;
-    const deckMeta = deck
-      ? {
-          code: deck["卡组代码"] || "",
-          archetype: deck["卡组原型"] || "",
-          classZh: deck["职业"] || "",
-        }
-      : null;
+    const isArenaMode = Boolean(
+      state &&
+        (state.isArenaMatch ||
+          (state.sceneSync && typeof state.sceneSync.isArenaMatch === "function" && state.sceneSync.isArenaMatch()))
+    );
+    const deck = isArenaMode ? null : state.selectedDeckFull;
+    const deckMeta = isArenaMode
+      ? { code: "", archetype: "地下竞技场", classZh: parserState.friendlyClassZh || "" }
+      : deck
+        ? {
+            code: deck["卡组代码"] || "",
+            archetype: deck["卡组原型"] || "",
+            classZh: deck["职业"] || "",
+          }
+        : null;
 
     const snapshot = state.trackerEngine.buildSnapshot({
       parserState,
       boardState: state.parser.getBoardState(),
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
       dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
-      decks: state.dataClient ? state.dataClient.decks : null,
+      decks: isArenaMode ? null : state.dataClient ? state.dataClient.decks : null,
       deckMeta,
       // D85：台账要按「关键牌标签」挑牌，词库是唯一可靠来源（缺了就整行省略）
       cardTextIndex: state.cardTextIndex || null,
     });
 
-    // 结算复用本局对手原型，不额外算。
+    // 结算复用本局对手原型，不额外算（竞技场跳过标准形态匹配）。
     if (
+      !isArenaMode &&
       snapshot.active &&
       snapshot.opponent &&
       snapshot.opponent.prediction &&
@@ -77,7 +85,7 @@ function createTrackerPush(ctx) {
       state.lastOppArchetype = snapshot.opponent.prediction.best.archetype;
     }
 
-    if (snapshot.active && snapshot.opponent && typeof resolveOpponentRadar === "function") {
+    if (!isArenaMode && snapshot.active && snapshot.opponent && typeof resolveOpponentRadar === "function") {
       const radar = resolveOpponentRadar(snapshot);
       if (radar && typeof resolveBlunderReminder === "function") {
         radar.blunderAlert = resolveBlunderReminder(snapshot, radar);
@@ -88,6 +96,7 @@ function createTrackerPush(ctx) {
 
     let mulliganMeta = null;
     if (
+      !isArenaMode &&
       parserState.phase === "MULLIGAN" &&
       typeof resolveMetaMatch === "function" &&
       typeof buildMulliganMetaHint === "function"
@@ -139,7 +148,7 @@ function createTrackerPush(ctx) {
       }
     }
 
-    const isArena = annotateArenaTrackerRows(snapshot, state);
+    const isArena = annotateArenaTrackerRows(snapshot, state) || isArenaMode;
 
     return {
       ...snapshot,
@@ -148,7 +157,7 @@ function createTrackerPush(ctx) {
       mulliganMeta,
       myDeck,
       burnClock: intelligence.burnClock || null,
-      oppDeckInference: intelligence.oppDeck,
+      oppDeckInference: isArena ? null : intelligence.oppDeck,
       secretState: intelligence.secrets,
       turnIntelligence: intelligence,
       classColors: CLASS_COLORS,
@@ -177,17 +186,19 @@ function createTrackerPush(ctx) {
         // never block push
       }
     }
-    // 姿态只挂一次，教练与记牌卡共用同一份 tactical。
-    const deckName =
-      (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-      (state.autoMatch && state.autoMatch.userDeckName) ||
-      "";
+    // 姿态只挂一次，教练与记牌卡共用同一份 tactical（竞技场不套标准形态/攻略）。
+    const isArenaNow = Boolean(trackerSnapshot && trackerSnapshot.isArena);
+    const deckName = isArenaNow
+      ? "地下竞技场"
+      : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+        (state.autoMatch && state.autoMatch.userDeckName) ||
+        "";
     const oppPred =
-      trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
+      !isArenaNow && trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
     const oppArchetype = (oppPred && oppPred.best && oppPred.best.archetype) || "";
     const oppKeyCards = (oppPred && oppPred.keyCards) || [];
-    const oppDeckInference = trackerSnapshot ? trackerSnapshot.oppDeckInference || null : null;
-    const metaMatch = typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
+    const oppDeckInference = isArenaNow ? null : trackerSnapshot ? trackerSnapshot.oppDeckInference || null : null;
+    const metaMatch = !isArenaNow && typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
     withPosture(tactical, {
       boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
       deckName,
@@ -222,9 +233,8 @@ function createTrackerPush(ctx) {
               trackerSnapshot.ledger.lines &&
               trackerSnapshot.ledger.lines.text) ||
             "",
-          // D59：命中攻略卡才非空；超预算时 Prompt 会先丢它
           playbookHint:
-            typeof resolvePlaybookHint === "function"
+            !isArenaNow && typeof resolvePlaybookHint === "function"
               ? resolvePlaybookHint({
                   boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
                   deckName,

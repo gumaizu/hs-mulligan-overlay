@@ -25,6 +25,16 @@ const DECKS_MATCH_TTL_MS = 90000;
  * @param {Function} ctx.recomputeMulliganAdvice 卡组变了要重算留牌建议
  * @param {Function} ctx.pushPanelState       卡组变了要刷我方记牌窗面板
  */
+function isArenaNow(state) {
+  if (!state) return false;
+  if (state.isArenaMatch) return true;
+  const ss = state.sceneSync;
+  if (!ss) return false;
+  if (typeof ss.isArenaMatch === "function" && ss.isArenaMatch()) return true;
+  if (typeof ss.getScene === "function" && ss.getScene() === "DRAFT") return true;
+  return false;
+}
+
 function createDeckSelection(ctx) {
   const {
     state,
@@ -74,6 +84,7 @@ function createDeckSelection(ctx) {
   }
 
   async function applyDecksLogMatch(payload) {
+    if (isArenaNow(state)) return false;
     if (!payload || !payload.code || !state.dataClient || !state.dataClient.decks.length) {
       return false;
     }
@@ -104,6 +115,7 @@ function createDeckSelection(ctx) {
   }
 
   async function maybeApplyPowerFallback(expectedGameSeq) {
+    if (isArenaNow(state)) return false;
     if (state.manualDeckOverrideInGame) return false;
     if (!state.dataClient || !state.dataClient.decks.length) return false;
 
@@ -159,6 +171,7 @@ function createDeckSelection(ctx) {
   }
 
   async function applyMemoryDeckMatch(memDeck) {
+    if (isArenaNow(state)) return false;
     if (!memDeck || !Array.isArray(memDeck.cardIds) || !memDeck.cardIds.length) return false;
     if (!state.dataClient || !state.dataClient.decks.length) return false;
     if (state.manualDeckOverrideInGame) return false;

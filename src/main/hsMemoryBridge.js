@@ -5,6 +5,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
+const { getCardByDbfId } = require("../core/openCardDb");
 
 const DEFAULT_READER_EXE = path.resolve(
   __dirname,
@@ -158,10 +159,19 @@ async function readCollectionMemory(opts = {}) {
     return { ok: false, reason: (raw && raw.reason) || "unavailable" };
   }
   const cards = {};
+  if (raw.cardsByDbf && typeof raw.cardsByDbf === "object") {
+    for (const [dbfKey, v] of Object.entries(raw.cardsByDbf)) {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n <= 0) continue;
+      const meta = getCardByDbfId(Number(dbfKey));
+      const cid = (meta && meta.id) || String(dbfKey);
+      cards[cid] = (cards[cid] || 0) + n;
+    }
+  }
   if (raw.cards && typeof raw.cards === "object") {
     for (const [k, v] of Object.entries(raw.cards)) {
       const n = Number(v);
-      if (k && Number.isFinite(n) && n > 0) cards[String(k)] = n;
+      if (k && Number.isFinite(n) && n > 0) cards[String(k)] = (cards[String(k)] || 0) + n;
     }
   }
   return {

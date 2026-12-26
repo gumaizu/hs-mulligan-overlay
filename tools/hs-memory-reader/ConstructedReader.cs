@@ -79,6 +79,7 @@ namespace HsMemoryReader
             }
 
             var owned = new Dictionary<string, int>(StringComparer.Ordinal);
+            var ownedByDbf = new Dictionary<int, int>();
             int totalOwned = 0;
             long listPtr = mono.ReadInstancePtr(collInst, collCls, "m_collectibleCards");
             MonoClassInfo cardCls = mono.FindClass("CollectibleCard");
@@ -92,12 +93,25 @@ namespace HsMemoryReader
                     if (cnt <= 0) cnt = mono.ReadInstanceInt(cardObj, cardCls, "OwnedCount");
                     if (cnt <= 0 || cnt > 99) continue;
 
-                    string cid = ReadCollectibleCardId(mono, cardObj, cardCls, entityDefCls);
-                    if (string.IsNullOrEmpty(cid)) continue;
-                    int prev;
-                    owned.TryGetValue(cid, out prev);
-                    owned[cid] = prev + cnt;
-                    totalOwned += cnt;
+                    int dbfId = mono.ReadInstanceInt(cardObj, cardCls, "m_CardDbId");
+                    if (dbfId > 0)
+                    {
+                        int prevDbf;
+                        ownedByDbf.TryGetValue(dbfId, out prevDbf);
+                        ownedByDbf[dbfId] = prevDbf + cnt;
+                        totalOwned += cnt;
+                    }
+                    else
+                    {
+                        string cid = ReadCollectibleCardId(mono, cardObj, cardCls, entityDefCls);
+                        if (!string.IsNullOrEmpty(cid))
+                        {
+                            int prev;
+                            owned.TryGetValue(cid, out prev);
+                            owned[cid] = prev + cnt;
+                            totalOwned += cnt;
+                        }
+                    }
                 }
             }
 
@@ -106,9 +120,17 @@ namespace HsMemoryReader
             var sb = new StringBuilder();
             sb.Append("{\"ok\":true,\"mode\":\"collection\"");
             sb.Append(",\"dust\":").Append(dust);
-            sb.Append(",\"uniqueCards\":").Append(owned.Count);
+            sb.Append(",\"uniqueCards\":").Append(ownedByDbf.Count + owned.Count);
             sb.Append(",\"totalOwned\":").Append(totalOwned);
-            sb.Append(",\"cards\":{");
+            sb.Append(",\"cardsByDbf\":{");
+            bool firstDbf = true;
+            foreach (var kv in ownedByDbf)
+            {
+                if (!firstDbf) sb.Append(',');
+                firstDbf = false;
+                sb.Append('"').Append(kv.Key).Append("\":").Append(kv.Value);
+            }
+            sb.Append("},\"cards\":{");
             bool first = true;
             foreach (var kv in owned)
             {
@@ -326,6 +348,50 @@ namespace HsMemoryReader
         {
             if (string.IsNullOrEmpty(s)) return "";
             return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", "");
+        }
+
+        public static void RunInspect(MonoInspector mono)
+        {
+            ProcessMem mem = mono.Mem;
+            MonoClassInfo collCls = mono.FindClass("CollectionManager");
+            long collInst = collCls != null ? mono.ReadStaticPtr(collCls, "s_instance") : 0;
+            long listPtr = collInst > 0x10000 ? mono.ReadInstancePtr(collInst, collCls, "m_collectibleCards") : 0;
+            int listSize = listPtr > 0x10000 ? mem.ReadInt32(listPtr + 0x18) : -1;
+            long listItems = listPtr > 0x10000 ? mem.ReadPtr(listPtr + 0x10) : 0;
+            int arrLen = listItems > 0x10000 ? mem.ReadInt32(listItems + 0x18) : -1;
+            long firstCard = (listItems > 0x10000 && arrLen > 0) ? mem.ReadPtr(listItems + 0x20) : 0;
+            MonoClassInfo cardCls = mono.FindClass("CollectibleCard");
+            int firstOwned = (firstCard > 0x10000 && cardCls != null) ? mono.ReadInstanceInt(firstCard, cardCls, "<OwnedCount>k__BackingField") : -1;
+            int firstDbf = (firstCard > 0x10000 && cardCls != null) ? mono.ReadInstanceInt(firstCard, cardCls, "m_CardDbId") : -1;
+
+            long decksMap = collInst > 0x10000 ? mono.ReadInstancePtr(collInst, collCls, "m_decks") : 0;
+            MonoClassInfo deckCls = mono.FindClass("CollectionDeck");
+            MonoClassInfo slotCls = mono.FindClass("CollectionDeckSlot");
+            string slotCountHex = "";
+            if (decksMap > 0x10000 && deckCls != null && slotCls != null)
+            {
+                var decks = ReadMapObjectValues(mono, decksMap, deckCls.Address, 16);
+                foreach (long dk in decks)
+                {
+                    long slots = mono.ReadInstancePtr(dk, deckCls, "m_slots");
+                    var slotList = mono.ReadMonoObjectList(slots, 5);
+                    if (slotList.Count == 0) continue;
+                    long mc = mono.ReadInstancePtr(slotList[0], slotCls, "m_count");
+                    var hex = new StringBuilder();
+                    hex.Append("ptr=").Append(mc.ToString("X"));
+                    if (mc > 0x100000)
+                    {
+                        for (int o = 0x10; o <= 0x38; o += 8)
+                            hex.Append(" +").Append(o.ToString("X")).Append("=").Append(mem.ReadPtr(mc + o).ToString("X"));
+                    }
+                    slotCountHex = hex.ToString();
+                    break;
+                }
+            }
+
+            Console.WriteLine(string.Format(
+                "{{\"ok\":true,\"mode\":\"inspect\",\"listPtr\":\"{0:X}\",\"listSize\":{1},\"arrLen\":{2},\"firstOwned\":{3},\"firstDbf\":{4},\"slotCount\":\"{5}\"}}",
+                listPtr, listSize, arrLen, firstOwned, firstDbf, Escape(slotCountHex)));
         }
 
         private static void WriteError(string reason)

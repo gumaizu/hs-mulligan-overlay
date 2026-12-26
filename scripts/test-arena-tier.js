@@ -197,6 +197,7 @@ assert.deepStrictEqual(parsedDraft.draftedCardIds, ["WW_826"]);
       autoSync += 1;
     },
     runOcr: async () => mockRounds[Math.min(round++, mockRounds.length - 1)],
+    readMemory: async () => ({ ok: false }),
     isForeground: () => true,
     pollMs: 40,
     logCheckMs: 25,

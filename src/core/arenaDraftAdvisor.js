@@ -360,10 +360,24 @@ function buildArenaCutStrip(deckCardIds, { heroClass = null, cutCount = 5, sourc
   };
 }
 
+/** 按精确卡牌 ID（来自只读内存）直接生成 3 选 1 贴牌条，零 OCR 误差。 */
+function buildArenaDraftStripByIds(cardIds, options = {}) {
+  const list = Array.isArray(cardIds) ? cardIds.slice(0, 3) : [];
+  while (list.length < 3) list.push("");
+  const names = list.map((id) => {
+    const card = id ? getArenaTier(id) : null;
+    return card ? card.name : "";
+  });
+  const strip = buildArenaDraftStrip(names, options);
+  strip.source = options && options.source ? options.source : "memory";
+  return strip;
+}
+
 module.exports = {
   cleanOcrName,
   matchArenaCardByOcrText,
   matchArenaDeckListByOcrLines,
   buildArenaDraftStrip,
+  buildArenaDraftStripByIds,
   buildArenaCutStrip,
 };

@@ -1,0 +1,106 @@
+"use strict";
+
+// 炉石只读内存桥接层（对标 HDT HearthMirror / 火石 UnitySpy 只读模式）。
+// 仅调用 tools/hs-memory-reader/hs-mem-reader.exe 只读进程内存；缺失、超时或大版本偏移失效时安全降级回官方日志与 OCR。
+const fs = require("fs");
+const path = require("path");
+const { execFile } = require("child_process");
+
+const DEFAULT_READER_EXE = path.resolve(
+  __dirname,
+  "..",
+  "..",
+  "tools",
+  "hs-memory-reader",
+  "hs-mem-reader.exe"
+);
+
+const HERO_PREFIX_TO_CLASS = {
+  HERO_01: "WARRIOR",
+  HERO_02: "SHAMAN",
+  HERO_03: "ROGUE",
+  HERO_04: "PALADIN",
+  HERO_05: "HUNTER",
+  HERO_06: "DRUID",
+  HERO_07: "WARLOCK",
+  HERO_08: "MAGE",
+  HERO_09: "PRIEST",
+  HERO_10: "DEMONHUNTER",
+  HERO_11: "DEATHKNIGHT",
+};
+
+function heroCardIdToClass(heroCardId) {
+  if (!heroCardId) return null;
+  const prefix = String(heroCardId).trim().slice(0, 7).toUpperCase();
+  return HERO_PREFIX_TO_CLASS[prefix] || null;
+}
+
+function defaultExecReader(mode, { exePath = DEFAULT_READER_EXE, timeoutMs = 1800 } = {}) {
+  return new Promise((resolve) => {
+    if (process.platform !== "win32") return resolve({ ok: false, reason: "non_win32" });
+    if (!fs.existsSync(exePath)) return resolve({ ok: false, reason: "reader_exe_missing" });
+    execFile(
+      exePath,
+      [`--mode=${mode}`],
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) {
+          return resolve({ ok: false, reason: err && err.killed ? "timeout" : "exec_failed" });
+        }
+        try {
+          const parsed = JSON.parse(String(stdout).trim());
+          if (parsed && typeof parsed === "object") return resolve(parsed);
+        } catch {
+          // ignore parse error
+        }
+        resolve({ ok: false, reason: "invalid_json" });
+      }
+    );
+  });
+}
+
+/** 探测炉石进程、mono-2.0-bdwgc.dll 与核心类（DraftManager / CollectionManager / DeckPickerTrayDisplay）。 */
+async function probeMemory(opts = {}) {
+  const runner = typeof opts.runner === "function" ? opts.runner : defaultExecReader;
+  try {
+    return await runner("probe", opts);
+  } catch {
+    return { ok: false, reason: "runner_threw" };
+  }
+}
+
+/** 只读读取竞技场当前 3 张候选牌（含传说包）与完整 30/35 张套牌。 */
+async function readArenaMemory(opts = {}) {
+  const runner = typeof opts.runner === "function" ? opts.runner : defaultExecReader;
+  let raw = null;
+  try {
+    raw = await runner("arena", opts);
+  } catch {
+    return { ok: false, reason: "runner_threw" };
+  }
+  if (!raw || raw.ok !== true) {
+    return { ok: false, reason: (raw && raw.reason) || "unavailable" };
+  }
+  const choices = Array.isArray(raw.choices)
+    ? raw.choices.map((s) => String(s || "").trim()).filter(Boolean)
+    : [];
+  const deckCardIds = Array.isArray(raw.deckCardIds)
+    ? raw.deckCardIds.map((s) => String(s || "").trim()).filter(Boolean)
+    : [];
+  const heroClass = heroCardIdToClass(raw.heroCardId) || raw.heroClass || null;
+  return {
+    ok: true,
+    source: "memory",
+    heroCardId: raw.heroCardId || "",
+    heroClass,
+    choices,
+    deckCardIds,
+  };
+}
+
+module.exports = {
+  DEFAULT_READER_EXE,
+  heroCardIdToClass,
+  probeMemory,
+  readArenaMemory,
+};

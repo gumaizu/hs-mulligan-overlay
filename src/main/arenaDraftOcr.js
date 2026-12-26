@@ -6,9 +6,11 @@ const path = require("path");
 const { execFile } = require("child_process");
 const {
   buildArenaDraftStrip,
+  buildArenaDraftStripByIds,
   buildArenaCutStrip,
   matchArenaDeckListByOcrLines,
 } = require("../core/arenaDraftAdvisor");
+const { readArenaMemory } = require("./hsMemoryBridge");
 
 // 炉石 16:9 竞技场选牌界面 3 张候选牌（牌名横条 + 下方白底黑字效果框，双通道识别）。
 const DRAFT_NAME_REGIONS = [
@@ -273,6 +275,7 @@ async function runDraftScanOnce({
   syncSlotStrip,
   runOcr = captureDraftCardNames,
   runDeckOcr = captureDraftDeckSidebar,
+  readMemory = readArenaMemory,
   draftContext = null,
   isAuto = false,
 }) {
@@ -280,10 +283,32 @@ async function runDraftScanOnce({
   if (isAuto && !state.arenaDraftStrip) return null;
   state._arenaDraftScanning = true;
   try {
+    const mem = typeof readMemory === "function" ? await readMemory().catch(() => null) : null;
+    if (isAuto && !state.arenaDraftStrip) return null;
+    const ctx = resolveDraftContext(state, draftContext);
+    if (mem && mem.ok) {
+      const effDeck = mem.deckCardIds.length ? mem.deckCardIds : ctx.draftedCardIds;
+      const effClass = mem.heroClass || ctx.heroClass;
+      if (mem.choices.length >= 1) {
+        const mStrip = buildArenaDraftStripByIds(mem.choices, { heroClass: effClass, draftedCardIds: effDeck, source: "memory" });
+        state._arenaDraftEmptyTicks = 0;
+        if (!isAuto || stripSignature(mStrip) !== stripSignature(state.arenaDraftStrip)) {
+          state.arenaDraftStrip = mStrip;
+          if (typeof syncSlotStrip === "function") syncSlotStrip();
+        }
+        return mStrip;
+      }
+      if (effDeck.length >= 25) {
+        const cutStrip = buildArenaCutStrip(effDeck, { heroClass: effClass, cutCount: 5, source: "memory" });
+        stopArenaDraftWatch(state);
+        state.arenaDraftStrip = cutStrip;
+        if (typeof syncSlotStrip === "function") syncSlotStrip();
+        return cutStrip;
+      }
+    }
     const bounds = computeScaledBounds(screen);
     const texts = await runOcr(bounds);
     if (isAuto && !state.arenaDraftStrip) return null;
-    const ctx = resolveDraftContext(state, draftContext);
     const strip = buildArenaDraftStrip(texts, ctx);
     if (isAuto) {
       if (strip.matchedCount === 0) {
@@ -336,6 +361,7 @@ function startArenaDraftWatch({
   syncSlotStrip,
   runOcr = captureDraftCardNames,
   runDeckOcr = captureDraftDeckSidebar,
+  readMemory = readArenaMemory,
   draftContext = null,
   isForeground = null,
   pollMs = 1600,
@@ -360,7 +386,7 @@ function startArenaDraftWatch({
       if (state._arenaDraftLogDelay) clearTimeout(state._arenaDraftLogDelay);
       const delay = setTimeout(() => {
         state._arenaDraftLogDelay = null;
-        runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, runDeckOcr, draftContext, isAuto: true }).catch(() => {});
+        runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, runDeckOcr, readMemory, draftContext, isAuto: true }).catch(() => {});
       }, logDelayMs);
       if (typeof delay.unref === "function") delay.unref();
       state._arenaDraftLogDelay = delay;
@@ -370,7 +396,7 @@ function startArenaDraftWatch({
     const now = Date.now();
     if (now - lastPollAt >= pollMs) {
       lastPollAt = now;
-      runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, runDeckOcr, draftContext, isAuto: true }).catch(() => {});
+      runDraftScanOnce({ state, screen, syncSlotStrip, runOcr, runDeckOcr, readMemory, draftContext, isAuto: true }).catch(() => {});
     }
   }, logCheckMs);
   if (typeof timer.unref === "function") timer.unref();
@@ -422,6 +448,7 @@ async function toggleArenaDraftScan({
   syncSlotStrip,
   runOcr = captureDraftCardNames,
   runDeckOcr = captureDraftDeckSidebar,
+  readMemory = readArenaMemory,
   draftContext = null,
   isForeground = null,
   autoRefresh = true,
@@ -442,6 +469,7 @@ async function toggleArenaDraftScan({
     syncSlotStrip,
     runOcr,
     runDeckOcr,
+    readMemory,
     draftContext,
     isAuto: false,
   });
@@ -452,12 +480,13 @@ async function toggleArenaDraftScan({
       syncSlotStrip,
       runOcr,
       runDeckOcr,
+      readMemory,
       draftContext,
       isForeground,
       pollMs,
       logCheckMs,
     });
-  } else if (strip && strip.kind === "arenaCut" && autoRefresh && strip.source !== "log") {
+  } else if (strip && strip.kind === "arenaCut" && autoRefresh && strip.source !== "log" && strip.source !== "memory") {
     startArenaCutWatch({ state, screen, syncSlotStrip, runDeckOcr, draftContext, isForeground, pollMs: Math.min(pollMs, 1200) });
   }
   return strip;

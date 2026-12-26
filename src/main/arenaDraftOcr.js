@@ -1,6 +1,6 @@
 "use strict";
 
-// 地下竞技场选牌 3 选 1 轻量截屏 + Windows 原生中文 OCR（零额外 npm 依赖）。
+// 竞技场选牌：内存优先 + Windows 原生 OCR 兜底。
 const fs = require("fs");
 const path = require("path");
 const { execFile } = require("child_process");
@@ -12,17 +12,13 @@ const {
 } = require("../core/arenaDraftAdvisor");
 const { readArenaMemory, heroCardIdToClass } = require("./hsMemoryBridge");
 
-// 炉石 16:9 竞技场选牌界面 3 张候选牌（牌名横条 + 下方白底黑字效果框，双通道识别）。
 const DRAFT_NAME_REGIONS = [
   { x: 0.2, y: 0.34, w: 0.13, h: 0.195 },
   { x: 0.348, y: 0.34, w: 0.13, h: 0.195 },
   { x: 0.496, y: 0.34, w: 0.13, h: 0.195 },
 ];
-
-// 炉石 16:9 竞技场右侧套牌栏区域（「弃掉5张牌」界面兜底读取可见卡表）。
 const DRAFT_DECK_REGION = [{ x: 0.724, y: 0.078, w: 0.114, h: 0.805 }];
 
-/** 从 Arena.log 文本解析当前轮已选英雄职业与已选卡牌 ID 列表（遇到新选英雄自动重置）。 */
 function parseArenaLogDraft(rawText) {
   let heroClass = null;
   let draftedCardIds = [];
@@ -47,7 +43,6 @@ function parseArenaLogDraft(rawText) {
   return { heroClass, draftedCardIds };
 }
 
-/** 从日志目录读取 Arena.log（缺失/不可读安全返回空，不抛错）。 */
 function readArenaLogDraft(logsDir) {
   if (!logsDir) return { heroClass: null, draftedCardIds: [] };
   const arenaLog = path.join(String(logsDir), "Arena.log");
@@ -216,7 +211,6 @@ function readArenaLogSize(state) {
   }
 }
 
-/** 停止竞技场选牌自动刷新定时器（收起贴条或开局时调用）。 */
 function stopArenaDraftWatch(state) {
   if (!state) return;
   if (state._arenaDraftWatchTimer) {
@@ -283,13 +277,23 @@ async function runDraftScanOnce({
         }
         return mStrip;
       }
-      if (effDeck.length >= 25) {
+      const inCut = (Array.isArray(mem.redraftCardIds) && mem.redraftCardIds.length > 0) || effDeck.length > 30;
+      if (inCut && effDeck.length >= 25) {
         const cutStrip = buildArenaCutStrip(effDeck, { heroClass: effClass, cutCount: 5, source: "memory" });
         stopArenaDraftWatch(state);
         state.arenaDraftStrip = cutStrip;
         if (typeof syncSlotStrip === "function") syncSlotStrip();
         return cutStrip;
       }
+      if (isAuto) {
+        state._arenaDraftEmptyTicks = (state._arenaDraftEmptyTicks || 0) + 1;
+        if (state._arenaDraftEmptyTicks >= 2) {
+          stopArenaDraftWatch(state);
+          state.arenaDraftStrip = null;
+          if (typeof syncSlotStrip === "function") syncSlotStrip();
+        }
+      }
+      return null;
     }
     const bounds = computeScaledBounds(screen);
     const texts = await runOcr(bounds);
@@ -388,7 +392,6 @@ function startArenaDraftWatch({
   state._arenaDraftWatchTimer = timer;
 }
 
-/** 弃掉5张牌界面：内存模式监听离开弃牌/退出竞技场自动隐藏；OCR 模式滚屏累加并在离开界面后自动隐藏。 */
 function startArenaCutWatch({
   state,
   screen,
@@ -464,7 +467,6 @@ function startArenaCutWatch({
   state._arenaDraftWatchTimer = timer;
 }
 
-/** F8 / Alt+E 热键切换：3选1界面自动续扫，弃掉5张牌界面自动扫套牌给删牌推荐；再按一次收起。 */
 async function toggleArenaDraftScan({
   state,
   screen,

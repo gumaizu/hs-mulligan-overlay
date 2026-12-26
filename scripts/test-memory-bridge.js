@@ -219,7 +219,32 @@ const { toggleArenaDraftScan } = require("../src/main/arenaDraftOcr");
   assert.strictEqual(recZero.zeroDustDecks.length, 1);
   assert.strictEqual(recZero.zeroDustDecks[0].dustNeeded, 0);
 
-  console.log("[test-memory-bridge] PASS: 12/12 assertions passed.");
+  // 13. 已完成弃牌的 30 张待开局界面手动按 F8 不得弹出弃牌条，也不得回退 OCR
+  const readyDeck = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? "VAC_324" : "END_028"));
+  let readyOcrCalled = 0;
+  const stReady = {};
+  const rReady = await toggleArenaDraftScan({
+    state: stReady,
+    syncSlotStrip: () => {},
+    autoRefresh: false,
+    runOcr: async () => {
+      readyOcrCalled += 1;
+      return ["", "", ""];
+    },
+    readMemory: async () => ({
+      ok: true,
+      source: "memory",
+      heroClass: "SHAMAN",
+      choices: [],
+      redraftCardIds: [],
+      deckCardIds: readyDeck,
+    }),
+  });
+  assert.strictEqual(rReady, null, "F8 on finished 30-card ready screen must not show arenaCut");
+  assert.strictEqual(stReady.arenaDraftStrip, undefined, "arenaDraftStrip must remain empty");
+  assert.strictEqual(readyOcrCalled, 0, "OCR must not run when memory confirms ready screen");
+
+  console.log("[test-memory-bridge] PASS: 13/13 assertions passed.");
 })().catch((err) => {
   console.error(err);
   process.exit(1);

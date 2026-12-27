@@ -115,6 +115,7 @@
       els.oppPredictBar.hidden = false;
       els.oppPredictBar.innerHTML = `<div class="predict-wait">等待对手出牌识别形态...</div>`;
       els.oppThreatsPanel.hidden = true;
+      els.oppThreatsBody.innerHTML = "";
       return;
     }
 
@@ -122,6 +123,7 @@
       els.oppPredictBar.hidden = false;
       els.oppPredictBar.innerHTML = `<div class="predict-wait">暂未匹配到标准形态 (已出 ${esc(prediction.totalRevealed || 0)} 张)</div>`;
       els.oppThreatsPanel.hidden = true;
+      els.oppThreatsBody.innerHTML = "";
       return;
     }
 
@@ -154,6 +156,7 @@
       els.oppThreatsBody.innerHTML = renderThreatRows(keyCards, upperBound);
     } else {
       els.oppThreatsPanel.hidden = true;
+      els.oppThreatsBody.innerHTML = "";
     }
   }
 
@@ -185,7 +188,8 @@
 
   function render(st) {
     if (!st) return;
-    if (st.boardSnapshot) latestBoardSnapshot = st.boardSnapshot;
+    if (st.active === false) latestBoardSnapshot = null;
+    else if (st.boardSnapshot) latestBoardSnapshot = st.boardSnapshot;
 
     const locked = Boolean(st.locked);
     els.root.classList.toggle("locked", locked);
@@ -242,9 +246,13 @@
         els.summary.hidden = true;
         renderRadarBar(null);
         els.oppHandBar.hidden = true;
+        els.oppHandBar.innerHTML = "";
         els.oppPredictBar.hidden = true;
+        els.oppPredictBar.innerHTML = "";
         els.oppSecretBar.hidden = true;
+        els.oppSecretBar.innerHTML = "";
         els.oppThreatsPanel.hidden = true;
+        els.oppThreatsBody.innerHTML = "";
         oppTabs.hide();
         els.list.innerHTML = `<div class="tracker-empty">对局开始后展示对手记录</div>`;
         els.modeTag.textContent = "";
@@ -270,6 +278,8 @@
     }
 
     els.root.querySelectorAll("img.row-art").forEach((img) => {
+      if (img.dataset.errBound) return;
+      img.dataset.errBound = "1";
       img.addEventListener("error", () => {
         img.style.display = "none";
       });

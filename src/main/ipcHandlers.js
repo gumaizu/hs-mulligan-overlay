@@ -75,12 +75,22 @@ function registerIpcHandlers(ctx) {
   });
 
   ipcMain.handle("panel:choose-logs-dir", async () => {
-    // D73：选目录的父窗口改成我方记牌窗（主窗已不存在）。
-    const win = state.windowManager ? state.windowManager.trackerWins.player : null;
-    const picked = await dialog.showOpenDialog(win, {
+    // D73：选目录的父窗口改成我方记牌窗（主窗已不存在），已销毁时回退无父窗口防抛错。
+    const rawWin =
+      state.windowManager && state.windowManager.trackerWins
+        ? state.windowManager.trackerWins.player
+        : null;
+    const win =
+      rawWin && (typeof rawWin.isDestroyed !== "function" || !rawWin.isDestroyed())
+        ? rawWin
+        : null;
+    const dialogOpts = {
       title: "选择炉石传说安装目录或 Logs 目录",
       properties: ["openDirectory"],
-    });
+    };
+    const picked = win
+      ? await dialog.showOpenDialog(win, dialogOpts)
+      : await dialog.showOpenDialog(dialogOpts);
     if (picked.canceled || !picked.filePaths || !picked.filePaths[0]) {
       return { canceled: true };
     }
@@ -88,13 +98,25 @@ function registerIpcHandlers(ctx) {
     const located = locateLogsDir(chosen);
     const targetLogsDir = located.logsDir || chosen;
     state.configStore.set({ customLogsDir: targetLogsDir });
-    // 两只 watcher 都要换目录：只换 Power.log 会让 Decks.log 继续读旧路径，
-    // 表现为「认得出对局但永远认不出卡组」。
+    state.logsDir = targetLogsDir;
+    if (state.logsLocator && typeof state.logsLocator === "object") {
+      state.logsLocator = { ...state.logsLocator, found: true, logsDir: targetLogsDir };
+    }
+    if (state.bootLogs && typeof state.bootLogs === "object") {
+      state.bootLogs = { ...state.bootLogs, found: true, logsDir: targetLogsDir };
+    }
+    if (state.sceneSync && typeof state.sceneSync.reset === "function") {
+      state.sceneSync.reset();
+    }
+    // 三只 watcher 同步换目录：Power.log / Decks.log / LoadingScreen.log 全部切新路径。
     if (state.watcher) {
       state.watcher.setLogsDir(targetLogsDir);
     }
     if (state.decksWatcher) {
       state.decksWatcher.setLogsDir(targetLogsDir);
+    }
+    if (state.loadingWatcher) {
+      state.loadingWatcher.setLogsDir(targetLogsDir);
     }
     pushPanelState();
     return { canceled: false, logsDir: targetLogsDir };

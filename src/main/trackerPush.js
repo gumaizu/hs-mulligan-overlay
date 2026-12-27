@@ -141,7 +141,7 @@ function createTrackerPush(ctx) {
     return {
       ...snapshot,
       isArena,
-      overlayIntel: typeof intel === "function" ? intel() : null,
+      overlayIntel: snapshot.active && typeof intel === "function" ? intel() : null,
       mulliganMeta,
       myDeck,
       burnClock: intelligence.burnClock || null,

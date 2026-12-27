@@ -178,15 +178,16 @@ const { selectDeckByCode, applyDecksLogMatch, applyMemoryDeckMatch, maybeApplyPo
 });
 
 // D73：面板态只发我方记牌窗（主窗已下线，没有第二个消费者了）。
+// D90：高频 update 走 100ms trailing 合并；显式同步推送时先取消排队中的旧帧。
+const schedulePanelState = trailingThrottle(() => pushPanelState(), 100);
+
 function pushPanelState() {
+  schedulePanelState.cancel();
   if (state.windowManager) {
     state.windowManager.sendTrackerSide("player", "panel:state", buildPanelState());
   }
   syncSlotStrip();
 }
-
-// D90：高频 update 走 100ms trailing 合并，显式事件仍同步推送。
-const schedulePanelState = trailingThrottle(() => pushPanelState(), 100);
 
 function syncSlotStrip() {
   windowRestore.syncSlotStrip();
@@ -301,6 +302,10 @@ app.whenReady().then(async () => {
     preloadPath: path.join(__dirname, "preload.js"),
     slotStripHtmlPath: path.join(__dirname, "../renderer/slotStrip.html"),
     smokeTest: CLI.smokeTest,
+    onDisplayChange: () => {
+      state.slotStripKey = null;
+      syncSlotStrip();
+    },
   });
   attachLiveIntelToTracker(state.windowManager, liveIntelAdapter);
 
@@ -350,11 +355,23 @@ app.whenReady().then(async () => {
 });
 
 app.on("will-quit", () => {
+  schedulePanelState.cancel();
+  if (state._trackerPushTimer) {
+    clearTimeout(state._trackerPushTimer);
+    state._trackerPushTimer = null;
+  }
+  require("./arenaDraftOcr").clearArenaDraftState(state);
+  if (state.windowManager && typeof state.windowManager.dispose === "function") {
+    state.windowManager.dispose();
+  }
   disposeHub(state);
   unregisterHotkeys(globalShortcut);
   if (state.coachController) state.coachController.dispose();
   stopLogWatchers(state);
-  if (state.localDataTimer) clearInterval(state.localDataTimer);
+  if (state.localDataTimer) {
+    clearInterval(state.localDataTimer);
+    state.localDataTimer = null;
+  }
 });
 
 app.on("window-all-closed", (e) => {

@@ -228,15 +228,24 @@ function coachBarHtml(verdict, steps, extra) {
   return `<div class="coach-bar${v === "revised" ? " is-revised" : ""}">${parts.join("")}</div>`;
 }
 
-function render(payload) {
-  if (!payload || !payload.kind) {
-    clearLoadingTimer();
-    strip.classList.toggle("counter-mode", false);
-    strip.classList.toggle("coach-mode", false);
-    strip.classList.toggle("cut-mode", false);
-    strip.classList.toggle("compact", false);
-    strip.innerHTML = "";
+function clearStrip() {
+  clearLoadingTimer();
+  if (!strip) {
     lastKey = "";
+    return;
+  }
+  strip.classList.toggle("counter-mode", false);
+  strip.classList.toggle("coach-mode", false);
+  strip.classList.toggle("cut-mode", false);
+  strip.classList.toggle("compact", false);
+  strip.innerHTML = "";
+  lastKey = "";
+}
+
+function render(payload) {
+  if (!strip) return;
+  if (!payload || !payload.kind) {
+    clearStrip();
     return;
   }
   const kind = payload.kind;
@@ -251,8 +260,7 @@ function render(payload) {
     strip.classList.remove("compact");
     const cuts = Array.isArray(payload.cuts) ? payload.cuts : [];
     if (!cuts.length) {
-      strip.innerHTML = "";
-      lastKey = "";
+      clearStrip();
       return;
     }
     const key = `arenaCut|${payload.source || ""}|${payload.totalCards || 0}|${payload.uniqueCount || 0}|${JSON.stringify(cuts)}`;
@@ -276,9 +284,7 @@ function render(payload) {
     const steps = Array.isArray(payload.steps) ? payload.steps.filter(Boolean) : [];
     const verdict = String(payload.verdict || "");
     if (!steps.length) {
-      clearLoadingTimer();
-      strip.innerHTML = "";
-      lastKey = "";
+      clearStrip();
       return;
     }
     const isRefreshing = payload.refreshing === true;
@@ -306,8 +312,7 @@ function render(payload) {
     const items = Array.isArray(payload.items) ? payload.items : [];
     strip.classList.remove("compact");
     if (!items.length) {
-      strip.innerHTML = "";
-      lastKey = "";
+      clearStrip();
       return;
     }
     const key = `counter|${JSON.stringify(items)}`;
@@ -321,8 +326,7 @@ function render(payload) {
   // 高 DPI 缩放下可用高度不足时主进程会下发 compact，换回小字号，避免第二行被窗口裁掉。
   strip.classList.toggle("compact", Boolean(payload && payload.compact));
   if (!slots.length) {
-    strip.innerHTML = "";
-    lastKey = "";
+    clearStrip();
     return;
   }
   // 同一份数据重复推送（每次 state 都会来一遍）就不重建 DOM，避免闪烁。

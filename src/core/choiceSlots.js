@@ -154,11 +154,24 @@ function computeStripFrame({
 /** 把贴牌条夹进屏幕：只在游戏窗口比屏幕还大 / 校准偏出边界时才会触发。 */
 function clampFrameToBounds(frame, bounds) {
   if (!frame || !bounds) return frame;
-  const maxX = bounds.x + bounds.width - frame.width;
-  const x = Math.max(bounds.x, Math.min(frame.x, Math.max(bounds.x, maxX)));
-  const maxBottom = bounds.y + bounds.height;
-  const bottom = Math.max(bounds.y + frame.maxHeight, Math.min(frame.bottom, maxBottom));
-  return { ...frame, x, bottom };
+  const bw = Number(bounds.width);
+  const bh = Number(bounds.height);
+  if (!Number.isFinite(bw) || !Number.isFinite(bh) || bw <= 0 || bh <= 0) return frame;
+  const bx = Number.isFinite(Number(bounds.x)) ? Number(bounds.x) : 0;
+  const by = Number.isFinite(Number(bounds.y)) ? Number(bounds.y) : 0;
+  const width = Number.isFinite(Number(frame.width))
+    ? Math.max(1, Math.min(Math.round(Number(frame.width)), Math.round(bw)))
+    : 1;
+  const maxHeight = Number.isFinite(Number(frame.maxHeight))
+    ? Math.max(1, Math.min(Math.round(Number(frame.maxHeight)), Math.round(bh)))
+    : 1;
+  const fx = Number.isFinite(Number(frame.x)) ? Number(frame.x) : bx;
+  const fb = Number.isFinite(Number(frame.bottom)) ? Number(frame.bottom) : by + maxHeight;
+  const maxX = bx + bw - width;
+  const x = Math.max(bx, Math.min(fx, Math.max(bx, maxX)));
+  const maxBottom = by + bh;
+  const bottom = Math.max(by + maxHeight, Math.min(fb, maxBottom));
+  return { ...frame, x, width, bottom, maxHeight };
 }
 
 module.exports = {

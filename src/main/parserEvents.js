@@ -34,11 +34,17 @@ function setupParserEvents(ctx) {
       safe(() => state.windowManager.setMatchActive(active));
     }
   };
+  const cancelCoachGate = () => {
+    if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
+      safe(() => state.coachUpdateGate.cancel());
+    }
+  };
   const collector = createMulliganCollector(() => state.parser);
 
   // D98：LoadingScreen.log 切局清理（GAMEPLAY -> 大厅）。
   state.onSceneLeaveGameplay = () => {
     setMatchActive(false);
+    cancelCoachGate();
     collector.resetCollect();
     safe(() => {
       if (state.parser && typeof state.parser.reset === "function") state.parser.reset();
@@ -192,7 +198,7 @@ function setupParserEvents(ctx) {
       state.coachController.onDiscoverStart({
         choiceId: payload.choiceId,
         cards: payload.cards,
-        // P2：触发本次发现的来源牌（淹没的地图 / 线圈携载机 …），供 Prompt 注入效果文本。
+        // P2：触发本次发现的来源牌，供 Prompt 注入效果文本。
         source: payload.source || null,
         boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
         deckName,
@@ -201,11 +207,9 @@ function setupParserEvents(ctx) {
         cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
         entities: state.parser.entities,
         deck: arena ? null : state.selectedDeckFull,
-        // D42：发现找牌要判「是不是在斩杀射程内」，必须带上战术态
         tactical: buildTacticalState(),
-        // D46：光环随从的效果要从词库取，否则三选一看不到对面的持续收益
         cardTextIndex: state.cardTextIndex || null,
-        // D59：发现侧只按卡组赢法给一句极简思路，不给配合锁也不给对阵预警
+        // D59：发现侧只按卡组赢法给一句极简思路
         playbookHint:
           !arena && typeof state.resolvePlaybookHint === "function"
             ? state.resolvePlaybookHint({
@@ -261,6 +265,8 @@ function setupParserEvents(ctx) {
 
   state.parser.on("game:end", (payload) => {
     setMatchActive(false);
+    cancelCoachGate();
+    clearArenaDraftState(state);
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
     if (
       state.matchHistory &&
@@ -327,6 +333,7 @@ function setupParserEvents(ctx) {
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
+    state.mulliganAi = null;
     recomputeMulliganAdvice();
     if (state.windowManager) {
       state.windowManager.hideTrackers();
@@ -338,17 +345,27 @@ function setupParserEvents(ctx) {
     }
   });
 
-  // 兼容别名：部分旧路径/测试夹具直接发 game:over，同样视为对局结束收起悬浮窗。
+  // 兼容别名：部分旧路径/测试夹具直接发 game:over，同样视为对局结束收起悬浮窗并清残留。
   state.parser.on("game:over", () => {
     setMatchActive(false);
-    if (state.windowManager && typeof state.windowManager.hideTrackers === "function") {
-      safe(() => state.windowManager.hideTrackers());
+    cancelCoachGate();
+    clearArenaDraftState(state);
+    collector.resetCollect();
+    state.mulliganAi = null;
+    if (state.windowManager) {
+      if (typeof state.windowManager.hideTrackers === "function") {
+        safe(() => state.windowManager.hideTrackers());
+      }
+      if (typeof state.windowManager.hideSlotStrip === "function") {
+        safe(() => state.windowManager.hideSlotStrip());
+      }
     }
     pushPanelState();
     flushTrackerPush();
   });
 
   state.parser.on("game:create", () => {
+    cancelCoachGate();
     clearArenaDraftState(state);
     setMatchActive(true);
     state.gameSeq += 1;

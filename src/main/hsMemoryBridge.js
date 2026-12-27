@@ -40,23 +40,27 @@ function defaultExecReader(mode, { exePath = DEFAULT_READER_EXE, timeoutMs = 180
   return new Promise((resolve) => {
     if (process.platform !== "win32") return resolve({ ok: false, reason: "non_win32" });
     if (!fs.existsSync(exePath)) return resolve({ ok: false, reason: "reader_exe_missing" });
-    execFile(
-      exePath,
-      [`--mode=${mode}`],
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
-      (err, stdout) => {
-        if (err || !stdout) {
-          return resolve({ ok: false, reason: err && err.killed ? "timeout" : "exec_failed" });
+    try {
+      execFile(
+        exePath,
+        [`--mode=${mode}`],
+        { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout) {
+            return resolve({ ok: false, reason: err && err.killed ? "timeout" : "exec_failed" });
+          }
+          try {
+            const parsed = JSON.parse(String(stdout).trim());
+            if (parsed && typeof parsed === "object") return resolve(parsed);
+          } catch {
+            // ignore parse error
+          }
+          resolve({ ok: false, reason: "invalid_json" });
         }
-        try {
-          const parsed = JSON.parse(String(stdout).trim());
-          if (parsed && typeof parsed === "object") return resolve(parsed);
-        } catch {
-          // ignore parse error
-        }
-        resolve({ ok: false, reason: "invalid_json" });
-      }
-    );
+      );
+    } catch {
+      resolve({ ok: false, reason: "exec_failed" });
+    }
   });
 }
 

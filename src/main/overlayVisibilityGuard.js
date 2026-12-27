@@ -23,6 +23,7 @@ function buildForegroundScript(parentPid, sleepMs) {
     "using System.Runtime.InteropServices;",
     "public static class HsOverlayFg {",
     '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+    '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);',
     '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);',
     "}",
     '"@',
@@ -31,6 +32,7 @@ function buildForegroundScript(parentPid, sleepMs) {
     "while ($true) {",
     "  if ($parentId -gt 0 -and -not (Get-Process -Id $parentId -ErrorAction SilentlyContinue)) { break }",
     "  $h = [HsOverlayFg]::GetForegroundWindow()",
+    "  if ($h -eq [IntPtr]::Zero -or [HsOverlayFg]::IsIconic($h)) { [Console]::Out.WriteLine('0'); Start-Sleep -Milliseconds $sleepMs; continue }",
     "  $procId = 0",
     "  [void][HsOverlayFg]::GetWindowThreadProcessId($h, [ref]$procId)",
     "  $p = Get-Process -Id $procId -ErrorAction SilentlyContinue",
@@ -71,22 +73,27 @@ function createHearthstoneForegroundProbe({
     if (typeof proc.unref === "function") proc.unref();
     if (proc.stdout) {
       if (typeof proc.stdout.setEncoding === "function") proc.stdout.setEncoding("utf8");
-      proc.stdout.on("data", (chunk) => {
-        buffer += String(chunk || "");
-        let idx = buffer.indexOf("\n");
-        while (idx >= 0) {
-          const line = buffer.slice(0, idx).trim();
-          buffer = buffer.slice(idx + 1);
-          if (line === "1") current = true;
-          else if (line === "0") current = false;
-          idx = buffer.indexOf("\n");
-        }
-      });
+      if (typeof proc.stdout.on === "function") {
+        proc.stdout.on("error", () => {});
+        proc.stdout.on("data", (chunk) => {
+          if (child !== proc) return;
+          buffer += String(chunk || "");
+          let idx = buffer.indexOf("\n");
+          while (idx >= 0) {
+            const line = buffer.slice(0, idx).trim();
+            buffer = buffer.slice(idx + 1);
+            if (line === "1") current = true;
+            else if (line === "0") current = false;
+            idx = buffer.indexOf("\n");
+          }
+        });
+      }
     }
     const clear = () => {
       if (child === proc) {
         child = null;
         current = false;
+        buffer = "";
       }
     };
     proc.on("exit", clear);
@@ -99,6 +106,11 @@ function createHearthstoneForegroundProbe({
     current = false;
     buffer = "";
     if (!proc) return;
+    try {
+      if (proc.stdout && typeof proc.stdout.destroy === "function") proc.stdout.destroy();
+    } catch {
+      // ignore
+    }
     try {
       proc.kill();
     } catch {

@@ -190,7 +190,7 @@ function attachLiveIntelToTracker(windowManager, liveIntelAdapter) {
   const sendTracker = windowManager.sendTracker.bind(windowManager);
   windowManager.sendTracker = (channel, payload) => {
     if (channel === "tracker:state" && payload) {
-      payload.overlayIntel = liveIntelAdapter.getSnapshot();
+      payload.overlayIntel = payload.active === false ? null : liveIntelAdapter.getSnapshot();
     }
     return sendTracker(channel, payload);
   };

@@ -71,8 +71,8 @@ function readArenaLogSize(state) {
 function buildPowerShellOcrScript(bounds, regions = DRAFT_NAME_REGIONS) {
   const bx = Math.round(Number(bounds?.x) || 0);
   const by = Math.round(Number(bounds?.y) || 0);
-  const bw = Math.round(Number(bounds?.width) || 1920);
-  const bh = Math.round(Number(bounds?.height) || 1080);
+  const bw = Math.max(64, Math.round(Number(bounds?.width) || 1920));
+  const bh = Math.max(64, Math.round(Number(bounds?.height) || 1080));
   const coords = [];
   for (const r of regions) {
     coords.push(
@@ -86,6 +86,7 @@ function buildPowerShellOcrScript(bounds, regions = DRAFT_NAME_REGIONS) {
   return [
     "$ErrorActionPreference='Stop'",
     "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8",
+    "try{Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class HsDpi{[DllImport(\"user32.dll\")]public static extern bool SetProcessDpiAwarenessContext(IntPtr v);[DllImport(\"user32.dll\")]public static extern bool SetProcessDPIAware();}';if(-not [HsDpi]::SetProcessDpiAwarenessContext([IntPtr](-4))){[void][HsDpi]::SetProcessDPIAware()}}catch{}",
     "Add-Type -AssemblyName System.Drawing",
     "Add-Type -AssemblyName System.Runtime.WindowsRuntime",
     "$null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]",
@@ -133,28 +134,32 @@ function captureRegionsOcr(bounds, regions, { timeoutMs = 8000 } = {}) {
   return new Promise((resolve) => {
     if (process.platform !== "win32") return resolve(empty);
     const script = buildPowerShellOcrScript(bounds, regions);
-    execFile(
-      "powershell.exe",
-      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
-      (err, stdout) => {
-        if (err || !stdout) return resolve(empty);
-        try {
-          const parsed = JSON.parse(String(stdout).trim());
-          if (Array.isArray(parsed)) {
-            return resolve(Array.from({ length: count }, (_, i) => String(parsed[i] || "")));
+    try {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+        { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 },
+        (err, stdout) => {
+          if (err || !stdout) return resolve(empty);
+          try {
+            const parsed = JSON.parse(String(stdout).trim());
+            if (Array.isArray(parsed)) {
+              return resolve(Array.from({ length: count }, (_, i) => String(parsed[i] || "")));
+            }
+            if (typeof parsed === "string") {
+              const out = empty.slice();
+              out[0] = parsed;
+              return resolve(out);
+            }
+          } catch {
+            // ignore parse failure
           }
-          if (typeof parsed === "string") {
-            const out = empty.slice();
-            out[0] = parsed;
-            return resolve(out);
-          }
-        } catch {
-          // ignore parse failure
+          resolve(empty);
         }
-        resolve(empty);
-      }
-    );
+      );
+    } catch {
+      resolve(empty);
+    }
   });
 }
 
@@ -172,12 +177,33 @@ function computeScaledBounds(screen) {
       ? screen.getPrimaryDisplay()
       : null;
   const rawBounds = (display && display.bounds) || { x: 0, y: 0, width: 1920, height: 1080 };
+  const dipRect = {
+    x: Number.isFinite(Number(rawBounds.x)) ? Math.round(Number(rawBounds.x)) : 0,
+    y: Number.isFinite(Number(rawBounds.y)) ? Math.round(Number(rawBounds.y)) : 0,
+    width: Math.max(64, Math.round(Number(rawBounds.width) > 0 ? Number(rawBounds.width) : 1920)),
+    height: Math.max(64, Math.round(Number(rawBounds.height) > 0 ? Number(rawBounds.height) : 1080)),
+  };
+  if (screen && typeof screen.dipToScreenRect === "function") {
+    try {
+      const phys = screen.dipToScreenRect(null, dipRect);
+      if (phys && Number(phys.width) > 0 && Number(phys.height) > 0) {
+        return {
+          x: Math.round(Number(phys.x) || 0),
+          y: Math.round(Number(phys.y) || 0),
+          width: Math.max(64, Math.round(Number(phys.width))),
+          height: Math.max(64, Math.round(Number(phys.height))),
+        };
+      }
+    } catch {
+      // 回退到按当前屏幕 scaleFactor 换算
+    }
+  }
   const sf = Number(display && display.scaleFactor) > 0 ? Number(display.scaleFactor) : 1;
   return {
-    x: Math.round((Number(rawBounds.x) || 0) * sf),
-    y: Math.round((Number(rawBounds.y) || 0) * sf),
-    width: Math.round((Number(rawBounds.width) || 1920) * sf),
-    height: Math.round((Number(rawBounds.height) || 1080) * sf),
+    x: Math.round(dipRect.x * sf),
+    y: Math.round(dipRect.y * sf),
+    width: Math.max(64, Math.round(dipRect.width * sf)),
+    height: Math.max(64, Math.round(dipRect.height * sf)),
   };
 }
 
@@ -187,6 +213,7 @@ module.exports = {
   parseArenaLogDraft,
   readArenaLogDraft,
   readArenaLogSize,
+  buildPowerShellOcrScript,
   captureDraftCardNames,
   captureDraftDeckSidebar,
   computeScaledBounds,

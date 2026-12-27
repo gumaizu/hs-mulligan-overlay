@@ -58,11 +58,13 @@ function stopArenaDraftWatch(state) {
   }
 }
 
-/** 彻底清空选牌/弃牌残留状态并同步收起贴牌条（若初始为 undefined 则保持 undefined 契约）。 */
+/** 清空选牌/弃牌残留、推进令牌作废在途扫描并同步收起贴牌条。 */
 function clearArenaDraftState(state, syncSlotStrip = null) {
   if (!state) return;
   const hadStrip = Boolean(state.arenaDraftStrip);
   stopArenaDraftWatch(state);
+  state._arenaDraftSeq = (state._arenaDraftSeq || 0) + 1;
+  state._arenaDraftScanning = false;
   state._arenaDraftEmptyTicks = 0;
   state._arenaCutCardSet = null;
   if (state.arenaDraftStrip !== undefined) state.arenaDraftStrip = null;
@@ -79,7 +81,7 @@ async function tryBuildCutStrip({ state, bounds, ctx, runDeckOcr, hasOverride = 
     } catch {
       ocrIds = [];
     }
-    // 右侧套牌栏扫不到卡表（<3 张）且无显式测试覆盖时，说明不在弃牌界面，禁止凭旧 Arena.log 误弹弃牌条。
+    // 右侧套牌栏扫不到卡表（<3 张）且无测试覆盖时禁止凭旧 Arena.log 误弹弃牌条
     if (ocrIds.length < 3 && !hasOverride) return null;
   }
   const prevSet = state && state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet : new Set();
@@ -111,10 +113,14 @@ async function runDraftScanOnce({
 }) {
   if (!state || state._arenaDraftScanning) return null;
   if (isAuto && !state.arenaDraftStrip) return null;
+  const seq = state._arenaDraftSeq || 0;
+  const scanId = (state._arenaDraftScanId || 0) + 1;
+  state._arenaDraftScanId = scanId;
   state._arenaDraftScanning = true;
+  const isStale = () => (state._arenaDraftSeq || 0) !== seq || Boolean(state.windowManager && state.windowManager._overlayInMatch);
   try {
     const mem = typeof readMemory === "function" ? await readMemory().catch(() => null) : null;
-    if (isAuto && !state.arenaDraftStrip) return null;
+    if (isStale() || (isAuto && !state.arenaDraftStrip)) return null;
     const hasOverride = Boolean(
       draftContext && Array.isArray(draftContext.draftedCardIds) && draftContext.draftedCardIds.length >= 25
     );
@@ -124,7 +130,7 @@ async function runDraftScanOnce({
       const effDeck = mem.deckCardIds.length ? mem.deckCardIds : ctx.draftedCardIds;
       const effClass = mem.heroClass || ctx.heroClass;
       const redraftIds = Array.isArray(mem.redraftCardIds) ? mem.redraftCardIds : [];
-      // 关键修复：先判 inCut 再判 mem.choices，防止进入弃牌阶段时内存仍残留最后一轮 m_choices 导致继续贴选牌条。
+      // 先判 inCut 再判 mem.choices，防弃牌阶段残留 m_choices 继续贴选牌条
       const inCut = redraftIds.length > 0 || effDeck.length > 30;
       const cutDeck = redraftIds.length >= 25 && redraftIds.length > effDeck.length ? redraftIds : effDeck;
       if (inCut && cutDeck.length >= 25) {
@@ -174,7 +180,7 @@ async function runDraftScanOnce({
       return null;
     }
 
-    // 内存直读已激活的自动轮询：当 DraftDisplay 失活（退出选牌界面）时直接计数清理，禁止误回退到桌面/大厅 OCR。
+    // 内存自动轮询下 DraftDisplay 失活即计数收起，不回退桌面 OCR
     if (isAuto && state.arenaDraftStrip && state.arenaDraftStrip.source === "memory") {
       state._arenaDraftEmptyTicks = (state._arenaDraftEmptyTicks || 0) + 1;
       if (state._arenaDraftEmptyTicks >= 2) {
@@ -184,8 +190,11 @@ async function runDraftScanOnce({
     }
 
     const bounds = computeScaledBounds(screen);
-    const texts = await runOcr(bounds);
-    if (isAuto && !state.arenaDraftStrip) return null;
+    const texts =
+      typeof runOcr === "function"
+        ? await Promise.resolve(runOcr(bounds)).catch(() => ["", "", ""])
+        : ["", "", ""];
+    if (isStale() || (isAuto && !state.arenaDraftStrip)) return null;
     const strip = buildArenaDraftStrip(texts, ctx);
     if (isAuto) {
       if (strip.matchedCount === 0) {
@@ -193,6 +202,7 @@ async function runDraftScanOnce({
         if (state._arenaDraftEmptyTicks >= 2 && state.arenaDraftStrip.kind === "arenaDraft") {
           state._arenaCutCardSet = new Set();
           const cutStrip = await tryBuildCutStrip({ state, bounds, ctx, runDeckOcr, hasOverride });
+          if (isStale() || !state.arenaDraftStrip) return null;
           if (cutStrip) {
             stopArenaDraftWatch(state);
             state._arenaDraftEmptyTicks = 0;
@@ -231,12 +241,13 @@ async function runDraftScanOnce({
     if (strip.matchedCount === 0) {
       state._arenaCutCardSet = new Set();
       const cutStrip = await tryBuildCutStrip({ state, bounds, ctx, runDeckOcr, hasOverride });
+      if (isStale()) return null;
       if (cutStrip) {
         state.arenaDraftStrip = cutStrip;
         if (typeof syncSlotStrip === "function") syncSlotStrip();
         return cutStrip;
       }
-      // OCR 回退空结果且不在弃牌界面：彻底清空旧条与残留状态，不写入未识别空条。
+      // OCR 空结果且不在弃牌界面：清空旧条与残留状态
       clearArenaDraftState(state, syncSlotStrip);
       return null;
     }
@@ -245,7 +256,7 @@ async function runDraftScanOnce({
     if (typeof syncSlotStrip === "function") syncSlotStrip();
     return strip;
   } finally {
-    state._arenaDraftScanning = false;
+    if (state._arenaDraftScanId === scanId) state._arenaDraftScanning = false;
   }
 }
 
@@ -322,21 +333,23 @@ function startArenaCutWatch({
   pollMs = 1200,
 }) {
   stopArenaDraftWatch(state);
+  const watchSeq = state._arenaDraftSeq || 0;
   let emptyTicks = 0;
   const hide = () => clearArenaDraftState(state, syncSlotStrip);
   const timer = setInterval(async () => {
-    if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") {
+    if ((state._arenaDraftSeq || 0) !== watchSeq || !state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") {
       stopArenaDraftWatch(state);
       return;
     }
     if (state._arenaDraftScanning) return;
     if (typeof isForeground === "function" && !isForeground()) return;
+    const scanId = (state._arenaDraftScanId || 0) + 1;
+    state._arenaDraftScanId = scanId;
     state._arenaDraftScanning = true;
     try {
       if (state.arenaDraftStrip.source === "memory" && typeof readMemory === "function") {
         const mem = await readMemory().catch(() => null);
-        if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
-        // 弃牌完成后内存仍可能保留旧 choices，不能以 choices===0 作为退出弃牌前提。
+        if ((state._arenaDraftSeq || 0) !== watchSeq || !state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
         const doneCut =
           !mem ||
           !mem.ok ||
@@ -353,7 +366,7 @@ function startArenaCutWatch({
       const prevSize = state._arenaCutCardSet instanceof Set ? state._arenaCutCardSet.size : 0;
       const bounds = computeScaledBounds(screen);
       const rawSidebar = typeof runDeckOcr === "function" ? await runDeckOcr(bounds).catch(() => "") : "";
-      if (!state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
+      if ((state._arenaDraftSeq || 0) !== watchSeq || !state.arenaDraftStrip || state.arenaDraftStrip.kind !== "arenaCut") return;
       const ocrIds = matchArenaDeckListByOcrLines(rawSidebar);
       if (ocrIds.length < 3) {
         emptyTicks += 1;
@@ -374,7 +387,7 @@ function startArenaCutWatch({
         if (typeof syncSlotStrip === "function") syncSlotStrip();
       }
     } finally {
-      state._arenaDraftScanning = false;
+      if (state._arenaDraftScanId === scanId) state._arenaDraftScanning = false;
     }
   }, Math.max(30, Number(pollMs) || 1200));
   if (typeof timer.unref === "function") timer.unref();
@@ -399,6 +412,7 @@ async function toggleArenaDraftScan({
     clearArenaDraftState(state, syncSlotStrip);
     return null;
   }
+  const seqBefore = state._arenaDraftSeq || 0;
   const strip = await runDraftScanOnce({
     state,
     screen,
@@ -412,6 +426,7 @@ async function toggleArenaDraftScan({
     pollMs,
     isAuto: false,
   });
+  if ((state._arenaDraftSeq || 0) !== seqBefore) return null;
   if (strip && strip.kind === "arenaDraft" && autoRefresh) {
     startArenaDraftWatch({
       state,

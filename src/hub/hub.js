@@ -16,7 +16,7 @@ const DV=(typeof require==="function")?require("./hubDigestView.js"):(typeof glo
 let ents=[],filter="all",query="",sel="",st={};
 const mk=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=String(text);return n;};
 const add=(p,c)=>(p.appendChild(c),c);
-const call=(name,...a)=>{if(!bridge||typeof bridge[name]!=="function")return Promise.resolve(null);try{return Promise.resolve(bridge[name](...a));}catch{return Promise.resolve(null);}};
+const call=(name,...a)=>{if(!bridge||typeof bridge[name]!=="function")return Promise.resolve(null);try{return Promise.resolve(bridge[name](...a)).catch(()=>null);}catch{return Promise.resolve(null);}};
 const on=(el,evt,fn)=>{if(el&&typeof el.addEventListener==="function")el.addEventListener(evt,fn);};
 const tog=(el,cls,flag)=>{if(el&&el.classList&&typeof el.classList.toggle==="function")el.classList.toggle(cls,Boolean(flag));};
 const hide=(el,h)=>{if(el)el.hidden=h;};

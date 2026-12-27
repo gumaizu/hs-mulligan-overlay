@@ -68,9 +68,9 @@ try{
 const api=root.hsOverlay;
 if(api&&typeof api.onTrackerState==="function"){
 api.onTrackerState((st)=>{
-if(!st||typeof st!=="object")return;
+if(!st||typeof st!=="object"||st.active===false){view.hide();return;}
 const intel=st.overlayIntel||st.intelSnapshot||null;
-if(intel)apply(intel);
+if(intel)apply(intel);else view.hide();
 });
 }
 }catch(_){}

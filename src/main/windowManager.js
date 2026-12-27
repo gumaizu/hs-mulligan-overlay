@@ -3,69 +3,23 @@
 const path = require("path");
 const { BrowserWindow, screen } = require("electron");
 const { createOverlayVisibilityGuard } = require("./overlayVisibilityGuard");
+const {
+  TRACKER_WIDTH,
+  MIN_TRACKER_HEIGHT,
+  DEFAULT_TRACKER_HEIGHT,
+  getMaxTrackerHeight,
+  clampTrackerBounds,
+  sanitizeSlotBounds,
+  buildOverlayWindowOptions,
+} = require("./windowBounds");
 
 // D43：记牌窗 / 贴牌条共用同一套图标，任务栏与 ALT+TAB 不再显示 Electron 默认图标。
 const ICON_PATH = path.join(__dirname, "../../assets/icon.png");
-
-const TRACKER_WIDTH = 256;
-const MIN_TRACKER_HEIGHT = 180;
-const DEFAULT_TRACKER_HEIGHT = 420;
+const DISPLAY_EVENTS = ["display-metrics-changed", "display-removed", "display-added"];
 
 /**
- * 窗口管理（D48 拆出，D73 瘦身）。
- *
- * D73 下线主悬浮窗后这里只剩三类窗口：双侧记牌窗 + 贴牌条。
- * 我方记牌窗兼任控制面板（战绩 / 设置 / 卡组），所以多了一个 `openPlayerPanel()`：
- * 托盘「打开设置」直接把它叫出来并切到指定视图。
+ * 窗口管理（D48 拆出，D73 瘦身）：双侧记牌窗 + 贴牌条。
  */
-
-function findDisplayForPoint(x, y, width) {
-  const displays = screen.getAllDisplays();
-  const primary = screen.getPrimaryDisplay();
-  if (!Number.isFinite(x) || !Number.isFinite(y)) return primary;
-
-  for (const d of displays) {
-    const wa = d.workArea;
-    if (
-      x >= wa.x - width + 40 &&
-      x <= wa.x + wa.width - 40 &&
-      y >= wa.y - 20 &&
-      y <= wa.y + wa.height - 40
-    ) {
-      return d;
-    }
-  }
-  return primary;
-}
-
-function getMaxTrackerHeight(x, y) {
-  const display = findDisplayForPoint(x, y, TRACKER_WIDTH);
-  const wa = display.workArea;
-  return Math.max(240, Math.floor(wa.height * 0.75));
-}
-
-function clampTrackerBounds(side, x, y, width, height) {
-  const primary = screen.getPrimaryDisplay();
-  if (!Number.isFinite(x) || !Number.isFinite(y)) {
-    const wa = primary.workArea;
-    const defaultX =
-      side === "player"
-        ? Math.round(wa.x + wa.width - width - 14)
-        : Math.round(wa.x + 14);
-    const defaultY = Math.round(wa.y + 96);
-    const maxH = Math.max(240, Math.floor(wa.height * 0.75));
-    const h = Math.max(MIN_TRACKER_HEIGHT, Math.min(height, maxH));
-    return { x: defaultX, y: defaultY, height: h };
-  }
-
-  const display = findDisplayForPoint(x, y, width);
-  const wa = display.workArea;
-  const maxH = Math.max(240, Math.floor(wa.height * 0.75));
-  const clampedH = Math.max(MIN_TRACKER_HEIGHT, Math.min(Math.round(height), maxH));
-  const clampedX = Math.max(wa.x, Math.min(Math.round(x), wa.x + wa.width - width));
-  const clampedY = Math.max(wa.y, Math.min(Math.round(y), wa.y + wa.height - clampedH));
-  return { x: clampedX, y: clampedY, height: clampedH };
-}
 
 class WindowManager {
   constructor({
@@ -75,11 +29,13 @@ class WindowManager {
     smokeTest = false,
     isHearthstoneForeground = null,
     foregroundPollMs = 300,
+    onDisplayChange = null,
   }) {
     this.configStore = configStore;
     this.preloadPath = preloadPath;
     this.slotStripHtmlPath = slotStripHtmlPath || null;
     this.smokeTest = Boolean(smokeTest);
+    this._onDisplayChangeCb = typeof onDisplayChange === "function" ? onDisplayChange : null;
 
     this.trackerWins = { player: null, opponent: null };
     this.trackerHeights = {
@@ -87,6 +43,18 @@ class WindowManager {
       opponent: DEFAULT_TRACKER_HEIGHT,
     };
     this._trackerMoveTimers = { player: null, opponent: null };
+    this._pendingPlayerView = null;
+    this._displayBound = false;
+    this._handleDisplayChange = () => {
+      this.reclampWindows();
+      if (this._onDisplayChangeCb) {
+        try {
+          this._onDisplayChangeCb();
+        } catch {
+          // 显示器热插拔回调异常不得拖垮主进程
+        }
+      }
+    };
 
     // 贴牌条（D24 特批的第三个窗口）：只显示、不吃鼠标、不抢焦点。
     this.slotStripWin = null;
@@ -104,6 +72,84 @@ class WindowManager {
     });
   }
 
+  _bindDisplayEvents() {
+    if (this._displayBound || !screen || typeof screen.on !== "function") return;
+    this._displayBound = true;
+    for (const ev of DISPLAY_EVENTS) {
+      screen.on(ev, this._handleDisplayChange);
+    }
+  }
+
+  _unbindDisplayEvents() {
+    if (!this._displayBound || !screen || typeof screen.removeListener !== "function") return;
+    this._displayBound = false;
+    for (const ev of DISPLAY_EVENTS) {
+      try {
+        screen.removeListener(ev, this._handleDisplayChange);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  _safeSend(win, channel, payload) {
+    if (!win || (typeof win.isDestroyed === "function" && win.isDestroyed())) return false;
+    try {
+      const wc = win.webContents;
+      if (!wc || (typeof wc.isDestroyed === "function" && wc.isDestroyed())) return false;
+      wc.send(channel, payload);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _safeSetBounds(win, rect) {
+    if (!win || (typeof win.isDestroyed === "function" && win.isDestroyed()) || !rect) return false;
+    const { x, y, width, height } = rect;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+      return false;
+    }
+    try {
+      win.setBounds({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) }, false);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** 热改缩放或拔插副屏后把双侧记牌窗夹回有效工作区，防止漂在屏幕外死区。 */
+  reclampWindows() {
+    for (const side of ["player", "opponent"]) {
+      const win = this.trackerWins[side];
+      if (!win || win.isDestroyed()) continue;
+      let b = null;
+      try {
+        b = win.getBounds();
+      } catch {
+        continue;
+      }
+      if (!b) continue;
+      const clamped = clampTrackerBounds(screen, side, b.x, b.y, TRACKER_WIDTH, this.trackerHeights[side]);
+      this.trackerHeights[side] = clamped.height;
+      if (b.x !== clamped.x || b.y !== clamped.y || b.width !== TRACKER_WIDTH || b.height !== clamped.height) {
+        this._safeSetBounds(win, { x: clamped.x, y: clamped.y, width: TRACKER_WIDTH, height: clamped.height });
+      }
+    }
+  }
+
+  dispose() {
+    for (const side of ["player", "opponent"]) {
+      if (this._trackerMoveTimers[side]) {
+        clearTimeout(this._trackerMoveTimers[side]);
+        this._trackerMoveTimers[side] = null;
+      }
+    }
+    this._pendingPlayerView = null;
+    this._unbindDisplayEvents();
+    this._visibilityGuard.stop();
+  }
+
   createTrackers(trackerHtmlPath) {
     const cfg = this.configStore.getAll();
     const locked = Boolean(cfg.trackerLocked);
@@ -113,6 +159,7 @@ class WindowManager {
       const saved =
         side === "player" ? cfg.playerTrackerBounds : cfg.opponentTrackerBounds;
       const pos = clampTrackerBounds(
+        screen,
         side,
         saved ? saved.x : null,
         saved ? saved.y : null,
@@ -120,29 +167,14 @@ class WindowManager {
         this.trackerHeights[side]
       );
 
-      const win = new BrowserWindow({
-        x: pos.x,
-        y: pos.y,
-        width: TRACKER_WIDTH,
-        height: pos.height,
-        icon: ICON_PATH,
-        frame: false,
-        transparent: true,
-        hasShadow: false,
-        resizable: false,
-        maximizable: false,
-        minimizable: false,
-        fullscreenable: false,
-        skipTaskbar: true,
-        alwaysOnTop: true,
-        show: false,
-        webPreferences: {
-          preload: this.preloadPath,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-        },
-      });
+      const win = new BrowserWindow(
+        buildOverlayWindowOptions(ICON_PATH, this.preloadPath, {
+          x: pos.x,
+          y: pos.y,
+          width: TRACKER_WIDTH,
+          height: pos.height,
+        })
+      );
 
       win.setAlwaysOnTop(true, "screen-saver");
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -161,6 +193,10 @@ class WindowManager {
       });
 
       win.on("closed", () => {
+        if (this._trackerMoveTimers[side]) {
+          clearTimeout(this._trackerMoveTimers[side]);
+          this._trackerMoveTimers[side] = null;
+        }
         this.trackerWins[side] = null;
         if (side === "player" && this._visibilityGuard.isPanelOverride()) {
           this._visibilityGuard.setPanelOverride(false);
@@ -172,11 +208,21 @@ class WindowManager {
             this._visibilityGuard.setPanelOverride(false);
           }
         });
+        if (win.webContents && typeof win.webContents.on === "function") {
+          win.webContents.on("did-finish-load", () => {
+            if (this._pendingPlayerView) {
+              const v = this._pendingPlayerView;
+              this._pendingPlayerView = null;
+              this.sendTrackerSide("player", "panel:view", { view: v });
+            }
+          });
+        }
       }
 
       win.loadFile(trackerHtmlPath, { query: { side } });
       this.trackerWins[side] = win;
     }
+    this._bindDisplayEvents();
     if (!this.smokeTest) this._visibilityGuard.start();
     return this.trackerWins;
   }
@@ -324,26 +370,30 @@ class WindowManager {
   setTrackerContentHeight(side, height) {
     const win = this.trackerWins[side];
     if (!win || win.isDestroyed()) return;
-    const b = win.getBounds();
-    const maxH = getMaxTrackerHeight(b.x, b.y);
-    const clampedH = Math.max(
-      MIN_TRACKER_HEIGHT,
-      Math.min(maxH, Math.round(Number(height) || DEFAULT_TRACKER_HEIGHT))
-    );
+    let b = null;
+    try {
+      b = win.getBounds();
+    } catch {
+      return;
+    }
+    if (!b) return;
+    const maxH = getMaxTrackerHeight(screen, b.x, b.y);
+    const numH = Number(height);
+    const rawH = Number.isFinite(numH) && numH > 0 ? Math.round(numH) : DEFAULT_TRACKER_HEIGHT;
+    const clampedH = Math.max(MIN_TRACKER_HEIGHT, Math.min(maxH, rawH));
     if (Math.abs(clampedH - this.trackerHeights[side]) < 4) return;
     this.trackerHeights[side] = clampedH;
-    const clamped = clampTrackerBounds(side, b.x, b.y, TRACKER_WIDTH, clampedH);
-    win.setBounds(
-      { x: clamped.x, y: clamped.y, width: TRACKER_WIDTH, height: clamped.height },
-      false
-    );
+    const clamped = clampTrackerBounds(screen, side, b.x, b.y, TRACKER_WIDTH, clampedH);
+    this._safeSetBounds(win, {
+      x: clamped.x,
+      y: clamped.y,
+      width: TRACKER_WIDTH,
+      height: clamped.height,
+    });
   }
 
   /**
    * D73：把我方记牌窗叫出来并切到指定视图（托盘「打开设置」用）。
-   *
-   * 顺手做两件必要的事：关掉「隐藏我方牌库」的开关，否则窗口 show 了也看不见；
-   * 解锁鼠标穿透，否则设置页点不动。两处都写进 config，托盘勾选态才不会脱节。
    */
   openPlayerPanel(view = "setup") {
     const win = this.trackerWins.player;
@@ -355,69 +405,51 @@ class WindowManager {
       this.setTrackerLocked(false);
     }
     if (!this.smokeTest) this._visibilityGuard.setPanelOverride(true);
-    win.setAlwaysOnTop(true, "screen-saver");
-    win.show();
-    win.focus();
-    this.sendTrackerSide("player", "panel:view", { view });
+    try {
+      win.setAlwaysOnTop(true, "screen-saver");
+      win.show();
+      win.focus();
+    } catch {
+      return false;
+    }
+    const wc = win.webContents;
+    if (wc && typeof wc.isLoading === "function" && wc.isLoading()) {
+      this._pendingPlayerView = view;
+    } else {
+      this._pendingPlayerView = null;
+      this.sendTrackerSide("player", "panel:view", { view });
+    }
     return true;
   }
 
   sendTracker(channel, payload) {
     for (const side of ["player", "opponent"]) {
-      const win = this.trackerWins[side];
-      if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
-        win.webContents.send(channel, payload);
-      }
+      this._safeSend(this.trackerWins[side], channel, payload);
     }
   }
 
   sendTrackerSide(side, channel, payload) {
-    const win = this.trackerWins[side];
-    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
-      win.webContents.send(channel, payload);
-    }
+    this._safeSend(this.trackerWins[side], channel, payload);
   }
 
-  /**
-   * 贴牌条窗口（D24）。
-   *
-   * 三条硬约束：
-   * 1. `focusable: false` —— 绝对不能抢走炉石的键盘焦点（抢了就等于让人点不了牌）；
-   * 2. `setIgnoreMouseEvents(true, {forward:true})` 常开 —— 鼠标全程穿透，任何时候都不挡点选；
-   * 3. 高度用几何算出的上限，内容靠 CSS 底对齐 —— 不来回 IPC 量高度，避免窗口抖动。
-   */
+  /** 贴牌条窗口（D24）：focusable:false + 常驻鼠标穿透，绝不抢炉石焦点。 */
   createSlotStrip(slotStripHtmlPath = this.slotStripHtmlPath) {
     if (slotStripHtmlPath) this.slotStripHtmlPath = slotStripHtmlPath;
     const htmlPath = slotStripHtmlPath || this.slotStripHtmlPath;
     if (!htmlPath) return null;
     if (this.slotStripWin && !this.slotStripWin.isDestroyed()) return this.slotStripWin;
 
-    const win = new BrowserWindow({
-      x: 0,
-      y: 0,
-      width: 1,
-      height: 1,
-      title: "",
-      icon: ICON_PATH,
-      frame: false,
-      transparent: true,
-      hasShadow: false,
-      resizable: false,
-      movable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      skipTaskbar: true,
-      focusable: false,
-      alwaysOnTop: true,
-      show: false,
-      webPreferences: {
-        preload: this.preloadPath,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    });
+    const win = new BrowserWindow(
+      buildOverlayWindowOptions(ICON_PATH, this.preloadPath, {
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+        title: "",
+        movable: false,
+        focusable: false,
+      })
+    );
 
     win.setTitle("");
     win.setAlwaysOnTop(true, "screen-saver");
@@ -442,7 +474,8 @@ class WindowManager {
 
   /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
   showSlotStrip(frame, payload) {
-    if (!frame) return;
+    const rect = sanitizeSlotBounds(frame);
+    if (!rect) return;
     const isArena = (p) => Boolean(p && (p.kind === "arenaDraft" || p.kind === "arenaCut"));
     const wasDraft = isArena(this._slotStripPending);
     this._slotStripFrame = frame;
@@ -456,22 +489,16 @@ class WindowManager {
     }
     const win = this.slotStripWin;
     if (!win || win.isDestroyed()) return;
-
-    const height = Math.max(1, Math.round(frame.maxHeight));
-    win.setBounds(
-      {
-        x: Math.round(frame.x),
-        y: Math.round(frame.bottom - height),
-        width: Math.max(1, Math.round(frame.width)),
-        height,
-      },
-      false
-    );
-    // 每次显示都重申一遍穿透：窗口重建 / 系统策略变更后这行不能省。
-    win.setIgnoreMouseEvents(true, { forward: true });
-    this.sendSlotStrip("slotstrip:data", payload);
-    win.setAlwaysOnTop(true, "screen-saver");
-    if (!win.isVisible()) win.showInactive();
+    if (!this._safeSetBounds(win, rect)) return;
+    try {
+      // 每次显示都重申一遍穿透：窗口重建 / 系统策略变更后这行不能省。
+      win.setIgnoreMouseEvents(true, { forward: true });
+      this.sendSlotStrip("slotstrip:data", payload);
+      win.setAlwaysOnTop(true, "screen-saver");
+      if (!win.isVisible()) win.showInactive();
+    } catch {
+      // 窗口正在销毁时静默忽略
+    }
   }
 
   hideSlotStrip() {
@@ -487,11 +514,7 @@ class WindowManager {
   }
 
   sendSlotStrip(channel, payload) {
-    const win = this.slotStripWin;
-    if (!win || win.isDestroyed()) return;
-    if (win.webContents && !win.webContents.isDestroyed()) {
-      win.webContents.send(channel, payload);
-    }
+    this._safeSend(this.slotStripWin, channel, payload);
   }
 }
 

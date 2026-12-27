@@ -119,55 +119,72 @@ async function safeRun(fn) {
 async function refreshCloudClients(state, { force = false, flushBlunders = true, probeCloud = false } = {}) {
   const s = state || {};
   if (s._hubCloudRefreshPromise) {
-    return s._hubCloudRefreshPromise;
+    const shared = await s._hubCloudRefreshPromise;
+    if (
+      probeCloud &&
+      (!shared || !shared.results || shared.results.geminiProbe == null) &&
+      s.cloudClient &&
+      typeof s.cloudClient.probe === "function"
+    ) {
+      const geminiProbe = (await safeRun(() => s.cloudClient.probe())) || null;
+      return {
+        ok: true,
+        results: { ...(shared && shared.results ? shared.results : {}), geminiProbe },
+        cloud: buildCloudStatus(s),
+      };
+    }
+    return shared;
   }
   const task = (async () => {
     s._hubCloudRefreshing = true;
-    const results = { metaFeed: null, opponentRadar: null, blunderSync: null, geminiProbe: null };
-    const jobs = [];
+    try {
+      const results = { metaFeed: null, opponentRadar: null, blunderSync: null, geminiProbe: null };
+      const jobs = [];
 
-    if (s.metaFeedClient && typeof s.metaFeedClient.load === "function") {
-      jobs.push(
-        safeRun(() => s.metaFeedClient.load({ force })).then((r) => {
-          results.metaFeed = r || null;
-        })
-      );
-    }
-    if (s.opponentRadarClient && typeof s.opponentRadarClient.load === "function") {
-      jobs.push(
-        safeRun(() => s.opponentRadarClient.load({ force })).then((r) => {
-          results.opponentRadar = r || null;
-        })
-      );
-    }
-    const sync = getBlunderSyncClient(s);
-    if (
-      flushBlunders &&
-      sync &&
-      typeof sync.flushQueue === "function" &&
-      Array.isArray(sync.pending) &&
-      sync.pending.length > 0 &&
-      sync.token
-    ) {
-      jobs.push(
-        safeRun(() => sync.flushQueue()).then((r) => {
-          results.blunderSync = r || null;
-        })
-      );
-    }
+      if (s.metaFeedClient && typeof s.metaFeedClient.load === "function") {
+        jobs.push(
+          safeRun(() => s.metaFeedClient.load({ force })).then((r) => {
+            results.metaFeed = r || null;
+          })
+        );
+      }
+      if (s.opponentRadarClient && typeof s.opponentRadarClient.load === "function") {
+        jobs.push(
+          safeRun(() => s.opponentRadarClient.load({ force })).then((r) => {
+            results.opponentRadar = r || null;
+          })
+        );
+      }
+      const sync = getBlunderSyncClient(s);
+      if (
+        flushBlunders &&
+        sync &&
+        typeof sync.flushQueue === "function" &&
+        Array.isArray(sync.pending) &&
+        sync.pending.length > 0 &&
+        sync.token
+      ) {
+        jobs.push(
+          safeRun(() => sync.flushQueue()).then((r) => {
+            results.blunderSync = r || null;
+          })
+        );
+      }
 
-    if (probeCloud && s.cloudClient && typeof s.cloudClient.probe === "function") {
-      jobs.push(
-        safeRun(() => s.cloudClient.probe()).then((r) => {
-          results.geminiProbe = r || null;
-        })
-      );
-    }
+      if (probeCloud && s.cloudClient && typeof s.cloudClient.probe === "function") {
+        jobs.push(
+          safeRun(() => s.cloudClient.probe()).then((r) => {
+            results.geminiProbe = r || null;
+          })
+        );
+      }
 
-    await Promise.all(jobs);
-    s._hubCloudRefreshing = false;
-    s._hubCloudLastRefreshAt = new Date().toISOString();
-    return { ok: true, results, cloud: buildCloudStatus(s) };
+      await Promise.all(jobs);
+      s._hubCloudLastRefreshAt = new Date().toISOString();
+      return { ok: true, results, cloud: buildCloudStatus(s) };
+    } finally {
+      s._hubCloudRefreshing = false;
+    }
   })();
 
   s._hubCloudRefreshPromise = task;

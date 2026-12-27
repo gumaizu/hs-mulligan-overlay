@@ -103,6 +103,8 @@ function classifyClause(clause) {
     scope = "chain";
   } else if (massRandomMulti && /敌方|敌人/.test(clause)) {
     scope = "random_enemy_minions";
+  } else if (!massRandomSplit && !/奥秘/.test(clause) && /对所有(?:敌人|敌方角色)造成\s*\$?\d+\s*点\s*伤害/.test(clause)) {
+    scope = "enemy_characters";
   } else if (/角色/.test(clause) && !/随从/.test(clause)) {
     scope = "all_characters";
   } else if (/敌方|敌人/.test(clause)) {
@@ -197,6 +199,7 @@ function buildSpec(cards) {
 
 const SCOPE_LABEL = {
   enemy_minions: "群体",
+  enemy_characters: "全体敌人",
   all_minions: "全场",
   all_characters: "全场",
   random_enemy_minions: "随机群",
@@ -271,6 +274,7 @@ const FIELDS = ["name", "cost", "scope", "kind", "damage", "hits", "trigger"];
 
 const SCOPE_LABEL = {
   enemy_minions: "群体",
+  enemy_characters: "全体敌人",
   all_minions: "全场",
   all_characters: "全场",
   random_enemy_minions: "随机群",

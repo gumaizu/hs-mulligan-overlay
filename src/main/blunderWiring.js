@@ -26,6 +26,7 @@ function createBlunderLoop({
   state,
   userDataDir,
   smokeTest = false,
+  badCasesDir = null,
   cloudFetch = null,
   resolveMetaMatch = null,
   flushTrackerPush = () => {},
@@ -151,7 +152,7 @@ function createBlunderLoop({
         // ignore
       }
     }
-    if (!play || play.isCoinCard || !play.name) return;
+    if (!play || !(play.name || play.cardId || play.isCoinCard)) return;
     const turn = Math.max(1, Number(play.turn) || 1);
     let rec = turnRecords.get(turn);
     if (!rec) {
@@ -161,7 +162,8 @@ function createBlunderLoop({
     rec.actualPlays.push({
       entityId: String(play.entityId || ""),
       cardId: String(play.cardId || ""),
-      name: String(play.name || ""),
+      name: String(play.name || (play.isCoinCard ? "幸运币" : "")),
+      isCoinCard: Boolean(play.isCoinCard),
       cost: play.cost != null ? Number(play.cost) : null,
     });
   }
@@ -173,30 +175,27 @@ function createBlunderLoop({
       // ignore
     }
     if (!snapshot || !snapshot.active || snapshot.phase !== "IN_GAME") return;
-    const turn = Math.max(1, Number(snapshot.displayTurn) || 1);
+    const turn = Math.max(1, Number(snapshot.boardSnapshot?.displayTurn || snapshot.displayTurn) || 1);
     const radar = snapshot.opponent && snapshot.opponent.radar;
     if (radar && radar.slug) lastOppSlug = radar.slug;
 
     const bs = snapshot.boardSnapshot;
-    if (!bs) return;
+    if (!bs || !bs.isMyTurn) return;
     let rec = turnRecords.get(turn);
     if (!rec) {
       rec = { turn, boardSnapshot: null, endBoardSnapshot: null, tactical: null, actualPlays: [] };
       turnRecords.set(turn, rec);
     }
-    if (bs.isMyTurn) {
-      if (!rec.boardSnapshot) rec.boardSnapshot = cloneSnap(bs);
-      if (tactical && (!rec.tactical || tactical.hasLethal)) {
-        rec.tactical = {
-          hasLethal: Boolean(tactical.hasLethal),
-          lethalSteps: Array.isArray(tactical.lethalSteps) ? [...tactical.lethalSteps] : [],
-          playSuggestion: tactical.playSuggestion || null,
-        };
-      }
-      rec.endBoardSnapshot = cloneSnap(bs);
-    } else if (rec.boardSnapshot) {
-      rec.endBoardSnapshot = cloneSnap(bs);
+    // 同一个 displayTurn 内对手后续铺场、攻击不能倒算成我方回合末威胁。
+    if (!rec.boardSnapshot) rec.boardSnapshot = cloneSnap(bs);
+    if (tactical && (!rec.tactical || tactical.hasLethal)) {
+      rec.tactical = {
+        hasLethal: Boolean(tactical.hasLethal),
+        lethalSteps: Array.isArray(tactical.lethalSteps) ? [...tactical.lethalSteps] : [],
+        playSuggestion: cloneSnap(tactical.playSuggestion),
+      };
     }
+    rec.endBoardSnapshot = cloneSnap(bs);
   }
 
   function resolveBlunderReminder(snapshot, radar) {
@@ -323,7 +322,8 @@ function createBlunderLoop({
             ? [
                 (() => {
                   const mRec = turnRecords.get(blunder.turn);
-                  const mn = mRec && mRec.boardSnapshot && mRec.boardSnapshot.me && mRec.boardSnapshot.me.mana;
+                  const board = mRec?.boardSnapshot;
+                  const mn = board?.mana || board?.me?.mana;
                   const issue = {
                     type: blunder.kind,
                     turn: blunder.turn,
@@ -348,7 +348,7 @@ function createBlunderLoop({
           if (state) state.lastHindsightGame = game;
           const cloud = state && state.cloudClient;
           const seqAtEnd = state ? state.gameSeq : undefined;
-          runPostGameHindsightReview({ game, cloudClient: cloud || null, seenKeys: reviewedKeys })
+          runPostGameHindsightReview({ game, cloudClient: cloud || null, seenKeys: reviewedKeys, badCasesDir })
             .then((review) => {
               if (!state) return;
               if (review.status === "already_reviewed") return;

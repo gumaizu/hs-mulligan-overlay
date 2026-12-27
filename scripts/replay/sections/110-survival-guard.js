@@ -13,6 +13,7 @@ function snap({ hp = 30, armor = 0, mana = 10, hand = [], taunts = [], oppMinion
     opp: { hp: 30, atk: oppAtk, weapon, minions: oppMinions },
   };
 }
+const assess = (v) => assessSurvivalThreat(snap(v));
 function testBasics() {
   for (const [rel, max] of [
     ["src/core/survivalGuard.js", 6500],
@@ -27,46 +28,51 @@ function testBasics() {
   ok(require("../index").listSections().some((f) => f.startsWith("110-")), "110 未发现");
 }
 function testThreatAndWindfury() {
-  let r = assessSurvivalThreat(snap({ hp: 12, oppMinions: [{ atk: 8, hp: 8 }, { atk: 6, hp: 6 }] }));
+  let r = assess({ hp: 12, oppMinions: [{ atk: 8, hp: 8 }, { atk: 6, hp: 6 }] });
   eq(r.isThreatened, true);
   eq(r.incomingDamage, 14);
   eq(r.myEhp, 12);
   ok(r.summary.includes("【明牌叫杀警戒】") && r.summary.includes("14") && r.summary.includes("12"));
-  r = assessSurvivalThreat(snap({ hp: 10, armor: 2, oppMinions: [{ atk: 12, hp: 12 }] }));
+  r = assess({ hp: 10, armor: 2, oppMinions: [{ atk: 12, hp: 12 }] });
   eq(r.myEhp, 12);
   eq(r.isThreatened, true);
-  r = assessSurvivalThreat(snap({ hp: 12, oppMinions: [{ atk: 8, hp: 8 }, { atk: 6, hp: 6, frozen: true }] }));
+  r = assess({ hp: 12, oppMinions: [{ atk: 8, hp: 8 }, { atk: 6, hp: 6, frozen: true }] });
   eq(r.incomingDamage, 8);
   eq(r.isThreatened, false);
-  r = assessSurvivalThreat(snap({ hp: 5, oppMinions: [{ atk: 2, hp: 2 }], oppAtk: 2, weapon: { atk: 1, durability: 2 } }));
-  eq(r.incomingDamage, 5);
-  eq(r.isThreatened, true);
-  r = assessSurvivalThreat(snap({ hp: 10, oppMinions: [{ atk: 5, hp: 5, windfury: true }] }));
+  r = assess({ hp: 5, oppMinions: [{ atk: 2, hp: 2 }], oppAtk: 2, weapon: { atk: 1, durability: 2 } });
+  eq(r.incomingDamage, 4, "英雄面板含武器");
+  eq(r.isThreatened, false);
+  r = assess({ hp: 10, oppMinions: [{ atk: 5, hp: 5, windfury: true }] });
   eq(r.incomingDamage, 10);
   eq(r.isThreatened, true);
-  r = assessSurvivalThreat(snap({ hp: 12, oppMinions: [{ atk: 3, hp: 3, megaWindfury: true }] }));
+  r = assess({ hp: 12, oppMinions: [{ atk: 3, hp: 3, megaWindfury: true }] });
   eq(r.incomingDamage, 12);
   eq(r.isThreatened, true);
-  r = assessSurvivalThreat(snap({ hp: 15, oppMinions: [{ atk: 5, hp: 5, windfury: 1 }] }));
+  r = assess({ hp: 15, oppMinions: [{ atk: 5, hp: 5, windfury: 1 }] });
   eq(r.incomingDamage, 10);
   eq(r.isThreatened, false);
 }
 function testTauntWall() {
-  let r = assessSurvivalThreat(snap({ hp: 10, oppMinions: [{ atk: 8, hp: 5 }], taunts: [{ taunt: true, hp: 8, atk: 1 }] }));
+  let r = assess({ hp: 10, oppMinions: [{ atk: 8, hp: 5 }], taunts: [{ taunt: true, hp: 8, atk: 1 }] });
   eq(r.tauntAbsorb, 8);
   eq(r.isThreatened, false);
-  r = assessSurvivalThreat(snap({ hp: 8, oppMinions: [{ atk: 6, hp: 6 }, { atk: 6, hp: 6 }], taunts: [{ taunt: true, hp: 2, shield: true }] }));
+  r = assess({ hp: 8, oppMinions: [{ atk: 6, hp: 6 }, { atk: 6, hp: 6 }], taunts: [{ taunt: true, hp: 2, shield: true }] });
   eq(r.tauntAbsorb, 8);
   eq(r.isThreatened, false);
-  r = assessSurvivalThreat(snap({ hp: 8, oppMinions: [{ atk: 8, hp: 8 }], taunts: [{ hp: 5, atk: 2 }] }));
+  r = assess({ hp: 8, oppMinions: [{ atk: 8, hp: 8 }], taunts: [{ hp: 5, atk: 2 }] });
   eq(r.tauntAbsorb, 0);
   eq(r.isThreatened, true);
-  r = assessSurvivalThreat(snap({ hp: 8, oppMinions: [{ atk: 8, hp: 8 }], taunts: [{ taunt: true, hp: 5, stealth: true }, { taunt: true, hp: 5, dormant: true }] }));
+  r = assess({ hp: 8, oppMinions: [{ atk: 8, hp: 8 }], taunts: [{ taunt: true, hp: 5, stealth: true }, { taunt: true, hp: 5, dormant: true }] });
   eq(r.tauntAbsorb, 0);
   eq(r.isThreatened, true);
-  r = assessSurvivalThreat(snap({ hp: 8, oppMinions: [{ atk: 1, hp: 1 }, { atk: 10, hp: 10 }], taunts: [{ taunt: true, hp: 2, shield: true }] }));
+  r = assess({ hp: 8, oppMinions: [{ atk: 1, hp: 1 }, { atk: 10, hp: 10 }], taunts: [{ taunt: true, hp: 2, shield: true }] });
   eq(r.tauntAbsorb, 3);
-  eq(r.isThreatened, true);
+  eq(r.isThreatened, false, "1攻破盾，10攻撞墙，伤害不溢出");
+  for (const reborn of [true, false]) {
+    r = assessSurvivalThreat(snap({ hp: 5, taunts: [{ taunt: true, hp: 1, reborn }],
+      oppMinions: [{ hp: 3, atk: 5, windfury: true }] }));
+    eq(r.isThreatened, !reborn);
+  }
 }
 function testBridgeAndGuard() {
   openDb.setOpenDbIndex({

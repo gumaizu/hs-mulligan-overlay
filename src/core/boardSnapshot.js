@@ -117,14 +117,15 @@ function compactHero(h, includeRem = false) {
     armor: Number(h.armor) || 0,
     atk: Number(h.atk) || 0,
   };
+  for (const flag of ["frozen", "cantAttack", "cantAttackHeroes", "immune"]) {
+    if (h[flag]) out[flag] = true;
+  }
   if (includeRem) {
     const rem = getRemainingAttacks(h, { isHero: true });
     out.rem = rem.attacks;
     out.canAttack = rem.attacks > 0;
     out.canHitFace = rem.canHitFace;
     if (h.exhausted) out.exhausted = true;
-    if (h.frozen) out.frozen = true;
-    if (h.cantAttack) out.cantAttack = true;
     if (h.dormant) out.dormant = true;
   }
   return out;
@@ -211,6 +212,7 @@ const MINION_BOOL_FLAGS = [
   ["immune", "immune"],
   ["exhausted", "exhausted"],
   ["cantAttack", "cantAttack"],
+  ["cantAttackHeroes", "cantAttackHeroes"],
 ];
 
 function compactMinion(m, cardIdIndex, includeRem = false, dbfIdIndex = null, opts = null) {

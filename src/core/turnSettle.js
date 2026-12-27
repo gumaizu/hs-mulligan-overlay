@@ -7,6 +7,7 @@
  */
 const { DIRECT_DAMAGE_BY_NAME, DIRECT_DAMAGE_BY_CARDID } = require("./lethalSolver");
 const { stripCorePrefix } = require("./boardSnapshot");
+const { attackCount } = require("./unitState");
 const { getAoeSpec } = require("./aoeSpec");
 const { isTempManaPlay } = require("./tempoDiscipline");
 const { getCardEffectText } = require("./cardTextIndex");
@@ -85,7 +86,7 @@ function damageSpec(name, cardId, explicitDamage, play = null) {
 
 function applyHeroDamage(side, amount) {
   let left = Math.max(0, num(amount));
-  if (!side || left <= 0) return;
+  if (!side || side.immune || left <= 0) return;
   if (num(side.armor) > 0) {
     const a = Math.min(num(side.armor), left);
     side.armor -= a;
@@ -94,19 +95,28 @@ function applyHeroDamage(side, amount) {
   side.hp -= left;
 }
 
-function applyAoeDamageToSide(minions, dmg, hits = 1) {
-  let killed = 0;
-  const totalDmg = dmg * Math.max(1, num(hits, 1));
-  for (const e of minions) {
-    if (!e || e.hp <= 0) continue;
-    if (e.shield) {
-      e.shield = false;
-      continue;
-    }
-    e.hp -= totalDmg;
-    if (e.hp <= 0) killed += 1;
+// 一次命中只破一层盾，消灭不受圣盾保护。复生后失去本回合剩余攻击次数。
+function hitUnit(u, damage, { destroy = false, poisonous = false } = {}) {
+  if (u.hp <= 0 || u.immune || u.dormant || (!destroy && damage <= 0)) return;
+  if (!destroy && u.shield) {
+    u.shield = false;
+    return;
   }
-  return { alive: minions.filter((e) => e && e.hp > 0), killed };
+  u.hp = destroy || poisonous ? 0 : u.hp - damage;
+  if (u.hp <= 0 && u.reborn) {
+    u.reborn = u.shield = false;
+    u.hp = 1;
+    u.rem = 0;
+  }
+}
+
+function applyAoeDamageToSide(minions, dmg, hits, destroy) {
+  for (const e of minions) {
+    if (!e) continue;
+    for (let i = 0; i < hits && e.hp > 0; i++) hitUnit(e, dmg, { destroy });
+  }
+  const alive = minions.filter((e) => e && e.hp > 0);
+  return { alive, killed: minions.length - alive.length };
 }
 
 const isActiveEnemyTarget = (e) =>
@@ -114,7 +124,7 @@ const isActiveEnemyTarget = (e) =>
 
 /** 结算一张出牌：扣法力；随从/地标进场（严格守 7 格上限）；直伤/AOE 结算。 */
 function applyPlay(state, play) {
-  if (!play) return null;
+  if (!play || play.cantPlay) return null;
   const name = play.name || "";
   const cost = num(play.cost);
   if (cost > state.mana) return null; // 法力不够，这条动作不生效
@@ -130,7 +140,7 @@ function applyPlay(state, play) {
   consumeHand(state, play);
 
   // D82：跳费牌必须真的把费加上（硬币 / 激活 / 伺机待发统一按 +1 费近似）。
-  if (isTempManaPlay(play)) {
+  if (isTempManaPlay(play, state._cardTextIndex)) {
     state.mana += 1;
     return { text: `${name} 跳费+1`, tempMana: true };
   }
@@ -149,7 +159,8 @@ function applyPlay(state, play) {
     const hasRush = Boolean(play.rush) || /突袭/.test(playTxt);
     const hasCharge = Boolean(play.charge) || /冲锋/.test(playTxt);
     const hasWindfury = Boolean(play.windfury) || /风怒/.test(playTxt);
-    const initRem = hasCharge || hasRush ? Math.max(1, num(play.rem, hasWindfury ? 2 : 1)) : 0;
+    const swings = attackCount({ ...play, megaWindfury: play.megaWindfury || /超级风怒/.test(playTxt) });
+    const initRem = hasCharge || hasRush ? Math.max(1, num(play.rem, hasWindfury ? Math.max(2, swings) : swings)) : 0;
     const unit = {
       id: play.cardId || `new-${name}`,
       cardId: play.cardId || "",
@@ -159,6 +170,7 @@ function applyPlay(state, play) {
       taunt: Boolean(play.taunt) || /嘲讽/.test(playTxt),
       shield: Boolean(play.shield || play.divineShield) || /圣盾/.test(playTxt),
       poisonous: Boolean(play.poisonous) || /剧毒/.test(playTxt),
+      reborn: Boolean(play.reborn) || /复生/.test(playTxt),
       charge: hasCharge,
       rush: hasRush,
       spellPower: num(play.spellPower),
@@ -239,23 +251,27 @@ function applyPlay(state, play) {
 
   let spellRes = null;
   // AOE：按 aoeSpec 结算（支持对称范围自伤己方随从/英雄）。
-  const aoe = getAoeSpec(play.cardId);
+  const aoe = getAoeSpec(play.cardId) || getAoeSpec(stripCorePrefix(play.cardId));
   if (aoe && (aoe.kind === "damage" || aoe.kind === "destroy")) {
-    const dmg = aoe.kind === "destroy" ? 999 : num(aoe.damage) + state.spellPower;
+    const destroy = aoe.kind === "destroy";
+    const dmg = num(aoe.damage) + num(state.spellPower);
     const hits = num(aoe.hits, 1);
-    const oppRes = applyAoeDamageToSide(state.opp.minions, dmg, hits);
+    const oppRes = applyAoeDamageToSide(state.opp.minions, dmg, hits, destroy);
     state.opp.minions = oppRes.alive;
     const killed = oppRes.killed;
     const scope = String(aoe.scope || "enemy_minions");
     if (scope === "all_minions" || scope === "all_characters" || scope === "all_other_minions") {
-      const meRes = applyAoeDamageToSide(state.me.minions, dmg, hits);
-      state.me.minions = meRes.alive;
-      if (scope === "all_characters") {
-        applyHeroDamage(state.opp, dmg * hits);
-        applyHeroDamage(state.me, dmg * hits);
+      const meRes = applyAoeDamageToSide(state.me.minions, dmg, hits, destroy);
+      for (const m of state.me.minions) {
+        if (m && m.hp <= 0) state.spellPower = Math.max(0, state.spellPower - num(m.spellPower));
       }
+      state.me.minions = meRes.alive;
+      if (scope === "all_characters") applyHeroDamage(state.me, dmg * hits);
     }
-    spellRes = { text: `${name} 清场${killed ? `×${killed}` : ""}`, aoe: true };
+    const face = scope === "all_characters" || scope === "enemy_characters" ? dmg * hits : 0;
+    applyHeroDamage(state.opp, face);
+    const text = name + (killed ? " 清场×" + killed : " 群伤") + (face ? " 打脸 " + face : "");
+    spellRes = { text, aoe: true, damageToFace: face };
   }
 
   // 直伤：优先打脸（走脸路线）；若指定 target 则打该敌方随从；英雄技能不吃法强。
@@ -267,29 +283,19 @@ function applyPlay(state, play) {
         (e) => isActiveEnemyTarget(e) && String(e.id) === String(play.targetId)
       );
       if (target) {
-        if (target.shield) target.shield = false;
-        else target.hp -= dmg;
+        hitUnit(target, dmg);
         if (target.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== target);
         spellRes = { text: `${name} 解 ${target.name}`, damageToBoard: dmg };
       }
     }
-    if (!spellRes) {
-      let left = dmg;
-      const oppEffHp = Math.max(0, num(state.opp.hp) + num(state.opp.armor));
-      const canLethalBypass = Boolean(spec.bypassTaunt) && dmg >= oppEffHp && oppEffHp > 0;
+    if (play.targetId == null) {
       const taunt = state.opp.minions.find((e) => isActiveEnemyTarget(e) && e.taunt);
-      if (taunt && !canLethalBypass) {
-        if (taunt.shield) taunt.shield = false;
-        else taunt.hp -= left;
+      if (taunt && !spec.bypassTaunt) {
+        hitUnit(taunt, dmg);
         if (taunt.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== taunt);
         spellRes = { text: `${name} 破墙`, damageToBoard: dmg };
       } else {
-        if (state.opp.armor > 0) {
-          const absorbed = Math.min(state.opp.armor, left);
-          state.opp.armor -= absorbed;
-          left -= absorbed;
-        }
-        state.opp.hp -= left;
+        applyHeroDamage(state.opp, dmg);
         spellRes = { text: `${name} 打脸 ${dmg}`, damageToFace: dmg };
       }
     }
@@ -352,84 +358,25 @@ function applyAttack(state, strategy) {
     let swings = Math.max(1, num(m.rem, 1));
     while (swings-- > 0) {
       const taunts = state.opp.minions.filter((e) => isActiveEnemyTarget(e) && e.taunt);
-      if (strategy === "trade") {
-        const pool = taunts.length
-          ? taunts
-          : state.opp.minions.filter(
-              (e) =>
-                isActiveEnemyTarget(e) &&
-                !e.shield &&
-                (e.hp <= m.atk || Boolean(m.poisonous)) &&
-                num(e.atk) >= Math.max(2, Math.ceil(num(m.hp) / 2))
-            );
-        if (pool.length) {
-          const target = pool.slice().sort((a, b) => num(b.atk) - num(a.atk))[0];
-          if (target.shield) {
-            target.shield = false;
-            if (num(target.atk) > 0) {
-              if (m.shield) m.shield = false;
-              else {
-                m.hp -= num(target.atk);
-                if (target.poisonous) m.hp = 0;
-              }
-            }
-            notes.push(`${m.name} 破盾`);
-            if (m.hp <= 0) {
-              notes.push(`${m.name} 阵亡`);
-              break;
-            }
-          } else {
-            const targetAtk = num(target.atk);
-            const kills = m.atk >= target.hp || Boolean(m.poisonous);
-            target.hp = m.poisonous ? 0 : target.hp - m.atk;
-            if (targetAtk > 0) {
-              if (m.shield) m.shield = false;
-              else {
-                m.hp -= targetAtk;
-                if (target.poisonous) m.hp = 0;
-              }
-            }
-            notes.push(`${m.name} ${kills ? "吃掉" : "撞"} ${target.name}`);
-            if (target.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== target);
-            if (m.hp <= 0) {
-              notes.push(`${m.name} 阵亡`);
-              break;
-            }
-          }
-          continue;
-        }
-      }
-      if (taunts.length) {
-        const target = taunts[0];
-        const targetAtk = num(target.atk);
-        if (target.shield) {
-          target.shield = false;
-        } else {
-          target.hp = m.poisonous ? 0 : target.hp - m.atk;
-        }
-        if (targetAtk > 0) {
-          if (m.shield) m.shield = false;
-          else {
-            m.hp -= targetAtk;
-            if (target.poisonous) m.hp = 0;
-          }
-        }
+      const trades = strategy === "trade" && !taunts.length
+        ? state.opp.minions.filter((e) => isActiveEnemyTarget(e) && !e.shield &&
+            (e.hp <= m.atk || m.poisonous) && num(e.atk) >= Math.max(2, Math.ceil(m.hp / 2)))
+        : [];
+      const pool = taunts.length ? taunts : trades;
+      if (pool.length) {
+        const target = strategy === "trade" ? pool.sort((a, b) => num(b.atk) - num(a.atk))[0] : pool[0];
+        const shield = target.shield;
+        hitUnit(target, m.atk, m);
+        hitUnit(m, num(target.atk), target);
+        const action = strategy !== "trade" ? "被迫撞墙" : shield ? "破盾" : target.hp <= 0 ? "吃掉" : "撞";
+        notes.push(m.name + " " + action + " " + target.name);
         if (target.hp <= 0) state.opp.minions = state.opp.minions.filter((e) => e !== target);
-        notes.push(`${m.name} 被迫撞墙`);
-        if (m.hp <= 0) {
-          notes.push(`${m.name} 阵亡`);
-          break;
-        }
+        if (m.hp <= 0) notes.push(m.name + " 阵亡");
+        if (m.hp <= 0 || !m.rem) break;
         continue;
       }
-      if (m.canHitFace === false) break;
-      let left = m.atk;
-      if (state.opp.armor > 0) {
-        const a = Math.min(state.opp.armor, left);
-        state.opp.armor -= a;
-        left -= a;
-      }
-      state.opp.hp -= left;
+      if (m.canHitFace === false || state.opp.immune) break;
+      applyHeroDamage(state.opp, m.atk);
       notes.push(`${m.name} 走脸 ${m.atk}`);
     }
     m.rem = 0;

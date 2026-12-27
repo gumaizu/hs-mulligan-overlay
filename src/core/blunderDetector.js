@@ -8,6 +8,9 @@
  * 每局最多取最高严重度 1 条，彻底剔除战网 ID/昵称，零黑话与套话。
  */
 
+const { visibleDamage } = require("./survivalGuard");
+const { isFullFreeze } = require("./cardRoleTagger");
+const { validateManaSequence } = require("./tempoDiscipline");
 const crypto = require("crypto");
 const {
   simulateTurnLines,
@@ -55,8 +58,7 @@ function computeDedupeKey({ matchKey = "", mySlug = "", oppSlug = "", turn = 0, 
 
 function isFrozenAllPlay(p) {
   const txt = String((p && p.text) || "");
-  return Boolean(p && (p.freezeAll || p.freeze)) ||
-    /冻结.*(?:所有|全部).*敌方|冻结.*敌方随从|(?:所有|全部).*随从.*冻结/.test(txt);
+  return Boolean(p && p.freezeAll) || (!/亡语/.test(txt) && isFullFreeze(txt));
 }
 
 function simLineScore(snap, plays, attack, opts = {}) {
@@ -88,9 +90,10 @@ function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}
     if (!raw) continue;
     const p = { ...raw };
     const cost = num(p.cost);
-    if (cost > state.mana) continue;
+    if (cost > state.mana || p.cantPlay) continue;
 
     const r = applyPlay(state, p);
+    if (!r && /^(M|MINION|L|LOCATION)$/i.test(p.type)) continue;
     if (r) {
       applied.push(r);
     } else if (num(p.heal) > 0 || num(p.armor) > 0 || isFrozenAllPlay(p)) {
@@ -98,7 +101,10 @@ function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}
     }
     if (num(p.heal) > 0) state.me.hp = Math.min(heroMaxHp, state.me.hp + num(p.heal));
     if (num(p.armor) > 0) state.me.armor += num(p.armor);
-    if (isFrozenAllPlay(p)) state._oppFrozen = true;
+    if (isFrozenAllPlay(p)) {
+      for (const m of state.opp.minions) if (!m.dormant) m.frozen = true;
+      if (/冻结所有敌人|冻结所有敌方角色/.test(p.text)) state.opp.frozen = true;
+    }
   }
   applyAttack(state, attack);
   const simScore = simLineScore(boardSnapshot, plays, attack, opts);
@@ -114,60 +120,14 @@ function evalLineEndState(boardSnapshot, plays = [], attack = "trade", opts = {}
 
 function isDeadToVisibleBoard(endStateOrSnap, oppWeaponAtk = 0) {
   if (!endStateOrSnap) return false;
-  if (endStateOrSnap._oppFrozen) return false;
-  const me = endStateOrSnap.me || {};
-  const opp = endStateOrSnap.opp || {};
-  const myEffHp = Math.max(0, num(me.hp) + num(me.armor));
-  if (myEffHp <= 0) return true;
-
-  const activeOpp = (Array.isArray(opp.minions) ? opp.minions : []).filter(
-    (m) => m && num(m.hp, 1) > 0 && !m.frozen && !m.dormant && !m.cantAttack && num(m.atk) > 0
-  );
-  const wAtk = opp.frozen ? 0 : Math.max(0, num(oppWeaponAtk || (opp.weapon && opp.weapon.atk)));
-  const swings = [];
-  for (const m of activeOpp) {
-    const freq = m.megaWindfury ? 4 : m.windfury ? 2 : 1;
-    for (let i = 0; i < freq; i++) swings.push(num(m.atk));
-  }
-  if (wAtk > 0) swings.push(wAtk);
-  if (!swings.length) return false;
-  const taunts = (Array.isArray(me.minions) ? me.minions : [])
-    .filter((m) => m && m.taunt && !m.stealth && !m.dormant && num(m.hp, 1) > 0)
-    .map((m) => ({
-      hp: num(m.hp, 1),
-      shield: Boolean(m.shield || m.divineShield),
-      reborn: Boolean(m.reborn),
-    }));
-  swings.sort((a, b) => a - b);
-  let face = 0;
-  for (const atk of swings) {
-    if (!taunts.length) {
-      face += atk;
-      continue;
-    }
-    let idx = 0;
-    for (let i = 1; i < taunts.length; i++) if (taunts[i].hp < taunts[idx].hp) idx = i;
-    const t = taunts[idx];
-    if (t.shield) t.shield = false;
-    else {
-      t.hp -= atk;
-      if (t.hp <= 0) {
-        if (t.reborn) {
-          t.hp = 1;
-          t.shield = false;
-          t.reborn = false;
-        } else {
-          taunts.splice(idx, 1);
-        }
-      }
-    }
-  }
-  return face >= myEffHp;
+  const { me = {}, opp = {} } = endStateOrSnap;
+  return visibleDamage(me, opp, oppWeaponAtk).faceDamage >= heroEffectiveHp(me);
 }
 
 function playToSimItem(c) {
   return {
-    entityId: String(c.id || c.entityId || ""),
+    ...c,
+    entityId: String(c.entityId || c.id || ""),
     name: c.name || c.shortName || c.entityName || "",
     cardId: c.cardId || "",
     cost: c.cost != null ? num(c.cost, null) : null,
@@ -178,10 +138,10 @@ function playToSimItem(c) {
     hp: c.hp,
     taunt: Boolean(c.taunt),
     charge: Boolean(c.charge),
-    spellPower: num(c.spellPower),
+    spellPower: c.spellPower,
     heal: num(c.heal),
     armor: num(c.armor),
-    freezeAll: Boolean(c.freezeAll || c.freeze),
+    freezeAll: Boolean(c.freezeAll),
     text: c.text || "",
   };
 }
@@ -190,18 +150,7 @@ function enrichSimPlay(raw, hand, cardTextIndex = null) {
   if (!raw) return raw;
   const base = playToSimItem(raw);
   const list = Array.isArray(hand) ? hand : [];
-  const match = list.find((c) => c && (
-    (base.entityId && String(c.id || c.entityId || "") === base.entityId) ||
-    (base.cardId && c.cardId === base.cardId) ||
-    (base.name && (c.name === base.name || c.entityName === base.name))
-  )) || null;
   const p = { ...enrichPlayFromHand(base, list, cardTextIndex) };
-  if (match) {
-    if (!p.type) p.type = match.type || (match.cardType === "MINION" ? "M" : match.cardType === "SPELL" ? "S" : "");
-    if (p.cost == null && match.cost != null) p.cost = num(match.cost, null);
-    if (p.damage == null && match.damage != null) p.damage = num(match.damage);
-    if (!p.aoe && match.aoe) p.aoe = true;
-  }
   const txt = String(p.text || "") || getCardEffectText(p.cardId, cardTextIndex);
   if (txt) p.text = txt;
   if (!p.type) p.type = "S";
@@ -214,25 +163,12 @@ function enrichSimPlay(raw, hand, cardTextIndex = null) {
     const m = txt.match(/获得\s*(\d+)\s*点护甲/);
     if (m) p.armor = Number(m[1]) || 0;
   }
-  if (!p.freezeAll && !p.freeze && isFrozenAllPlay({ text: txt })) p.freezeAll = true;
-  if (p.damage == null && txt && !/所有|随机|每个/.test(txt)) {
+  if (!p.freezeAll && isFrozenAllPlay({ text: txt })) p.freezeAll = true;
+  if (p.damage == null && txt && !/所有|随机|每个|随从|亡语|奥秘|回合结束/.test(txt)) {
     const m = txt.match(/造成\s*(\d+)\s*点伤害/);
     if (m) p.damage = Number(m[1]) || null;
   }
   return p;
-}
-
-function withCoinIfNeeded(plays, hand, avail, cardTextIndex = null) {
-  const list = Array.isArray(plays) ? plays : [];
-  if (list.some((p) => p && isCoinCard(p))) return list;
-  const coins = (Array.isArray(hand) ? hand : []).filter((c) => c && isCoinCard(c));
-  if (!coins.length) return list;
-  const total = list.reduce((s, p) => s + (p && p.cost != null ? Math.max(0, num(p.cost)) : 0), 0);
-  const need = Math.ceil(total - num(avail));
-  if (need <= 0 || coins.length < need) return list;
-  let out = list;
-  for (let i = 0; i < need; i++) out = [enrichSimPlay(coins[i], hand, cardTextIndex), ...out];
-  return out;
 }
 
 function buildAutoCandidates(boardSnapshot, tactical, explicitLines = [], opts = {}) {
@@ -244,7 +180,8 @@ function buildAutoCandidates(boardSnapshot, tactical, explicitLines = [], opts =
   const seen = new Set();
   const addLine = (label, plays, attack = "trade") => {
     const clean = (Array.isArray(plays) ? plays : []).filter((p) => p && p.name);
-    if (!clean.length) return;
+    if (!clean.length || clean.length !== plays.length || clean.some((p) => p.cantPlay)) return;
+    if (!validateManaSequence(clean, boardSnapshot.mana?.avail, cardTextIndex).ok) return;
     const sig = `${attack}:${clean.map((p) => p.entityId || p.name).join(">")}`;
     if (seen.has(sig)) return;
     seen.add(sig);
@@ -263,7 +200,7 @@ function buildAutoCandidates(boardSnapshot, tactical, explicitLines = [], opts =
   }
 
   const avail = num(boardSnapshot && boardSnapshot.mana && boardSnapshot.mana.avail);
-  const coinCard = hand.find((c) => c && isCoinCard(c));
+  const coinCard = hand.find((c) => c && !c.cantPlay && isCoinCard(c));
   const budget = avail + (coinCard ? 1 : 0);
   const withCoin = (plays) => {
     if (!coinCard) return plays;
@@ -273,7 +210,7 @@ function buildAutoCandidates(boardSnapshot, tactical, explicitLines = [], opts =
   };
   const playable = hand
     .map(enrich)
-    .filter((c) => c.name && c.cost != null && c.cost <= budget && !isCoinCard(c))
+    .filter((c) => c && !c.cantPlay && c.name && c.cost != null && c.cost <= budget && !isCoinCard(c))
     .sort((a, b) => (b.cost || 0) - (a.cost || 0));
 
   for (const card of playable.slice(0, 3)) {
@@ -338,12 +275,9 @@ function detectGameBlunder(gameRecord, opts = {}) {
     const snap = t.boardSnapshot;
     const avail = num(snap.mana && snap.mana.avail);
     const hand = snap.me && Array.isArray(snap.me.hand) ? snap.me.hand : [];
-    const actualPlays = withCoinIfNeeded(
-      (Array.isArray(t.actualPlays) ? t.actualPlays : []).map((p) => enrichSimPlay(p, hand, opts.cardTextIndex || null)),
-      hand,
-      avail,
-      opts.cardTextIndex || null
-    );
+    // 实战只取日志里确实打过的牌，不能根据总费用替玩家补交硬币。
+    const actualPlays = (Array.isArray(t.actualPlays) ? t.actualPlays : []).filter(Boolean)
+      .map((p) => enrichSimPlay(p, hand, opts.cardTextIndex || null));
     const actualEval = evalLineEndState(snap, actualPlays, t.actualAttack || "trade", opts);
 
     const candidates = buildAutoCandidates(snap, t.tactical, t.candidateLines, opts);
@@ -355,10 +289,11 @@ function detectGameBlunder(gameRecord, opts = {}) {
         })
       : null;
 
+    const observedHp = t.endBoardSnapshot?.opp?.hp;
     const oppSurvived =
       t.oppSurvived !== undefined
         ? Boolean(t.oppSurvived)
-        : !(result === "win" && turn >= finalTurn);
+        : !(result === "win" && turn >= finalTurn) && (observedHp == null || observedHp > 0);
 
     // 1) 严苛档错斩：有确切斩杀线却未斩且对手活过本回合
     const tacLethal = Boolean(t.tactical && t.tactical.hasLethal);
@@ -368,7 +303,7 @@ function detectGameBlunder(gameRecord, opts = {}) {
     const simLethal = Boolean(
       bestSim && simMeAlive && bestSim.oppEffectiveHp <= 0 && bestSim.score >= LETHAL_SCORE
     );
-    if (oppSurvived && actualEval.oppHp > 0 && (tacLethal || simLethal)) {
+    if (oppSurvived && (observedHp != null || t.oppSurvived === true || actualEval.oppHp > 0) && (tacLethal || simLethal)) {
       const lethalNames =
         tacLethal && Array.isArray(t.tactical.lethalSteps) && t.tactical.lethalSteps.length
           ? t.tactical.lethalSteps.slice(0, 3).join("→")
@@ -387,16 +322,17 @@ function detectGameBlunder(gameRecord, opts = {}) {
     }
 
     // 2) 严苛档漏防：对手明牌场攻已够斩、我有可行保命线却没打且下回合立即阵亡
-    const diedNextTurn =
-      Boolean(t.oppKilledUsNextTurn) ||
-      (result === "loss" && finalTurn > 0 && finalTurn <= turn + 1);
+    const diedNextTurn = t.oppKilledUsNextTurn !== undefined
+      ? Boolean(t.oppKilledUsNextTurn)
+      : result === "loss" && finalTurn >= turn && finalTurn <= turn + 1;
     const endSnap = t.endBoardSnapshot || actualEval.state;
-    const oppWeaponAtk = num(t.oppWeaponAtk || (snap.opp && snap.opp.weapon && snap.opp.weapon.atk));
-    if (diedNextTurn && isDeadToVisibleBoard(endSnap, oppWeaponAtk)) {
+    const oppWeaponAtk = num(t.oppWeaponAtk);
+    if (diedNextTurn && heroEffectiveHp(endSnap.me) > 0 && isDeadToVisibleBoard(endSnap, oppWeaponAtk)) {
       let saveLine = null;
       let saveScore = -Infinity;
       for (const cand of candidates) {
         const candEnd = evalLineEndState(snap, cand.plays, cand.attack || "trade", opts);
+        if (formatPlayList(cand.plays) === formatPlayList(actualPlays)) continue;
         if (!isDeadToVisibleBoard(candEnd.state, oppWeaponAtk) && candEnd.score > saveScore) {
           saveLine = cand;
           saveScore = candEnd.score;

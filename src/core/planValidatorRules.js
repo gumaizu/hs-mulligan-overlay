@@ -120,6 +120,7 @@ function applyCardEffect({ card, cardType, action, oppBoard, cardTextIndex, isHe
       const scope = String(spec.scope || "");
       if (
         scope === "enemy_minions" ||
+        scope === "enemy_characters" ||
         scope === "all_minions" ||
         scope === "all_characters" ||
         scope === "all_other_minions"

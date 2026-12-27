@@ -290,6 +290,38 @@ module.exports = async function testBlunderLoop() {
     );
   }
 
+  // 同一个结算器要区分实际战局和假设打法。
+  {
+    const check = (snap, extra = {}) => detectGameBlunder({
+      matchKey: "combat", result: "loss", finalTurn: 4,
+      turns: [{ turn: 3, boardSnapshot: snap, actualPlays: [], ...extra }],
+    });
+    const magma = { id: "a", name: "麦芽岩浆", cardId: "VAC_323", type: "S", cost: 2 };
+    const low = makeSnap({ avail: 2, oppHp: 1, hand: [magma] });
+    assert.strictEqual(check(low).kind, "missed_lethal", "空场也能靠麦芽岩浆斩杀");
+    assert.strictEqual(check(low, { endBoardSnapshot: makeSnap({ oppHp: 0 }) }), null);
+    assert.strictEqual(check(low, { actualPlays: [magma] }), null);
+    assert.strictEqual(check(makeSnap({ oppHp: 1, hand: [{ ...magma, cantPlay: true }] })), null);
+    const ice = { name: "单冻", text: "冻结一个敌方随从。", type: "S", cost: 2, freeze: true };
+    const danger = makeSnap({ avail: 2, myHp: 4, hand: [ice],
+      oppMinions: [{ atk: 4, hp: 3 }, { atk: 4, hp: 3 }] });
+    assert.strictEqual(check(danger), null, "单冻不能冻住全场");
+    ice.text = "冻结所有敌方随从。";
+    assert.strictEqual(check(danger).kind, "missed_defense");
+    assert.strictEqual(check(danger, { oppKilledUsNextTurn: false }), null);
+    danger.opp.weapon = { atk: 4, durability: 1 };
+    assert.strictEqual(check(danger), null, "冻随从不能阻止武器斩杀");
+    danger.opp.weapon.durability = 0;
+    assert.strictEqual(check(danger).kind, "missed_defense", "零耐久无武器伤害");
+    danger.me.hand = [{ name: "复生墙", cost: 2, type: "M", taunt: true, hp: 1, atk: 0, reborn: true }];
+    assert.strictEqual(check(danger).kind, "missed_defense", "复生墙能挡两次攻击");
+    danger.me.hand[0].reborn = false;
+    assert.strictEqual(check(danger), null, "普通墙只能挡一次");
+    danger.me.hand = [];
+    const expensive = { name: "叠甲", cost: 3, armor: 9, type: "S" };
+    assert.strictEqual(check(danger, { candidateLines: [{ plays: [expensive] }] }), null, "超费不能救命");
+  }
+
   // 2) 云端同步、离线队列、无 Token 本地双用与上限
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-blunder-sync-"));
   try {

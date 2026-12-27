@@ -1,6 +1,7 @@
 "use strict";
 
 // 局内实时保命防线：把赛后漏防检测前移到当前回合的明牌叫杀评估。
+const { solveTauntClear } = require("./lethalSolver");
 const openCardDb = require("./openCardDb");
 const { hpOf, isAlive, hasShield, isActiveTaunt, attackCount, canUnitAttackNow } = require("./unitState");
 
@@ -27,9 +28,29 @@ function unitAtk(m) {
   return Math.max(0, num(m && (m.atk != null ? m.atk : m.attack)));
 }
 
-function attackerHit(m) {
-  if (!isAlive(m) || !canUnitAttackNow({ ...m, exhausted: false, canAttack: true })) return 0;
-  return unitAtk(m) * attackCount(m);
+// 对手下回合会刷新攻击次数。英雄面板可能已含武器攻击，取较大值。
+function visibleDamage(me, opp, weaponFallback = 0) {
+  const attackers = [];
+  for (const m of arr(opp.minions)) {
+    if (!isAlive(m) || !canUnitAttackNow({ ...m, exhausted: false, canAttack: true })) continue;
+    attackers.push({ ...m, hp: hpOf(m), atk: unitAtk(m), rem: attackCount(m),
+      canHitFace: !m.cantAttackHeroes, shield: hasShield(m) });
+  }
+  const w = opp.weapon;
+  const weapon = w ? (w.durability == null || num(w.durability) > 0 ? unitAtk(w) : 0) : num(weaponFallback);
+  const atk = Math.max(unitAtk(opp), weapon);
+  if (atk && !opp.frozen && !opp.cantAttack) {
+    attackers.push({ isHero: true, hp: hpOf(opp, 30) + num(opp.armor), atk, rem: 1,
+      canHitFace: !opp.cantAttackHeroes, shield: Boolean(opp.immune) });
+  }
+  const incomingDamage = attackers.reduce((s, a) => s + (a.canHitFace ? a.atk * a.rem : 0), 0);
+  const minHit = attackers.length ? Math.min(...attackers.map((a) => a.atk)) : 0;
+  const walls = arr(me.minions).filter((m) => isAlive(m) && isActiveTaunt(m) && !m.immune)
+    .map((m) => ({ ...m, hp: hpOf(m), shield: hasShield(m) }));
+  // 保留原来的墙血量指标，实际能否打脸按整次攻击、盾和复生结算。
+  const tauntAbsorb = walls.reduce((s, m) => s + m.hp + (m.shield ? minHit : 0) + (m.reborn ? 1 : 0), 0);
+  const faceDamage = me.immune ? 0 : walls.length ? solveTauntClear(attackers, walls).faceDamage : incomingDamage;
+  return { incomingDamage, tauntAbsorb, faceDamage };
 }
 
 function collectDefenseHints(me, snap, db) {
@@ -38,7 +59,7 @@ function collectDefenseHints(me, snap, db) {
   const src = db && typeof db.getCardMeta === "function" ? db : openCardDb;
   const hints = [];
   for (const card of arr(me.hand)) {
-    if (!card || typeof card !== "object") continue;
+    if (!card || card.cantPlay || typeof card !== "object") continue;
     const cid = clean(card.cardId != null ? card.cardId : card.id);
     let meta = null;
     try {
@@ -50,8 +71,9 @@ function collectDefenseHints(me, snap, db) {
     if (!name || hints.includes(name)) continue;
     const rawCost = card.cost != null ? card.cost : meta && meta.cost;
     const cost = Number(rawCost);
-    if (!Number.isFinite(cost) || cost > avail) continue;
-    const text = plainText(meta && meta.text);
+    if (rawCost == null || !Number.isFinite(cost) || cost < 0 || cost > avail) continue;
+    const text = plainText(card.text || (meta && meta.text));
+    if (/亡语|为敌方英雄恢复/.test(text) && !card.taunt && !/嘲讽|战吼/.test(text)) continue;
     const mech = meta && Array.isArray(meta.mechanics) ? meta.mechanics.join(" ") : "";
     const useful = Boolean(card.taunt) || DEF_RE.test(text) || /TAUNT|LIFESTEAL|FREEZE/.test(mech);
     if (!useful) continue;
@@ -71,43 +93,14 @@ function assessSurvivalThreat(state, opts = {}) {
         : null;
     if (!snap) return defaultResult();
     const me = snap.me && typeof snap.me === "object" ? snap.me : {};
-    const hpRaw = me.hp != null ? me.hp : me.health;
-    const myEhp = num(hpRaw) + num(me.armor);
+    const myEhp = hpOf(me) + num(me.armor);
     if (myEhp <= 0) return Object.assign(defaultResult(), { myEhp: Math.max(0, myEhp) });
 
     const opp = snap.opp && typeof snap.opp === "object" ? snap.opp : {};
-    let incomingDamage = 0;
-    let minHit = Infinity;
-    for (const m of arr(opp.minions)) {
-      const hit = attackerHit(m);
-      if (!hit) continue;
-      incomingDamage += hit;
-      const base = unitAtk(m);
-      if (base > 0 && base < minHit) minHit = base;
-    }
-    let heroHit = 0;
-    if (!opp.frozen) {
-      heroHit += Math.max(0, num(opp.atk != null ? opp.atk : opp.attack));
-      const w = opp.weapon && typeof opp.weapon === "object" ? opp.weapon : null;
-      if (w) {
-        const dur = w.durability != null ? num(w.durability) : 1;
-        if (dur > 0) heroHit += Math.max(0, num(w.atk != null ? w.atk : w.attack));
-      }
-    }
-    incomingDamage += heroHit;
-    if (heroHit > 0 && heroHit < minHit) minHit = heroHit;
-    const shieldHit = Number.isFinite(minHit) ? minHit : 0;
-
-    let tauntAbsorb = 0;
-    for (const m of arr(me.minions)) {
-      if (!isAlive(m) || !isActiveTaunt(m)) continue;
-      tauntAbsorb += hpOf(m);
-      if (hasShield(m)) tauntAbsorb += shieldHit;
-    }
-
+    const { incomingDamage, tauntAbsorb, faceDamage } = visibleDamage(me, opp);
     const o = opts && typeof opts === "object" ? opts : {};
     const defenseHints = collectDefenseHints(me, snap, o.db || null);
-    const isThreatened = incomingDamage > 0 && incomingDamage - tauntAbsorb >= myEhp;
+    const isThreatened = faceDamage >= myEhp;
     let summary = "";
     if (isThreatened) {
       const hint = defenseHints.length
@@ -123,4 +116,4 @@ function assessSurvivalThreat(state, opts = {}) {
   }
 }
 
-module.exports = { assessSurvivalThreat };
+module.exports = { assessSurvivalThreat, visibleDamage };

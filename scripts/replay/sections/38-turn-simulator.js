@@ -178,8 +178,49 @@ function testPromptInjectionAndBudget() {
   assert(simLineText && simLineText.length <= 55 + 6, `推演行应被截断到 55 字左右，实际 ${simLineText && simLineText.length}`);
 }
 
+function testDamageResolution() {
+  const { applyPlay, applyAttack } = require("../../../src/core/turnSettle");
+  const { classifyCard } = require("../../gen-aoe-spec");
+  const { getAoeSpec } = require("../../../src/core/aoeSpec");
+  const magma = { name: "麦芽岩浆", cardId: "VAC_323", cost: 2, type: "S", damage: 1 };
+  for (const cardId of ["VAC_323", "VAC_323t", "VAC_323t2"]) {
+    const spec = classifyCard({ id: cardId, text: "对所有敌人造成$1点伤害。", type: "SPELL" });
+    assert.strictEqual(getAoeSpec(cardId).scope, spec.scope);
+    const snap = board({ mana: 2, oppHp: 1, opp: [unit(2, "墙", 5, 1, { taunt: true })] });
+    const sim = simulateTurnLines(snap, [{ ...magma, cardId }], { strategies: ["face"] });
+    const end = sim.lines[0].metrics;
+    assert(end.lethal && !end.oppMinions && end.meHp === 30, cardId + " 应同时清墙并斩杀");
+    assert(snap.opp.hp === 1 && snap.opp.minions[0].hp === 1, "不修改原始快照");
+  }
+  const s = cloneState(board({ mana: 6, spellPower: 1, me: [unit(1, "友方", 1, 1)],
+    opp: [{ hp: 3, stealth: true }, { hp: 1, immune: true }, { hp: 1, dormant: true }] }));
+  s.opp.armor = 1;
+  applyPlay(s, magma);
+  assert.deepStrictEqual(s.opp.minions.map(m => m.hp), [1, 1, 1]);
+  assert(s.opp.hp === 19 && s.opp.armor === 0 && s.me.minions[0].hp === 1, "法强只算一次，先扣甲且不伤友军");
+
+  const multi = cloneState(board({ mana: 2, opp: [{ hp: 1, shield: true }, { hp: 2, reborn: true }] }));
+  applyPlay(multi, { cardId: "BT_514", name: "献祭光环", type: "S", cost: 2 });
+  assert(multi.opp.minions.length === 1 && multi.opp.minions[0].hp === 1 && !multi.opp.minions[0].reborn,
+    "两段伤害先破盾再扣血，复生只触发一次");
+  const destroy = cloneState(board({ mana: 8, opp: [{ hp: 3, shield: true }] }));
+  applyPlay(destroy, { name: "扭曲虚空", cardId: "EX1_312", cost: 8, type: "S" });
+  assert.strictEqual(destroy.opp.minions.length, 0, "消灭穿盾");
+
+  const fight = cloneState({ mana: { avail: 8 },
+    me: { hp: 8, damage: 22, minions: [{ atk: 4, hp: 2, windfury: true }, { atk: 7, hp: 2, exhausted: true }] },
+    opp: { health: 30, damage: 20, minions: [{ id: 3, taunt: true, reborn: true, hp: 1 }] } });
+  applyAttack(fight, "face");
+  assert(fight.me.hp === 8 && fight.opp.hp === 10 && !fight.opp.minions.length, "当前血量不再扣伤，风怒两次打完复生墙，疲惫怪不出手");
+  const sp = cloneState(board({ mana: 8, me: [unit(5, "法强", 1, 1, { sp: 1 })] }));
+  applyPlay(sp, { name: "地狱烈焰", cardId: "CS2_062", cost: 4, type: "S" });
+  applyPlay(sp, { name: "火球术", cardId: "CS2_029", cost: 4, type: "S" });
+  assert.strictEqual(sp.opp.hp, 10, "地狱烈焰打4后法强随从阵亡，火球只打6");
+}
+
 module.exports = async function testTurnSimulator() {
   console.log("\n=== 38. D65 单回合局部推演（斩杀 / 清场 / 交换 / 回退 / Prompt）断言 ===");
+  testDamageResolution();
   testLethalDominates();
   testSpellPowerClearBeatsFace();
   testTradeBeatsBlindFace();

@@ -229,6 +229,44 @@ async function testWiringAndGeminiClient() {
     assert(state.lastPostGameReview.source === "gemini" && state.lastPostGameReview.card.includes("局末复盘OK"), "复盘卡片应含云端结论");
     assert(logs.some((l) => l.includes("[hindsight]") && l.includes("source=gemini")), "应输出脱敏诊断日志");
 
+    // 同一 displayTurn 的敌方动作不得倒灌，实战与建议、费用必须分开落盘。
+    const local = {};
+    const dir = path.join(tmp, "cases");
+    const replay = createBlunderLoop({ state: local, userDataDir: tmp, badCasesDir: dir,
+      cloudFetch: async () => { throw new Error("offline"); }, log: () => {} });
+    const start = mkHindsightSnap(5, { myHp: 5, oppHp: 30, oppAtk: 5 });
+    start.boardSnapshot.mana = { avail: 3, max: 5 };
+    start.boardSnapshot.me.hand = [
+      { id: "wall", name: "守卫", type: "M", hp: 4, atk: 1, cost: 3, taunt: true },
+      { id: "draw", name: "过牌", cardId: "TEST_1", type: "S", cost: 1 },
+    ];
+    replay.onTrackerSnapshot(start, null);
+    replay.onCardPlayed({ turn: 5, name: "幸运币", isCoinCard: true, cost: 0 });
+    replay.onCardPlayed({ turn: 5, entityId: "draw", cardId: "TEST_1", cost: 1 });
+    start.boardSnapshot.isMyTurn = false;
+    start.boardSnapshot.me.hp = 0;
+    start.boardSnapshot.opp.minions = [];
+    replay.onTrackerSnapshot(start, null);
+    replay.onGameEnd({ result: "loss", turns: 5, fingerprint: "seed:defense" });
+    await new Promise(resolve => setImmediate(resolve));
+    const issue = local.lastPostGameReview.localIssues[0];
+    assert.strictEqual(issue.type, "missed_defense");
+    assert.strictEqual(issue.actualPlay, "幸运币→过牌");
+    assert.strictEqual(issue.bestPlay, "守卫");
+    const record = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), "utf8"));
+    assert.deepStrictEqual(record.stateSnapshot.me.mana, { avail: 3, max: 5 });
+    assert.deepStrictEqual(record.coachPlan.steps.map(s => s.name), ["守卫"]);
+
+    const safe = mkHindsightSnap(5, { myHp: 5, oppHp: 30 });
+    safe.boardSnapshot.me.hand = [{ name: "墙", type: "M", cost: 2, taunt: true, hp: 2 }];
+    replay.onTrackerSnapshot(safe, null);
+    safe.boardSnapshot.isMyTurn = false;
+    safe.boardSnapshot.opp.minions = [{ atk: 9, hp: 9 }];
+    replay.onTrackerSnapshot(safe, null);
+    replay.onGameEnd({ result: "loss", turns: 5, fingerprint: "seed:late-threat" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepStrictEqual(local.lastPostGameReview.localIssues, [], "对手后来才下的怪不能追判漏防");
+
     // 冒烟模式不联网
     const smokeState = { cloudClient: state.cloudClient, selectedDeckFull: null };
     const smokeLoop = createBlunderLoop({ state: smokeState, userDataDir: tmp, smokeTest: true, log: () => {} });

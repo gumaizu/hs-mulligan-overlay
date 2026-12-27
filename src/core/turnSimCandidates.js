@@ -6,18 +6,14 @@ const { getCardEffectText } = require("./cardTextIndex");
 const { ZEE_READY_PROGRESS } = require("./heroPowerBrief");
 const { isOppDrawBattlecry, isSymmetricAoePlay } = require("./turnOrderRules");
 const { isCoinCard: isCoinLike } = require("./constants");
+const { hpOf } = require("./unitState");
+const { num } = require("./turnSettleHelpers");
 const { raceOf, synergySpecOf, isSynergySource } = require("./turnSettle");
 const { evaluateCandidateHorizon } = require("./oppClapbackEvaluator");
 const { applyBurnClockAdjustments } = require("./burnClockEvaluator");
 const { extractDirectSpellDamage, extractSpellDamage } = require("./cardNormalize");
 const { filterGuardedPlays, lineGuardPenalty } = require("./spellTargetGuards");
 const { scoreCardEffects } = require("./turnScoring");
-
-function num(v, d = 0) {
-  if (v == null || v === "") return d;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : d;
-}
 
 function isMinionType(p) {
   return /^(M|MINION)$/i.test(String((p && (p.type || p.cardType)) || ""));
@@ -31,38 +27,33 @@ function cardTextOf(c, cardTextIndex) {
 function enrichPlayFromHand(play, hand, cardTextIndex = null) {
   if (!play) return play;
   const list = Array.isArray(hand) ? hand : [];
-  const match = list.find(
-    (c) =>
-      c &&
-      ((play.entityId && String(c.id || c.entityId || "") === String(play.entityId)) ||
-        (play.cardId && c.cardId === play.cardId) ||
-        (play.name && c.name === play.name))
-  );
+  const match = (play.entityId && list.find((c) => c && String(c.id || c.entityId) === String(play.entityId))) ||
+    (play.cardId && list.find((c) => c && c.cardId === play.cardId)) ||
+    (play.name && list.find((c) => c && (c.name || c.entityName) === play.name));
   if (!match) return play;
   const txt = cardTextOf(match, cardTextIndex);
-  const matchType =
-    match.type ||
-    (match.cardType === "MINION"
-      ? "M"
-      : match.cardType === "SPELL"
-        ? "S"
-        : match.cardType === "LOCATION"
-          ? "L"
-          : match.cardType === "WEAPON"
-            ? "W"
-            : "");
+  const types = { MINION: "M", SPELL: "S", LOCATION: "L", WEAPON: "W" };
+  const flag = key => Boolean(play[key] || match[key]);
   return {
     ...play,
-    type: play.type || matchType,
-    cost: play.cost != null ? play.cost : match.cost,
-    atk: play.atk != null ? play.atk : match.atk,
-    hp: play.hp != null ? play.hp : match.hp,
-    taunt: Boolean(play.taunt || match.taunt || /嘲讽/.test(txt)),
-    shield: Boolean(play.shield || match.divineShield || /圣盾/.test(txt)),
-    rush: Boolean(play.rush || match.rush || /突袭/.test(txt)),
-    windfury: Boolean(play.windfury || match.windfury || /风怒/.test(txt)),
-    charge: Boolean(play.charge || match.charge || /冲锋/.test(txt)),
-    spellPower: play.spellPower != null ? play.spellPower : num(match.spellPower),
+    name: play.name || match.name || match.entityName,
+    cardId: play.cardId || match.cardId,
+    type: play.type || match.type || types[match.cardType] || "",
+    damage: play.damage ?? match.damage,
+    aoe: flag("aoe"),
+    cantPlay: flag("cantPlay"),
+    reborn: flag("reborn"),
+    poisonous: flag("poisonous"),
+    megaWindfury: flag("megaWindfury"),
+    cost: play.cost ?? match.cost,
+    atk: play.atk ?? match.atk,
+    hp: play.hp ?? match.hp,
+    taunt: flag("taunt") || /嘲讽/.test(txt),
+    shield: Boolean(play.shield || match.shield || match.divineShield || /圣盾/.test(txt)),
+    rush: flag("rush") || /突袭/.test(txt),
+    windfury: flag("windfury") || /风怒/.test(txt),
+    charge: flag("charge") || /冲锋/.test(txt),
+    spellPower: play.spellPower ?? num(match.spellPower),
     text: play.text || txt,
     race: play.race || raceOf(match),
   };
@@ -99,10 +90,9 @@ function attachAoeInfo(list, ctx) {
   const snap = ctx && ctx.snap, idx = (ctx && ctx.cardTextIndex) || null;
   if (!snap || !list.length) return;
   const me = snap.me || {}, opp = snap.opp || {};
-  const hpOf = (m) => num(m && (m.hp != null ? m.hp : num(m.health) - num(m.damage)));
   const fieldSp = (Array.isArray(me.minions) ? me.minions : []).reduce(
     (s, m) => s + (hpOf(m) > 0 ? num(m.sp != null ? m.sp : m.spellPower) : 0), 0);
-  let sp = num(me.spellPower) + fieldSp, hasAoe = false, hasRand = false, aoeIndex = -1, randIndex = -1;
+  let sp = Math.max(num(me.spellPower), fieldSp), hasAoe = false, hasRand = false, aoeIndex = -1, randIndex = -1;
   const foes = (Array.isArray(opp.minions) ? opp.minions : []).filter((m) => hpOf(m) > 0).map((m) => ({
     id: String(m.id != null ? m.id : m.entityId != null ? m.entityId : ""),
     name: String(m.name || m.entityName || m.cardId || "").trim(),

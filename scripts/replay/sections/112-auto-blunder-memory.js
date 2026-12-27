@@ -108,7 +108,9 @@ module.exports = async function testAutoBlunderMemory() {
     const dir7 = path.join(tmp, "s7");
     const multi = { type: "missed_defense", turn: 5, detail: "符文宝珠→石丘防御者 → 迅猛龙先锋→符文宝珠；5费优先打迅猛龙先锋→符文宝珠保命防反杀" };
     eq(autoCapturePostGameBlunders({ gameKey: "g-multi", localIssues: [multi] }, { dir: dir7 }).captured, 1, "multi captured");
-    const bl7 = readAll(dir7)[0].blunder;
+    const rec7 = readAll(dir7)[0], bl7 = rec7.blunder;
+    assert.deepStrictEqual(rec7.coachPlan.steps.map(s => s.name), ["迅猛龙先锋", "符文宝珠"]);
+    ok(!JSON.stringify(rec7.stateSnapshot).includes("石丘防御者"), "实际独有牌不冒充推荐手牌");
     eq(bl7.actualPlay, "符文宝珠→石丘防御者", "actual keeps all played cards");
     eq(bl7.bestPlay, "迅猛龙先锋→符文宝珠", "best not polluted by actual");
     eq(bl7.tip, "5费优先打迅猛龙先锋→符文宝珠保命防反杀", "tip kept");
@@ -116,6 +118,16 @@ module.exports = async function testAutoBlunderMemory() {
     autoCapturePostGameBlunders({ gameKey: "g-struct", localIssues: [{ ...multi, detail: "乱码 → 乱码", actualPlay: "波涛形塑→拉维兹", bestPlay: "膨水鳐→阿穆纳伊", tip: "保命", mana: { avail: 10, max: 6 } }] }, { dir: dir8 });
     const rec8 = readAll(dir8)[0];
     const bl8 = rec8.blunder;
+    assert.deepStrictEqual(rec8.coachPlan.steps.map(s => s.name), ["膨水鳐", "阿穆纳伊"]);
+    const dir9 = path.join(tmp, "s9");
+    autoCapturePostGameBlunders([
+      { ...multi, gameKey: "repeat", bestPlay: "麦芽岩浆→麦芽岩浆", actualPlay: "火球术" },
+      { ...multi, gameKey: "empty", bestPlay: "", actualPlay: "火球术" },
+    ], { dir: dir9 });
+    const records = readAll(dir9);
+    const steps = key => records.find(x => x.gameKey === key).coachPlan.steps.map(s => s.name);
+    assert.deepStrictEqual(steps("repeat"), ["麦芽岩浆", "麦芽岩浆"]);
+    assert.deepStrictEqual(steps("empty"), [], "空推荐不从实战或旧文字补牌");
     ok(bl8.actualPlay === "波涛形塑→拉维兹" && bl8.bestPlay === "膨水鳐→阿穆纳伊" && bl8.tip === "保命", "structured fields win");
     ok(rec8.stateSnapshot.me.mana && rec8.stateSnapshot.me.mana.avail === 10 && rec8.stateSnapshot.me.mana.max === 6, "mana recorded in snapshot");
   } finally {

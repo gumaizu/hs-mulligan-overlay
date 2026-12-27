@@ -16,7 +16,7 @@ module.exports = async function () {
   const cases = [
     ["CS2_032", "enemy_minions", "damage", 5, "烈焰风暴"],
     ["CS2_028", "enemy_minions", "damage", 2, "暴风雪"],
-    ["CS2_093", "enemy_minions", "damage", 2, "奉献"],
+    ["CS2_093", "enemy_characters", "damage", 2, "奉献"],
     ["EX1_259", "enemy_minions", "damage", 3, "闪电风暴"],
     ["BOT_104", "all_minions", "damage", 5, "掷弹机器人（随机分配到所有非机械随从）"],
     ["EX1_407", "all_minions", "destroy", null, "绝命乱斗"],

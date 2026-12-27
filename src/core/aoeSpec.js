@@ -22,6 +22,7 @@ const FIELDS = ["name", "cost", "scope", "kind", "damage", "hits", "trigger"];
 
 const SCOPE_LABEL = {
   enemy_minions: "群体",
+  enemy_characters: "全体敌人",
   all_minions: "全场",
   all_characters: "全场",
   random_enemy_minions: "随机群",

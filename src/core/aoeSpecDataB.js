@@ -73,7 +73,7 @@ module.exports = {
   "GDB_126": ["黑洞",8,"all_minions","destroy",null,1,"spell"],
   "GDB_142": ["无界空宇",100,"all_minions","destroy",null,1,"battlecry"],
   "GDB_226": ["凶恶的入侵者",5,"all_minions","damage",2,1,"battlecry"],
-  "GDB_305": ["阳炎耀斑",5,"enemy_minions","damage",2,1,"spell"],
+  "GDB_305": ["阳炎耀斑",5,"enemy_characters","damage",2,1,"spell"],
   "GDB_445": ["陨石风暴",6,"all_minions","damage",5,1,"spell"],
   "GDB_851": ["星域相变射线",2,"random_enemy_minions","damage",2,1,"spell"],
   "GDB_902": ["潜入",3,"all_minions","damage",3,1,"spell"],

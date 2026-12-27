@@ -16,6 +16,8 @@ const {
   buildExtraSimCandidates,
 } = require("./turnSimCandidates");
 
+const { hpOf, attackCount } = require("./unitState");
+const { getRemainingAttacks } = require("./boardSnapshot");
 const MAX_SUMMARY_CHARS = 55;
 
 function num(v, d = 0) {
@@ -35,15 +37,13 @@ function trimLabel(text, fallback) {
   return s ? clip(s, 20) : fallback;
 }
 
-function effHp(u) {
-  if (!u) return 0;
-  if (u.hp != null) return Math.max(0, num(u.hp));
-  return Math.max(0, num(u.health) - num(u.damage));
-}
+const effHp = (u) => Math.max(0, hpOf(u));
 
 /** 快照单位 -> 内存副本单位（只保留本回合结算要用的字段）。 */
 function simUnit(u, mine) {
-  if (!u) return null;
+  if (!u || u.dead) return null;
+  const ready = mine && !u.frozen && !u.dormant && !u.cantAttack && u.canAttack !== false;
+  const fallback = ready ? getRemainingAttacks(u) : null;
   return {
     id: u.id,
     pos: num(u.pos || u.zonePos),
@@ -55,20 +55,19 @@ function simUnit(u, mine) {
     shield: Boolean(u.shield || u.divineShield),
     poisonous: Boolean(u.poisonous),
     charge: Boolean(u.charge),
-    windfury: Boolean(u.windfury),
-    megaWindfury: Boolean(u.megaWindfury),
+    reborn: Boolean(u.reborn),
+    windfury: attackCount(u) === 2,
+    megaWindfury: attackCount(u) === 4,
     frozen: Boolean(u.frozen),
     dormant: Boolean(u.dormant),
     stealth: Boolean(u.stealth),
     immune: Boolean(u.immune),
     cantAttack: Boolean(u.cantAttack),
+    cantAttackHeroes: Boolean(u.cantAttackHeroes),
     spellPower: u.sp != null ? num(u.sp) : num(u.spellPower),
     scriptDataNum1: num(u.scriptDataNum1),
-    rem:
-      mine && !u.frozen && !u.dormant && !u.cantAttack
-        ? Math.max(0, num(u.rem, num(u.atk) > 0 ? 1 : 0))
-        : 0,
-    canHitFace: mine ? u.canHitFace !== false : false,
+    rem: ready ? Math.max(0, num(u.rem, fallback.attacks)) : 0,
+    canHitFace: ready && !u.cantAttackHeroes && (u.canHitFace ?? (u.rem != null || fallback.canHitFace)),
     race: u.race || (Array.isArray(u.races) ? u.races[0] : "") || u.cardRace || "",
     text: u.text || "",
   };
@@ -81,10 +80,10 @@ function cloneState(snap, opts = {}) {
   const opp = s.opp || {};
   const hand = Array.isArray(me.hand) ? me.hand : [];
   const locs = Array.isArray(me.locations) ? me.locations : [];
-  const mineUnits = (Array.isArray(me.minions) ? me.minions : []).map((m) => simUnit(m, true));
+  const mineUnits = (Array.isArray(me.minions) ? me.minions : []).map((m) => simUnit(m, true)).filter(Boolean);
   // 真实快照 me.spellPower 已含场上随从法强；与场内合计取较大值，避免重复累加。
   const fieldSpellPower = mineUnits.reduce((sum, u) => sum + (u && u.hp > 0 ? num(u.spellPower) : 0), 0);
-  const handCopy = hand.map((c) => ({
+  const handCopy = hand.filter(Boolean).map((c) => ({
     // D79：实体 ID 是逐张扣牌的唯一锚点；同名牌靠它区分，绝不按牌名合并。
     entityId: String(c.id || c.entityId || ""),
     name: c.name || c.entityName || "",
@@ -106,16 +105,21 @@ function cloneState(snap, opts = {}) {
     herald: resolveHeraldState(s),
     _cardTextIndex: (opts && opts.cardTextIndex) || null,
     me: {
-      hp: Math.max(0, num(me.hp, 30) - num(me.damage)),
+      hp: Math.max(0, hpOf(me, 30)),
+      immune: Boolean(me.immune),
       armor: num(me.armor),
       minions: mineUnits,
     },
     opp: {
-      hp: Math.max(0, num(opp.hp, 30) - num(opp.damage)),
+      hp: Math.max(0, hpOf(opp, 30)),
+      immune: Boolean(opp.immune),
       armor: num(opp.armor),
+      atk: num(opp.atk),
+      cantAttack: Boolean(opp.cantAttack),
+      cantAttackHeroes: Boolean(opp.cantAttackHeroes),
       frozen: Boolean(opp.frozen),
       weapon: opp.weapon ? { ...opp.weapon } : null,
-      minions: (Array.isArray(opp.minions) ? opp.minions : []).map((m) => simUnit(m, false)),
+      minions: (Array.isArray(opp.minions) ? opp.minions : []).map((m) => simUnit(m, false)).filter(Boolean),
     },
     hand: handCopy,
     _initialHand: handCopy.map((c) => ({ ...c })),
@@ -127,7 +131,7 @@ function lineFromCandidate(c, idx) {
   const plays = Array.isArray(candidate.plays)
     ? candidate.plays.map((p) => ({ ...p }))
     : candidate.name
-      ? [{ name: candidate.name, cardId: candidate.cardId, entityId: candidate.entityId, cost: candidate.cost, type: candidate.type, damage: candidate.damage, aoe: candidate.aoe }]
+      ? [{ ...candidate }]
       : [];
   return {
     id: candidate.id != null ? candidate.id : `L${idx + 1}`,
@@ -187,6 +191,7 @@ function buildTacticalCandidates(snap, tactical, opts = {}) {
   const enrichPlanPlay = (p) =>
     enrichPlayFromHand(
       {
+        ...p,
         name: p.name || p.shortName || "",
         cardId: p.cardId || "",
         entityId: p.id || p.entityId || "",

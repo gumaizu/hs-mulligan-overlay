@@ -146,7 +146,8 @@ function testScanLayer() {
   assert(collectLogFiles([path.join(dir, "missing")]).length === 0, "不存在的目录给空数组");
 
   // 2) 有错题：真实 fixture 走完整链路，摘要与错题都要有
-  const good = scanReplayLogs({ dirs: [FIXTURES], maxFiles: 3 });
+  // 检出时间会影响文件排序，完整扫描样本集以包含 sample_play_deviation.log。
+  const good = scanReplayLogs({ dirs: [FIXTURES], maxFiles: Number.MAX_SAFE_INTEGER });
   assert(good.ok === true, "fixture 目录应能复盘成功");
   assert(good.summary.turnCount >= 1, "应统计到我方回合");
   assert(good.summary.fileCount >= 1 && good.files.length === good.summary.fileCount, "文件数要一致");

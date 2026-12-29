@@ -143,19 +143,19 @@ function buildMulliganPrompt({
 } = {}) {
   const list = Array.isArray(cards) ? cards.slice(0, 5) : [];
   const statMap = new Map();
-  for (const item of (stats && Array.isArray(stats.cards) ? stats.cards : [])) {
+  for (const item of (!isArena && Array.isArray(stats?.cards) ? stats.cards : [])) {
     const id = String((item && item.cardId) || "");
     if (!id) continue;
     statMap.set(id, { keepRate: item.keepRate, impact: item.baseImpact });
   }
 
   const myDesc = [deckName || (isArena ? "地下竞技场" : "我方"), deckClass].filter(Boolean).join("·");
-  const oppDesc = [opponentClassZh || "对手", oppArchetype].filter(Boolean).join("-");
+  const oppDesc = isArena ? opponentClassZh : [opponentClassZh || "对手", oppArchetype].filter(Boolean).join("-");
   const handLines = list
     .map((card, idx) => formatHandLine(card, idx, { cardIdIndex, cardTextIndex, statMap, isArena }))
     .join("\n");
 
-  const metaLine = formatMetaPromptLine(metaMatch, opponentClassZh);
+  const metaLine = isArena ? "" : formatMetaPromptLine(metaMatch, opponentClassZh);
   const lesson = String(lessonLine || "").replace(/\s+/g, " ").trim();
   const oppLethal = String(oppLethalLine || "").replace(/\s+/g, " ").trim();
   const arenaRule = isArena ? "地下竞技场重曲线与单卡质量，标注准时拍大幅增幅的低费节奏牌优先留。" : "";

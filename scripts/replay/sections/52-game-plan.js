@@ -18,6 +18,7 @@ const {
   parseLookaheadResponse,
 } = require("../../../src/core/planCoach");
 const { buildMulliganSlots } = require("../../../src/core/slotAdvisor");
+const { setArenaTierIndex } = require("../../../src/core/arenaTierDb");
 
 /**
  * 52. D86 起手留牌 + 动态对局锚点 + 简单回合后台前瞻。
@@ -108,19 +109,32 @@ module.exports = async function runSection52() {
       { cardId: "T_AOE", entityName: "横扫", zonePos: 1 },
       { cardId: "T_ONE", entityName: "小精灵", zonePos: 2 },
     ];
-    const prompt = buildMulliganPrompt({
+    const args = {
       cards,
       deckName: "控制法",
       deckClass: "法师",
       isCoin: true,
       opponentClassZh: "德鲁伊",
+      oppArchetype: "跳费德",
+      metaMatch: { name: "标准样本", winRate: 59, favored: [{ hero: "德鲁伊", winRate: 64 }] },
       cardIdIndex,
       cardTextIndex,
       stats: { cards: [{ cardId: "T_AOE", keepRate: 61.4, baseImpact: 1.2 }] },
-    });
+    };
+    const prompt = buildMulliganPrompt(args);
     assert(prompt.includes("后手（有硬币）"), "应标明后手");
     assert(prompt.includes("1. [4费] 横扫"), `应带费用与牌名：${prompt.slice(0, 120)}`);
-    assert(prompt.includes("留率61%"), "应带本地统计参考");
+    assert(prompt.includes("留率61% 增益+1.2"), "应带本地统计参考");
+    assert(prompt.includes("德鲁伊-跳费德") && prompt.includes("对德鲁伊优势(64.0%)"), "标准模式保留原型和对阵胜率");
+    setArenaTierIndex({ cards: { T_ONE: { tier: "A", score: 85, onCurveDelta: 0.06 } } });
+    try {
+      const arena = buildMulliganPrompt({ ...args, deckName: "", isArena: true });
+      assert(arena.includes("对手 德鲁伊\n") && arena.includes("地下竞技场"), "竞技场只标对手职业");
+      assert(arena.includes("竞技场A 85分 准时拍+6%"), "竞技场保留单卡评分与曲线");
+      assert(!/跳费德|标准样本|环境参考|胜率|留率|增益/.test(arena), "竞技场不混用标准原型、对阵或留牌统计");
+    } finally {
+      setArenaTierIndex(null);
+    }
     assert(prompt.includes("game_plan_anchor") && prompt.includes("critical_triggers"), "应要求锚点与触发器");
     assert(prompt.length <= MAX_MULLIGAN_PROMPT_CHARS, `留牌 Prompt 不得超 ${MAX_MULLIGAN_PROMPT_CHARS}`);
 

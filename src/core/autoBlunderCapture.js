@@ -11,14 +11,10 @@ const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const hash16 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 16);
 const stamp = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 
-function cardsOf(raw, bestPlay) {
-  const out = [], add = (v) => { const s = clean(v); if (s && s.length <= 14 && !BAD.test(s) && !DIRTY_CARD_RE.test(s)) out.push(s); };
-  const split = (v) => clean(v).split(/\s*(?:→|->|、|,|，|\+)\s*/);
-  for (const token of split(bestPlay)) add(token);
-  const steps = out.slice(0, 6);
-  for (const c of arr(raw.cards)) add(c && typeof c === "object" ? c.name || c.cardName || c.cardId : c);
-  for (const v of [raw.name, raw.cardName]) for (const t of split(v)) add(t);
-  return { steps, cards: [...new Set(out)].slice(0, 6) };
+function cardNames(list) {
+  return arr(list)
+    .map((c) => clean(c && typeof c === "object" ? c.name || c.cardName : c))
+    .filter((s) => s && s.length <= 14 && !BAD.test(s) && !DIRTY_CARD_RE.test(s));
 }
 function normalize(raw, ctx) {
   if (!raw || typeof raw !== "object") return null;
@@ -30,7 +26,7 @@ function normalize(raw, ctx) {
   // 实际/最优之间用带空格的 " → "，多张牌内部用无空格 "→"，优先按前者拆，避免实际出牌混进最优线
   const ab = /\s(?:→|->)\s/.test(head) ? head.split(/\s+(?:→|->)\s+/) : head.split(/\s*(?:→|->)\s*/);
   const actualPlay = clean(raw.actualPlay ?? ab[0]);
-  const bestPlay = clean(raw.bestPlay ?? ab.slice(1).join("→"));
+  const bestPlay = clean(raw.bestPlay ?? (head === actualPlay ? "" : ab.slice(1).join("→")));
   const tip = clean(raw.tip || raw.note || parts.slice(1).join("；")) || TIP[type] || "高危失误";
   const gameKey = clean(raw.gameKey || raw.matchKey || raw.key || raw.fingerprint || ctx.gameKey);
   const sigIn = clean(raw.signature || raw.dedupeKey), hasKey = Boolean(gameKey && turn > 0);
@@ -41,7 +37,8 @@ function normalize(raw, ctx) {
     type, severity: Number.isFinite(sv) ? sv : 0, turn, gameKey, actualPlay, bestPlay, tip, mana,
     signature: sigIn || hash16(`${gameKey}|${turn}|${type}`),
     oppCls: clean(raw.oppCls || raw.classZh || raw.oppClassZh || ctx.oppCls),
-    ...cardsOf(raw, bestPlay),
+    hand: cardNames(raw.stateSnapshot?.me?.hand ?? raw.hand),
+    steps: cardNames(bestPlay.split(/\s*(?:→|->|、|,|，|\+)\s*/)).slice(0, 6),
   };
 }
 function extract(r) {
@@ -80,7 +77,7 @@ function toRecord(b, now) {
   return {
     timestamp: now.toISOString(), source: "auto_blunder", blunderType: b.type, severity: b.severity,
     signature: b.signature, gameKey: b.gameKey, turn: b.turn,
-    stateSnapshot: { displayTurn: b.turn, turn: b.turn, me: { hand: b.cards.map((name) => ({ name })), ...(b.mana ? { mana: b.mana } : {}) }, opp: { classZh: b.oppCls } },
+    stateSnapshot: { displayTurn: b.turn, turn: b.turn, me: { hand: b.hand.map((name) => ({ name })), ...(b.mana ? { mana: b.mana } : {}) }, opp: { classZh: b.oppCls } },
     coachPlan: { status: "auto_blunder", steps: b.steps.map((name) => ({ kind: "play", name, text: "打出 " + name })) },
     guardAudit: { severity: "warn", warnings: [b.steps.length ? `${b.tip}：${b.steps[0]}` : b.tip] },
     note: b.tip,

@@ -130,6 +130,33 @@ module.exports = async function testAutoBlunderMemory() {
     assert.deepStrictEqual(steps("empty"), [], "空推荐不从实战或旧文字补牌");
     ok(bl8.actualPlay === "波涛形塑→拉维兹" && bl8.bestPlay === "膨水鳐→阿穆纳伊" && bl8.tip === "保命", "structured fields win");
     ok(rec8.stateSnapshot.me.mana && rec8.stateSnapshot.me.mana.avail === 10 && rec8.stateSnapshot.me.mana.max === 6, "mana recorded in snapshot");
+
+    // ⑧ 严格边界：不伪造假手牌 + head===actualPlay 时不把实打拆成推荐步骤
+    const dir10 = path.join(tmp, "s10");
+    const issue = { type: "missed_defense", turn: 14, bestPlay: "甲→乙→丙", actualPlay: "丁→戊→己→庚" };
+    const captured = autoCapturePostGameBlunders({ gameKey: "g-separate", localIssues: [
+      issue,
+      { ...issue, turn: 13, bestPlay: "甲→甲", stateSnapshot: { me: { hand: [{ name: "辛" }] } } },
+      { ...issue, turn: 12, bestPlay: "", cards: ["丁"], name: "戊" },
+    ] }, { dir: dir10 });
+    eq(captured.captured, 3);
+    const [first, second, third] = captured.files.map((f) => JSON.parse(fs.readFileSync(f, "utf8")));
+    eq(first.blunder.actualPlay, issue.actualPlay);
+    eq(first.blunder.bestPlay, issue.bestPlay);
+    assert.deepStrictEqual(first.stateSnapshot.me.hand, []);
+    assert.deepStrictEqual(first.coachPlan.steps.map((s) => s.name), ["甲", "乙", "丙"]);
+    assert.deepStrictEqual(second.stateSnapshot.me.hand, [{ name: "辛" }]);
+    assert.deepStrictEqual(second.coachPlan.steps.map((s) => s.name), ["甲", "甲"]);
+    assert.deepStrictEqual(third.coachPlan.steps, []);
+    assert.deepStrictEqual(third.stateSnapshot.me.hand, []);
+    const batch = autoCapturePostGameBlunders([
+      { ...issue, gameKey: "g-array", bestPlay: "", detail: issue.actualPlay },
+    ], { dir: dir10 });
+    eq(batch.captured, 1);
+    const onlyActual = JSON.parse(fs.readFileSync(batch.files[0], "utf8"));
+    eq(onlyActual.blunder.actualPlay, issue.actualPlay);
+    eq(onlyActual.blunder.bestPlay, "");
+    assert.deepStrictEqual(onlyActual.coachPlan.steps, []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

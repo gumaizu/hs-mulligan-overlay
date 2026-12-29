@@ -13,6 +13,7 @@
  */
 
 const { buildDeckCardStatsIndex } = require("../core/slotAdvisor");
+const { resolveIsArena } = require("./historyRecorder");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { detectPlanBAlert } = require("../core/tacticalPosture");
 const { boardSnapshotToFeatures } = require("../core/winRateCurveReview");
@@ -44,7 +45,8 @@ function createRendererState(ctx) {
   // D62：当前卡组来自 dataClient 内存（selectedDeckFull 是它的完整对象），按对象身份缓存，
   // 100ms 推送不会反复归一化整张统计表；选卡组换了对象自然重算，零请求、零读盘。
   let cachedCardStats = { deck: null, map: null };
-  function currentCardStats() {
+  function currentCardStats(isArena) {
+    if (resolveIsArena(state, isArena)) return null;
     const dc = state.dataClient || {};
     const decks = Array.isArray(dc.decks) ? dc.decks : [];
     const deck = state.selectedDeckFull || decks[0] || null;
@@ -54,7 +56,8 @@ function createRendererState(ctx) {
     return cachedCardStats.map;
   }
 
-  function summarizeDeckList() {
+  function summarizeDeckList(isArena = ctx.isArena) {
+    if (resolveIsArena(state, isArena)) return [];
     return (state.dataClient ? state.dataClient.decks : []).map((d) => ({
       code: d["卡组代码"] || "",
       classZh: d["职业"] || "",
@@ -67,11 +70,11 @@ function createRendererState(ctx) {
     }));
   }
 
-  function buildTacticalState() {
+  function buildTacticalState(isArena = ctx.isArena) {
     const board = state.parser.getBoardState();
     return evaluateBoard(board, {
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
-      cardStats: currentCardStats(),
+      cardStats: currentCardStats(isArena),
       cardTextIndex: state.cardTextIndex || null,
     });
   }
@@ -134,13 +137,15 @@ function createRendererState(ctx) {
    * 只留这三块真正读的字段：窗口模式、置顶、站点链接、起手建议、贴牌条状态全部删掉——
    * 它们此前只喂主窗，留着就是没人消费的死负载（而且每帧都要算一次）。
    */
-  function buildPanelState() {
-    const cfg = state.configStore ? state.configStore.getAll() : {};
+  function buildPanelState(isArena = ctx.isArena) {
+    const arena = resolveIsArena(state, isArena);
+    const cfg = !arena && state.configStore ? state.configStore.getAll() : {};
     const game = state.parser.getState();
-    const deck = state.selectedDeckFull;
+    const deck = arena ? null : state.selectedDeckFull;
 
     return {
       classColors: CLASS_COLORS,
+      ...(arena ? { isArena: true, mode: "arena" } : {}),
       selectedDeckCode: cfg.selectedDeckCode || (deck ? deck["卡组代码"] : ""),
       selectedDeckMeta: deck
         ? {
@@ -153,13 +158,13 @@ function createRendererState(ctx) {
             winrate: deck["总胜率(%)"] != null ? Number(deck["总胜率(%)"]) : null,
           }
         : null,
-      decks: summarizeDeckList(),
+      decks: summarizeDeckList(arena),
       dataStatus: state.dataStatus,
       logConfig: state.logConfigStatus,
       watcherStatus: state.watcherStatus,
       decksWatcherStatus: state.decksWatcherStatus,
-      autoMatch: state.autoMatch,
-      manualLocked: state.manualDeckOverrideInGame,
+      autoMatch: arena ? null : state.autoMatch,
+      manualLocked: arena ? false : state.manualDeckOverrideInGame,
       // 错配提示要判「对局我方职业 ≠ 已选卡组职业」，所以 game 必须留着。
       game,
       matchStats: state.matchHistory ? state.matchHistory.getStats() : null,

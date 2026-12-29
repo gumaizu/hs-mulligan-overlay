@@ -78,6 +78,26 @@ function mkRendererCtx(over = {}) {
 }
 
 function testRendererState() {
+  {
+    const { ctx, state } = mkRendererCtx({ evaluateBoard: (_, opts) => opts });
+    const r = createRendererState(ctx);
+    state.dataClient.decks = [state.selectedDeckFull];
+    state.selectedDeckFull = null;
+    state.autoMatch = { archetype: "old" };
+    state.manualDeckOverrideInGame = true;
+    state.sceneSync = { isArenaMatch: () => true };
+    state.lastPostGameReview = { card: "复盘" };
+    const std = r.buildPanelState(false);
+    assert(std.autoMatch === state.autoMatch && std.manualLocked && std.decks.length === 1, "标准面板");
+    assert(r.buildTacticalState(false).cardStats instanceof Map, "标准首套回退");
+    const fail = () => { throw new Error("读取构筑数据"); };
+    Object.defineProperty(state, "selectedDeckFull", { get: fail });
+    Object.defineProperty(state.dataClient, "decks", { get: fail });
+    const p = r.buildPanelState();
+    assert(p.isArena === true && p.mode === "arena" && !p.decks.length && p.selectedDeckCode === "" &&
+      p.selectedDeckMeta === null && p.autoMatch === null && p.manualLocked === false, "竞技场隔离");
+    assert(p.game && p.matchStats && p.aiCoach && p.postGameReview && r.buildTacticalState().cardStats === null, "通用分析");
+  }
   // 1) buildPanelState：字段齐、卡组元信息按中文键映射、错配判定要 game
   {
     const { ctx, state } = mkRendererCtx();

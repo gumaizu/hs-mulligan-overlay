@@ -40,5 +40,44 @@ module.exports = async function () {
   assert.strictEqual(pts.length, 1);
   assert.deepStrictEqual(pts[0].aiPlays, ["跑路狂猪", "女巫的学徒", "治疗之雨"]);
   assert.strictEqual(pts[0].aiSummary, "铺场兼顾回血");
+
+  const end = { result: "loss", turns: 8, fingerprint: "review-mode" };
+  const standard = {
+    ...s1.snap,
+    opponent: { prediction: { best: { archetype: "预测猎" } } },
+    oppDeckInference: { topArchetype: { name: "推断猎" }, confidence: 0.39 },
+  };
+  c.recordSnapshot(standard);
+  assert.strictEqual(c.buildGame(end).oppArchetype, "预测猎");
+  standard.oppDeckInference.confidence = 0.4;
+  c.recordSnapshot(standard);
+  assert.strictEqual(c.buildGame(end, { oppArchetype: "" }).oppArchetype, "");
+  assert.strictEqual(c.buildGame(end, { oppArchetype: "已确认" }).oppArchetype, "已确认");
+  assert.strictEqual(c.buildGame(end, { isArena: true }).oppArchetype, "");
+  assert.strictEqual(c.buildGame(end, { isArena: true, oppArchetype: "残留" }).oppArchetype, "");
+  assert.strictEqual(c.buildGame(end, { isArena: false }).oppArchetype, "推断猎");
+
+  // 迟到的竞技场标志也要清掉旧原型，保留真实出牌和 AI 推荐。
+  const arena = {
+    ...s1.snap, isArena: true,
+    opponent: {
+      playedCards: [{ cardId: "TEST_001", name: "已出随从" }],
+      get prediction() { throw new Error("竞技场复盘读取了标准预测"); },
+    },
+    get oppDeckInference() { throw new Error("竞技场复盘读取了标准推断"); },
+  };
+  c.recordSnapshot(arena, s1.tactical);
+  assert.strictEqual(c.buildGame(end).oppArchetype, "");
+  c.reset();
+  c.recordSnapshot(arena, s1.tactical);
+  const review = c.buildGame(end, { isArena: true });
+  assert.strictEqual(review.oppArchetype, "");
+  assert.deepStrictEqual(review.turns[0].oppPlays, ["已出随从"]);
+  assert.strictEqual(review.turns[0].myHp, 18);
+  assert.strictEqual(review.turns[0].aiSummary, "铺场兼顾回血");
+  assert.strictEqual(review.oppRevealed[0].name, "已出随从");
+  c.reset();
+  c.recordSnapshot(standard);
+  assert.strictEqual(c.buildGame(end).oppArchetype, "推断猎");
   console.log("  [174] hindsight-ai-lock OK");
 };

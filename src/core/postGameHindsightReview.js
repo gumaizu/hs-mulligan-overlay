@@ -84,9 +84,10 @@ function createHindsightCollector() {
       const n = label(c), k = String((c && c.cardId) || n);
       if (k && !oppSeen.has(k)) { oppSeen.set(k, { cardId: String((c && c.cardId) || ""), name: n }); r.oppPlays.push(n); }
     }
-    const pred = o.prediction && o.prediction.best, inf = snap.oppDeckInference;
-    if (pred && pred.archetype) oppArch = String(pred.archetype);
-    if (inf && inf.topArchetype && inf.topArchetype.name && num(inf.confidence) >= 0.4) oppArch = String(inf.topArchetype.name);
+    if (snap.isArena) { oppArch = ""; return; }
+    const pred = o.prediction?.best?.archetype, inf = snap.oppDeckInference;
+    if (pred) oppArch = String(pred);
+    if (inf?.topArchetype?.name && num(inf.confidence) >= 0.4) oppArch = String(inf.topArchetype.name);
   };
   const buildGame = (payload, extra = {}) => {
     const turns = Array.from(turnMap.values()).sort((a, b) => a.turn - b.turn).map((t) => ({ ...t, myHand: t.myHand.slice(), myPlays: t.myPlays.slice(), oppPlays: t.oppPlays.slice(), aiPlays: (t.aiPlays || []).slice() }));
@@ -106,7 +107,7 @@ function createHindsightCollector() {
       finalTurn: Math.max(0, num(payload && payload.turns, last) || last),
       myClassZh: String((payload && payload.friendlyClassZh) || extra.myClassZh || ""),
       oppClassZh: String((payload && payload.oppClassZh) || extra.oppClassZh || ""),
-      myDeckName: String(extra.myDeckName || ""), oppArchetype: String(extra.oppArchetype || oppArch || ""),
+      myDeckName: String(extra.myDeckName || ""), oppArchetype: extra.isArena ? "" : String(extra.oppArchetype ?? oppArch),
       oppRevealed: Array.from(oppSeen.values()),
       localIssues: Array.isArray(extra.localIssues) ? extra.localIssues.slice(0, 6) : [], turns, oppLethalTrace,
     };

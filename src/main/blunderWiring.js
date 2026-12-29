@@ -319,8 +319,9 @@ function createBlunderLoop({
     ) {
       try {
         const game = hindsight.buildGame(payload, {
+          isArena,
           myDeckName: isArena ? ARENA_DECK.myName : state?.selectedDeckFull?.["卡组原型"] || state?.autoMatch?.userDeckName || "",
-          oppArchetype: isArena ? "" : state?.lastOppArchetype || "",
+          ...(!isArena && state?.lastOppArchetype ? { oppArchetype: state.lastOppArchetype } : {}),
           localIssues: blunder
             ? [
                 (() => {
@@ -343,8 +344,6 @@ function createBlunderLoop({
               ]
             : [],
         });
-        // buildGame 会用快照预测补空原型。
-        if (isArena) game.oppArchetype = "";
         if (!game.turns.length && lossReview) {
           // 无快照也给满 5 回合败局保底复盘。
           game.turns = [{ turn: Math.max(1, turns), myHp: 0, oppHp: 0, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [] }];

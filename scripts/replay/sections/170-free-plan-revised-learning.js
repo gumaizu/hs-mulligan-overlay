@@ -155,6 +155,30 @@ module.exports = async function testFreePlanRevisedLearning() {
       assert(s.localSig.includes("火球术") && s.cloudSig.includes("寒冰箭"), "签名应落盘");
       assert(s.winnerFeatures.face === 0.2 && s.winnerFeatures.board === 0.5 && s.winnerFeatures.mana === 0.2, `云端特征异常: ${JSON.stringify(s.winnerFeatures)}`);
       assert(s.loserFeatures.face === 0.6 && s.loserFeatures.board === 0 && s.loserFeatures.mana === 0, `本地特征异常: ${JSON.stringify(s.loserFeatures)}`);
+
+      // 同一控制器从标准切竞技场，再切回标准。云端改判仍可采用，但不能参与学习。
+      const weights = path.join(dir, "coach-weights.json");
+      fs.writeFileSync(weights, JSON.stringify({ buckets: { default: { prefFace: 1.2 } } }));
+      weightStore.loadWeights();
+      assert.strictEqual(ctrl._weights.getWeights("").prefFace, 1.2);
+      const arena = { trackerSnapshot: { isArena: true }, boardSnapshot: mkCriticalSnap(10), gameId: "arena" };
+      ctrl.onBoardUpdate(arena);
+      assert.deepStrictEqual(ctrl._weights.getWeights(""), weightStore.DEFAULT_BUCKET);
+      ctrl.recordPlay(10, { name: "火球术" });
+      assert.strictEqual(ctrl._turnPlays.length, 0);
+      const winnerActions = [{ kind: "play", name: "寒冰箭", target: "苔原犀牛" }, { kind: "attack", name: "水元素", target: "face" }];
+      const loserSteps = ["打出 火球术", "水元素 打脸"];
+      queue.push(async () => ({ ok: true, status: "ready", advice: { steps: winnerActions, reason: "先解5攻" }, latencyMs: 30 }));
+      assert(await runTurn(10, loserSteps, arena));
+      assert.strictEqual(ctrl.getState().verdict, "revised");
+      assert.strictEqual(ctrl._prefs.stats().pending, 0);
+      ctrl.finishGame(true);
+      assert.strictEqual(readJsonl(path.join(dir, "coach-preferences.jsonl")).length, 1);
+      ctrl.onBoardUpdate({ gameId: "standard", boardSnapshot: mkCriticalSnap(11) });
+      assert.strictEqual(ctrl._weights.getWeights("").prefFace, 1.2);
+      const late = { ...arena, turn: 10, verdict: "revised", winnerActions, loserSteps };
+      assert.strictEqual(ctrl._prefs.recordRevision(late), false);
+      assert.strictEqual(ctrl._prefs.recordRevision({ ...late, gameId: "standard", boardSnapshot: mkCriticalSnap(11) }), true);
       ctrl.dispose();
       console.log("  [PASS] revised 采集、盘面真实差值、confirmed/无基线/零差值/stale/去重与胜 1.0 落盘");
     }

@@ -14,7 +14,7 @@
 const path = require("path");
 const weightStore = require("../core/weightStore");
 const { createPreferenceCollector } = require("../core/preferenceCollector");
-const { buildCoachPrompt } = require("../core/aiCoach");
+const { buildCoachPrompt, buildMacroContextLine, ARENA_PRINCIPLE } = require("../core/aiCoach");
 const { deriveBeatdown, buildBeatdownLine, nextMana } = require("../core/tacticalPosture");
 const { buildHandRead, buildHandReadLine } = require("../core/handReadAdvisor");
 const { speedFromText } = require("../core/deckProfile");
@@ -29,6 +29,7 @@ const { buildComboGuardLine } = require("../core/comboGuard");
 const { buildOppThreatLine } = require("../core/oppThreatGuard");
 const { buildOppPerspectiveLine } = require("../core/oppPerspective");
 const {
+  MAX_JUDGE_PROMPT,
   JUDGE_JSON_SCHEMA,
   buildJudgePrompt,
   parseJudgeResponse,
@@ -38,6 +39,16 @@ const {
 const MODE_SHORT = "short";
 const MODE_JUDGE = "judge";
 const MODE_FULL = "full";
+
+function isArenaNow(ctx) {
+  return Boolean(ctx?.isArena || ctx?.trackerSnapshot?.isArena);
+}
+
+function opponentInference(ctx) {
+  if (isArenaNow(ctx)) return null;
+  return ctx.oppDeckInference || ctx.turnIntelligence?.oppDeck ||
+    ctx.trackerSnapshot?.oppDeckInference || ctx.trackerSnapshot?.turnIntelligence?.oppDeck || null;
+}
 
 /**
  * 多条情报按优先级装入总字数预算：前排高危预警优先保留，后排装不下即止。
@@ -69,8 +80,9 @@ function packIntelLines(lines, maxTotalChars = 280, sep = "\n") {
  *   `{mode:"short", shortReason, steps}` 或 `{mode:"judge"|"full", prompt, judge}`
  */
 function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdownLine = "", handReadLine = "", anchorLines = "", prefs = null } = {}) {
+  const isArena = isArenaNow(ctx);
   // D80：静默记下本回合候选线（偏好样本来源），失败不影响出建议。
-  if (prefs && turnSim && Array.isArray(turnSim.lines)) {
+  if (!isArena && prefs && turnSim && Array.isArray(turnSim.lines)) {
     try {
       prefs.recordTurn({
         gameId: ctx.gameId,
@@ -115,7 +127,7 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
     ...(ctx.db || ctx.cardDb ? { db: ctx.db || ctx.cardDb } : {}),
     cardTextIndex: ctx.cardTextIndex || null,
   });
-  const comboLine = buildComboGuardLine(ctx.boardSnapshot, {
+  const comboLine = isArena ? "" : buildComboGuardLine(ctx.boardSnapshot, {
     myDeck,
     keyCards: ctx.keyCards || (ctx.deckProfile && ctx.deckProfile.keyCards) || [],
     deckProfile: ctx.deckProfile || null,
@@ -125,13 +137,13 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
   const oppThreatLine = buildOppThreatLine(ctx.boardSnapshot);
   const snap = ctx.boardSnapshot || {};
   const oppNextMana = nextMana(snap, "opp");
-  const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
+  const oppInference = opponentInference(ctx);
   const oppDb = ctx.db || ctx.cardDb || null;
   const oppThreats = oppInference
     ? analyzeOpponentThreats(oppInference, { nextMana: oppNextMana, cardTextIndex: ctx.cardTextIndex || null, db: oppDb })
     : null;
   const oppPlanLine = (oppThreats && oppThreats.judgeLine) || "";
-  const oppPerspLine = buildOppPerspectiveLine(ctx.boardSnapshot, {
+  const oppPerspLine = isArena ? "" : buildOppPerspectiveLine(ctx.boardSnapshot, {
     oppInference,
     oppNextMana,
     db: oppDb,
@@ -149,7 +161,16 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
   const oppSecrets = (Array.isArray(ctx.oppSecrets) ? (ctx.oppSecrets.length ? ctx.oppSecrets : null) : ctx.oppSecrets) || (ctx.overlayIntel && ctx.overlayIntel.oppSecrets) || (ctx.trackerSnapshot && ctx.trackerSnapshot.overlayIntel && ctx.trackerSnapshot.overlayIntel.oppSecrets) || null;
   const judge = Boolean(lineCompare && lineCompare.alternative);
   let lessonLine = "";
-  if (judge) {
+  let prefix = "";
+  if (judge && isArena) {
+    prefix = `${ARENA_PRINCIPLE}\n${buildMacroContextLine({ boardSnapshot: snap, isArena })}\n`;
+    // 复盘摘要也会按历史对手原型分组，只交给它竞技场的职业与教训。
+    const entries = Array.isArray(ctx.reviewEntries) ? ctx.reviewEntries : [];
+    lessonLine = buildCoachLessonLine(entries.filter((e) => e?.mode === "arena").map((e) => ({
+      result: e.result, oppClassZh: e.oppClassZh || e.review?.oppClassZh,
+      review: { points: e.review?.review?.points || e.review?.points },
+    })));
+  } else if (judge) {
     lessonLine = String(ctx.lessonLine || "").replace(/\s+/g, " ").trim();
     if (!lessonLine && Array.isArray(ctx.reviewEntries)) {
       lessonLine = buildCoachLessonLine(ctx.reviewEntries, {
@@ -158,8 +179,9 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
       });
     }
   }
-  const prompt = judge
-    ? buildJudgePrompt({
+  let prompt = judge
+    ? prefix + buildJudgePrompt({
+        maxChars: MAX_JUDGE_PROMPT - prefix.length,
         boardSnapshot: ctx.boardSnapshot,
         beatdownLine,
         handReadLine,
@@ -175,7 +197,11 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
         lessonLine,
       })
     : buildCoachPrompt({
-        ...ctx,
+        ...(isArena ? {
+          boardSnapshot: snap, tactical: ctx.tactical, cardTextIndex: ctx.cardTextIndex,
+          arenaIntel: [...packedIntelLines, beatdownLine, handReadLine],
+        } : ctx),
+        isArena,
         myDeck,
         tutorLine: packIntelLines(packedIntelLines, 280, "\n"),
         oppSecrets,
@@ -188,6 +214,10 @@ function planCoachRequest({ ctx = {}, turnSim = null, lineCompare = null, beatdo
         lineCompareBlock: (lineCompare && lineCompare.promptBlock) || "",
         requireTradeoff: false,
       });
+  if (judge && isArena) {
+    // 裁判模板自带固定的构筑保组件指令，不能让它与竞技场原则冲突。
+    prompt = prompt.replace("组合技/防爆牌多回合防，防破坏缺核心切Plan B；", "");
+  }
   return { mode: judge ? MODE_JUDGE : MODE_FULL, prompt, judge };
 }
 
@@ -254,22 +284,24 @@ function resolveAdvice({ mode = MODE_FULL, advice = null, lineCompare = null, tu
 
 /** 攻防定位 + 读牌（D75/D76）：纯计算，放在这里让控制器只留调度。 */
 function buildCoachSignals(ctx = {}) {
+  const isArena = isArenaNow(ctx);
+  const oppSpeed = isArena ? "" : speedFromText(ctx.oppArchetype);
   const beatdown = deriveBeatdown({
     boardSnapshot: ctx.boardSnapshot,
-    mySpeed: (ctx.deckProfile && ctx.deckProfile.speed) || speedFromText(ctx.deckName),
-    oppSpeed: speedFromText(ctx.oppArchetype),
+    mySpeed: isArena ? "" : ctx.deckProfile?.speed || speedFromText(ctx.deckName),
+    oppSpeed,
   });
   const handRead = buildHandRead({
     trackerSnapshot: ctx.trackerSnapshot || null,
     boardSnapshot: ctx.boardSnapshot,
-    oppArchetype: ctx.oppArchetype,
-    oppDeckProfile: ctx.oppDeckProfile || null,
+    oppArchetype: isArena ? "" : ctx.oppArchetype,
+    oppDeckProfile: isArena ? null : ctx.oppDeckProfile || null,
     cardTextIndex: ctx.cardTextIndex || null,
   });
   // D81：2 层反推要的对手上下文（下回合法力 / 手牌数 / 剩余牌库 / 推断剩余群解与单解张数）。
   const snap = ctx.boardSnapshot || {};
   const oppNextMana = nextMana(snap, "opp");
-  const oppInference = ctx.oppDeckInference || (ctx.turnIntelligence && ctx.turnIntelligence.oppDeck) || (ctx.trackerSnapshot && (ctx.trackerSnapshot.oppDeckInference || (ctx.trackerSnapshot.turnIntelligence && ctx.trackerSnapshot.turnIntelligence.oppDeck))) || null;
+  const oppInference = opponentInference(ctx);
   const oppThreats = oppInference ? analyzeOpponentThreats(oppInference, { nextMana: oppNextMana, cardTextIndex: ctx.cardTextIndex || null }) : null;
   const sumRemain = (list) => (Array.isArray(list) ? list.reduce((s, c) => s + (Number(c && c.remain) || 0), 0) : 0);
   const aoeCopies = oppThreats ? sumRemain(oppThreats.byType && oppThreats.byType.aoe) : 0;
@@ -278,7 +310,7 @@ function buildCoachSignals(ctx = {}) {
     oppNextMana,
     oppHandCount: Number((snap.opp && snap.opp.handCount) || 0) || 0,
     oppDeckCount: Number((snap.opp && snap.opp.deckCount) || 0) || 0,
-    oppSpeed: speedFromText(ctx.oppArchetype),
+    oppSpeed,
     expectAoeThreat: Boolean((handRead && handRead.expectAoeThreat) || aoeCopies > 0),
     ...(aoeCopies > 0 ? { aoeCopies } : {}),
     ...(removalCopies > 0 ? { removalCopies } : {}),
@@ -297,11 +329,24 @@ function createCoachLearning(userDataDir = "") {
   if (userDataDir) {
     weightStore.configure({ filePath: path.join(userDataDir, "coach-weights.json") });
   }
+  const collector = createPreferenceCollector({
+    filePath: userDataDir ? path.join(userDataDir, "coach-preferences.jsonl") : "",
+  });
+  // 每个控制器独立切换。云端改判异步返回，按原盘面拦截跨局晚到的样本。
+  let arena = false;
+  const arenaBoards = new WeakSet();
   return {
-    weights: weightStore,
-    prefs: createPreferenceCollector({
-      filePath: userDataDir ? path.join(userDataDir, "coach-preferences.jsonl") : "",
-    }),
+    weights: {
+      getWeights: (speed) => arena ? { ...weightStore.DEFAULT_BUCKET } : weightStore.getWeights(speed),
+    },
+    prefs: {
+      ...collector,
+      setContext(ctx) {
+        arena = isArenaNow(ctx);
+        if (arena && ctx.boardSnapshot && typeof ctx.boardSnapshot === "object") arenaBoards.add(ctx.boardSnapshot);
+      },
+      recordRevision: (args) => !arena && !arenaBoards.has(args?.boardSnapshot) && collector.recordRevision(args),
+    },
   };
 }
 
@@ -314,6 +359,7 @@ function flushTurnPlays(ctrl, gameId = "") {
 }
 
 function recordTurnPlay(ctrl, turn, play) {
+  if (isArenaNow(ctrl._latestCtx)) return;
   const t = Number(turn) || 0;
   if (t !== ctrl._turnPlaysTurn) {
     flushTurnPlays(ctrl, ctrl._latestCtx ? ctrl._latestCtx.gameId : "");
@@ -324,6 +370,11 @@ function recordTurnPlay(ctrl, turn, play) {
 }
 
 function settleTurnPlays(ctrl, ctx) {
+  ctrl._prefs?.setContext?.(ctx);
+  if (isArenaNow(ctx)) {
+    ctrl._turnPlays = [];
+    return;
+  }
   const bs = (ctx && ctx.boardSnapshot) || null;
   if (bs && bs.active === false) {
     flushTurnPlays(ctrl, ctx.gameId);

@@ -3,7 +3,7 @@
 const { assert } = require("../helpers");
 const { analyzeOpponentThreats } = require("../../../src/core/oppThreatProfile");
 const { analyzeOppPerspective, buildOppPerspectiveLine } = require("../../../src/core/oppPerspective");
-const { planCoachRequest, packIntelLines, MODE_JUDGE, MODE_FULL } = require("../../../src/main/coachDispatch");
+const { planCoachRequest, buildCoachSignals, packIntelLines, MODE_JUDGE, MODE_FULL, MODE_SHORT } = require("../../../src/main/coachDispatch");
 const { MAX_JUDGE_PROMPT, buildJudgePrompt } = require("../../../src/core/judgeMode");
 
 /** 160. 对手视角深度增强：未交关键牌具体化 · 敌推断斩杀上限 · 敌推断 Outs 率 · 敌唯一检索。 */
@@ -246,10 +246,70 @@ function testWiring() {
   assert(cut === `${a}；${b}` && cut.length <= 280, `d) 超 280 应截断后排: ${cut.length}`);
 }
 
+function testArenaDispatch() {
+  const boardSnapshot = snap({
+    mana: { oppMax: 4 },
+    me: { hp: 6, hand: [{ name: "测试随从", cost: 2 }] },
+    opp: { classZh: "法师", archetype: "标准快照", minions: [{ atk: 7, hp: 2 }] },
+  });
+  const lineCompare = { primary: { id: "A" }, alternative: { id: "B" }, promptBlock: "【备选对比】A打脸 B交换" };
+  const turnSim = { lines: [], score: 1, summary: "模拟站场" };
+  const samples = [];
+  const prefs = { recordTurn: (item) => samples.push(item) };
+  const opponent = { hand: [{ turnsInHand: 8 }, { turnsInHand: 6 }] };
+  const base = {
+    boardSnapshot, tactical: { hasLethal: false }, trackerSnapshot: { opponent },
+    db, deckName: "标准任务法", deckProfile: { speed: "aggro" }, oppArchetype: "控制法",
+    playbookHint: "标准攻略", lessonLine: "标准教训",
+    reviewEntries: [
+      { mode: "standard", review: { points: [{ lesson: "标准复盘" }] } },
+      { mode: "arena", result: "loss", oppClassZh: "法师",
+        review: { oppArchetype: "标准复盘原型", points: [{ lesson: "少铺一张" }] } },
+    ],
+    oppDeckInference: { remainingKeyCards: [{ cardId: "REMOVE", name: "变形术", cost: 4, remain: 1 }] },
+  };
+  const standard = buildCoachSignals(base);
+  assert(standard.beatdown.mySpeed === "aggro" && standard.oppContext.oppSpeed === "control");
+  assert(standard.handReadLine.includes("攒组合技"));
+  const normal = planCoachRequest({ ctx: base, turnSim, lineCompare, prefs });
+  assert(normal.prompt.includes("标准教训") && normal.prompt.includes("变形术"));
+  assert(samples.length === 1 && samples[0].archetype === "控制法" && samples[0].speed === "aggro");
+
+  for (const explicit of [true, false]) {
+    const ctx = {
+      ...base, isArena: explicit, trackerSnapshot: { isArena: !explicit, opponent },
+      turnIntelligence: { get oppDeck() { throw new Error("不读对方构筑推断"); } },
+    };
+    for (const key of ["oppArchetype", "deckName", "deckProfile", "oppDeckProfile", "oppKeyCards",
+      "oppDeckInference", "keyCards", "playbookHint", "lessonLine"]) {
+      Object.defineProperty(ctx, key, { get() { throw new Error("竞技场读取了 " + key); } });
+    }
+    const signals = buildCoachSignals(ctx);
+    assert.strictEqual(signals.oppContext.oppSpeed, "");
+    assert(!signals.oppContext.removalCopies && !signals.oppContext.aoeCopies);
+    assert(signals.beatdownLine && signals.handReadLine.includes("随时返场"));
+    const args = { ctx, turnSim, prefs, ...signals, anchorLines: "标准攻略" };
+    const full = planCoachRequest(args);
+    const judge = planCoachRequest({ ...args, lineCompare });
+    assert(full.mode === MODE_FULL && full.prompt.includes("【最优推演】模拟站场"));
+    assert(judge.mode === MODE_JUDGE && judge.prompt.includes("少铺一张") && judge.prompt.includes("A打脸 B交换"));
+    assert(judge.prompt.length <= MAX_JUDGE_PROMPT);
+    for (const { prompt } of [full, judge]) {
+      assert(prompt.includes("【地下竞技场】") && prompt.includes("5费(法师)，留意扫场"));
+      assert(prompt.includes("【防斩杀】") && prompt.length <= 1200);
+      assert(!/标准|控制法|变形术|组合技|【敌推断|缺核心/.test(prompt));
+    }
+    const local = planCoachRequest({ ...args, turnSim: { lines: [], bestLine: { plays: [{ name: "测试随从" }] } } });
+    assert(local.mode === MODE_SHORT && local.steps.includes("打出 测试随从"));
+    assert.strictEqual(samples.length, 1);
+  }
+}
+
 module.exports = async function testOppPerspective() {
   testJudgeLine();
   testPerspectiveLethal();
   testPerspectiveTutorAndTruncate();
   testWiring();
+  testArenaDispatch();
   console.log("  [PASS] 对手视角：未交关键牌具体化 · 推断斩杀上限 · 推断Outs率 · 唯一检索 · judge/full 注入");
 };

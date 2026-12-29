@@ -1,6 +1,6 @@
 "use strict";
 const fs = require("fs"), path = require("path");
-const { normResult } = require("./historyRecorder");
+const { ARENA_DECK, normResult } = require("./historyRecorder");
 const TELEMETRY_FILE = "coach-telemetry.jsonl", MARKER_FILE = "match-history.backfill.json", RESULT_ZH = { win: "胜", loss: "负", tie: "平" };
 
 function clipText(v, m) {
@@ -70,11 +70,20 @@ function backfillHistory({ store, userDataDir = "", fsImpl = fs, telemetryFile =
 		prevTs = endTs;
 		if (result === "unknown" || existing.has(id) || seen.has(id)) continue;
 		seen.add(id);
-		const e = store.upsert({
-			id, endedAt: new Date(endTs || Date.now()).toISOString(), result, turns: Math.max(0, Number(end.turns) || 0),
+		// 旧遥测只有 slug，补录时只用这局自己的标记。
+		const arena = end.isArena ?? (end.mode ? end.mode === "arena" : end.mySlug === "arena");
+		const identity = arena ? { ...ARENA_DECK, oppSlug: "unknown", oppName: "unknown" } : {
 			mySlug: String(end.mySlug || "unknown"), myName: String(end.mySlug || "未知卡组"),
 			oppSlug: String(end.oppSlug || "unknown"), oppName: String(end.oppSlug || "未知对手"),
-			status: String(end.status || "history"), reviewReason: "history_telemetry", review: buildHistoryReview(end, rel),
+		};
+		const review = buildHistoryReview({ ...end, ...identity }, rel);
+		if (arena) {
+			review.myDeckName = identity.myName;
+			review.oppArchetype = "";
+		}
+		const e = store.upsert({
+			id, endedAt: new Date(endTs || Date.now()).toISOString(), result, turns: Math.max(0, Number(end.turns) || 0),
+			...identity, status: String(end.status || "history"), reviewReason: "history_telemetry", review,
 		});
 		if (e) imported.push(e.id);
 	}

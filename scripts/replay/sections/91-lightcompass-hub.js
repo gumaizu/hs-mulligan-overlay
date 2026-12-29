@@ -13,6 +13,36 @@ const R=path.join(__dirname,"../../..");
 const rd=(p)=>fs.readFileSync(path.join(R,p),"utf8");
 const wait=(ms=20)=>new Promise((r)=>setTimeout(r,ms));
 const ok=(c,m)=>assert(c,m);
+function testArenaHistory() {
+  const { recordGameStart, recordGameReview } = require("../../../src/main/historyRecorder");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-lc-arena-"));
+  try {
+    const file = path.join(tmp, "history.jsonl"), reviewHistory = new MatchHistoryStore(file);
+    const state = { reviewHistory, sceneSync: { isArenaMatch: () => true } };
+    for (const key of ["selectedDeckFull", "autoMatch", "lastOppArchetype", "lastOppRadarSlug"]) {
+      Object.defineProperty(state, key, { get() { throw new Error(key); } });
+    }
+    const payload = { fingerprint: "arena-1" };
+    const base = recordGameStart({ state, payload, mySlug: "old", oppSlug: "mage" });
+    ok(base.mode === "arena" && base.mySlug === "arena" && base.myName === "地下竞技场" && base.oppName === "mage", "arena scene");
+    state.isArenaMatch = false;
+    const rv = { gameKey: payload.fingerprint, myDeckName: "old", oppArchetype: "old", card: "复盘" };
+    recordGameReview({ state, isArena: true, rv, game: { oppArchetype: "old" }, oppSlug: "mage" });
+    const disk = new MatchHistoryStore(file), e = disk.get(payload.fingerprint);
+    ok(disk.summaries()[0].mode === "arena" && e.mode === "arena" && e.oppName === "mage", "arena persisted");
+    ok(e.review.card === "复盘" && !JSON.stringify(e).includes("old") && rv.myDeckName === "old", "arena review isolated");
+    state.isArenaMatch = true;
+    state.sceneSync = null;
+    const unknown = recordGameReview({ state, rv: { gameKey: "arena-2", oppArchetype: "old" } });
+    ok(unknown.mode === "arena" && !unknown.oppName && unknown.oppSlug === "unknown", "no radar fallback");
+    const standard = { reviewHistory, isArenaMatch: true, autoMatch: { userDeckName: "法师" }, lastOppRadarSlug: "priest" };
+    const std = recordGameReview({ state: standard, isArena: false, rv: { gameKey: "std", oppArchetype: "牧师" } });
+    ok(!("mode" in std) && std.myName === "法师" && std.oppSlug === "priest" && std.oppName === "牧师", "explicit standard");
+    standard.isArenaMatch = false;
+    standard.sceneSync = { isArenaMatch: () => true };
+    ok(recordGameStart({ state: standard, payload: { fingerprint: "std-2" } }).myName === "法师", "state before scene");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
 async function testWiring(){
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"hs-lc-w-"));
 try{
@@ -127,6 +157,7 @@ ok(app.getState().selectedId==="m3","focus match");
 module.exports=async function testLightCompassHub(){
 console.log("\n=== 91. 圣光罗盘宽屏客户端 / 托盘 / 历史复盘落盘断言 ===");
 testStore();
+testArenaHistory();
 await testWiring();
 await testIpc();
 testBoot();

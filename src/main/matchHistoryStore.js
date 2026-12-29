@@ -23,6 +23,7 @@ function normalizeEntry(raw) {
   const r = String(raw.result || "unknown").toLowerCase();
   const entry = {
     id,
+    ...(raw.mode === "arena" ? { mode: "arena" } : {}),
     endedAt,
     result: RESULTS.has(r) ? r : "unknown",
     turns: Math.max(0, Number(raw.turns) || 0),
@@ -47,6 +48,7 @@ function summarizeEntry(raw) {
   const rev = e.review;
   return {
     id: e.id,
+    ...(e.mode ? { mode: e.mode } : {}),
     endedAt: e.endedAt,
     result: e.result,
     turns: e.turns,

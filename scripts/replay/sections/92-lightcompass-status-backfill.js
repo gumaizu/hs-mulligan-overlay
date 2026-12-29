@@ -130,6 +130,14 @@ function testBackfill() {
 		fs.unlinkSync(path.join(tmp, MARKER_FILE));
 		const r3 = backfillHistory({ store: st, userDataDir: tmp });
 		ok(r3.imported === 0 && st.list().length === 2, "dedupe by id when marker missing");
+		const tel = path.join(tmp, "mixed.jsonl");
+		const modes = [{ mode: "arena" }, { mySlug: "arena" }, { isArena: true }, { mode: "standard" }];
+		fs.writeFileSync(tel, modes.map((m,i) => JSON.stringify({ type:"blunder_end", result:"win",
+			ts:`2026-12-17T10:00:0${i}Z`, mySlug:"old", oppSlug:"old", ...m })).join("\n"));
+		backfillHistory({ store: st, telemetryFile: tel, markerFile: tel+".done" });
+		const [std,...arena] = st.list().slice(0,4);
+		ok(!std.mode && std.oppSlug === "old" && arena.length === 3 && arena.every(e =>
+			e.mode === "arena" && e.myName === "地下竞技场" && !JSON.stringify(e).includes("old")), "mixed modes");
 	} finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 

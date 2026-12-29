@@ -163,6 +163,62 @@ function testArenaCache() {
   assert(!cache.build(board(), arena).meta.cacheHit);
 }
 
+async function testFreePlanFallback() {
+  // 用独立总线计数，避免同帧缓存命中掩盖标准推断调用。
+  const busPath = require.resolve("../../../src/core/turnIntelligence");
+  const coachPath = require.resolve("../../../src/main/freePlanCoach");
+  const infer = require("../../../src/core/oppDeckInferencer");
+  const original = infer.inferOpponentDeck;
+  const oldBus = require.cache[busPath], oldCoach = require.cache[coachPath];
+  const calls = [];
+  let guesses = 0, run;
+  try {
+    infer.inferOpponentDeck = (args) => { guesses++; return original(args); };
+    delete require.cache[busPath];
+    const bus = require(busPath);
+    const build = bus.buildTurnIntelligence;
+    bus.buildTurnIntelligence = (snap, ctx) => {
+      calls.push(ctx);
+      return build(snap, { ...ctx, cache: createTurnIntelligenceCache() });
+    };
+    delete require.cache[coachPath];
+    run = require(coachPath).maybeRunFreePlan;
+  } finally {
+    infer.inferOpponentDeck = original;
+    require.cache[busPath] = oldBus;
+    require.cache[coachPath] = oldCoach;
+  }
+  const opponent = { classZh: "术士", playedCards: PLAYED };
+  async function prompt(overrides) {
+    let text = "";
+    const ctrl = {
+      _runToken: 0,
+      gamePlan: { snapshot: () => ({ triggers: ["对手到7费"] }) },
+      cloudClient: { async generateFreePlan(p) { text = p; return { status: "cancelled" }; } },
+    };
+    const ctx = {
+      boardSnapshot: board(), trackerSnapshot: { opponent }, myDeckCode: "STANDARD",
+      oppArchetype: "动物园术", metaMatch: { name: "标准样本", winRate: 62 }, ...overrides,
+    };
+    await run({ ctrl, ctx, plan: { mode: "full" }, silent: true });
+    return text;
+  }
+  for (const flags of [{ isArena: true }, { trackerSnapshot: { opponent, isArena: true } }]) {
+    const arena = await prompt(flags);
+    assert(arena.includes("【地下竞技场】") && arena.includes("【敌方奥秘】"));
+    assert(!/动物园术|标准样本|【敌方构筑】/.test(arena));
+    assert.strictEqual(calls.length, 1);
+    const ctx = calls.pop();
+    assert.strictEqual(ctx.isArena, true);
+    assert.strictEqual(ctx.myDeckCode, "");
+    assert.strictEqual(guesses, 0);
+  }
+  const standard = await prompt({});
+  assert.strictEqual(guesses, 1);
+  assert(standard.includes("【敌方构筑】") && standard.includes("术士-动物园术") && standard.includes("标准样本"));
+  console.log("  [PASS] 自由计划兜底：竞技场两入口零标准推断，标准模式正常推断");
+}
+
 async function testDownstream() {
   const snap = board();
   const frame = {
@@ -252,6 +308,7 @@ module.exports = async function testTurnIntelligenceBus() {
   testAggregation();
   testCacheAndReset();
   testArenaCache();
+  await testFreePlanFallback();
   await testDownstream();
   console.log("  [PASS] 情报总线 / 缓存 / 下游一致性 全部通过");
 };

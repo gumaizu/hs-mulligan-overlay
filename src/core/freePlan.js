@@ -154,6 +154,18 @@ function buildFreePlanPrompt({
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
+  if (isArena) {
+    oppArchetype = "";
+    // 战局记忆与教练摘要各有推断兜底，只清理副本，保留本局牌库、奥秘等情报。
+    const { turnIntelligence, overlayIntel } = extraContext || {};
+    extraContext = {
+      ...extraContext,
+      oppKeyCards: [],
+      oppDeckInference: null,
+      turnIntelligence: turnIntelligence && { ...turnIntelligence, oppDeck: null },
+      overlayIntel: overlayIntel && { ...overlayIntel, oppDeckInference: null, oppInference: null, oppThreats: null },
+    };
+  }
   const climb = anchorLines || (plan && typeof plan.promptText === "function" ? plan.promptText() : "");
   const ledger = String(ledgerLines || "").trim();
   const enriched = packEnrichedPromptBlocks(snap, extraContext && extraContext.simResult, { ...extraContext, ledgerLines: ledger, cardTextIndex });
@@ -165,7 +177,7 @@ function buildFreePlanPrompt({
     cardTextIndex,
   }) || "";
   const triggers = plan && Array.isArray(plan.triggers) ? plan.triggers.slice(0, 4) : [];
-  const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
+  const oppDesc = isArena ? opp.classZh || "对手" : [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
   const hpPart = (u) => `${u && u.hp != null ? u.hp : 30}+${(u && u.armor) || 0}`;
   const oppNextMana = Math.min(10, Number(mana.oppMax || (opp && opp.max) || 0) + 1);
   const heroPower = me.heroPower || {};
@@ -228,7 +240,7 @@ function buildFreePlanPrompt({
   const omen = omenLine(snap, cardTextIndex, heraldBonus);
   const arith = arithmeticLine(snap, tactical, cardTextIndex);
   const tradeHint = tradeHintLine(snap);
-  const metaLine = formatMetaPromptLine(metaMatch, opp.classZh);
+  const metaLine = isArena ? "" : formatMetaPromptLine(metaMatch, opp.classZh);
   // 赛后复盘回流：同对手历史上被意外斩杀 → 提示 watch_out 优先防直伤。
   const lethalWatchLine = buildOppLethalWatchLine(reviewEntries, {
     oppArchetype,

@@ -41,8 +41,61 @@ function malformed(){
  }
 }
 
+function arenaIsolation() {
+  const boardSnapshot = {
+    ...snap, mana: { ...snap.mana, oppMax: 5 },
+    me: {
+      ...snap.me, handCount: 9, hand: [{ ...snap.me.hand[0], base: { cost: 4 } }],
+      minions: [{ id: 2, name: "大兵", atk: 4, hp: 5, rem: 1 }],
+    },
+    opp: {
+      ...snap.opp, archetype: "快照原型",
+      minions: [{ id: 3, name: "小兵", atk: 2, hp: 3, health: 3 }],
+    },
+  };
+  const common = {
+    boardSnapshot, tactical: { boardFaceDamage: 4 },
+    reviewEntries: [{ result: "loss", review: {
+      result: "loss", oppClassZh: "法师",
+      oppLethalTrace: [{ turn: 6, myHpBefore: 12, myHpAfter: 0, oppVisibleAtk: 0, oppPlays: [] }],
+    } }],
+  };
+  const myDeck = { remainingTotal: 8, cards: [{ text: "造成4点伤害", remainCopies: 1 }] };
+  const oppSecrets = [{ candidates: [{ name: "实战奥秘" }] }];
+  const inf = { ...burn, confidence: 0.9, summary: "标准推断" };
+  const args = {
+    ...common, oppArchetype: "任务法",
+    metaMatch: { name: "标准样本", winRate: 60, favored: [{ hero: "法师", winRate: 66 }] },
+    extraContext: {
+      oppDeckInference: inf, oppKeyCards: [{ name: "构筑关键牌", cost: 5 }],
+      turnIntelligence: { oppDeck: inf, myDeck },
+      overlayIntel: { oppSecrets, oppDeckInference: inf, oppInference: aoe, oppThreats: "标准威胁" },
+    },
+  };
+  const arena = buildFreePlanPrompt({ ...args, isArena: true });
+  const clean = buildFreePlanPrompt({
+    ...common, isArena: true, extraContext: { turnIntelligence: { myDeck }, overlayIntel: { oppSecrets } },
+  });
+  eq(arena, clean, "竞技场提示应与未传入构筑数据时一致");
+  ok(!arena.includes("快照原型"));
+  for (const s of ["【地下竞技场】", "【战术 · 运营】", "法师 6 费起有烈焰风暴", "实战奥秘",
+    "【防意外斩杀】对法师", "【算术】", "明面总伤4", "【交换参考】本地白吃参考",
+    "【牌库与疲劳】抽牌Outs(剩8张)", "【防爆牌】", "【减费联动】"]) {
+    ok(arena.includes(s), "竞技场应保留 " + s);
+  }
+  const standard = buildFreePlanPrompt(args);
+  for (const s of ["法师-任务法", "【战术 · 抢血】", "【防意外斩杀】对任务法", "对法师优势(66.0%)",
+    "构筑关键牌", "【敌方构筑】标准推断", "直伤/斩杀(留意血线)"]) {
+    ok(standard.includes(s), "标准模式应保留 " + s);
+  }
+  ok(buildFreePlanPrompt(common).includes("法师-快照原型"));
+  eq(args.extraContext.turnIntelligence.oppDeck, inf);
+  eq(args.extraContext.overlayIntel.oppDeckInference, inf);
+}
+
 module.exports=async function section125(){
  console.log("\n=== 125. freePlan 透传对手推断接线 ===");
  wired();quiet();malformed();
+ arenaIsolation();
  console.log("  [125] freeplan-opp-wiring OK");
 };

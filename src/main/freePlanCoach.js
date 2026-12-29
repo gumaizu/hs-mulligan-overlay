@@ -112,10 +112,8 @@ async function maybeRunFreePlan({
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
   const turn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   const client = ctrl.cloudClient;
-  const oppPlayed =
-    ctx.trackerSnapshot && ctx.trackerSnapshot.opponent
-      ? ctx.trackerSnapshot.opponent.playedCards
-      : null;
+  const isArena = Boolean(ctx.isArena || ctx.trackerSnapshot?.isArena);
+  const oppPlayed = ctx.trackerSnapshot?.opponent?.playedCards ?? null;
   const oppSnap = boardSnapshot && boardSnapshot.opp ? boardSnapshot.opp : null;
   const oppClass =
     (oppSnap && (oppSnap.classZh || oppSnap.heroClass)) ||
@@ -126,6 +124,8 @@ async function maybeRunFreePlan({
   const intelligence =
     ctx.turnIntelligence ||
     buildTurnIntelligence(boardSnapshot, {
+      isArena,
+      ...(isArena ? { myDeckCode: "" } : {}),
       trackerSnapshot: ctx.trackerSnapshot || null,
       oppClass,
       oppPlayed,
@@ -133,18 +133,18 @@ async function maybeRunFreePlan({
       cardTextIndex: ctx.cardTextIndex || null,
       secretState: (ctx.trackerSnapshot && ctx.trackerSnapshot.secretState) || null,
     });
-  const oppDeckInference = intelligence.oppDeck;
+  const oppDeckInference = isArena ? null : intelligence.oppDeck;
   const promptArgs = {
     boardSnapshot,
     ledgerLines: ctx.ledgerLines || "",
     anchorLines,
     plan: ctrl.gamePlan ? ctrl.gamePlan.snapshot() : null,
     deckName: ctx.deckName || "",
-    oppArchetype: ctx.oppArchetype || "",
-    isArena: Boolean(ctx.isArena || (ctx.trackerSnapshot && ctx.trackerSnapshot.isArena)),
+    oppArchetype: isArena ? "" : ctx.oppArchetype || "",
+    isArena,
     cardTextIndex: ctx.cardTextIndex || null,
     tactical: ctx.tactical || null,
-    metaMatch: ctx.metaMatch || null,
+    metaMatch: isArena ? null : ctx.metaMatch || null,
     reviewEntries: ctx.reviewEntries || null,
     extraContext: {
       simResult: turnSim || null,

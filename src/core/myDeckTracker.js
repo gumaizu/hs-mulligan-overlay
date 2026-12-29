@@ -16,7 +16,7 @@ const num = (v, d = 0) => {
   return Number.isFinite(n) ? n : d;
 };
 const list = (v) => (Array.isArray(v) ? v : []);
-const clampCount = (v) => Math.max(0, Math.min(30, Math.floor(num(v))));
+const clampCount = (v) => Math.max(0, Math.min(60, Math.floor(num(v))));
 const round1 = (v) => Math.round((v + Number.EPSILON) * 10) / 10;
 const CLEAR_RE = /对所有(?:敌方)?(?:随从|角色|敌人)造成|消灭所有随从|对所有其他随从造成|造成相等的伤害/;
 const DRAW_RE = /抽(?:取)?(?:一|两|三|\d+|张)?张牌|发现一张|过牌/;
@@ -120,23 +120,23 @@ function createMyDeckTracker() {
   function sync(snapshot, context = {}) {
     const s = snapshot || {};
     const ctx = context && typeof context === "object" ? context : {};
-    if (typeof ctx.myDeckCode === "string" && ctx.myDeckCode.trim() !== deckCode) {
+    const arena = ctx.isArena || ctx.trackerSnapshot?.isArena || s.isArena;
+    if (!arena && typeof ctx.myDeckCode === "string" && ctx.myDeckCode.trim() !== deckCode) {
       if (ctx.myDeckCode.trim()) setDeckCode(ctx.myDeckCode);
       else clearDeckCode();
     }
     const board = s.boardSnapshot || s;
-    const player = s.player || {};
+    const frame = arena ? ctx.trackerSnapshot || s : s;
+    const player = frame.player || {};
     const me = board.me || {};
-    const revealed = collectRevealed(s, ctx);
-    const remainingTotal = Math.max(
-      0,
-      Math.floor(num(player.deckCount != null ? player.deckCount : s.ledger && s.ledger.deckTotal))
-    );
-    let base = imported ? new Map(imported) : null;
-    let sourceMode = "revealed";
+    const revealed = arena ? null : collectRevealed(s, ctx);
+    const total = player.deckCount ?? frame.ledger?.deckTotal;
+    const remainingTotal = arena ? clampCount(total ?? me.deckCount) : Math.max(0, Math.floor(num(total)));
+    let base = arena ? null : imported;
+    let sourceMode = arena ? "unknown" : "revealed";
     let archetypeName = "";
     let keyIds = new Set();
-    if (!base) {
+    if (!arena && !base) {
       let chosen = lockedId ? archetypes.find((a) => a.id === lockedId) : null;
       if (!chosen) {
         const inf = inferOpponentDeck({
@@ -157,34 +157,38 @@ function createMyDeckTracker() {
         archetypeName = chosen.name;
         keyIds = new Set(list(chosen.keyCards).map((k) => stripCorePrefix(k && k.cardId)));
       }
-    } else {
+    } else if (base) {
       sourceMode = "deckcode";
       archetypeName = "导入卡组";
     }
 
-    const remain = new Map();
+    const remain = new Map(base || revealed);
     const idx = ctx.cardTextIndex || null;
-    if (base) {
-      for (const [id, count] of base) remain.set(id, count);
+    if (arena) {
+      // seen 行的 remaining 可能是手牌或已交牌，只信仍在 DECK 的实体。
+      let left = remainingTotal;
+      for (const row of list(player.cards)) {
+        const id = stripCorePrefix(row?.cardId);
+        const n = clampCount(row?.inDeckCount);
+        if (!id || !n || isCoinCardId(id)) continue;
+        remain.set(id, (remain.get(id) || 0) + n);
+        left -= n;
+      }
+      if (left < 0) remain.clear();
+      if (remain.size) sourceMode = "tracked";
+    } else if (base) {
       const rows = list(player.cards).filter((c) => c && !c.isCreated && !c.created && !isFissionCopyCard(c, idx));
       if (rows.length) {
         for (const row of rows) {
           const id = stripCorePrefix(row.cardId);
           if (!id || !remain.has(id)) continue;
-          const val = clampCount(row.inDeckCount != null ? row.inDeckCount : row.remaining);
-          const lim = base.get(id);
-          remain.set(id, lim != null ? Math.min(lim, val) : val);
+          remain.set(id, Math.min(base.get(id), clampCount(row.inDeckCount ?? row.remaining)));
         }
       } else {
         for (const [id, count] of revealed) {
-          if (remain.has(id)) {
-            const lim = base.get(id) || count;
-            remain.set(id, Math.max(0, remain.get(id) - Math.min(count, lim)));
-          }
+          if (remain.has(id)) remain.set(id, Math.max(0, base.get(id) - count));
         }
       }
-    } else {
-      for (const [id, count] of revealed) remain.set(id, count);
     }
 
     const cards = [];
@@ -216,8 +220,8 @@ function createMyDeckTracker() {
       remainingTotal,
       cards,
       keyOuts,
-      deckCode,
-      deckCodeValid: Boolean(imported),
+      deckCode: arena ? "" : deckCode,
+      deckCodeValid: !arena && Boolean(imported),
       unknownRemaining: Math.max(0, remainingTotal - cards.reduce((sum, c) => sum + c.remainCopies, 0)),
     };
   }

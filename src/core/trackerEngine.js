@@ -110,6 +110,7 @@ class TrackerEngine {
 
   buildSnapshot({
     parserState,
+    isArena = false,
     boardState = null,
     cardIdIndex = null,
     dbfIdIndex = null,
@@ -117,6 +118,9 @@ class TrackerEngine {
     deckMeta = null,
     cardTextIndex = null,
   } = {}) {
+    // Decks.log 的初始构筑跨局保留，竞技场本帧只按实体记牌。
+    const hasInitialDeck = !isArena && this.hasInitialDeck;
+    const deckName = (!isArena && this.initialDeckName) || deckMeta?.archetype || "";
     // 不在对局中（选牌前 / 已结束）就丢掉原型锁定与手牌趋势，下一局重新开始判断。
     if (!parserState || parserState.phase !== "IN_GAME") {
       this.lockedArchetype = null;
@@ -136,8 +140,8 @@ class TrackerEngine {
         friendlyClassZh: null,
         opponentClassZh: null,
         player: {
-          mode: this.hasInitialDeck ? "deck" : "seen",
-          deckName: this.initialDeckName || (deckMeta && deckMeta.archetype) || "",
+          mode: hasInitialDeck ? "deck" : "seen",
+          deckName,
           deckCount: 0,
           handCount: 0,
           draw1Prob: 0,
@@ -189,13 +193,13 @@ class TrackerEngine {
       oppId,
       localHeroId,
       oppHeroId,
-      hasInitialDeck: this.hasInitialDeck,
+      hasInitialDeck,
     });
     const { playerDeckCount, playerHandCount, oppDeckCount } = scan;
 
     const playerCards = buildPlayerCards({
-      hasInitialDeck: this.hasInitialDeck,
-      initialDeckCounts: this.initialDeckCounts,
+      hasInitialDeck,
+      initialDeckCounts: hasInitialDeck ? this.initialDeckCounts : null,
       playerDeckCount,
       outOfDeckOriginal: scan.outOfDeckOriginal,
       createdInDeck: scan.createdInDeck,
@@ -257,7 +261,7 @@ class TrackerEngine {
       fallbackClassZh: parserState.opponentClassZh || "",
     });
 
-    const prediction = predictOpponent({
+    const prediction = isArena ? buildWaitingPrediction() : predictOpponent({
       oppClassZh: parserState.opponentClassZh,
       oppPlayedCards: oppRevealedCards,
       decks,
@@ -310,7 +314,7 @@ class TrackerEngine {
 
     // 对局台账（D85）：我方已出牌走状态机；牌库剩余量直接吃上面算好的 playerCards，
     // 对手已出牌直接吃 oppPlayedCards —— 两条都不另算一套口径。
-    const ledgerMode = this.hasInitialDeck ? "deck" : "seen";
+    const ledgerMode = hasInitialDeck ? "deck" : "seen";
     const ledgerState = this._cardLedger.sync({
       entities: parserState.entities,
       localId,
@@ -335,8 +339,8 @@ class TrackerEngine {
       friendlyClassZh: parserState.friendlyClassZh,
       opponentClassZh: parserState.opponentClassZh,
       player: {
-        mode: this.hasInitialDeck ? "deck" : "seen",
-        deckName: this.initialDeckName || (deckMeta && deckMeta.archetype) || "",
+        mode: ledgerMode,
+        deckName,
         deckCount: playerDeckCount,
         handCount: playerHandCount,
         draw1Prob,

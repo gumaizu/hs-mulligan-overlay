@@ -135,6 +135,34 @@ function testCacheAndReset() {
   console.log("  [PASS] 同帧缓存命中 / 盘面变化失效 / 新局 reset 清空");
 }
 
+function testArenaCache() {
+  const cache = createTurnIntelligenceCache();
+  const ctx = { ...busContext(), myClass: "术士", myPlayed: PLAYED };
+  const standard = cache.build(board(), ctx);
+  assert.strictEqual(standard.oppDeck.topArchetype.name, "动物园术");
+  assert.strictEqual(standard.myDeck.sourceMode, "archetype");
+  const player = { deckCount: 35, cards: [{ cardId: "BE_009", inDeckCount: 2 }] };
+  const arena = { ...ctx, isArena: true, trackerSnapshot: { player } };
+  const a = cache.build(board(), arena);
+  assert(!a.meta.cacheHit && a.oppDeck === null);
+  assert(a.lethal.lethal && a.secrets.count === 1 && a.candidates.length === 2 && a.burnClock);
+  assert.strictEqual(a.myDeck.archetypeName, "");
+  assert.strictEqual(a.myDeck.cards[0].nextDrawPct, 5.7);
+  assert(cache.build(board(), arena).meta.cacheHit);
+  player.cards[0].inDeckCount = 1;
+  const b = cache.build(board(), { ...ctx, trackerSnapshot: { player, isArena: true } });
+  assert(!b.meta.cacheHit && b.oppDeck === null && b.myDeck.cards[0].nextDrawPct === 2.9);
+  for (let n = 34; n >= 30; n--) {
+    player.deckCount = n;
+    assert.strictEqual(cache.build(board(), arena).myDeck.remainingTotal, n);
+  }
+  const back = cache.build(board(), ctx);
+  assert(back.meta.cacheHit && back.oppDeck === standard.oppDeck, "竞技场帧不挤掉标准缓存");
+  cache.reset();
+  assert.strictEqual(cache.size, 0);
+  assert(!cache.build(board(), arena).meta.cacheHit);
+}
+
 async function testDownstream() {
   const snap = board();
   const frame = {
@@ -223,6 +251,7 @@ module.exports = async function testTurnIntelligenceBus() {
   testSizesAndDiscovery();
   testAggregation();
   testCacheAndReset();
+  testArenaCache();
   await testDownstream();
   console.log("  [PASS] 情报总线 / 缓存 / 下游一致性 全部通过");
 };

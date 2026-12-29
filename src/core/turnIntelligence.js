@@ -38,6 +38,7 @@ function fingerprint(s, c) {
   ];
   const hand = (x) => [String((x && (x.id || x.cardId || x.name)) || ""), num(x && x.cost)];
   const ts = c.trackerSnapshot || {}, so = ts.opponent || {}, ss = c.secretState || {};
+  const player = ts.player || b.player || {};
   return JSON.stringify([
     b.active ? 1 : 0, b.isMyTurn ? 1 : 0, num(b.turn), num(b.displayTurn),
     num(m.avail), num(m.max), num(m.oppMax), num(me.hp) + num(me.armor), num(me.rem),
@@ -48,7 +49,10 @@ function fingerprint(s, c) {
     num(opp.secretCount), list(opp.secretHints),
     String(c.oppClass || so.classZh || ""),
     list(c.oppPlayed || so.playedCards).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
-    String(c.myDeckCode || ""),
+    c.isArena
+      ? ["arena", player.deckCount ?? ts.ledger?.deckTotal ?? b.ledger?.deckTotal ?? me.deckCount,
+          list(player.cards).map((r) => [r?.cardId, r?.inDeckCount])]
+      : String(c.myDeckCode || ""),
     list(c.myPlayed).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
     list(ss.secrets).map((x) => [String(x && x.entityId), list(x && x.pool).length, list(x && x.excluded).length]),
     rawCandidates(c).map((x) => [String((x && (x.id || x.label)) || ""), num(x && x.score)]),
@@ -83,7 +87,7 @@ function normalizeSecrets(snapshot, secretState) {
 
 function compute(snapshot, c, key) {
   const s = snapshot || {}, so = (c.trackerSnapshot || {}).opponent || {};
-  const oppDeck = inferOpponentDeck({
+  const oppDeck = c.isArena ? null : inferOpponentDeck({
     oppClass: c.oppClass || so.classZh || (s.opp && s.opp.classZh) || "",
     oppPlayed: c.oppPlayed || so.playedCards || null,
     oppMaxMana: c.oppMaxMana != null ? c.oppMaxMana : (s.mana && s.mana.oppMax),
@@ -116,25 +120,30 @@ function createStore() {
   };
 }
 
-const defaultCache = createStore();
+const defaultCache = createTurnIntelligenceCache();
 
 /** 单局缓存：宿主持有它，换局 reset() 即可整帧清空。 */
 function createTurnIntelligenceCache() {
-  const store = createStore();
+  const store = createStore(), arena = createStore();
   const api = {
+    arena,
     get: store.get,
     set: store.set,
-    reset: store.reset,
-    get size() { return store.size; },
+    reset() { store.reset(); arena.reset(); },
+    get size() { return store.size + arena.size; },
     build(snapshot, context) { return buildTurnIntelligence(snapshot, { ...(context || {}), cache: api }); },
   };
   return api;
 }
 
 function buildTurnIntelligence(snapshot, context = {}) {
-  const c = context && typeof context === "object" ? context : {};
+  let c = context && typeof context === "object" ? context : {};
+  if (c.isArena || c.trackerSnapshot?.isArena || snapshot?.isArena) {
+    c = { ...c, isArena: true, myDeckCode: "" };
+  }
   const key = fingerprint(snapshot, c);
-  const cache = c.cache && typeof c.cache.get === "function" ? c.cache : defaultCache;
+  const host = typeof c.cache?.get === "function" ? c.cache : defaultCache;
+  const cache = c.isArena ? host.arena || createStore() : host;
   const hit = cache.get(key);
   if (hit) return { ...hit, meta: { ...hit.meta, cacheHit: true, computeMs: 0 } };
   const t0 = Date.now();

@@ -9,6 +9,8 @@ const { dbfIdByCardId } = require("../../../src/core/dbfIdMap");
 const { computeDrawOdds, createMyDeckTracker } = require("../../../src/core/myDeckTracker");
 const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../../../src/core/turnIntelligence");
 const { packEnrichedPromptBlocks } = require("../../../src/core/promptContextPacker");
+const { TrackerEngine } = require("../../../src/core/trackerEngine");
+const { createTrackerPush } = require("../../../src/main/trackerPush");
 const runner = require("../index");
 
 // 83. 我方牌库剩余抽牌概率：卡组代码 / 超几何 / 动态扣减 / 自动构筑 / Prompt。
@@ -205,12 +207,98 @@ function testAutoArchetypeAndPrompt() {
   console.log("  [PASS] 自动构筑匹配 / 总线同帧输出 / Prompt 注入与省略");
 }
 
+function testArenaOdds() {
+  const tracker = createMyDeckTracker();
+  const played = archetypes.find((a) => a.id === "std09").cards.slice(0, 4)
+    .map(([cardId]) => ({ cardId, count: 2 }));
+  const frame = snapshot(35, [{ cardId: "CS2_182" }], played);
+  frame.player.mode = "seen";
+  frame.player.cards = [{ cardId: "CS2_182", remaining: 1, inDeckCount: 0 }];
+  const arena = context({ isArena: true, myPlayed: played });
+  const unknown = tracker.sync(frame, arena);
+  assert.strictEqual(unknown.sourceMode, "unknown");
+  assert.strictEqual(unknown.unknownRemaining, 35);
+  assert.deepStrictEqual(unknown.cards, []);
+  assert.deepStrictEqual(unknown.keyOuts, []);
+  assert.strictEqual(tracker.sync(snapshot(20), context()).sourceMode, "revealed", "竞技场不能锁定标准原型");
+  frame.player.cards.push({ cardId: "BE_009", inDeckCount: 35 });
+  const full = tracker.sync(frame, arena);
+  assert.strictEqual(full.remainingTotal, 35);
+  assert.strictEqual(full.cards[0].remainCopies, 35);
+  assert.strictEqual(full.keyOuts[0].nextDrawPct, 100);
+  assert.strictEqual(full.unknownRemaining, 0);
+  frame.player.deckCount = 0;
+  assert.deepStrictEqual(tracker.sync(frame, arena).keyOuts, []);
+  const code = encodeDeck([{ dbf: dbfIdByCardId("CS2_182"), count: 2 }]);
+  assert(tracker.setDeckCode(code));
+  const hidden = tracker.sync(snapshot(35), context({ isArena: true, myDeckCode: "" }));
+  assert(!hidden.deckCode && !hidden.deckCodeValid && !hidden.cards.length);
+  assert.strictEqual(tracker.sync(snapshot(30), context()).deckCode, code);
+}
+
+function testArenaPush() {
+  const engine = new TrackerEngine();
+  const dbf = dbfIdByCardId("CS2_182");
+  const code = encodeDeck([{ dbf, count: 2 }]);
+  assert(engine.setInitialDeckFromCode(code, {
+    dbfIdIndex: new Map([[dbf, { cardId: "CS2_182" }]]), deckName: "标准旧牌表",
+  }));
+  const entities = new Map();
+  for (let id = 1; id <= 36; id++) {
+    entities.set(id, { id, controller: 1, initialController: 1, zone: id <= 35 ? "DECK" : "HAND",
+      cardId: id <= 2 ? "BE_009" : id === 36 ? "HAND_ONLY" : "" });
+  }
+  const input = { phase: "IN_GAME", players: new Map(), localPlayerId: 1, entities, displayTurn: 3 };
+  const updates = [];
+  const state = {
+    gameSeq: 1, trackerEngine: engine, cardTextIndex: textIndex, myDeckCode: code,
+    deckProfile: { speed: "fast" }, selectedDeckFull: { 卡组原型: "标准旧牌表" },
+    reviewHistory: { list: () => [{ id: "std" }, { id: "a", mode: "arena" }] },
+    parser: { getTrackerInput: () => input, getBoardState: () => ({ active: true, turn: 3 }) },
+    coachController: { getState: () => ({}), onBoardUpdate: (u) => updates.push(u) },
+  };
+  const push = createTrackerPush({ state, withPosture() {}, buildTacticalState: () => ({}) });
+  push.flushTrackerPush();
+  state.isArenaMatch = true;
+  push.flushTrackerPush();
+  state.isArenaMatch = false;
+  push.flushTrackerPush();
+  assert.strictEqual(updates.length, 3);
+  const [before, arena, after] = updates;
+  for (const u of [before, after]) {
+    assert.strictEqual(u.trackerSnapshot.player.deckName, "标准旧牌表");
+    assert.strictEqual(u.trackerSnapshot.player.mode, "deck");
+    assert.strictEqual(u.turnIntelligence.myDeck.deckCode, code);
+    assert.strictEqual(u.deckProfile, state.deckProfile);
+    assert.strictEqual(u.reviewEntries.length, 2);
+  }
+  const { player, ledger, myDeck } = arena.trackerSnapshot;
+  assert(arena.isArena && arena.deckProfile === null && arena.oppDeckInference === null);
+  assert.deepStrictEqual(arena.reviewEntries, [{ id: "a", mode: "arena" }]);
+  assert(!JSON.stringify(arena).includes(code));
+  assert.strictEqual(player.deckName, "地下竞技场");
+  assert(player.mode === "seen" && ledger.mode === "seen");
+  assert(!player.cards.some((r) => r.cardId === "CS2_182") && !ledger.lines.text.includes("CS2_182"));
+  assert.strictEqual(myDeck.sourceMode, "tracked");
+  assert.strictEqual(myDeck.remainingTotal, 35);
+  assert.strictEqual(myDeck.unknownRemaining, 33);
+  assert.deepStrictEqual(myDeck.keyOuts.map((r) => r.cardId), ["BE_009"]);
+  assert.strictEqual(myDeck.cards[0].nextDrawPct, 5.7);
+  assert.strictEqual(myDeck.cards[0].draw2Pct, 11.3);
+  assert.strictEqual(player.cards.find((r) => r.cardId === "BE_009").nextDrawPct, 5.7);
+  assert.strictEqual(arena.turnIntelligence.oppDeck, null);
+  assert.strictEqual(arena.turnIntelligence.myDeck, myDeck);
+  console.log("  [PASS] 标准→竞技场→标准：35 张实体、未知牌、教练上下文隔离");
+}
+
 async function testSection83(ctx) {
   console.log("\n=== 83. 我方牌库剩余抽牌概率断言 ===");
   testSizesAndDiscovery();
   testDeckstringDecode();
   testOddsAndDeduction();
   testAutoArchetypeAndPrompt();
+  testArenaOdds();
+  testArenaPush();
   console.log("  [PASS] 第 83 节全部通过");
 }
 

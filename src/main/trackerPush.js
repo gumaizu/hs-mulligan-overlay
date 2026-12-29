@@ -3,6 +3,7 @@
 // 记牌器推送（D51）：Power.log 高频 update 经 100ms 节流合成一帧分发给 AI 教练与记牌窗。
 const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../core/turnIntelligence");
 const { createMyDeckTracker } = require("../core/myDeckTracker");
+const { stripCorePrefix } = require("../core/cardNormalize");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
 const { annotateArenaTrackerRows } = require("../core/arenaTierDb");
@@ -51,6 +52,7 @@ function createTrackerPush(ctx) {
 
     const snapshot = state.trackerEngine.buildSnapshot({
       parserState,
+      isArena: isArenaMode,
       boardState: state.parser.getBoardState(),
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
       dbfIdIndex: state.dataClient ? state.dataClient.dbfIdIndex : null,
@@ -118,7 +120,8 @@ function createTrackerPush(ctx) {
       cardTextIndex: state.cardTextIndex || null,
       secretState,
       myClass: snapshot.friendlyClassZh || "",
-      myDeckCode: state.myDeckCode || "",
+      isArena: isArenaMode,
+      myDeckCode: isArenaMode ? "" : state.myDeckCode || "",
       myDeckTracker,
       cache: intelligenceCache,
     });
@@ -128,7 +131,7 @@ function createTrackerPush(ctx) {
     if (myDeck && snapshot.player && Array.isArray(myDeck.cards) && Array.isArray(snapshot.player.cards)) {
       const odds = new Map(myDeck.cards.map((c) => [String(c.cardId).toUpperCase(), c]));
       for (const row of snapshot.player.cards) {
-        const hit = odds.get(String(row.cardId || "").toUpperCase());
+        const hit = odds.get(isArenaMode ? stripCorePrefix(row.cardId) : String(row.cardId || "").toUpperCase());
         if (hit) {
           row.nextDrawPct = hit.nextDrawPct;
           row.draw2Pct = hit.draw2Pct;
@@ -196,6 +199,7 @@ function createTrackerPush(ctx) {
     if (state.coachController) {
       try {
         const coachPayload = {
+          isArena: isArenaNow,
           boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
           tactical,
           deckName,
@@ -205,7 +209,7 @@ function createTrackerPush(ctx) {
           turnIntelligence: trackerSnapshot ? trackerSnapshot.turnIntelligence || null : null,
           secretState: trackerSnapshot ? trackerSnapshot.secretState || null : null,
           cardTextIndex: state.cardTextIndex || null,
-          deckProfile: state.deckProfile || null,
+          deckProfile: isArenaNow ? null : state.deckProfile || null,
           metaMatch,
           trackerSnapshot,
           entities: state.parser ? state.parser.entities : null,
@@ -229,6 +233,9 @@ function createTrackerPush(ctx) {
               : "",
           reviewEntries: state.reviewHistory ? state.reviewHistory.list() : null,
         };
+        if (isArenaNow && coachPayload.reviewEntries) {
+          coachPayload.reviewEntries = coachPayload.reviewEntries.filter((e) => e.mode === "arena");
+        }
         const gate = state.coachUpdateGate;
         if (gate && typeof gate.push === "function") gate.push(coachPayload);
         else state.coachController.onBoardUpdate(coachPayload);

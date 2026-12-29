@@ -22,6 +22,8 @@ const {
 const { derivePosture, buildKeyTurnWarning, buildPostureLine } = require("./tacticalPosture");
 const { buildOppEffectLine } = require("./oppEffect");
 const {
+  GROUNDING_RULE,
+  COIN_DISCIPLINE_RULE,
   buildActiveQuestLine,
   buildQuestRuleLine,
   buildHandOverflowWarning,
@@ -39,6 +41,8 @@ const COLD_TIMEOUT_MS = 25000;
 const MAX_PROMPT_CHARS = 2600;
 const MAX_PROMPT_CHARS_EXTREME = 2800;
 const NORMAL_PROMPT_BUDGET = 2200;
+const ARENA_PROMPT_BUDGET = 1200;
+const ARENA_PRINCIPLE = "【地下竞技场】优先打满曲线、做有利交换争节奏、保单卡质量与即时价值；解牌留给关键威胁，并防对手职业AoE费用点与反击。";
 
 // 敌方空场时不许出现的「针对敌方随从」话术（7B 特别爱套「冻结高攻怪保命」）。
 // 规则本体在 `coachContext.OPP_MINION_TALK_RE`，发现侧共用同一份。
@@ -89,33 +93,26 @@ function shouldSkipAiCoach(boardSnapshot, tactical) {
 /**
  * Build a compact multiple-choice prompt from boardSnapshot + playAdvisor options.
  */
-function buildCoachPrompt({
-  boardSnapshot,
-  tactical,
-  deckName = "",
-  oppArchetype = "",
-  oppKeyCards = [],
-  cardTextIndex = null,
-  playbookHint = "",
-  turnSim = null,
-  beatdownLine = "",
-  handReadLine = "",
-  lineCompareBlock = "",
-  requireTradeoff = false,
-  ledgerLines = "",
-  anchorLines = "",
-  myDeck = null,
-  tutorLine = "",
-  oppSecrets = [], oppThreats = "", oppInference = null,
-} = {}) {
+function buildCoachPrompt(ctx = {}) {
+  const {
+    boardSnapshot, tactical, cardTextIndex = null, turnSim = null, myDeck = null,
+    oppSecrets = [], isArena: explicitArena = false,
+  } = ctx;
+  const isArena = explicitArena || ctx.trackerSnapshot?.isArena;
+  // 先选模式再解包，避免读取构筑画像，也不接收带攻略的锚点或预拼文本。
+  const {
+    deckName = "", oppArchetype = "", oppKeyCards = [], oppThreats = "", oppInference = null,
+    playbookHint = "", beatdownLine = "", handReadLine = "", lineCompareBlock = "",
+    requireTradeoff = false, ledgerLines = "", anchorLines = "", tutorLine = "",
+  } = isArena ? {} : ctx;
   const snap = boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
   const mana = snap.mana || {};
   const guardTip = buildCoachGuardTip(snap, { myDeck, oppSecrets, cardTextIndex, oppThreats, oppInference });
 
-  const myClass = deckName || "我方";
-  const oppDesc = [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
+  const myClass = (isArena ? me.classZh : deckName) || "我方";
+  const oppDesc = isArena ? opp.classZh || "对手" : [opp.classZh || "对手", oppArchetype || opp.archetype].filter(Boolean).join("-");
   const myHp = `${me.hp ?? 30}+${me.armor || 0}`;
   const oppHp = `${opp.hp ?? 30}+${opp.armor || 0}`;
   const wpnTxt = formatWeaponBrief(me.weapon, cardTextIndex);
@@ -135,8 +132,9 @@ function buildCoachPrompt({
 
   const optionsTxt = formatOptionsBlock(tactical);
   // D57：buildOppWarning 与 buildKeyTurnWarning 同回合去重，优先更具体者。
-  const keyWarning = buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards });
+  const keyWarning = isArena ? "" : buildKeyTurnWarning({ boardSnapshot: snap, oppKeyCards });
   const macroLine = buildMacroContextLine({
+    isArena,
     boardSnapshot: snap,
     deckName,
     oppArchetype,
@@ -151,7 +149,7 @@ function buildCoachPrompt({
   // D45 战术定调：本地四态（保命/叫杀/抢血/运营）决定这一回合的第一优先级，
   // 并附一条「对手下回合到费就要防的那一手」。7B 一次只记得住一句，所以放 header 最前。
   const posture = derivePosture({ boardSnapshot: snap, tactical, deckName, oppArchetype, cardTextIndex });
-  const postureLine = buildPostureLine(posture, keyWarning, tactical && tactical.planBAlert);
+  const postureLine = buildPostureLine(posture, keyWarning, !isArena && tactical && tactical.planBAlert);
 
   // D63：本地硬算优先于模型心算。必杀线用 tactical 真值（缺时用 combatSolver 兜底）；
   // 没斩杀才给最多两条已证明赚的交换，绝不把「可能是好交换」甩给 7B 自己加身材。
@@ -173,6 +171,33 @@ function buildCoachPrompt({
   const questRule = buildQuestRuleLine(snap);
   const millWarning = buildHandOverflowWarning(snap, { mode: "play" });
   const discountHint = buildDiscountHint(snap, cardTextIndex);
+  const lineSituation = `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(myClass, 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 刀 ${wpnTxt} | 地标 ${locTxt}`;
+
+  if (isArena) {
+    // 给职业费用点、硬算和备选预留空间。满场时先去效果，再按剩余预算补通用情报。
+    const lines = [
+      ARENA_PRINCIPLE, GROUNDING_RULE, COIN_DISCIPLINE_RULE,
+      'steps 每条一句直白操作命令，写具体牌名和目标，不能超费。优先走必杀线。仅输出JSON：{"pick":"A"|"B"|"C","steps":["打出 牌名"],"reason":"22字内一句大白话"}',
+      trimEllipsis(lineSituation, 120), macroLine, postureLine, combatLine, simLine,
+      `【备选】\n${clipText(optionsTxt, 180)}`,
+    ].filter(Boolean);
+    const boardLines = (mine, theirs, hand) => [`【我方场】${mine}`, `【敌方场】${theirs}`, `【手牌】${hand}`];
+    const room = ARENA_PROMPT_BUDGET - lines.join("\n").length - 1;
+    let cards = boardLines(myBoard, oppBoard, handTxt);
+    if (cards.join("\n").length > room) {
+      const brief = (side, friendly) => (side.minions || []).slice(0, 7)
+        .map((m) => formatMinionTags(m, friendly)).join("; ") || "空";
+      cards = boardLines(brief(me, true), brief(opp, false), buildHandText(handList, null, budget, "none"))
+        .map((line) => trimEllipsis(line, Math.floor((room - 2) / 3)));
+    }
+    lines.push(...cards);
+    const extra = [guardTip, watchLine, oppEffectLine, millWarning, questLine, questRule, discountHint,
+      ...(Array.isArray(ctx.arenaIntel) ? ctx.arenaIntel : [])];
+    for (const line of extra) {
+      if (line && lines.join("\n").length + 1 + line.length <= ARENA_PROMPT_BUDGET) lines.push(line);
+    }
+    return clipText(lines.join("\n"), ARENA_PROMPT_BUDGET);
+  }
 
   let header = buildCoachHeader({ anchorBlock, beatdownLine, handReadLine, lineCompareBlock, postureLine, guardTip, combatLine, simLine, playbookLine, questRule, requireTradeoff, oppMinionCount, watchLine });
   // 定向检索：有命中才插一行，空串零字符变化。
@@ -189,7 +214,6 @@ function buildCoachPrompt({
 
   // 先命名再拼数组：压缩阶梯原先按 bodyLines[0..3]/[5] 取下标，
   // 插一行就会整体错位（D46 已经踩过一次），这里改成按变量拼，后续再加行不会再错。
-  const lineSituation = `【局面】T${snap.displayTurn || snap.turn || 1} ${trimEllipsis(myClass, 12)} vs ${trimEllipsis(oppDesc, 14)} | 法力 ${mana.avail || 0}/${mana.max || 0} | 血甲 ${myHp} vs ${oppHp} | 刀 ${wpnTxt} | 地标 ${locTxt}`;
   const lineMyBoard = `【我方场】${myBoard}`;
   // D46 敌方持续效果（法强 / 奥秘候选 / 光环随从）并进同一元素而不是新增一行，
   // 免得再挤一次压缩阶梯的位置。
@@ -267,6 +291,7 @@ function buildCoachPrompt({
 }
 
 module.exports = {
+  ARENA_PRINCIPLE,
   DEFAULT_OLLAMA_URL,
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_TIMEOUT_MS,

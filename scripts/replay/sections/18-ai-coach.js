@@ -239,6 +239,36 @@ module.exports = async function runSection18() {
     `极端满场满手 Prompt 必须 <= ${MAX_PROMPT_CHARS}，实际 ${extremePrompt.length}`
   );
 
+  const mixed = {
+    boardSnapshot: { ...arenaBoard, active: true, isMyTurn: true, opp: { ...arenaBoard.opp, archetype: "快照原型" } },
+    deckName: "标准任务法", oppArchetype: "奇迹贼", playbookHint: "标准攻略",
+    oppKeyCards: [{ name: "标准群解", cost: 4, tag: "解牌" }],
+    oppThreats: "标准威胁", anchorLines: "【锚点】标准攻略", ledgerLines: "【卡组思路】标准攻略",
+    tutorLine: "标准攻略", lineCompareBlock: "标准攻略",
+  };
+  const standard = buildCoachPrompt(mixed);
+  assert.strictEqual(buildCoachPrompt({ ...mixed, isArena: false }), standard);
+  assert(standard.includes("标准任务法 vs 法师-奇迹贼") && standard.includes("【卡组思路】标准攻略"));
+  assert(standard.includes("标准群解") && standard.includes("标准威胁"));
+  assert(buildCoachPrompt({ ...mixed, oppArchetype: "" }).includes("法师-快照原型"));
+  const arenaPrompt = buildCoachPrompt({ ...mixed, isArena: true });
+  assert.strictEqual(buildCoachPrompt({ ...mixed, trackerSnapshot: { isArena: true } }), arenaPrompt);
+  assert.strictEqual(buildCoachPrompt({ boardSnapshot: mixed.boardSnapshot, isArena: true }), arenaPrompt);
+  assert(arenaPrompt.includes("【地下竞技场】优先打满曲线、做有利交换争节奏、保单卡质量与即时价值；解牌留给关键威胁，并防对手职业AoE费用点与反击。"));
+  assert(arenaPrompt.includes("vs 法师 |") && arenaPrompt.includes("5费(法师)，留意扫场"));
+  assert(!/标准|奇迹贼|快照原型|卡组思路/.test(arenaPrompt));
+  const heavyArena = buildCoachPrompt({
+    isArena: true, boardSnapshot: { ...extremeSnap, mana: arenaBoard.mana, opp: { ...extremeSnap.opp, classZh: "法师" } },
+    tactical: { hasLethal: true, maxTotalDamage: 32, oppEffectiveHp: 30, lethalSteps: ["直伤打脸"] },
+    arenaIntel: ["长".repeat(2000)],
+    get oppInference() { throw new Error("竞技场不读构筑推断"); },
+    get playbookHint() { throw new Error("竞技场不读标准攻略"); },
+  });
+  assert(heavyArena.length <= 1200 && heavyArena.includes("【必杀线】") && heavyArena.includes("直伤打脸"));
+  for (const tag of ["【地下竞技场】", "5费(法师)", "【备选】", "【我方场】", "【敌方场】", "【手牌】", '"steps"']) {
+    assert(heavyArena.includes(tag), `满场满手仍应保留 ${tag}`);
+  }
+
   // Mock OllamaClient: success / invalid / offline / timeout / cancellation
   const okClient = new OllamaClient({
     fetchImpl: async () => ({

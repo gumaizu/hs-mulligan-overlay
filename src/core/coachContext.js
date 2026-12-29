@@ -82,16 +82,16 @@ function inferDeckStyle(name) {
   return speedFromText(name) || "tempo";
 }
 
-function inferTacticalRole({ boardSnapshot = null, deckName = "", oppArchetype = "" } = {}) {
-  const snap = boardSnapshot || {};
+function inferTacticalRole(ctx = {}) {
+  const snap = ctx.boardSnapshot || {};
   const me = snap.me || {};
   const opp = snap.opp || {};
   const myHp = (Number(me.hp) || 30) + (Number(me.armor) || 0);
   const oppHp = (Number(opp.hp) || 30) + (Number(opp.armor) || 0);
   const myAtk = (me.minions || []).reduce((s, m) => s + (Number(m.atk) || 0), 0);
   const oppAtk = (opp.minions || []).reduce((s, m) => s + (Number(m.atk) || 0), 0);
-  const myStyle = inferDeckStyle(deckName);
-  const oppStyle = inferDeckStyle(oppArchetype);
+  const myStyle = ctx.isArena ? "" : inferDeckStyle(ctx.deckName);
+  const oppStyle = ctx.isArena ? "" : inferDeckStyle(ctx.oppArchetype);
 
   if (myHp <= 14 || (oppAtk >= myAtk + 5 && myStyle !== "aggro")) {
     return "保血解场";
@@ -105,7 +105,7 @@ function inferTacticalRole({ boardSnapshot = null, deckName = "", oppArchetype =
   if (oppStyle === "control") {
     return "防清场压节奏";
   }
-  return "控场防返场";
+  return ctx.isArena ? "竞技场打满曲线、有利交换争节奏" : "控场防返场";
 }
 
 function buildOppWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
@@ -154,16 +154,12 @@ function buildOppWarning({ boardSnapshot = null, oppKeyCards = [] } = {}) {
  * 再复读一次「留意横扫」会让 7B 不管拿到什么牌都往「保命防横扫」上套；
  * 出牌侧若已经注入更具体的「防关键回合」，也要把这里的通用预警让位（同一回合最多一处）。
  */
-function buildMacroContextLine({
-  boardSnapshot = null,
-  deckName = "",
-  oppArchetype = "",
-  oppKeyCards = [],
-  includeWarning = true,
-} = {}) {
-  const role = inferTacticalRole({ boardSnapshot, deckName, oppArchetype });
+function buildMacroContextLine(ctx = {}) {
+  const { boardSnapshot, isArena = false, includeWarning = true } = ctx;
+  const role = inferTacticalRole(ctx);
   if (!includeWarning) return `【大局观】定位: ${role}`;
-  const warning = buildOppWarning({ boardSnapshot, oppKeyCards });
+  // 竞技场没有构筑核心牌，仍按对手职业和下回合费用预警。
+  const warning = buildOppWarning({ boardSnapshot, oppKeyCards: isArena ? [] : ctx.oppKeyCards });
   return `【大局观】定位: ${role} | 预警: ${warning}`;
 }
 

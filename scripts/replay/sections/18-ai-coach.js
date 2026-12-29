@@ -178,6 +178,27 @@ module.exports = async function runSection18() {
     `命中实测 keyCards 时应优先提示具体解牌，实际: ${liveKeyMacro}`
   );
 
+  const arenaBoard = { me: { hp: 30 }, opp: { hp: 30, classZh: "法师" }, mana: { oppMax: 4 } };
+  for (const [deckName, oppArchetype, expected] of [
+    ["快攻猎", "控制法", "主动抢血"],
+    ["任务法", "", "过牌找组件"],
+    ["", "控制法", "防清场压节奏"],
+    ["", "奇迹贼", "主动抢血"],
+  ]) {
+    const input = { boardSnapshot: arenaBoard, deckName, oppArchetype };
+    assert.strictEqual(inferTacticalRole(input), expected);
+    assert.strictEqual(inferTacticalRole({ ...input, isArena: true }), "竞技场打满曲线、有利交换争节奏");
+  }
+  const arenaCtx = {
+    isArena: true, boardSnapshot: arenaBoard,
+    get oppArchetype() { throw new Error("竞技场不读原型"); },
+    get oppKeyCards() { throw new Error("竞技场不读构筑核心牌"); },
+  };
+  assert(buildMacroContextLine(arenaCtx).includes("对手下回合5费(法师)，留意扫场"));
+  assert(!buildMacroContextLine({ isArena: true, includeWarning: false }).includes("预警"));
+  assert.strictEqual(inferTacticalRole({ isArena: true, boardSnapshot: { me: { hp: 10 } } }), "保血解场");
+  assert.strictEqual(inferTacticalRole({ isArena: true, boardSnapshot: { opp: { hp: 12 } } }), "主动抢血");
+
   // Extreme 7v7 + 10-card hand prompt length cap check
   const extremeBoard = {
     ...rawBoard,

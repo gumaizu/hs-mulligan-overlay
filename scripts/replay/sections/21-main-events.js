@@ -1,6 +1,9 @@
 "use strict";
 
 const path = require("path");
+const fs = require("fs");
+const os = require("os");
+const { MatchHistoryStore } = require("../../../src/core/matchHistory");
 const { assert, mkEmitter, mkSpy } = require("../helpers");
 const { setupParserEvents } = require("../../../src/main/parserEvents");
 
@@ -206,6 +209,55 @@ module.exports = async function testMainEvents() {
     assert(spy.count("setMode") === 0, "主窗已下线，局后不该再有 setMode");
     assert(spy.count("hideTrackers") === 1, "局后应收起记牌器");
     assert(state.lastOppArchetype === null, "对手原型要清空");
+  }
+
+  // 竞技场不得读取任何标准线索，重读战绩仍能区分模式。
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hs-history-21-"));
+    try {
+      const file = path.join(dir, "match-history.json");
+      const store = new MatchHistoryStore(file);
+      const end = { result: "win", oppClassZh: "法师", friendlyClassZh: "战士" };
+      for (const mode of [{ isArenaMatch: true }, { sceneSync: { isArenaMatch: () => true } }]) {
+        const { state, spy } = mkEventState({ dataClient: {} });
+        Object.assign(state, mode, { matchHistory: store });
+        for (const key of ["selectedDeckFull", "autoMatch", "lastOppArchetype"]) {
+          Object.defineProperty(state, key, {
+            get() { throw new Error("竞技场结算读取了 " + key); },
+            set(value) { assert(value === null, "只允许局末清理"); },
+          });
+        }
+        state.trackerEngine.buildSnapshot = () => { throw new Error("竞技场不应预测对手"); };
+        setupParserEvents(mkEventCtx(state, spy));
+        state.parser.emit("game:end", end);
+      }
+
+      const { state, spy } = mkEventState({ dataClient: {} });
+      state.matchHistory = store;
+      state.selectedDeckFull = { 卡组原型: "标准战" };
+      state.autoMatch = { userDeckName: "自动战" };
+      let predictions = 0;
+      state.trackerEngine.buildSnapshot = () => {
+        predictions++;
+        return { opponent: { prediction: { status: "matched", best: { archetype: "预测法" } } } };
+      };
+      setupParserEvents(mkEventCtx(state, spy));
+      state.parser.emit("game:end", end);
+      state.selectedDeckFull = null;
+      state.parser.emit("game:end", end);
+      const matches = new MatchHistoryStore(file).matches;
+      assert(matches.length === 4 && predictions === 1, "仅标准局无缓存时补预测");
+      for (const m of matches.slice(0, 2)) {
+        assert(m.mode === "arena" && m.deckName === "地下竞技场" && m.oppArchetype === "", "竞技场战绩隔离");
+        assert(m.oppClassZh === "法师" && m.playerClassZh === "战士", "保留双方真实职业");
+      }
+      const [, , selected, auto] = matches;
+      assert(!("mode" in selected) && !("mode" in auto), "标准战绩结构不变");
+      assert(selected.deckName === "标准战" && selected.oppArchetype === "快攻", "标准局保留已知原型");
+      assert(auto.deckName === "自动战" && auto.oppArchetype === "预测法", "标准局仍能自动匹配和补预测");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 
   // 10) 三种不记情形：catchup 回放 / 被忽略的模式 / 结果不是胜负平

@@ -275,33 +275,29 @@ function setupParserEvents(ctx) {
       !payload.ignoredMode &&
       (payload.result === "win" || payload.result === "loss" || payload.result === "tie")
     ) {
-      let oppArchetype = state.lastOppArchetype || "";
-      if (!oppArchetype && payload.oppClassZh && state.dataClient) {
+      const isArena = isArenaMatch();
+      let oppArchetype = isArena ? "" : state.lastOppArchetype || "";
+      if (!isArena && !oppArchetype && payload.oppClassZh && state.dataClient) {
         const snap = state.trackerEngine.buildSnapshot({
           parserState: { ...state.parser.getTrackerInput(), phase: "IN_GAME" },
           cardIdIndex: state.dataClient.cardIdIndex,
           dbfIdIndex: state.dataClient.dbfIdIndex,
           decks: state.dataClient.decks,
         });
-        if (
-          snap &&
-          snap.opponent &&
-          snap.opponent.prediction &&
-          snap.opponent.prediction.status === "matched" &&
-          snap.opponent.prediction.best
-        ) {
-          oppArchetype = snap.opponent.prediction.best.archetype || "";
-        }
+        const prediction = snap?.opponent?.prediction;
+        if (prediction?.status === "matched") oppArchetype = prediction.best?.archetype || "";
       }
 
-      const deckName =
-        (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-        (state.autoMatch && state.autoMatch.userDeckName) ||
-        (payload.friendlyClassZh ? `未知${payload.friendlyClassZh}` : "未知卡组");
+      const deckName = isArena
+        ? "地下竞技场"
+        : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
+          (state.autoMatch && state.autoMatch.userDeckName) ||
+          (payload.friendlyClassZh ? `未知${payload.friendlyClassZh}` : "未知卡组");
 
       state.matchHistory.recordMatch({
         fingerprint: payload.fingerprint,
         timestamp: payload.gameEndTs || Date.now(),
+        ...(isArena ? { mode: "arena" } : {}),
         deckName,
         playerClassZh: payload.friendlyClassZh || "",
         oppClassZh: payload.oppClassZh || "",

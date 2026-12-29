@@ -144,6 +144,7 @@ class MatchHistoryStore {
       fingerprint,
       timestamp: ts,
       dateKey,
+      ...(entry.mode === "arena" ? { mode: "arena" } : {}),
       deckName: String(entry.deckName || "未知卡组"),
       playerClassZh: String(entry.playerClassZh || ""),
       oppClassZh: String(entry.oppClassZh || ""),

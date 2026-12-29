@@ -6,6 +6,14 @@
 
 const LOCAL_DATA_POLL_MS = 5000;
 
+// 留牌重算和贴牌条共用同一判定，场景信号可能先于对局标记到达。
+function isArenaMatch(state) {
+  return Boolean(
+    state.isArenaMatch ||
+      (typeof state.sceneSync?.isArenaMatch === "function" && state.sceneSync.isArenaMatch())
+  );
+}
+
 function createDataSync({
   state,
   evaluateMulligan,
@@ -39,9 +47,11 @@ function createDataSync({
 
   function recomputeMulliganAdvice() {
     const game = state.parser.getState();
+    const isArena = isArenaMatch(state);
+    const deck = isArena ? null : state.selectedDeckFull;
     if (game.phase === "MULLIGAN" && game.mulliganCards.length > 0) {
       state.mulliganAdvice = evaluateMulligan({
-        deck: state.selectedDeckFull,
+        deck,
         opponentClassZh: game.opponentClassZh,
         isCoin: Boolean(game.isCoin),
         handCards: game.mulliganCards,
@@ -50,9 +60,13 @@ function createDataSync({
     } else {
       state.mulliganAdvice = null;
     }
-    state.deckOverview = getDeckOverviewTips(state.selectedDeckFull);
+    if (isArena) {
+      state.deckOverview = null;
+      state.deckProfile = null;
+      return;
+    }
+    state.deckOverview = getDeckOverviewTips(deck);
     // D75：卡组画像（速度标签 / 核心牌）随卡组一起重算；playbooks 只是可选覆盖层。
-    const deck = state.selectedDeckFull;
     state.deckProfile = buildDeckProfile({
       deck,
       cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
@@ -104,7 +118,7 @@ function createDataSync({
       state.cardBaseStats = cardText.baseStats || new Map();
       state.cardExtraNames = cardText.extraNames || new Map();
       applyCardBaseStats();
-      if (state.selectedDeckFull) {
+      if (isArenaMatch(state) || state.selectedDeckFull) {
         recomputeMulliganAdvice();
         pushPanelState();
       }
@@ -126,7 +140,7 @@ function createDataSync({
     recomputeMulliganAdvice();
     pushPanelState();
     const phase = state.parser && state.parser.getState ? state.parser.getState().phase : "-";
-    const deckName = state.selectedDeckFull ? state.selectedDeckFull["卡组原型"] : "-";
+    const deckName = isArenaMatch(state) ? "-" : state.selectedDeckFull?.["卡组原型"] ?? "-";
     const adviceCount = state.mulliganAdvice && state.mulliganAdvice.cards
       ? state.mulliganAdvice.cards.length
       : 0;
@@ -349,4 +363,5 @@ function createDataSync({
 
 module.exports = {
   createDataSync,
+  isArenaMatch,
 };

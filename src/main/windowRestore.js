@@ -15,6 +15,7 @@
 
 const { mergeAiMulligan } = require("../core/planCoach");
 const { buildCounterStripData, computeCounterFrame } = require("../core/counterStrip");
+const { isArenaMatch } = require("./dataSync");
 
 /**
  * @param {object} ctx
@@ -90,20 +91,21 @@ function createWindowRestore(ctx) {
     if (state.arenaDraftStrip) return state.arenaDraftStrip;
     const game = state.parser.getState();
     if (game.discoverCards && game.discoverCards.length) {
+      const isArena = isArenaMatch(state);
       // D75：发现推荐要看局势（血线/场面/法力），快照取不到就退化成「只贴牌不推荐」。
       const snap = precomputedSnap || safeSnapshot();
-      const oppBest =
-        snap && snap.opponent && snap.opponent.prediction ? snap.opponent.prediction.best : null;
+      const oppBest = isArena ? null : snap?.opponent?.prediction?.best;
       return buildStripData({
         kind: "discover",
+        isArena,
         discoverCards: game.discoverCards,
         cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
         focusCards: state.configStore ? state.configStore.get("focusCards") : [],
-        // 发现胜率是按卡组统计的（shard 里的 `发现牌胜率` 表），所以要把当前卡组传进去。
-        deck: state.selectedDeckFull,
+        // 只有构筑模式使用卡组发现胜率和原型，竞技场保留通用局面打分。
+        deck: isArena ? null : state.selectedDeckFull,
         cardTextIndex: state.cardTextIndex || null,
         boardSnapshot: snap ? snap.boardSnapshot : null,
-        deckProfile: state.deckProfile || null,
+        deckProfile: isArena ? null : state.deckProfile || null,
         oppArchetype: (oppBest && oppBest.archetype) || "",
         entities: state.parser.entities || null,
         // D76：读牌要看对手手牌留存（`opponent.hand[*].turnsInHand`），整份快照一起给。
@@ -111,17 +113,11 @@ function createWindowRestore(ctx) {
       });
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
-      const isArena = Boolean(
-        state.isArenaMatch ||
-          (state.sceneSync &&
-            typeof state.sceneSync.isArenaMatch === "function" &&
-            state.sceneSync.isArenaMatch())
-      );
       // D86：有 AI 结论就叠一层——只加 `ai` 字段，本地统计口径一字不动。
       return buildStripData({
         kind: "mulligan",
         mulliganAdvice: mergeAiMulligan(state.mulliganAdvice, state.mulliganAi),
-        isArena,
+        isArena: isArenaMatch(state),
       });
     }
     const snap = precomputedSnap || safeSnapshot();

@@ -8,6 +8,10 @@ const {
 } = require("../../../src/main/arenaDraftOcr");
 const { setupParserEvents } = require("../../../src/main/parserEvents");
 const { createWindowRestore } = require("../../../src/main/windowRestore");
+const { createDataSync } = require("../../../src/main/dataSync");
+const { evaluateMulligan } = require("../../../src/core/matcher");
+const { setArenaTierIndex } = require("../../../src/core/arenaTierDb");
+const { buildBoardSnapshot } = require("../../../src/core/boardSnapshot");
 const {
   layoutFor,
   computeStripFrame,
@@ -21,6 +25,120 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function build35CardDeck() {
   const base = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? "VAC_324" : "END_028"));
   return base.concat(["WW_044", "WW_819", "WW_826", "TIME_890", "VAC_324"]);
+}
+
+async function testArenaAdviceIsolation(tmpDir) {
+  const cardIdIndex = new Map([
+    ["TEST_A", { name: "群解", cost: 4, type: "S" }],
+    ["TEST_B", { name: "白板", cost: 3, type: "M" }],
+    ["TEST_C", { name: "资源", cost: 2, type: "S" }],
+  ]);
+  const cards = Array.from(cardIdIndex.keys(), (cardId) => ({ cardId }));
+  const game = { phase: "MULLIGAN", mulliganCards: cards };
+  const deck = {
+    卡组原型: "测试构筑",
+    先后手留牌: { 先手: { 卡牌列表: cards.map(({ cardId }) => ({
+      卡牌ID: cardId, "起手胜率增益(%)": -5, "留牌率(%)": 12,
+    })) } },
+    发现牌胜率: [{ 卡牌ID: "TEST_B", 发现次数: 600, "发现胜率(%)": 72, "胜率增益(%)": 6 }],
+  };
+  const profile = { speed: "control" };
+  const state = {
+    parser: { getState: () => game },
+    dataClient: { cardIdIndex },
+    cardTextIndex: new Map([["TEST_A", "对所有敌方随从造成4点伤害。"], ["TEST_C", "抽一张牌。"]]),
+    isArenaMatch: false,
+    sceneSync: { isArenaMatch: () => false },
+    get selectedDeckFull() {
+      assert(!this.isArenaMatch && !this.sceneSync.isArenaMatch(), "竞技场读取了上局卡组");
+      return deck;
+    },
+  };
+  const calls = [];
+  const { recomputeMulliganAdvice, loadCardTextAsync } = createDataSync({
+    state,
+    loadCardTextIndexAsync: async () => ({ map: state.cardTextIndex }),
+    pushPanelState: () => calls.push("refresh"),
+    evaluateMulligan(args) {
+      calls.push(args.deck);
+      return evaluateMulligan(args);
+    },
+    getDeckOverviewTips(d) { calls.push("overview"); return d.卡组原型; },
+    findPlaybook(_, { deckName }) { calls.push("playbook"); return deckName; },
+    buildDeckProfile(args) {
+      calls.push("profile");
+      assert.strictEqual(args.deck, deck);
+      assert.strictEqual(args.playbook, deck.卡组原型);
+      return profile;
+    },
+  });
+  let input;
+  const { resolveSlotStripData } = createWindowRestore({
+    state,
+    buildStripData(args) { input = args; return buildStripData(args); },
+  });
+
+  recomputeMulliganAdvice();
+  const standard = state.mulliganAdvice;
+  assert.deepStrictEqual(calls, [deck, "overview", "playbook", "profile"]);
+  assert.strictEqual(state.deckOverview, deck.卡组原型);
+  assert.strictEqual(state.deckProfile, profile);
+  const first = resolveSlotStripData().slots[0];
+  assert.deepStrictEqual([first.badge, first.delta, first.ref], ["换", "-5.0%", "留率 12%"]);
+
+  // 场景先于对局标记切换。既测重算，也将旧构筑结论直接交给核心层。
+  state.sceneSync.isArenaMatch = () => true;
+  calls.length = 0;
+  recomputeMulliganAdvice();
+  assert.deepStrictEqual(calls, [null]);
+  assert.strictEqual(state.deckOverview, null);
+  assert.strictEqual(state.deckProfile, null);
+  assert.strictEqual(state.mulliganAdvice.deckMeta, null);
+  const arena = resolveSlotStripData();
+  const [rated, unknown] = arena.slots;
+  assert.deepStrictEqual([rated.badge, rated.tone, rated.delta, rated.deltaTone, rated.ref],
+    ["留", "keep", "S 92", "up", "4费 竞技场S"]);
+  assert.deepStrictEqual([unknown.badge, unknown.delta, unknown.ref], ["无数据", "", ""]);
+  assert.deepStrictEqual(buildStripData({ kind: "mulligan", isArena: true, mulliganAdvice: standard }), arena);
+
+  // 仅对局标记有效，带入旧画像和对手预测。低血量时仍须推荐清场。
+  state.sceneSync.isArenaMatch = () => false;
+  state.isArenaMatch = true;
+  calls.length = 0;
+  await loadCardTextAsync({ dirs: [tmpDir] });
+  assert.deepStrictEqual(calls, [null, "refresh"]);
+  state.deckProfile = profile;
+  game.phase = "IN_GAME";
+  game.discoverCards = cards;
+  const snap = {
+    opponent: { prediction: { best: { archetype: "快攻猎" } } },
+    boardSnapshot: buildBoardSnapshot({
+      active: true, phase: "IN_GAME", turn: 6, displayTurn: 6, isMyTurn: true,
+      availableMana: 5, resources: 5, friendlyHero: { health: 10 }, opponentHero: { health: 30 },
+    }),
+  };
+  const discover = resolveSlotStripData(snap);
+  assert.deepStrictEqual([input.isArena, input.deck, input.deckProfile, input.oppArchetype],
+    [true, null, null, ""]);
+  assert.strictEqual(discover.slots.length, 3);
+  assert(discover.slots.every(s => !s.discoverSource && !s.discoverWinrate && !s.discoverImpact && !s.discoverGames));
+  assert.deepStrictEqual(discover.slots.filter(s => s.recommend).map(s => s.cardId), ["TEST_A"]);
+  assert.deepStrictEqual(buildStripData({
+    ...input,
+    deck: { get 发现牌胜率() { assert.fail("竞技场读取构筑发现胜率"); } },
+    deckProfile: { get speed() { assert.fail("竞技场读取构筑速度"); } },
+    oppArchetype: "快攻猎",
+  }), discover);
+
+  state.arenaDraftStrip = { kind: "arenaDraft", slots: cards };
+  assert.strictEqual(resolveSlotStripData(snap), state.arenaDraftStrip);
+  state.arenaDraftStrip = null;
+  state.isArenaMatch = false;
+  const normal = resolveSlotStripData(snap).slots[1];
+  assert.deepStrictEqual([input.isArena, input.deck, input.deckProfile, input.oppArchetype],
+    [false, deck, profile, "快攻猎"]);
+  assert.deepStrictEqual([normal.discoverSource, normal.discoverWinrate, normal.discoverImpact],
+    ["deck", "72%", "+6.0%"]);
 }
 
 module.exports = async function testArenaDraftToCutResidue() {
@@ -314,6 +432,13 @@ module.exports = async function testArenaDraftToCutResidue() {
       assert.strictEqual(st.slotStripKind, null, "贴牌条同步后应彻底收起");
     }
 
+    setArenaTierIndex({ cards: { TEST_A: { tier: "S", score: 92, cost: 4 } } });
+    try {
+      await testArenaAdviceIsolation(tmpDir);
+    } finally {
+      setArenaTierIndex(null);
+    }
+    console.log("  [PASS] 竞技场起手与发现隔离 + 构筑统计恢复 + 独立选牌优先");
     console.log("  [PASS] 内存 inCut 优先于旧 choices + 自动切弃牌与收起 + 退场防误扫 + OCR 空结果清旧条 + 跨 kind 清帧");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

@@ -117,14 +117,15 @@ function buildDeckCardStatsIndex(deck) {
  */
 function buildMulliganSlots(cards = [], { isArena = false } = {}) {
   return (Array.isArray(cards) ? cards : []).map((card, index) => {
-    const verdict = card.verdict || {};
-    const ref = formatMulliganRef(card);
+    // 竞技场缺评级时保持「无数据」，不能回落到同名构筑牌的结论或增益。
+    const arenaFb = isArena ? evaluateArenaMulliganCard(card) : null;
+    const verdict = isArena ? {} : card.verdict || {};
+    const impact = isArena ? null : card.baseImpact;
+    const ref = isArena ? arenaFb?.ref || "" : formatMulliganRef(card);
 
     // D86：AI 结论只覆盖「徽章 + 第二行」，本地增益仍留在 delta 上——
     // 两者口径不同（AI 看这局的曲线与对手形态，delta 看全服样本），不许互相顶掉。
     const ai = card.ai;
-    const isUnknown = !verdict.code || verdict.code === "unknown";
-    const arenaFb = isArena && isUnknown ? evaluateArenaMulliganCard(card) : null;
     const badge = ai
       ? ai.keep
         ? "AI留"
@@ -139,9 +140,8 @@ function buildMulliganSlots(cards = [], { isArena = false } = {}) {
       : arenaFb
         ? arenaFb.tone
         : verdict.tone || "unknown";
-    const delta = arenaFb && card.baseImpact == null ? arenaFb.delta : formatImpact(card.baseImpact);
-    const deltaTone =
-      arenaFb && card.baseImpact == null ? arenaFb.deltaTone : impactTone(card.baseImpact);
+    const delta = arenaFb ? arenaFb.delta : formatImpact(impact);
+    const deltaTone = arenaFb ? arenaFb.deltaTone : impactTone(impact);
 
     return {
       slot: Number(card.slot) || index + 1,
@@ -151,7 +151,7 @@ function buildMulliganSlots(cards = [], { isArena = false } = {}) {
       tone,
       delta,
       deltaTone,
-      ref: ai && ai.reason ? ai.reason : arenaFb ? arenaFb.ref : ref,
+      ref: ai && ai.reason ? ai.reason : ref,
     };
   });
 }
@@ -173,6 +173,7 @@ function buildMulliganSlots(cards = [], { isArena = false } = {}) {
 function buildDiscoverSlots(
   cards = [],
   {
+    isArena = false,
     cardIdIndex = null,
     focusCards = [],
     deck = null,
@@ -185,7 +186,11 @@ function buildDiscoverSlots(
   } = {}
 ) {
   const focus = new Set((Array.isArray(focusCards) ? focusCards : []).map(String));
-  const statsById = buildDiscoverStatsIndex(deck);
+  const statsById = isArena ? new Map() : buildDiscoverStatsIndex(deck);
+  if (isArena) {
+    deckProfile = null;
+    oppArchetype = "";
+  }
   const list = (Array.isArray(cards) ? cards : []).slice(0, DISCOVER_COUNT);
 
   // 先把「打分要用的原料」收齐（牌名/费用/类型/效果/词条），再交给 discoverScorer。
@@ -310,6 +315,7 @@ function buildStripData({
 } = {}) {
   if (kind === "discover") {
     const slots = buildDiscoverSlots(discoverCards, {
+      isArena,
       cardIdIndex,
       focusCards,
       deck,

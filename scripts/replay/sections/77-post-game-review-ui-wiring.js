@@ -125,6 +125,30 @@ const wait = (ms = 15) => new Promise((r) => setTimeout(r, ms));
 async function testAsyncPushAndCleanup() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-hindsight-ui-"));
   try {
+    // 结算后场景切换，异步复盘仍沿用原局模式。
+    for (const arena of [true, false]) {
+      const rows = [], cloud = deferredCloud();
+      const state = {
+        sceneSync: { isArenaMatch: () => arena }, cloudClient: cloud,
+        selectedDeckFull: { 卡组原型: "兆示萨" }, lastOppArchetype: "快攻猎", lastOppRadarSlug: "hunter",
+        reviewHistory: { upsert(e) { rows.push(e); return e; } },
+      };
+      const loop = createBlunderLoop({ state, userDataDir: tmp, badCasesDir: tmp, log: () => {} });
+      feedTwoTurns(loop);
+      loop.onGameEnd({ result: "loss", turns: 6, fingerprint: "mode-" + arena });
+      assert.strictEqual(rows.length, 1);
+      state.isArenaMatch = !arena;
+      cloud.release();
+      await wait();
+      assert.strictEqual(rows.length, 2);
+      assert.strictEqual(rows[1].review.source, "gemini");
+      for (const row of rows) {
+        assert.strictEqual(row.mode, arena ? "arena" : undefined);
+        assert.strictEqual(row.myName, arena ? "地下竞技场" : "兆示萨");
+        assert.strictEqual(row.oppSlug, arena ? "unknown" : "hunter");
+      }
+      if (arena) assert(!/兆示萨|快攻猎|hunter/.test(JSON.stringify(rows)), "竞技场复盘不得残留构筑信息");
+    }
     // 1) 真实装配路径：rendererState 挂的 state.pushPanelState 被异步补推调用（main.js 无需改动）
     {
       const { state, spy } = mkBridge({ state: { gameSeq: 1, selectedDeckFull: { 卡组原型: "兆示萨" }, lastOppArchetype: "快攻猎" } });

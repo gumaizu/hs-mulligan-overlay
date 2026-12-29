@@ -7,7 +7,7 @@ const { detectGameBlunder } = require("../core/blunderDetector");
 const { BlunderSyncClient } = require("../core/blunderSyncClient");
 const { selectBlunderReminder } = require("../core/blunderAlert");
 const { createCoachTelemetry } = require("./coachTelemetry");
-const { recordGameStart, recordGameReview } = require("./historyRecorder");
+const { ARENA_DECK, resolveIsArena, recordGameStart, recordGameReview } = require("./historyRecorder");
 const {
   createHindsightCollector,
   runPostGameHindsightReview,
@@ -70,22 +70,22 @@ function createBlunderLoop({
   const reviewedKeys = new Set();
   const hindsight = createHindsightCollector();
   let lastOppSlug = "unknown";
+  // 结算时场景可能已切走，保留本局快照确认的模式。
+  let arenaAtPlay;
+  const inArena = (event) => resolveIsArena(state, event?.isArena ?? arenaAtPlay);
 
-  function resolveMySlug() {
+  function resolveMySlug(isArena = inArena()) {
+    if (isArena) return ARENA_DECK.mySlug;
     const meta = typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
     if (meta && meta.slug) return meta.slug;
-    const deck = state && state.selectedDeckFull;
-    if (deck && deck["卡组原型英文"]) return String(deck["卡组原型英文"]);
-    if (state && state.autoMatch && state.autoMatch.archetypeEn) {
-      return String(state.autoMatch.archetypeEn);
-    }
-    return "unknown";
+    return String(state?.selectedDeckFull?.["卡组原型英文"] || state?.autoMatch?.archetypeEn || "unknown");
   }
 
   function resetGame() {
     turnRecords.clear();
     fetchedKeys.clear();
     lastOppSlug = "unknown";
+    arenaAtPlay = undefined;
     hindsight.reset();
   }
 
@@ -176,8 +176,12 @@ function createBlunderLoop({
     }
     if (!snapshot || !snapshot.active || snapshot.phase !== "IN_GAME") return;
     const turn = Math.max(1, Number(snapshot.boardSnapshot?.displayTurn || snapshot.displayTurn) || 1);
-    const radar = snapshot.opponent && snapshot.opponent.radar;
-    if (radar && radar.slug) lastOppSlug = radar.slug;
+    arenaAtPlay = snapshot.isArena;
+    if (inArena(snapshot)) {
+      lastOppSlug = "unknown";
+    } else {
+      lastOppSlug = snapshot.opponent?.radar?.slug || lastOppSlug;
+    }
 
     const bs = snapshot.boardSnapshot;
     if (!bs || !bs.isMyTurn) return;
@@ -199,10 +203,11 @@ function createBlunderLoop({
   }
 
   function resolveBlunderReminder(snapshot, radar) {
+    if (inArena(snapshot)) return null;
     if (!radar || (radar.state !== "likely" && radar.state !== "locked") || !radar.slug) {
       return null;
     }
-    const mySlug = resolveMySlug();
+    const mySlug = resolveMySlug(false);
     const oppSlug = radar.slug;
     lastOppSlug = oppSlug;
     const key = `${mySlug}|${oppSlug}`;
@@ -237,8 +242,9 @@ function createBlunderLoop({
     // CONCEDE/CONCEDED 别名兜底为 loss。
     const result = rawResult === "concede" || rawResult === "conceded" ? "loss" : rawResult;
     const turns = Number(payload && payload.turns) || 0;
-    const mySlug = resolveMySlug();
-    const oppSlug = (state && state.lastOppRadarSlug) || lastOppSlug || "unknown";
+    const isArena = inArena(payload);
+    const mySlug = resolveMySlug(isArena);
+    const oppSlug = isArena ? "unknown" : state?.lastOppRadarSlug || lastOppSlug || "unknown";
     const lossReview = result === "loss" && turns >= 5;
     let status = "";
     if (smokeTest) status = "skip:smoke_test";
@@ -265,7 +271,7 @@ function createBlunderLoop({
         );
         if (blunder) {
           status = `hit:${blunder.kind}@T${blunder.turn}`;
-          syncClient.recordAndSync(blunder).catch(() => {});
+          if (!isArena) syncClient.recordAndSync(blunder).catch(() => {});
         } else if (lossReview) {
           status = "review:loss_postgame_review";
         } else {
@@ -296,7 +302,7 @@ function createBlunderLoop({
     if (!smokeTest && !isCatchup && payload && !payload.ignoredMode && (result === "win" || result === "loss" || result === "tie")) {
       try {
         const lastTurn = turnRecords.size ? Math.max(...turnRecords.keys()) : 0;
-        recordGameStart({ state, payload, result, turns, mySlug, oppSlug, status, lastTurn });
+        recordGameStart({ state, payload, result, turns, mySlug, oppSlug, status, lastTurn, isArena });
       } catch {
         // 入库失败不影响局末收尾
       }
@@ -313,11 +319,8 @@ function createBlunderLoop({
     ) {
       try {
         const game = hindsight.buildGame(payload, {
-          myDeckName:
-            (state && state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-            (state && state.autoMatch && state.autoMatch.userDeckName) ||
-            "",
-          oppArchetype: (state && state.lastOppArchetype) || "",
+          myDeckName: isArena ? ARENA_DECK.myName : state?.selectedDeckFull?.["卡组原型"] || state?.autoMatch?.userDeckName || "",
+          oppArchetype: isArena ? "" : state?.lastOppArchetype || "",
           localIssues: blunder
             ? [
                 (() => {
@@ -340,6 +343,8 @@ function createBlunderLoop({
               ]
             : [],
         });
+        // buildGame 会用快照预测补空原型。
+        if (isArena) game.oppArchetype = "";
         if (!game.turns.length && lossReview) {
           // 无快照也给满 5 回合败局保底复盘。
           game.turns = [{ turn: Math.max(1, turns), myHp: 0, oppHp: 0, myAtk: 0, oppAtk: 0, myHand: [], myPlays: [], oppPlays: [] }];
@@ -367,7 +372,7 @@ function createBlunderLoop({
               finalReview.oppArchetype = (game && game.oppArchetype) || "";
               finalReview.reviewReason = reviewReason;
               state.lastPostGameReview = finalReview;
-              recordGameReview({ state, rv: finalReview, game, payload, mySlug, oppSlug });
+              recordGameReview({ state, rv: finalReview, game, payload, mySlug, oppSlug, isArena });
               pushReviewState();
               emitLog(
                 `[hindsight] result=${finalReview.result} source=${finalReview.source} status=${finalReview.status} reason=${reviewReason || "none"} points=${(finalReview.turningPoints || []).length}`
@@ -378,7 +383,7 @@ function createBlunderLoop({
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
               const fb = emergencyReview(game, reviewReason, err);
               state.lastPostGameReview = fb;
-              recordGameReview({ state, rv: fb, game, payload, mySlug, oppSlug });
+              recordGameReview({ state, rv: fb, game, payload, mySlug, oppSlug, isArena });
               pushReviewState();
               emitLog(
                 `[hindsight] result=${fb.result} source=${fb.source} status=${fb.status} reason=${reviewReason || "none"} points=${(fb.turningPoints || []).length}`

@@ -280,11 +280,60 @@ async function testWiringAndGeminiClient() {
   }
 }
 
+async function testArenaBlunders() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-arena-blunder-"));
+  try {
+    const ends = [], synced = [], lookups = [], reads = [];
+    const state = { isArenaMatch: false };
+    const loop = createBlunderLoop({
+      state, userDataDir: tmp, badCasesDir: tmp, log: () => {},
+      telemetry: { logBlunderEnd: e => ends.push(e) },
+      resolveMetaMatch: () => { reads.push("meta"); return { slug: "mage" }; },
+    });
+    loop.syncClient.recordAndSync = async b => synced.push(b);
+    loop.syncClient.getLocalMatchupBlunders = (...args) => { lookups.push(args); return []; };
+    loop.syncClient.fetchMatchupBlunders = async () => [];
+    const radar = { state: "locked", slug: "hunter" };
+    const snap = mkHindsightSnap(5, { myHp: 20, oppHp: 3, myAtk: 5 });
+    const lethal = { hasLethal: true, lethalSteps: ["攻击"] };
+    const end = { result: "loss", turns: 6 };
+    snap.opponent.radar = radar;
+    loop.onTrackerSnapshot(snap, null);
+    for (const key of ["selectedDeckFull", "autoMatch", "lastOppArchetype", "lastOppRadarSlug"]) {
+      Object.defineProperty(state, key, { configurable: true, get() { reads.push(key); return "old"; } });
+    }
+    snap.isArena = true;
+    assert.strictEqual(loop.resolveBlunderReminder(snap, radar), null);
+    loop.onTrackerSnapshot(snap, lethal);
+    loop.onGameEnd({ ...end, fingerprint: "arena-hit" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepStrictEqual([reads, lookups, synced], [[], [], []]);
+    assert(ends[0].mySlug === "arena" && ends[0].oppSlug === "unknown" && ends[0].status === "hit:missed_lethal@T5");
+    assert.strictEqual(state.lastPostGameReview.localIssues[0].type, "missed_lethal");
+    assert.strictEqual(state.lastHindsightGame.oppArchetype, "");
+    assert(!state.lastPostGameReview.prompt.includes("快攻猎"));
+
+    loop.onGameCreate();
+    for (const key of ["selectedDeckFull", "autoMatch", "lastOppArchetype", "lastOppRadarSlug"]) delete state[key];
+    state.selectedDeckFull = { 卡组原型: "法师" };
+    state.isArenaMatch = true;
+    snap.isArena = false;
+    loop.resolveBlunderReminder(snap, radar);
+    loop.onTrackerSnapshot(snap, lethal);
+    loop.onGameEnd({ ...end, isArena: false, fingerprint: "standard-hit" });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepStrictEqual(lookups, [["mage", "hunter"]]);
+    assert(synced.length === 1 && ends[1].mySlug === "mage" && ends[1].oppSlug === "hunter");
+    assert(state.lastHindsightGame.myDeckName === "法师" && state.lastHindsightGame.oppArchetype === "快攻猎");
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
 module.exports = async function testPostGameHindsightReview() {
   console.log("\n=== 76. 赛后复盘重构（硬失误门禁 / 上帝视角转折点 / 单次Gemini / 降级）断言 ===");
   testCoinRetentionNoFalsePositive();
   testHardMistakesCaptured();
   await testEndToEndHindsight();
   await testWiringAndGeminiClient();
+  await testArenaBlunders();
   console.log("  [PASS] 留币不误报 + 错斩/逆序硬门禁 + 转折点与脱敏请求 + 单次云端/本地降级 + 局末接线");
 };

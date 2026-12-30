@@ -62,6 +62,10 @@ function emitFreePlanLog(ctrl, payload) {
   }
 }
 
+function setFail(c, r = "", ms = 0, tok = 0) {
+  c._lastFreePlanFailReason = r; c._lastFreePlanLatencyMs = ms; c._lastFreePlanFailToken = tok;
+}
+
 function commitState(ctrl, { signature, state }) {
   if (ctrl._cache) {
     if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
@@ -87,7 +91,9 @@ async function maybeRunFreePlan({
   localSteps = [],
   turnSim = null,
 } = {}) {
-  if (!ctrl || !plan || plan.mode === "short") return false;
+  if (!ctrl) return false;
+  if (runToken === ctrl._runToken) setFail(ctrl);
+  if (!plan || plan.mode === "short") return false;
   if (!cloudReady(cfg, ctrl.cloudClient)) return false;
 
   const boardSnapshot = ctx.boardSnapshot || null;
@@ -102,15 +108,12 @@ async function maybeRunFreePlan({
   if (!reasons.length) return false;
 
   // D91：同回合只发一次。
-  const planTurn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
-  if (planTurn && ctrl._freePlanTurn === planTurn) return false;
-  if (planTurn) ctrl._freePlanTurn = planTurn;
-  ctrl._lastFreePlanFailReason = "";
-  ctrl._lastFreePlanLatencyMs = 0;
+  const turn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
+  if (turn && ctrl._freePlanTurn === turn) return false;
+  if (turn) ctrl._freePlanTurn = turn;
 
   const startedAt = Date.now();
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
-  const turn = Number(boardSnapshot && (boardSnapshot.displayTurn || boardSnapshot.turn)) || 0;
   const client = ctrl.cloudClient;
   const isArena = Boolean(ctx.isArena || ctx.trackerSnapshot?.isArena);
   const oppPlayed = ctx.trackerSnapshot?.opponent?.playedCards ?? null;
@@ -177,9 +180,9 @@ async function maybeRunFreePlan({
   }
   if (!first || !first.ok || !first.advice) {
     const failReason = first && first.status === "offline" && first.error ? `offline: ${first.error}` : (first && first.status) || "request_failed";
-    ctrl._lastFreePlanFailReason = failReason;
-    ctrl._lastFreePlanLatencyMs = (first && first.latencyMs) || Date.now() - startedAt;
-    emitFreePlanLog(ctrl, { turn, triggers: reasons, fallbackToD83: failReason !== "timeout", fallbackReason: failReason, latencyMs: ctrl._lastFreePlanLatencyMs });
+    const ms = (first && first.latencyMs) || Date.now() - startedAt;
+    setFail(ctrl, failReason, ms, runToken);
+    emitFreePlanLog(ctrl, { turn, triggers: reasons, fallbackToD83: failReason !== "timeout", fallbackReason: failReason, latencyMs: ms });
     return false;
   }
 
@@ -197,7 +200,7 @@ async function maybeRunFreePlan({
       ctrl, runToken, signature, firstError, remain, startedAt, turn, triggers: reasons,
       emit: (payload) => emitFreePlanLog(ctrl, payload),
     });
-    if (stop) return stop === "stale";
+    if (stop) { if (stop !== "stale") ctrl._lastFreePlanFailToken = runToken; return stop === "stale"; }
     retried = true;
     const second = await requestPlan(client, buildFreePlanPrompt({ ...promptArgs, correction: check.reason }), Math.min(FREE_PLAN_TIMEOUT_MS, remain));
     if (runToken !== ctrl._runToken) {
@@ -210,9 +213,9 @@ async function maybeRunFreePlan({
     }
     if (!second || !second.ok || !second.advice) {
       const failReason = (second && second.status) || "retry_failed";
-      ctrl._lastFreePlanFailReason = failReason;
-      ctrl._lastFreePlanLatencyMs = Date.now() - startedAt;
-      emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, fallbackToD83: failReason !== "timeout", fallbackReason: failReason, latencyMs: ctrl._lastFreePlanLatencyMs });
+      const ms = Date.now() - startedAt;
+      setFail(ctrl, failReason, ms, runToken);
+      emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, fallbackToD83: failReason !== "timeout", fallbackReason: failReason, latencyMs: ms });
       return false;
     }
     advice = second.advice;
@@ -221,8 +224,7 @@ async function maybeRunFreePlan({
     latencyMs += second.latencyMs || 0;
     check = validatePlan({ boardSnapshot, actions: advice.steps, cardIdIndex: ctx.cardIdIndex || null, cardTextIndex: ctx.cardTextIndex || null });
     if (!check.ok) {
-      ctrl._lastFreePlanFailReason = "retry_invalid";
-      ctrl._lastFreePlanLatencyMs = latencyMs;
+      setFail(ctrl, "retry_invalid", latencyMs, runToken);
       emitFreePlanLog(ctrl, { turn, triggers: reasons, firstError, retried: true, retryError: check.reason || "", fallbackToD83: true, fallbackReason: "retry_invalid", latencyMs });
       return false;
     }

@@ -187,15 +187,22 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
       localSteps,
       turnSim,
     });
-    if (handled) return ctrl.getState();
+    if (handled || runToken !== ctrl._runToken) return ctrl.getState();
+    const isCurrentFreePlanFail = Boolean(runToken) && ctrl._lastFreePlanFailToken === runToken;
+    const freePlanFailReason = isCurrentFreePlanFail ? ctrl._lastFreePlanFailReason : "";
+    const freePlanFailLatencyMs = isCurrentFreePlanFail ? ctrl._lastFreePlanLatencyMs || 0 : 0;
+    if (isCurrentFreePlanFail) {
+      ctrl._lastFreePlanFailReason = "";
+      ctrl._lastFreePlanLatencyMs = 0;
+      ctrl._lastFreePlanFailToken = 0;
+    }
     const snap = ctx.boardSnapshot || {};
     const t = Number(snap.displayTurn || snap.turn) || 0;
     if (t && ctrl._freePlanTurn === t) {
       defenseHint = buildDefenseHint(snap);
     }
     // 路线B：free_plan 已超时时严禁再串行发 6s D83 请求，直接收敛为本地保底 · 云端超时。
-    if (ctrl._lastFreePlanFailReason === "timeout") {
-      if (runToken !== ctrl._runToken) return ctrl.getState();
+    if (freePlanFailReason === "timeout") {
       if (localSteps.length > 0) {
         const timeoutState = {
           status: "ready",
@@ -209,7 +216,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
           verdict: "timeout",
           refreshing: false,
           engine: ENGINE_LOCAL,
-          latencyMs: ctrl._lastFreePlanLatencyMs || 0,
+          latencyMs: freePlanFailLatencyMs,
           model: cfg.model,
         };
         if (ctrl._cache.size >= 16) ctrl._cache.delete(ctrl._cache.keys().next().value);
@@ -221,7 +228,7 @@ async function executeCoach(ctrl, { force = false, silent = false } = {}) {
           status: "offline",
           reason: defenseHint || "timeout",
           signature,
-          latencyMs: ctrl._lastFreePlanLatencyMs || 0,
+          latencyMs: freePlanFailLatencyMs,
           model: cfg.model,
         });
       }

@@ -9,6 +9,8 @@ const { ENGINE_LOCAL, ENGINE_OLLAMA, ENGINE_GEMINI, engineLabel } = require("./c
 const SHARED_RUNTIME_FIELDS = {
   _lastTurnKey: null, _lastMidturnSig: null, _lastCombatDigest: null,
   _pendingReplan: false, _latestCtx: null, _lookaheadTurn: null, _lookaheadSkipTurn: null,
+  _freePlanTurn: 0, _lastFreePlanThink: "", _lastFreePlanFailReason: "",
+  _lastFreePlanLatencyMs: 0, _lastFreePlanFailToken: 0,
 };
 
 function normalizeCoachConfig(rawCfg = {}, env = process.env) {
@@ -92,9 +94,7 @@ function createInitialRuntimeState() {
 function createResetRuntimePatch() {
   return {
     ...SHARED_RUNTIME_FIELDS,
-    _mulliganInFlight: false, _mulliganTask: null, _freePlanTurn: 0,
-    _lastFreePlanThink: "", _lastFreePlanFailReason: "", _lastFreePlanLatencyMs: 0,
-    _localBaseline: null,
+    _mulliganInFlight: false, _mulliganTask: null, _localBaseline: null,
   };
 }
 

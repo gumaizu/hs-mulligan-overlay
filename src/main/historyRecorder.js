@@ -32,11 +32,16 @@ function recordGameStart({ state, payload, result, turns, mySlug, oppSlug, statu
 	const res = normResult(result), id = String((payload && payload.fingerprint) || `game:${Number(lastTurn) || 0}:${res}`).trim();
 	if (!id) return null;
 	const names = resolveNames(state, mySlug, oppSlug, resolveIsArena(state, isArena));
-	const e = store.upsert({
-		id, endedAt: endedAtOf(payload), result: res, turns: Number(turns) || 0,
-		mySlug: mySlug || "unknown", oppSlug: oppSlug || "unknown", ...names,
-		status: status || "recorded", reviewReason: "", review: null,
-	});
+	let e = null;
+	try {
+		e = store.upsert({
+			id, endedAt: endedAtOf(payload), result: res, turns: Number(turns) || 0,
+			mySlug: mySlug || "unknown", oppSlug: oppSlug || "unknown", ...names,
+			status: status || "recorded", reviewReason: "", review: null,
+		});
+	} catch {
+		return null;
+	}
 	return notifyHub(state, e);
 }
 function recordGameReview({ state, rv, game, payload, mySlug, oppSlug, isArena } = {}) {
@@ -48,13 +53,18 @@ function recordGameReview({ state, rv, game, payload, mySlug, oppSlug, isArena }
 	if (!arena) names.oppName = state.lastOppArchetype || rv.oppArchetype || game?.oppArchetype || names.oppName;
 	const id = String(rv.gameKey || (game && game.key) || (rv.ts ? `ts:${rv.ts}` : "")).trim();
 	if (!id) return null;
-	const e = store.upsert({
-		id, endedAt: endedAtOf(payload, rv.ts), result: normResult(rv.result || (game && game.result)),
-		turns: Number((game && game.finalTurn) || rv.finalTurn) || 0,
-		mySlug: my, oppSlug: opp, ...names,
-		status: rv.status || "", reviewReason: rv.reviewReason || "",
-		review: arena ? { ...rv, myDeckName: ARENA_DECK.myName, oppArchetype: "" } : rv,
-	});
+	let e = null;
+	try {
+		e = store.upsert({
+			id, endedAt: endedAtOf(payload, rv.ts), result: normResult(rv.result || (game && game.result)),
+			turns: Number((game && game.finalTurn) || rv.finalTurn) || 0,
+			mySlug: my, oppSlug: opp, ...names,
+			status: rv.status || "", reviewReason: rv.reviewReason || "",
+			review: arena ? { ...rv, myDeckName: ARENA_DECK.myName, oppArchetype: "" } : rv,
+		});
+	} catch {
+		return null;
+	}
 	return notifyHub(state, e);
 }
 

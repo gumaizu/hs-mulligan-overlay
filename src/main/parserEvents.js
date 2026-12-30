@@ -265,8 +265,8 @@ function setupParserEvents(ctx) {
 
   state.parser.on("game:end", (payload) => {
     setMatchActive(false);
-    cancelCoachGate();
-    clearArenaDraftState(state);
+    safe(cancelCoachGate);
+    safe(() => clearArenaDraftState(state));
     const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
     if (
       state.matchHistory &&
@@ -278,14 +278,16 @@ function setupParserEvents(ctx) {
       const isArena = isArenaMatch();
       let oppArchetype = isArena ? "" : state.lastOppArchetype || "";
       if (!isArena && !oppArchetype && payload.oppClassZh && state.dataClient) {
-        const snap = state.trackerEngine.buildSnapshot({
-          parserState: { ...state.parser.getTrackerInput(), phase: "IN_GAME" },
-          cardIdIndex: state.dataClient.cardIdIndex,
-          dbfIdIndex: state.dataClient.dbfIdIndex,
-          decks: state.dataClient.decks,
+        safe(() => {
+          const snap = state.trackerEngine.buildSnapshot({
+            parserState: { ...state.parser.getTrackerInput(), phase: "IN_GAME" },
+            cardIdIndex: state.dataClient.cardIdIndex,
+            dbfIdIndex: state.dataClient.dbfIdIndex,
+            decks: state.dataClient.decks,
+          });
+          const pred = snap?.opponent?.prediction;
+          if (pred?.status === "matched") oppArchetype = pred.best?.archetype || "";
         });
-        const prediction = snap?.opponent?.prediction;
-        if (prediction?.status === "matched") oppArchetype = prediction.best?.archetype || "";
       }
 
       const deckName = isArena
@@ -294,7 +296,7 @@ function setupParserEvents(ctx) {
           (state.autoMatch && state.autoMatch.userDeckName) ||
           (payload.friendlyClassZh ? `未知${payload.friendlyClassZh}` : "未知卡组");
 
-      state.matchHistory.recordMatch({
+      safe(() => state.matchHistory.recordMatch({
         fingerprint: payload.fingerprint,
         timestamp: payload.gameEndTs || Date.now(),
         ...(isArena ? { mode: "arena" } : {}),
@@ -307,9 +309,9 @@ function setupParserEvents(ctx) {
         turns: payload.turns || 0,
         durationSec: payload.durationSec || 0,
         ...collector.buildMatchRecordFields(),
-      });
+      }));
     }
-    collector.resetCollect();
+    safe(collector.resetCollect);
 
     if (state.coachController && payload) {
       if (
@@ -322,20 +324,16 @@ function setupParserEvents(ctx) {
       // 先 reset 再启动赛后复盘：避免 reset 的 cancelInFlight() 掐断刚发出的云端复盘请求。
       safe(() => state.coachController.reset());
     }
-    if (state.blunderLoop && payload) {
-      safe(() => state.blunderLoop.onGameEnd(payload));
-    }
+    if (state.blunderLoop && payload) safe(() => state.blunderLoop.onGameEnd(payload));
 
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
     state.recentDecksLogMatch = null;
     state.mulliganAi = null;
-    recomputeMulliganAdvice();
-    if (state.windowManager) {
-      state.windowManager.hideTrackers();
-    }
-    pushPanelState();
-    flushTrackerPush();
+    safe(recomputeMulliganAdvice);
+    if (state.windowManager) safe(() => state.windowManager.hideTrackers());
+    safe(pushPanelState);
+    safe(flushTrackerPush);
     if (state.diagnosticsBridge && typeof state.diagnosticsBridge.sampleMemory === "function") {
       safe(() => state.diagnosticsBridge.sampleMemory());
     }

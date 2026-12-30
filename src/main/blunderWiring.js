@@ -237,7 +237,8 @@ function createBlunderLoop({
   }
 
   function onGameEnd(payload) {
-    const isCatchup = Boolean(state && state.watcher && state.watcher.isCatchup);
+    try {
+      const isCatchup = Boolean(state && state.watcher && state.watcher.isCatchup);
     const rawResult = payload && payload.result ? String(payload.result).toLowerCase() : "unknown";
     // CONCEDE/CONCEDED 别名兜底为 loss。
     const result = rawResult === "concede" || rawResult === "conceded" ? "loss" : rawResult;
@@ -352,6 +353,12 @@ function createBlunderLoop({
           if (state) state.lastHindsightGame = game;
           const cloud = state && state.cloudClient;
           const seqAtEnd = state ? state.gameSeq : undefined;
+          const finishReview = (rv) => {
+            state.lastPostGameReview = rv;
+            try { recordGameReview({ state, rv, game, payload, mySlug, oppSlug, isArena }); } catch {}
+            pushReviewState();
+            emitLog(`[hindsight] result=${rv.result} source=${rv.source} status=${rv.status} reason=${reviewReason || "none"} points=${(rv.turningPoints || []).length}`);
+          };
           runPostGameHindsightReview({ game, cloudClient: cloud || null, seenKeys: reviewedKeys, badCasesDir })
             .then((review) => {
               if (!state) return;
@@ -370,30 +377,21 @@ function createBlunderLoop({
               finalReview.ts = Date.now();
               finalReview.oppArchetype = (game && game.oppArchetype) || "";
               finalReview.reviewReason = reviewReason;
-              state.lastPostGameReview = finalReview;
-              recordGameReview({ state, rv: finalReview, game, payload, mySlug, oppSlug, isArena });
-              pushReviewState();
-              emitLog(
-                `[hindsight] result=${finalReview.result} source=${finalReview.source} status=${finalReview.status} reason=${reviewReason || "none"} points=${(finalReview.turningPoints || []).length}`
-              );
+              finishReview(finalReview);
             })
             .catch((err) => {
               if (!state) return;
               if (seqAtEnd !== undefined && state.gameSeq !== seqAtEnd) return;
-              const fb = emergencyReview(game, reviewReason, err);
-              state.lastPostGameReview = fb;
-              recordGameReview({ state, rv: fb, game, payload, mySlug, oppSlug, isArena });
-              pushReviewState();
-              emitLog(
-                `[hindsight] result=${fb.result} source=${fb.source} status=${fb.status} reason=${reviewReason || "none"} points=${(fb.turningPoints || []).length}`
-              );
+              finishReview(emergencyReview(game, reviewReason, err));
             });
         }
       } catch {
         // 复盘失败绝不能影响局末收尾
       }
     }
-    resetGame();
+    } finally {
+      resetGame();
+    }
   }
 
   return {

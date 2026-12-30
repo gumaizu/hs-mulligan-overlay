@@ -25,10 +25,15 @@ function emitLog(ctrl, method, payload) {
   }
 }
 
-/** 云端是否真的可用（通道 + 密钥都成立才算）。 */
-function cloudReady(ctrl) {
-  const cfg = ctrl._readConfig();
-  return cfg.provider.provider === "gemini" && cfg.provider.configured;
+/** 云端是否真的可用（AI 教练未关闭 + 通道与密钥都成立才算）。 */
+function cloudReady(ctrl, cfg = ctrl._readConfig()) {
+  return Boolean(
+    cfg &&
+      cfg.enabled !== false &&
+      cfg.provider &&
+      cfg.provider.provider === "gemini" &&
+      cfg.provider.configured
+  );
 }
 
 /**
@@ -38,6 +43,8 @@ function cloudReady(ctrl) {
  * 晚到的旧响应只能原地作废，绝不覆盖新一局的锚点。
  */
 function startMulligan(ctrl, args = {}) {
+  const cfg = ctrl._readConfig();
+  if (cfg && cfg.enabled === false) return null;
   // D91：同一局里两个 CREATE_GAME 会各推一次 mulligan:start；
   // 上一笔还在飞就复用它，绝不发第二笔全价请求（原来一条 ok 一条 timeout）。
   if (ctrl._mulliganInFlight) return ctrl._mulliganTask || null;
@@ -47,7 +54,7 @@ function startMulligan(ctrl, args = {}) {
 
   const cards = Array.isArray(args.cards) ? args.cards : [];
   const client = ctrl.mulliganClient || ctrl.cloudClient;
-  if (!cards.length || !client || !cloudReady(ctrl)) {
+  if (!cards.length || !client || !cloudReady(ctrl, cfg)) {
     ctrl._mulliganInFlight = false;
     return null;
   }

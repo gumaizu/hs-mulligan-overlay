@@ -7,10 +7,14 @@ const { createHandMetaTracker } = require("./handMetaTracker");
 const { createGraveyardTracker } = require("./graveyardTracker");
 const { buildOpponentHandSignals } = require("./handSignals");
 
-function createOverlayIntelBridge({ db, standardSets, oppPlayerId = 2, oppGoingSecond = false } = {}) {
+function createOverlayIntelBridge({ db, standardSets, localPlayerId, oppPlayerId = 2, oppGoingSecond = false } = {}) {
   const secret = createSecretTracker({ db, standardSets });
   const hand = createHandMetaTracker({ oppPlayerId, oppGoingSecond });
-  const gy = createGraveyardTracker({ db, localPlayerId: oppPlayerId === 1 ? 2 : 1, oppPlayerId });
+  const gy = createGraveyardTracker({
+    db,
+    localPlayerId: localPlayerId != null ? localPlayerId : oppPlayerId === 1 ? 2 : 1,
+    oppPlayerId,
+  });
   let lastTurn = 0;
 
   function fieldsOf(evt) {

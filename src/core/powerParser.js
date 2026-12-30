@@ -33,7 +33,7 @@ const {
   applyBracketEntityFields,
   resolvePlayerIdFromMaps,
 } = require("./powerParserHelpers");
-const liveIntelAdapter = createLiveIntelAdapter();
+const liveIntelAdapter = createLiveIntelAdapter({ deferOnGame: true });
 let liveIntelOwner = null;
 
 class PowerLogParser extends EventEmitter {
@@ -41,11 +41,11 @@ class PowerLogParser extends EventEmitter {
     super();
     // 首个实例沿用导出单例兼容 main.js，其余实例独立防串局。
     if (!liveIntelOwner) liveIntelOwner = this;
-    this.liveIntelAdapter = liveIntelOwner === this ? liveIntelAdapter : createLiveIntelAdapter();
+    this.liveIntelAdapter = liveIntelOwner === this ? liveIntelAdapter : createLiveIntelAdapter({ deferOnGame: true });
     this.reset();
   }
 
-  reset() {
+  reset(deferPlayers = false) {
     this.phase = "IDLE"; // IDLE | GAME_CREATED | MULLIGAN | IN_GAME
     this.players = new Map(); // playerId -> { playerId, entityId, name, heroEntityId, isFirstPlayer }
     this.playerNameToId = new Map();
@@ -82,7 +82,18 @@ class PowerLogParser extends EventEmitter {
     this._pendingDiscover = null;
     this._debugOptions = createDebugOptionsState();
     this._optionsDirty = false;
-    if (this.liveIntelAdapter) this.liveIntelAdapter.reset();
+    if (this.liveIntelAdapter) this.liveIntelAdapter.reset(deferPlayers);
+  }
+
+  _syncLiveIntelPlayers() {
+    if (
+      this.liveIntelAdapter &&
+      typeof this.liveIntelAdapter.setPlayers === "function" &&
+      this.localPlayerId != null &&
+      this.opponentPlayerId != null
+    ) {
+      this.liveIntelAdapter.setPlayers(this.localPlayerId, this.opponentPlayerId);
+    }
   }
 
   _endPowerBlock() {
@@ -240,6 +251,7 @@ class PowerLogParser extends EventEmitter {
       invalidateDebugOptions(this._debugOptions);
       this.emit("tracker:update");
     }
+    this._syncLiveIntelPlayers();
   }
 
   _handleDebugPrintGame(body) {
@@ -256,7 +268,7 @@ class PowerLogParser extends EventEmitter {
 
   _handleDebugPrintPower(body, logTime) {
     if (isCreateGameLine(body)) {
-      this.reset();
+      this.reset(true);
       this.phase = "GAME_CREATED";
       this.gameStartTs = Date.now();
       this.gameStartLogTime = logTime || null;
@@ -398,6 +410,7 @@ const baseParserFlush = PowerLogParser.prototype.flush;
 PowerLogParser.prototype.flush = function () {
   baseParserFlush.call(this);
   this._endPowerBlock();
+  this._syncLiveIntelPlayers();
 };
 
 module.exports = {

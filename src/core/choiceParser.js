@@ -277,6 +277,9 @@ const choiceMethods = {
     this.localPlayerId = localId;
     this.opponentPlayerId = oppId;
     this.mulliganChoiceId = pending.choiceId;
+    if (typeof this._syncLiveIntelPlayers === "function") {
+      this._syncLiveIntelPlayers();
+    }
 
     if (pending.hadCoinEntity) {
       this.isCoin = true;

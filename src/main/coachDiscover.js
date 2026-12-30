@@ -70,9 +70,6 @@ function startDiscover(
     isArena = false,
   } = {}
 ) {
-  ctrl._clearDebounce();
-  ctrl._clearDiscoverDebounce();
-
   const cfg = ctrl._readConfig();
   // D56：先判合法性再打断在飞的出牌请求 —— 顺序反过来时，一次「1 张牌的选择」
   // 会把出牌请求打掉、自己又直接 return，界面上就永久停在「思考中...」。
@@ -87,7 +84,15 @@ function startDiscover(
   // 同回合/同组发现且未出现新抽牌、新奥秘、随从死亡时，直接锁定复用上次云端结论或在途请求。
   if (ctrl._discoverLock && ctrl._discoverLock.turn !== turn) ctrl._discoverLock = null;
   if (ctrl._activeDiscover && ctrl._activeDiscover._lockKey === lockKey) return;
+  ctrl._clearDebounce();
+  ctrl._clearDiscoverDebounce();
   if (ctrl._discoverLock && ctrl._discoverLock.key === lockKey && ctrl._discoverLock.state) {
+    if (ctrl._activeDiscover) {
+      const prevClient = ctrl._discoverClient || clientOf(ctrl);
+      if (prevClient) prevClient.cancelInFlight();
+      ctrl._discoverClient = null;
+      ctrl._activeDiscover = null;
+    }
     ctrl._discoverState = { ...ctrl._discoverLock.state, choiceId, candidates, locked: true };
     ctrl._emitCurrent();
     return;

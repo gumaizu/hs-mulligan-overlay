@@ -1,8 +1,8 @@
 "use strict";
 
 const fs = require("fs");
-const path = require("path");
 const { aggregateMulliganStats, normalizeCardList } = require("./mulliganStats");
+const { writeFileAtomic } = require("./atomicFileWrite");
 
 function formatLocalDateKey(dateInput = new Date()) {
   const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
@@ -35,10 +35,13 @@ function addToBucket(bucket, result) {
 }
 
 class MatchHistoryStore {
-  constructor(filePath) {
+  constructor(filePath, { fsImpl = fs } = {}) {
     this.filePath = filePath;
+    this.fs = fsImpl || fs;
     this.matches = [];
     this._fingerprints = new Set();
+    /** 最近一次落盘失败的错误对象；成功或从未写入时为 null。 */
+    this.lastWriteError = null;
     this._load();
   }
 
@@ -58,12 +61,12 @@ class MatchHistoryStore {
       return;
     }
     try {
-      if (!fs.existsSync(this.filePath)) {
+      if (!this.fs.existsSync(this.filePath)) {
         this.matches = [];
         this._fingerprints = new Set();
         return;
       }
-      const raw = fs.readFileSync(this.filePath, "utf8");
+      const raw = this.fs.readFileSync(this.filePath, "utf8");
       if (!raw || !raw.trim()) {
         this.matches = [];
         this._fingerprints = new Set();
@@ -84,8 +87,8 @@ class MatchHistoryStore {
       this._rebuildFingerprints();
     } catch {
       try {
-        if (fs.existsSync(this.filePath)) {
-          fs.renameSync(this.filePath, `${this.filePath}.corrupt.${Date.now()}`);
+        if (this.fs.existsSync(this.filePath)) {
+          this.fs.renameSync(this.filePath, `${this.filePath}.corrupt.${Date.now()}`);
         }
       } catch {
         // Ignore corrupt backup failure
@@ -95,25 +98,21 @@ class MatchHistoryStore {
     }
   }
 
-  _save() {
-    if (!this.filePath) return;
-    const dir = path.dirname(this.filePath);
-    fs.mkdirSync(dir, { recursive: true });
-    const payload = JSON.stringify({ version: 1, matches: this.matches }, null, 2);
-    const tmpPath = `${this.filePath}.tmp.${process.pid}.${Date.now()}`;
+  /**
+   * 把给定列表原子落盘（临时文件 + rename，不就地截断原文件）。
+   * 成功返回 true；失败返回 false 并记录 lastWriteError，不改动 this.matches。
+   * 未配置 filePath 时为纯内存模式，视为成功。
+   */
+  _save(nextMatches = this.matches) {
+    this.lastWriteError = null;
+    if (!this.filePath) return true;
     try {
-      fs.writeFileSync(tmpPath, payload, "utf8");
-      fs.renameSync(tmpPath, this.filePath);
-    } catch {
-      try {
-        fs.writeFileSync(this.filePath, payload, "utf8");
-      } finally {
-        try {
-          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-        } catch {
-          // Ignore cleanup error
-        }
-      }
+      const payload = JSON.stringify({ version: 1, matches: nextMatches }, null, 2);
+      writeFileAtomic(this.filePath, payload, { fsImpl: this.fs });
+      return true;
+    } catch (err) {
+      this.lastWriteError = err;
+      return false;
     }
   }
 
@@ -159,45 +158,52 @@ class MatchHistoryStore {
       if (Array.isArray(cleaned)) match[k] = cleaned;
     }
 
-    this.matches.push(match);
+    const next = [...this.matches, match];
+    if (!this._save(next)) {
+      // 落盘失败：内存与指纹都不提交，同一 fingerprint 可重试
+      return { added: false, reason: "write_failed" };
+    }
+    this.matches = next;
     if (fingerprint) {
       this._fingerprints.add(fingerprint);
     }
-    this._save();
     return { added: true, match };
   }
 
+  /** 删除指定 id。落盘失败返回 { deleted: false, reason: "write_failed" }，内存保持原样。 */
   deleteMatch(id) {
     const targetId = String(id || "");
     if (!targetId) return { deleted: false };
     const before = this.matches.length;
-    this.matches = this.matches.filter((m) => m.id !== targetId);
-    const deleted = this.matches.length < before;
-    if (deleted) {
-      this._rebuildFingerprints();
-      this._save();
-    }
-    return { deleted };
+    const next = this.matches.filter((m) => m.id !== targetId);
+    if (next.length === before) return { deleted: false };
+    if (!this._save(next)) return { deleted: false, reason: "write_failed" };
+    this.matches = next;
+    this._rebuildFingerprints();
+    return { deleted: true };
   }
 
+  /** 清除今日战绩。落盘失败返回 { removedCount: 0, reason: "write_failed" }，内存保持原样。 */
   clearToday(nowDate = new Date()) {
     const todayKey = formatLocalDateKey(nowDate);
     const before = this.matches.length;
-    this.matches = this.matches.filter((m) => m.dateKey !== todayKey);
-    const removedCount = before - this.matches.length;
+    const next = this.matches.filter((m) => m.dateKey !== todayKey);
+    const removedCount = before - next.length;
     if (removedCount > 0) {
+      if (!this._save(next)) return { removedCount: 0, reason: "write_failed" };
+      this.matches = next;
       this._rebuildFingerprints();
-      this._save();
     }
     return { removedCount };
   }
 
+  /** 清空全部战绩。落盘失败返回 { removedCount: 0, reason: "write_failed" }，内存保持原样。 */
   clearAll() {
     const removedCount = this.matches.length;
     if (removedCount > 0) {
+      if (!this._save([])) return { removedCount: 0, reason: "write_failed" };
       this.matches = [];
-      this._fingerprints.clear();
-      this._save();
+      this._rebuildFingerprints();
     }
     return { removedCount };
   }

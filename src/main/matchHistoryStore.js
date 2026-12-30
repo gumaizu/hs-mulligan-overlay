@@ -3,12 +3,14 @@
 /**
  * 圣光罗盘持久化历史复盘存储（纯 Node，零 Electron 依赖）。
  * JSONL 落盘到 userData/match-history.jsonl：倒序读取、默认保留最近 200 局、
- * 支持按 id 查询与删除；坏行静默跳过，写失败绝不阻塞对局主流程。
+ * 支持按 id 查询与删除；坏行静默跳过。
+ * 写入语义：先原子落盘再提交内存。落盘失败时内存与磁盘都保持原样，
+ * add/upsert 返回 null、delete 返回 false，并把错误记到 lastWriteError，调用方可安全重试。
  */
 
 const fs = require("fs");
-const path = require("path");
 const { normalizeCardList } = require("../core/mulliganStats");
+const { writeFileAtomic } = require("../core/atomicFileWrite");
 
 const DEFAULT_MAX_ENTRIES = 200;
 const RESULTS = new Set(["win", "loss", "tie"]);
@@ -69,6 +71,8 @@ class MatchHistoryStore {
     this.maxEntries = Math.max(1, Number(maxEntries) || DEFAULT_MAX_ENTRIES);
     this.fs = fsImpl || fs;
     this.entries = [];
+    /** 最近一次落盘失败的错误对象；成功或从未写入时为 null。 */
+    this.lastWriteError = null;
     this.load();
   }
 
@@ -101,14 +105,21 @@ class MatchHistoryStore {
     return this.entries;
   }
 
-  _write() {
+  /**
+   * 把给定列表原子落盘（临时文件 + rename，不就地截断原文件）。
+   * 成功返回 true；失败返回 false 并记录 lastWriteError，不改动 this.entries。
+   * 未配置 filePath 时为纯内存模式，视为成功。
+   */
+  _persist(entries) {
+    this.lastWriteError = null;
+    if (!this.filePath) return true;
     try {
-      if (!this.filePath) return;
-      this.fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-      const body = this.entries.map((e) => JSON.stringify(e)).join("\n") + (this.entries.length ? "\n" : "");
-      this.fs.writeFileSync(this.filePath, body, "utf8");
-    } catch {
-      // 写盘失败不影响对局与复盘展示
+      const body = entries.map((e) => JSON.stringify(e)).join("\n") + (entries.length ? "\n" : "");
+      writeFileAtomic(this.filePath, body, { fsImpl: this.fs });
+      return true;
+    } catch (err) {
+      this.lastWriteError = err;
+      return false;
     }
   }
 
@@ -129,17 +140,22 @@ class MatchHistoryStore {
     return hit ? normalizeEntry(hit) : null;
   }
 
+  /** 新增记录。落盘失败返回 null（内存不变，可重试）。 */
   add(raw) {
     const entry = normalizeEntry(raw);
     if (!entry) return null;
-    this.entries = [entry, ...this.entries.filter((e) => e.id !== entry.id)];
-    this.entries.sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)));
-    this.entries = this.entries.slice(0, this.maxEntries);
-    this._write();
+    const next = [entry, ...this.entries.filter((e) => e.id !== entry.id)];
+    next.sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)));
+    const trimmed = next.slice(0, this.maxEntries);
+    if (!this._persist(trimmed)) return null;
+    this.entries = trimmed;
     return entry;
   }
 
-  /** 按 id 原位 upsert：同 id 合并字段并保持原位置；新 id 按时间倒序插入。 */
+  /**
+   * 按 id 原位 upsert：同 id 合并字段并保持原位置；新 id 按时间倒序插入。
+   * 落盘失败返回 null（内存不变，可重试）。
+   */
   upsert(raw) {
     if (!raw || typeof raw !== "object") return null;
     const id = String(raw.id || "").trim();
@@ -157,18 +173,22 @@ class MatchHistoryStore {
     merged.id = id;
     const entry = normalizeEntry(merged);
     if (!entry) return null;
-    this.entries[idx] = entry;
-    this._write();
+    const next = this.entries.slice();
+    next[idx] = entry;
+    if (!this._persist(next)) return null;
+    this.entries = next;
     return entry;
   }
 
+  /** 按 id 删除。删除并落盘成功返回 true；不存在或落盘失败返回 false（失败见 lastWriteError）。 */
   delete(id) {
     const key = String(id == null ? "" : id);
     if (!key) return false;
     const before = this.entries.length;
-    this.entries = this.entries.filter((e) => e.id !== key);
-    if (this.entries.length === before) return false;
-    this._write();
+    const next = this.entries.filter((e) => e.id !== key);
+    if (next.length === before) return false;
+    if (!this._persist(next)) return false;
+    this.entries = next;
     return true;
   }
 }

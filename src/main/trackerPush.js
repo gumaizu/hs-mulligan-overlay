@@ -2,7 +2,7 @@
 
 // 记牌器推送（D51）：Power.log 高频 update 经 100ms 节流合成一帧分发给 AI 教练与记牌窗。
 const { buildTurnIntelligence, createTurnIntelligenceCache } = require("../core/turnIntelligence");
-const { createMyDeckTracker } = require("../core/myDeckTracker");
+const { createMyDeckTracker, computeDrawOdds } = require("../core/myDeckTracker");
 const { stripCorePrefix } = require("../core/cardNormalize");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
@@ -129,13 +129,20 @@ function createTrackerPush(ctx) {
     // 抽牌概率直接并进我方剩余牌库行，渲染层无需另算一遍（renderer 保持轻）。
     const myDeck = intelligence.myDeck || null;
     if (myDeck && snapshot.player && Array.isArray(myDeck.cards) && Array.isArray(snapshot.player.cards)) {
-      const odds = new Map(myDeck.cards.map((c) => [String(c.cardId).toUpperCase(), c]));
+      const odds = new Map(myDeck.cards.map((c) => [stripCorePrefix(c.cardId), c]));
+      const seenMode = snapshot.player.mode === "seen";
       for (const row of snapshot.player.cards) {
-        const hit = odds.get(isArenaMode ? stripCorePrefix(row.cardId) : String(row.cardId || "").toUpperCase());
-        if (hit) {
-          row.nextDrawPct = hit.nextDrawPct;
-          row.draw2Pct = hit.draw2Pct;
-        }
+        if (!row) continue;
+        const rowCount = isArenaMode ? Number(row.inDeckCount) || 0 : Number(row.inDeckCount ?? row.remaining) || 0;
+        if (isArenaMode ? rowCount <= 0 : row.isCreated || row.created || (!seenMode && rowCount <= 0)) continue;
+        const hit = odds.get(stripCorePrefix(row.cardId));
+        if (!hit) continue;
+        const cell =
+          (isArenaMode || !seenMode) && myDeck.remainingTotal > 0 && rowCount !== hit.remainCopies
+            ? computeDrawOdds(myDeck.remainingTotal, rowCount)
+            : hit;
+        row.nextDrawPct = cell.nextDrawPct;
+        row.draw2Pct = cell.draw2Pct;
       }
     }
 

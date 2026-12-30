@@ -1,10 +1,6 @@
 "use strict";
 
-/**
- * 单帧战术情报总线（阶段二）：一次算完敌方构筑 / 未破奥秘 / 必杀 / 候选分差，
- * 供 trackerPush、freePlanCoach、promptContextPacker 共用同一份结果。
- * 纯 Node、零 Electron。同帧按「回合+法力+双方场面/手牌/奥秘+已交牌+候选」指纹命中缓存。
- */
+/** 单帧战术情报总线（纯 Node、零 Electron）：同帧聚合敌我构筑 / 奥秘 / 必杀 / 候选分差并按指纹缓存。 */
 const { inferOpponentDeck } = require("./oppDeckInferencer");
 const { createMyDeckTracker } = require("./myDeckTracker");
 const { findGuaranteedLethal } = require("./lethalFinder");
@@ -22,51 +18,54 @@ const PROBE_TIP = {
   attack_hero: "小怪先撞再打脸", end_turn: "回合末留解牌",
 };
 const MAX_CACHE = 4;
-// 无宿主注入时的兜底实例；正常路径由 trackerPush 持有单局实例。
 const defaultMyDeckTracker = createMyDeckTracker();
 
 function rawCandidates(c) {
   const raw = c.rawCandidates || c.candidates || c.simResult;
-  return Array.isArray(raw) ? raw : list(raw && raw.lines);
+  return Array.isArray(raw) ? raw : list(raw?.lines);
 }
 
 function fingerprint(s, c) {
   const b = s || {}, m = b.mana || {}, me = b.me || {}, opp = b.opp || {};
-  const unit = (u) => [
-    String((u && (u.id || u.cardId || u.name)) || ""), num(u && u.atk),
-    num(u && u.hp != null ? u.hp : u && u.health), num(u && u.rem), u && u.dormant ? 1 : 0,
-  ];
-  const hand = (x) => [String((x && (x.id || x.cardId || x.name)) || ""), num(x && x.cost)];
+  const tag = (x) => (x && (x.created || x.isCreated || x.fissionCopy || x.isFissionCopy || x.isCoin || x.isCoinCard) ? 1 : 0);
+  const unit = (u) => [String(u?.id || u?.cardId || u?.name || ""), num(u?.atk), num(u?.hp ?? u?.health), num(u?.rem), u?.dormant ? 1 : 0, tag(u)];
+  const hand = (x) => [String(x?.id || x?.cardId || x?.name || ""), String(x?.cardId || ""), num(x?.cost), num(x?.count, 1), tag(x)];
+  const played = (p) => [String(p?.cardId || p?.id || p?.name || ""), num(p?.count, 1), tag(p)];
+  const wep = (w) => (w ? [num(w.atk), num(w.durability)] : 0);
   const ts = c.trackerSnapshot || {}, so = ts.opponent || {}, ss = c.secretState || {};
   const player = ts.player || b.player || {};
+  const deckTotal = player.deckCount ?? ts.ledger?.deckTotal ?? b.ledger?.deckTotal ?? me.deckCount ?? null;
   return JSON.stringify([
     b.active ? 1 : 0, b.isMyTurn ? 1 : 0, num(b.turn), num(b.displayTurn),
     num(m.avail), num(m.max), num(m.oppMax), num(me.hp) + num(me.armor), num(me.rem),
     list(me.minions).map(unit), list(me.hand).map(hand),
     num(opp.hp) + num(opp.armor), list(opp.minions).map(unit),
-    me.weapon ? [num(me.weapon.atk), num(me.weapon.durability)] : 0, opp.weapon ? [num(opp.weapon.atk), num(opp.weapon.durability)] : 0,
+    wep(me.weapon), wep(opp.weapon),
     me.heroPower ? [String(me.heroPower.cardId || ""), num(me.heroPower.cost, 2), me.heroPower.ready === false ? 0 : 1] : 0,
     num(opp.secretCount), list(opp.secretHints),
     String(c.oppClass || so.classZh || ""),
-    list(c.oppPlayed || so.playedCards).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
+    list(c.oppPlayed || so.playedCards).map(played),
     c.isArena
-      ? ["arena", player.deckCount ?? ts.ledger?.deckTotal ?? b.ledger?.deckTotal ?? me.deckCount,
-          list(player.cards).map((r) => [r?.cardId, r?.inDeckCount])]
-      : String(c.myDeckCode || ""),
-    list(c.myPlayed).map((p) => [String((p && (p.cardId || p.id || p.name)) || ""), num(p && p.count, 1)]),
-    list(ss.secrets).map((x) => [String(x && x.entityId), list(x && x.pool).length, list(x && x.excluded).length]),
-    rawCandidates(c).map((x) => [String((x && (x.id || x.label)) || ""), num(x && x.score)]),
+      ? ["arena", deckTotal, list(player.cards).map((r) => [r?.cardId, r?.inDeckCount])]
+      : [
+          String(c.myDeckCode || ""), String(c.myClass || b.friendlyClassZh || ts.friendlyClassZh || ""),
+          String(player.mode || ""), deckTotal,
+          list(player.cards).map((r) => [r?.cardId, r?.inDeckCount ?? null, r?.remaining ?? null, tag(r)]),
+        ],
+    [...list(ts.ledger?.myPlayed || b.ledger?.myPlayed), ...list(c.myPlayed)].map(played),
+    list(ss.secrets).map((x) => [String(x?.entityId), list(x?.pool).length, list(x?.excluded).length]),
+    rawCandidates(c).map((x) => [String(x?.id || x?.label || ""), num(x?.score)]),
   ]);
 }
 
-/** 追踪状态优先；无追踪时回退快照数量 + 候选名。保留 secrets 字段以兼容既有消费者。 */
+/** 追踪状态优先，回退快照数量与候选名。 */
 function normalizeSecrets(snapshot, secretState) {
-  const opp = (snapshot && snapshot.opp) || {};
-  const tracked = list(secretState && secretState.secrets);
+  const opp = snapshot?.opp || {};
+  const tracked = list(secretState?.secrets);
   const names = [], triggers = new Set();
-  for (const s of tracked) for (const c of list(s && s.pool)) {
-    if (c && c.name && !names.includes(c.name)) names.push(c.name);
-    for (const t of list(c && c.triggers)) triggers.add(t);
+  for (const s of tracked) for (const c of list(s?.pool)) {
+    if (c?.name && !names.includes(c.name)) names.push(c.name);
+    for (const t of list(c?.triggers)) triggers.add(t);
   }
   let count = tracked.length;
   if (!count) {
@@ -86,22 +85,20 @@ function normalizeSecrets(snapshot, secretState) {
 }
 
 function compute(snapshot, c, key) {
-  const s = snapshot || {}, so = (c.trackerSnapshot || {}).opponent || {};
+  const s = snapshot || {}, so = c.trackerSnapshot?.opponent || {};
+  const cardTextIndex = c.cardTextIndex || null;
   const oppDeck = c.isArena ? null : inferOpponentDeck({
-    oppClass: c.oppClass || so.classZh || (s.opp && s.opp.classZh) || "",
+    oppClass: c.oppClass || so.classZh || s.opp?.classZh || "",
     oppPlayed: c.oppPlayed || so.playedCards || null,
-    oppMaxMana: c.oppMaxMana != null ? c.oppMaxMana : (s.mana && s.mana.oppMax),
-    cardTextIndex: c.cardTextIndex || null,
+    oppMaxMana: c.oppMaxMana ?? s.mana?.oppMax,
+    cardTextIndex,
   });
   const secrets = normalizeSecrets(s, c.secretState || so.secretState || null);
-  const cardTextIndex = c.cardTextIndex || null;
   let lethal = findGuaranteedLethal(s, { cardTextIndex });
   if (lethal && secrets.count > 0 && !lethal.hasEnemySecret) {
     lethal = { ...lethal, hasEnemySecret: true, secretProbeHint: secrets.hint };
   }
-  // 我方牌库与敌方情报同帧算一次：实例由宿主持有，或退回模块内共享实例。
-  const myDeckTracker = c.myDeckTracker || defaultMyDeckTracker;
-  const myDeck = myDeckTracker.sync(s, c);
+  const myDeck = (c.myDeckTracker || defaultMyDeckTracker).sync(s, c);
   const burnClock = evaluateBurnClock(s, { cardTextIndex, lethal, myDeck });
   const raw = rawCandidates(c);
   const candidates = annotateSimCandidates(Array.isArray(raw) ? { lines: raw } : raw, {

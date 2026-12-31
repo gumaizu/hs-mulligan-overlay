@@ -3,6 +3,7 @@
 const path = require("path");
 const { BrowserWindow, screen } = require("electron");
 const { createOverlayVisibilityGuard } = require("./overlayVisibilityGuard");
+const { OverlayRecovery } = require("./overlayRecovery");
 const {
   TRACKER_WIDTH,
   MIN_TRACKER_HEIGHT,
@@ -38,6 +39,9 @@ class WindowManager {
     this._onDisplayChangeCb = typeof onDisplayChange === "function" ? onDisplayChange : null;
 
     this.trackerWins = { player: null, opponent: null };
+    this._recovery = new OverlayRecovery();
+    this._wanted = { player: false, opponent: false };
+    this._positions = {};
     this.trackerHeights = {
       player: DEFAULT_TRACKER_HEIGHT,
       opponent: DEFAULT_TRACKER_HEIGHT,
@@ -139,6 +143,8 @@ class WindowManager {
   }
 
   dispose() {
+    if (this._recovery.disposed) return;
+    this._recovery.dispose();
     for (const side of ["player", "opponent"]) {
       if (this._trackerMoveTimers[side]) {
         clearTimeout(this._trackerMoveTimers[side]);
@@ -150,14 +156,16 @@ class WindowManager {
     this._visibilityGuard.stop();
   }
 
-  createTrackers(trackerHtmlPath) {
+  createTrackers(trackerHtmlPath, sides = ["player", "opponent"]) {
+    if (this._recovery.disposed) return this.trackerWins;
     const cfg = this.configStore.getAll();
     const locked = Boolean(cfg.trackerLocked);
 
-    for (const side of ["player", "opponent"]) {
+    for (const side of sides) {
+      if (!this._recovery.canCreate(side)) continue;
       if (this.trackerWins[side] && !this.trackerWins[side].isDestroyed()) continue;
-      const saved =
-        side === "player" ? cfg.playerTrackerBounds : cfg.opponentTrackerBounds;
+      const saved = this._positions[side] ||
+        (side === "player" ? cfg.playerTrackerBounds : cfg.opponentTrackerBounds);
       const pos = clampTrackerBounds(
         screen,
         side,
@@ -180,11 +188,15 @@ class WindowManager {
       win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
       win.setIgnoreMouseEvents(locked, { forward: true });
 
+      this.trackerWins[side] = win;
+      const current = () => this.trackerWins[side];
+      const live = () => !this._recovery.disposed && current() === win && !win.isDestroyed();
       win.on("moved", () => {
-        if (!win || win.isDestroyed()) return;
+        if (!live()) return;
+        this._positions[side] = win.getBounds();
         if (this._trackerMoveTimers[side]) clearTimeout(this._trackerMoveTimers[side]);
         this._trackerMoveTimers[side] = setTimeout(() => {
-          if (!win || win.isDestroyed()) return;
+          if (!live()) return;
           const b = win.getBounds();
           const key =
             side === "player" ? "playerTrackerBounds" : "opponentTrackerBounds";
@@ -192,25 +204,26 @@ class WindowManager {
         }, 300);
       });
 
-      win.on("closed", () => {
+      const closed = () => {
         if (this._trackerMoveTimers[side]) {
           clearTimeout(this._trackerMoveTimers[side]);
           this._trackerMoveTimers[side] = null;
         }
         this.trackerWins[side] = null;
+        if (side === "player") this._pendingPlayerView = null;
         if (side === "player" && this._visibilityGuard.isPanelOverride()) {
           this._visibilityGuard.setPanelOverride(false);
         }
-      });
+      };
       if (side === "player") {
         win.on("blur", () => {
-          if (this._visibilityGuard.isPanelOverride()) {
+          if (live() && this._visibilityGuard.isPanelOverride()) {
             this._visibilityGuard.setPanelOverride(false);
           }
         });
         if (win.webContents && typeof win.webContents.on === "function") {
           win.webContents.on("did-finish-load", () => {
-            if (this._pendingPlayerView) {
+            if (live() && this._pendingPlayerView) {
               const v = this._pendingPlayerView;
               this._pendingPlayerView = null;
               this.sendTrackerSide("player", "panel:view", { view: v });
@@ -219,8 +232,18 @@ class WindowManager {
         }
       }
 
-      win.loadFile(trackerHtmlPath, { query: { side } });
-      this.trackerWins[side] = win;
+      this._recovery.watch(side, win, {
+        current, closed,
+        // tracker.js 在每次加载时通过只读 IPC 获取当前记牌和面板数据。
+        load: () => win.loadFile(trackerHtmlPath, { query: { side } }),
+        recreate: () => {
+          this.createTrackers(trackerHtmlPath, [side]);
+          const enabled = this.configStore.getAll()[side === "player" ? "showPlayerTracker" : "showOpponentTracker"];
+          if (enabled && this._wanted[side] && this._overlayInMatch && this._guardAllowsOverlay()) {
+            this.setTrackerSideVisible(side, true);
+          }
+        },
+      });
     }
     this._bindDisplayEvents();
     if (!this.smokeTest) this._visibilityGuard.start();
@@ -228,6 +251,7 @@ class WindowManager {
   }
 
   _guardAllowsOverlay() {
+    if (this._recovery.disposed) return false;
     if (this.smokeTest) return true;
     const st = this._visibilityGuard.getState();
     return Boolean(st.overlayAllowed && !st.panelOverride);
@@ -259,7 +283,7 @@ class WindowManager {
   }
 
   _applyOverlayVisibility(next) {
-    if (this.smokeTest) return;
+    if (this.smokeTest || this._recovery.disposed) return;
     if (next.panelOverride) {
       // 面板临时放行：只留我方面板，对侧记牌窗与贴牌条先收起。
       const opp = this.trackerWins.opponent;
@@ -273,6 +297,7 @@ class WindowManager {
 
   /** 对局开始/结束由 parserEvents 通知；同一状态重复通知也会强制刷新一次前台判定。 */
   setMatchActive(active) {
+    if (this._recovery.disposed) return;
     const next = Boolean(active);
     if (this._overlayInMatch === next) {
       if (!this.smokeTest) this._visibilityGuard.refresh();
@@ -292,6 +317,7 @@ class WindowManager {
       opponent: Boolean(cfg.showOpponentTracker),
     };
     for (const side of ["player", "opponent"]) {
+      this._wanted[side] = showFlags[side];
       const win = this.trackerWins[side];
       if (!win || win.isDestroyed()) continue;
       if (!showFlags[side]) {
@@ -309,6 +335,7 @@ class WindowManager {
   }
 
   hideTrackers() {
+    this._wanted.player = this._wanted.opponent = false;
     if (!this.smokeTest && this._visibilityGuard.isPanelOverride()) {
       this._visibilityGuard.setPanelOverride(false);
     }
@@ -339,6 +366,8 @@ class WindowManager {
   }
 
   setTrackerSideVisible(side, visible) {
+    if (this._recovery.disposed) return;
+    this._wanted[side] = Boolean(visible);
     const win = this.trackerWins[side];
     if (!win || win.isDestroyed() || this.smokeTest) return;
     if (visible) {
@@ -396,6 +425,7 @@ class WindowManager {
    * D73：把我方记牌窗叫出来并切到指定视图（托盘「打开设置」用）。
    */
   openPlayerPanel(view = "setup") {
+    if (this._recovery.disposed) return false;
     const win = this.trackerWins.player;
     if (!win || win.isDestroyed()) return false;
     const cfg = this.configStore.getAll();
@@ -434,6 +464,7 @@ class WindowManager {
 
   /** 贴牌条窗口（D24）：focusable:false + 常驻鼠标穿透，绝不抢炉石焦点。 */
   createSlotStrip(slotStripHtmlPath = this.slotStripHtmlPath) {
+    if (!this._recovery.canCreate("strip")) return null;
     if (slotStripHtmlPath) this.slotStripHtmlPath = slotStripHtmlPath;
     const htmlPath = slotStripHtmlPath || this.slotStripHtmlPath;
     if (!htmlPath) return null;
@@ -456,24 +487,31 @@ class WindowManager {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setIgnoreMouseEvents(true, { forward: true });
 
-    win.on("closed", () => {
-      this.slotStripWin = null;
-    });
+    this.slotStripWin = win;
 
     // 首次 show 可能早于页面加载完成，补一次，避免第一条永远是空白。
     win.webContents.on("did-finish-load", () => {
-      if (this._slotStripPending) {
+      if (!this._recovery.disposed && this.slotStripWin === win && this._slotStripPending) {
         this.sendSlotStrip("slotstrip:data", this._slotStripPending);
       }
     });
 
-    win.loadFile(htmlPath);
-    this.slotStripWin = win;
+    this._recovery.watch("strip", win, {
+      current: () => this.slotStripWin,
+      closed: () => { this.slotStripWin = null; },
+      load: () => win.loadFile(htmlPath),
+      recreate: () => {
+        if (this._slotStripFrame && this._slotStripPending) {
+          this.showSlotStrip(this._slotStripFrame, this._slotStripPending);
+        }
+      },
+    });
     return win;
   }
 
   /** 贴上去：frame 由 choiceSlots.computeStripFrame 算好（屏幕 DIP 坐标）。 */
   showSlotStrip(frame, payload) {
+    if (this._recovery.disposed) return;
     const rect = sanitizeSlotBounds(frame);
     if (!rect) return;
     const isArena = (p) => Boolean(p && (p.kind === "arenaDraft" || p.kind === "arenaCut"));
@@ -502,6 +540,7 @@ class WindowManager {
   }
 
   hideSlotStrip() {
+    if (this._recovery.disposed) return;
     const wasDraft = Boolean(
       this._slotStripPending &&
         (this._slotStripPending.kind === "arenaDraft" || this._slotStripPending.kind === "arenaCut")

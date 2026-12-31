@@ -354,6 +354,9 @@ app.whenReady().then(async () => {
   });
 });
 
+// before-quit 先于各窗口的 close，提前停止恢复和前台轮询。
+app.on("before-quit", () => state.windowManager?.dispose());
+
 app.on("will-quit", () => {
   schedulePanelState.cancel();
   if (state._trackerPushTimer) {

@@ -30,7 +30,10 @@ const {
 } = require("../../../src/core/replayAuditScan");
 const { createReplayAudit } = require("../../../src/main/replayAudit");
 const { buildCardIdIndexFromLocal } = require("../../../src/core/cardTextIndex");
-const { evaluateBoard } = require("../../../src/core/tacticalEngine");
+const { evaluateBoard, buildBoardSnapshot } = require("../../../src/core/tacticalEngine");
+const { simulateFromTactical, simulateTurnLines } = require("../../../src/core/turnSimulator");
+const { enrichPlayFromHand } = require("../../../src/core/turnSimCandidates");
+const { LINE_DIVERGENCE_MIN_DELTA } = require("../../../src/core/replayAuditRules");
 const fs = require("fs");
 const path = require("path");
 
@@ -210,27 +213,50 @@ function testLocalCardIndexChain() {
   assert(idx.get("CS2_029") && idx.get("CS2_029").name === "火球术", "索引应能查到火球术正确牌名");
   assert(idx.get("CS2_023") && Number(idx.get("CS2_023").cost) === 3, "索引应带正确费用");
 
-  const raw = localIndexBoard();
-  // 用真实 evaluateBoard（带索引）产出 playSuggestion，确认它有结构化 plan.plays。
-  const tac = evaluateBoard(raw, { cardIdIndex: idx });
-  assert(tac && tac.playSuggestion, "带索引应产出 playSuggestion");
-  const planPlays = tac.playSuggestion.plan && tac.playSuggestion.plan.plays;
-  assert(Array.isArray(planPlays) && planPlays.length > 0, "playSuggestion 应带结构化 plan.plays");
+  const opts = { cardIdIndex: idx };
+  assert.strictEqual(LINE_DIVERGENCE_MIN_DELTA, 22);
+  // 只把火球换成同费的 4/5 站场随从，牌名与费用由本地索引补齐。
+  const strong = localIndexBoard();
+  strong.friendlyHand[1] = { cardId: "CS2_182", cardType: "MINION", atk: 4, health: 5 };
+  for (const [raw, recommended, shouldReport] of [
+    [localIndexBoard(), "火球术", false],
+    [strong, "冰风雪人", true],
+  ]) {
+    const tac = evaluateBoard(raw, opts);
+    assert(tac && tac.playSuggestion, "带索引应产出 playSuggestion");
+    const planPlays = tac.playSuggestion.plan && tac.playSuggestion.plan.plays;
+    assert(Array.isArray(planPlays) && planPlays.length > 0, "playSuggestion 应带结构化 plan.plays");
+    assert.strictEqual(planPlays[0].name, recommended);
 
-  // 引擎推荐先打（planPlays[0]），玩家实际打另一张不同牌 → 检出真实分歧。
-  const recommended = planPlays[0].name || planPlays[0].cardId;
-  const different = planPlays[0].cardId === "CS2_023"
-    ? play("火球术", "CS2_029", 4)
-    : play("奥术智慧", "CS2_023", 3);
-  const turn = { turn: 5, rawBoard: raw, plays: [different], oppEffHpAtEnd: 20 };
-  const issues = analyzeTurn(turn, { cardIdIndex: idx, tactical: tac });
-  const div = issues.find((i) => i.type === "line_divergence");
-  assert(div, `带索引的端到端链路应检出分歧（推荐=${recommended}），实际 ${JSON.stringify(issues)}`);
-  assert(div.detail.includes("引擎推荐") && div.detail.includes("玩家实际"), "分歧详情应含双方对比");
+    // 独立推演双方，确保阴性用例确实有微弱正分差。
+    const actual = play("奥术智慧", "CS2_023", 3);
+    const turn = { turn: 5, rawBoard: raw, plays: [actual], oppEffHpAtEnd: 20 };
+    const snap = buildBoardSnapshot(raw, opts);
+    const sim = simulateFromTactical({ ...snap, tactical: tac }, tac, opts);
+    assert(sim && sim.score > 0, "推荐路线应有正评分");
+    assert.strictEqual(sim.bestLine.plays[0].name, recommended);
+    const draw = enrichPlayFromHand(actual, raw.friendlyHand);
+    const played = simulateTurnLines(snap, [{ plays: [draw], attack: "trade" }], opts);
+    assert(played && Number.isFinite(played.score), "实际路线应可计分");
+    const delta = Math.round(sim.score - played.score);
 
-  // 无索引时同一 analyzeTurn 仍不抛错（兼容降级）。
-  const noIdx = analyzeTurn(turn, { tactical: tac });
-  assert(Array.isArray(noIdx), "无索引时 analyzeTurn 仍应返回结果数组");
+    const issues = analyzeTurn(turn, { ...opts, tactical: tac });
+    const div = issues.find((i) => i.type === "line_divergence");
+    if (shouldReport) {
+      assert(div, `应检出${recommended}的路线分歧，分差 ${delta}，实际 ${JSON.stringify(issues)}`);
+      assert(div.scoreDelta >= LINE_DIVERGENCE_MIN_DELTA);
+      assert.strictEqual(div.scoreDelta, delta);
+      assert(div.detail.includes(`引擎推荐先打「${recommended}」`) && div.detail.includes(`玩家实际先打「${actual.name}」`),
+        "分歧详情应含双方对比及对应牌名");
+    } else {
+      assert(delta > 0 && delta < LINE_DIVERGENCE_MIN_DELTA, `预期微弱正分差，实际 ${delta}`);
+      assert(!div, `微弱分差 ${delta} 不应报路线分歧`);
+    }
+
+    // 无索引时同一 analyzeTurn 仍不抛错（兼容降级）。
+    const noIdx = analyzeTurn(turn, { tactical: tac });
+    assert(Array.isArray(noIdx), "无索引时 analyzeTurn 仍应返回结果数组");
+  }
 }
 
 // ---------- ⑩ D68 回合初快照时机：满费+抽牌后抓拍 + 空过护栏 ----------

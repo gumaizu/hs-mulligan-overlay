@@ -7,7 +7,7 @@
  * 串起来。定位策略（显式 `--watch-file` / 自定义目录 / 盘符枚举）与轮询节奏都留在这一处，
  * `main.js` 不再关心哪个文件用 250ms、哪个用 300ms。
  *
- * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块），
+ * 监听器与业务回调由外层注入（本文件不 require electron，也不 require 任何 core 模块），
  * 因此可以在纯 Node 环境下直接引用与桩测。
  */
 
@@ -16,6 +16,8 @@ const {
   createAnimationTailGate,
   DEFAULT_TAIL_WINDOW_MS,
 } = require("./logSyncGate");
+
+const active = new WeakSet();
 
 /**
  * @param {object} ctx
@@ -41,11 +43,41 @@ function setupLogWatchers(ctx) {
     onRotate,
   } = ctx;
 
+  const result = () => ({ watcher: state.watcher, decksWatcher: state.decksWatcher || null });
+  if (active.has(state)) return result();
   state.logConfigStatus = inspectLogConfig(state.logConfigPath);
-  let lastPowerStatusKey = "";
-  let lastDecksStatusKey = "";
+
+  function bindStatus(watcher, key, name, onReset) {
+    let last = "";
+    const update = (st) => {
+      if (!active.has(state) || state[key] !== watcher) return;
+      const signature = [st.status, st.filePath, st.code].join("|");
+      if (signature === last) return;
+      last = signature;
+      state[key + "Status"] = st;
+      if (st.status === "error") {
+        const diag = ctx.diag || require("./mainHelpers").writeDataDiag;
+        diag("log-watcher", name + " " + st.code);
+      }
+      onStateChange();
+    };
+    watcher.on("error", (err) => update({
+      status: "error", code: err?.code || "UNKNOWN",
+      logsDir: watcher.logsDir || null, filePath: watcher.currentFile || watcher.explicitFile || null,
+    }));
+    watcher.on("status", update);
+    watcher.on("file-change", ({ filePath, reason }) => {
+      if (!active.has(state) || state[key] !== watcher) return;
+      if (onReset && (reason === "rotated" || reason === "truncated")) onReset();
+      last = "";
+      state[key + "Status"] = { status: "watching", logsDir: watcher.logsDir || null, filePath };
+      onStateChange();
+    });
+  }
 
   if (watchFile) {
+    state.decksWatcher = null;
+    state.loadingWatcher = null;
     // 显式文件模式：从文件头读（要复现整局），轮询更密，不做目录重扫。
     state.watcher = new PowerLogWatcher({
       explicitFile: watchFile,
@@ -76,61 +108,16 @@ function setupLogWatchers(ctx) {
     state.decksWatcher.on("line", (line) => {
       state.decksParser.feedLine(line);
     });
-    state.decksWatcher.on("status", (st) => {
-      const statusKey = `${(st && st.status) || ""}|${(st && st.filePath) || ""}`;
-      if (statusKey === lastDecksStatusKey) return;
-      lastDecksStatusKey = statusKey;
-      state.decksWatcherStatus = st;
-      onStateChange();
-    });
-    state.decksWatcher.on("file-change", ({ filePath, reason }) => {
-      lastDecksStatusKey = null;
-      // 轮转/截断后旧行号全失效，解析器必须清空，否则会拿错锚点。
-      if (reason === "rotated" || reason === "truncated") {
-        state.decksParser.reset();
-      }
-      state.decksWatcherStatus = {
-        ...state.decksWatcherStatus,
-        status: "watching",
-        filePath,
-      };
-      onStateChange();
-    });
-    state.decksWatcher.start();
+    bindStatus(state.decksWatcher, "decksWatcher", "Decks.log", () => state.decksParser.reset());
 
-    // D98：LoadingScreen.log 双日志同步——GAMEPLAY → 大厅时触发切局清理。
-    // 启动时先回读末尾 16KB 历史场景（静默不触发切局回调），确保中途进场/开工具也能识别竞技场对局。
-    let seedingScene = true;
+    // D98：预热与增量共享文件和游标，恢复时回放历史场景也不触发切局。
     state.sceneSync = createSceneSync({
       onLeaveGameplay: (info) => {
-        if (!seedingScene && typeof state.onSceneLeaveGameplay === "function") {
+        if (!state.loadingWatcher.isCatchup && typeof state.onSceneLeaveGameplay === "function") {
           state.onSceneLeaveGameplay(info);
         }
       },
     });
-    try {
-      const loadingPath = require("path").join(state.logsLocator.logsDir, "LoadingScreen.log");
-      if (require("fs").existsSync(loadingPath)) {
-        const fsMod = require("fs");
-        const st = fsMod.statSync(loadingPath);
-        const readSize = Math.min(st.size, 16384);
-        if (readSize > 0) {
-          const fd = fsMod.openSync(loadingPath, "r");
-          try {
-            const buf = Buffer.alloc(readSize);
-            fsMod.readSync(fd, buf, 0, readSize, st.size - readSize);
-            for (const line of buf.toString("utf8").split(/\r?\n/)) {
-              state.sceneSync.feedLine(line);
-            }
-          } finally {
-            fsMod.closeSync(fd);
-          }
-        }
-      }
-    } catch {
-      // 预热失败静默忽略，后续增量监听照常工作
-    }
-    seedingScene = false;
     state.loadingWatcher = new PowerLogWatcher({
       logsDir: state.logsLocator.logsDir,
       fileName: "LoadingScreen.log",
@@ -138,11 +125,12 @@ function setupLogWatchers(ctx) {
       pollIntervalMs: 300,
       rescanIntervalMs: 3000,
       tailAnchorRegex: null,
+      seedTailBytes: 16384,
     });
     state.loadingWatcher.on("line", (line) => {
       state.sceneSync.feedLine(line);
     });
-    state.loadingWatcher.start();
+    bindStatus(state.loadingWatcher, "loadingWatcher", "LoadingScreen.log");
 
     // D98：动画尾门控——PowerTaskList 连锁期间合并高频盘面，安静 280ms 后只推最终态给教练。
     state.coachUpdateGate = createAnimationTailGate({
@@ -159,41 +147,28 @@ function setupLogWatchers(ctx) {
     state.parser.feedLine(line);
   });
 
-  state.watcher.on("status", (st) => {
-    const statusKey = `${(st && st.status) || ""}|${(st && st.filePath) || ""}`;
-    if (statusKey === lastPowerStatusKey) return;
-    lastPowerStatusKey = statusKey;
-    state.watcherStatus = st;
-    onStateChange();
-  });
-
-  state.watcher.on("file-change", ({ filePath, reason }) => {
-    lastPowerStatusKey = null;
-    if (reason === "rotated" || reason === "truncated") {
-      if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
-        state.coachUpdateGate.cancel();
-      }
-      state.parser.reset();
-      onRotate();
+  bindStatus(state.watcher, "watcher", "Power.log", () => {
+    if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
+      state.coachUpdateGate.cancel();
     }
-    state.watcherStatus = {
-      ...state.watcherStatus,
-      status: "watching",
-      filePath,
-    };
-    onStateChange();
+    state.parser.reset();
+    onRotate();
   });
 
   // 热启动直接交给 PowerLogWatcher：原生查找子目录最新 Power.log，并按尾部 CREATE_GAME 锚点回溯一次；
   // 不预填 currentFile/offset，避免废掉原生 _attachFromRecentGame 或全量同步读大日志。
-  state.watcher.start();
-  return { watcher: state.watcher, decksWatcher: state.decksWatcher || null };
+  active.add(state);
+  for (const watcher of [state.decksWatcher, state.loadingWatcher, state.watcher]) {
+    if (watcher && active.has(state)) watcher.start();
+  }
+  return result();
 }
 
 /**
  * 退出时停表。`main.js` 的 `will-quit` 只留一句调用。
  */
 function stopLogWatchers(state) {
+  active.delete(state);
   if (state.watcher) state.watcher.stop();
   if (state.decksWatcher) state.decksWatcher.stop();
   if (state.loadingWatcher) state.loadingWatcher.stop();

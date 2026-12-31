@@ -28,10 +28,11 @@ function battleNetInstallDirs() {
   return BATTLE_NET_DRIVES.map((drive) => `${drive}:\\Battle.net\\Hearthstone`);
 }
 
-function safeIsDir(dirPath) {
+function safeIsDir(dirPath, onError) {
   try {
     return Boolean(dirPath) && fs.statSync(dirPath).isDirectory();
-  } catch {
+  } catch (err) {
+    if (onError && err.code !== "ENOENT") onError(err, dirPath);
     return false;
   }
 }
@@ -156,8 +157,8 @@ function locateLogsDir(customDir = "", opts = {}) {
   };
 }
 
-function findLatestLogFile(logsDir, fileName = "Power.log") {
-  if (!safeIsDir(logsDir)) return null;
+function findLatestLogFile(logsDir, fileName = "Power.log", onError) {
+  if (!safeIsDir(logsDir, onError)) return null;
   const found = [];
 
   const checkFile = (filePath) => {
@@ -170,8 +171,8 @@ function findLatestLogFile(logsDir, fileName = "Power.log") {
           size: st.size,
         });
       }
-    } catch {
-      // Ignore unreadable entries
+    } catch (err) {
+      if (onError && err.code !== "ENOENT") onError(err, filePath);
     }
   };
 
@@ -180,8 +181,8 @@ function findLatestLogFile(logsDir, fileName = "Power.log") {
   let entries = [];
   try {
     entries = fs.readdirSync(logsDir, { withFileTypes: true });
-  } catch {
-    entries = [];
+  } catch (err) {
+    if (onError && err.code !== "ENOENT") onError(err, logsDir);
   }
 
   for (const ent of entries) {

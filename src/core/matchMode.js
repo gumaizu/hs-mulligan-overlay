@@ -80,8 +80,27 @@ function isEffectiveArenaMatch(state, fallbackHint) {
   return modeToNullableArena(resolveEffectiveMatchMode(state, fallbackHint));
 }
 
+// 选组和面板只在活动局继承身份。离场后的身份仍归结算，不能代替当前场景。
+function resolveCurrentContext(state, fallbackHint) {
+  const ss = state?.sceneSync;
+  const scene = ss?.getScene?.();
+  const draft = scene === "DRAFT";
+  let isArena;
+  if (state?.matchIdentity?.getState?.().lifecycle === "active") {
+    isArena = isEffectiveArenaMatch(state);
+  } else if (draft || scene === "TOURNAMENT") {
+    isArena = draft;
+  } else {
+    // 兼容只有布尔信号的旧调用方及显式面板投影，不向历史查询传入上一局身份。
+    isArena = modeToNullableArena(ss?.getMatchMode?.()) ??
+      isEffectiveArenaMatch({ sceneSync: ss, isArenaMatch: state?.isArenaMatch }, fallbackHint);
+  }
+  // 保留 active + unknown 的三态口径和原选组入口对 DRAFT 的额外保护。
+  return { isArena, blockDeckSelection: isArena ?? draft };
+}
+
 module.exports = {
   MATCH_MODE_ARENA, MATCH_MODE_STANDARD, MATCH_MODE_UNKNOWN,
   parseExplicitMode, normalizeMatchMode, modeFromSceneTransition, modeToNullableArena,
-  resolveEffectiveMatchMode, isEffectiveArenaMatch,
+  resolveEffectiveMatchMode, isEffectiveArenaMatch, resolveCurrentContext,
 };

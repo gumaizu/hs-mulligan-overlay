@@ -13,7 +13,7 @@
  */
 
 const { buildDeckCardStatsIndex } = require("../core/slotAdvisor");
-const { resolveIsArena } = require("./historyRecorder");
+const { resolveCurrentContext } = require("../core/matchMode");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { detectPlanBAlert } = require("../core/tacticalPosture");
 const { boardSnapshotToFeatures } = require("../core/winRateCurveReview");
@@ -46,7 +46,7 @@ function createRendererState(ctx) {
   // 100ms 推送不会反复归一化整张统计表；选卡组换了对象自然重算，零请求、零读盘。
   let cachedCardStats = { deck: null, map: null };
   function currentCardStats(isArena) {
-    if (resolveIsArena(state, isArena)) return null;
+    if (resolveCurrentContext(state, isArena).isArena) return null;
     const dc = state.dataClient || {};
     const decks = Array.isArray(dc.decks) ? dc.decks : [];
     const deck = state.selectedDeckFull || decks[0] || null;
@@ -57,7 +57,7 @@ function createRendererState(ctx) {
   }
 
   function summarizeDeckList(isArena = ctx.isArena) {
-    if (resolveIsArena(state, isArena)) return [];
+    if (resolveCurrentContext(state, isArena).isArena) return [];
     return (state.dataClient ? state.dataClient.decks : []).map((d) => ({
       code: d["卡组代码"] || "",
       classZh: d["职业"] || "",
@@ -138,7 +138,7 @@ function createRendererState(ctx) {
    * 它们此前只喂主窗，留着就是没人消费的死负载（而且每帧都要算一次）。
    */
   function buildPanelState(isArena = ctx.isArena) {
-    const arena = resolveIsArena(state, isArena);
+    const arena = resolveCurrentContext(state, isArena).isArena;
     const cfg = !arena && state.configStore ? state.configStore.getAll() : {};
     const game = state.parser.getState();
     const deck = arena ? null : state.selectedDeckFull;

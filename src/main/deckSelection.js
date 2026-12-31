@@ -8,25 +8,29 @@
  * 2. `applyDecksLogMatch` — Decks.log 的「选卡组」行精确匹配
  * 3. `maybeApplyPowerFallback` — 只凭职业 + 起手牌猜（最弱，且要给 90 秒窗口让位）
  *
- * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块）。
+ * 选组、起始牌库和详情提交共用当前业务上下文。
  */
 
-const { isEffectiveArenaMatch } = require("../core/matchIdentity");
+const { resolveCurrentContext, isEffectiveArenaMatch } = require("../core/matchMode");
 
 /** Decks.log 的匹配结果在本局内有效的窗口（CREATE_GAME 可能比选卡组行晚一点）。 */
 const DECKS_MATCH_TTL_MS = 90000;
 
-function isArenaNow(state) {
-  if (!state) return false;
-  const arena = isEffectiveArenaMatch(state);
-  if (arena === true) return true;
-  if (arena === false) return false;
-  const ss = state.sceneSync;
-  if (ss && typeof ss.getScene === "function" && ss.getScene() === "DRAFT") return true;
-  return false;
+function blocksDeckSelection(state) {
+  return resolveCurrentContext(state).blockDeckSelection;
+}
+
+function initPendingDeck(state) {
+  const payload = state.pendingDecksLogPayload;
+  const dbfIdIndex = state.dataClient?.dbfIdIndex;
+  if (payload && dbfIdIndex?.size && !blocksDeckSelection(state)) {
+    state.trackerEngine.setInitialDeckFromCode(payload.code, { dbfIdIndex, deckName: payload.name });
+  }
 }
 
 function inGame(state) {
+  const lifecycle = state.matchIdentity?.getState?.().lifecycle;
+  if (lifecycle === "settled" || lifecycle === "leaving_pending_complete") return false;
   const phase = state.parser?.phase ?? state.parser?.getState?.().phase;
   return phase === "GAME_CREATED" || phase === "MULLIGAN" || phase === "IN_GAME";
 }
@@ -46,7 +50,7 @@ function rebindSelection(state) {
 // 同步在加载索引前留快照，具体选卡在请求详情前再绑定目标对象。
 function selectionWindow(state, manual = false) {
   const { gameSeq, deckSelectionVersion, dataClient } = state;
-  const allowed = () => !isArenaNow(state) && (manual || !state.manualDeckOverrideInGame);
+  const allowed = () => !blocksDeckSelection(state) && (manual || !state.manualDeckOverrideInGame);
   const started = allowed(), activeGame = inGame(state);
   return () => started && allowed() && state.gameSeq === gameSeq &&
     (!activeGame || inGame(state)) &&
@@ -74,6 +78,74 @@ function deckRequest(state, code, manual = false) {
   return { current, commit };
 }
 
+function bindDecksLogSelection({ state, applyDecksLogMatch, flushTrackerPush }) {
+  state.decksParser.on("deck:selected", (payload) => {
+    if (blocksDeckSelection(state)) return;
+    if (state.matchIdentity.getState().lifecycle !== "active") state.manualDeckOverrideInGame = false;
+    state.pendingDecksLogPayload = payload;
+    initPendingDeck(state);
+    applyDecksLogMatch(payload).catch(() => {});
+    flushTrackerPush();
+  });
+}
+
+function loadMissingMulliganShard({ state, recomputeMulliganAdvice, pushPanelState }) {
+  const missingShardDeck = blocksDeckSelection(state) ? null : state.selectedDeckFull;
+  if (missingShardDeck && !missingShardDeck["先后手留牌"] && missingShardDeck["卡组原型英文"] && state.dataClient) {
+    const request = deckRequest(state, missingShardDeck["卡组代码"], true);
+    const isCurrent = () => request.current() && state.selectedDeckFull === missingShardDeck;
+    state.dataClient.loadArchShard(missingShardDeck["卡组原型英文"], { isCurrent }).then(() => {
+      if (isCurrent()) {
+        recomputeMulliganAdvice();
+        pushPanelState();
+      }
+    }).catch(() => {});
+  }
+}
+
+function createSelectionSceneWatcher({ state, recomputeMulliganAdvice, pushPanelState }) {
+  let loadingWatcher = null;
+  let lastScene;
+  let deferredRebind = false;
+
+  // logWatchers 的首个 line 监听器已更新 sceneSync。大厅之间切换不会触发离场回调。
+  function onSceneLine() {
+    const scene = state.sceneSync.getScene();
+    if (scene === lastScene) return;
+    const handledLeave = lastScene === "GAMEPLAY" && !loadingWatcher.isCatchup && !deferredRebind;
+    lastScene = scene;
+    if (blocksDeckSelection(state)) {
+      // 即使下一行就回到标准大厅，旧请求的选组版本也已失效。
+      advanceSelection(state);
+    } else if (deferredRebind) {
+      rebindSelection(state);
+      deferredRebind = false;
+    }
+    if (!handledLeave) {
+      recomputeMulliganAdvice();
+      pushPanelState();
+    }
+  }
+
+  function start() {
+    if (loadingWatcher || !state.loadingWatcher) return;
+    loadingWatcher = state.loadingWatcher;
+    lastScene = state.sceneSync.getScene();
+    loadingWatcher.on("line", onSceneLine);
+  }
+
+  function stop() {
+    loadingWatcher?.off("line", onSceneLine);
+  }
+
+  function onIndexPublished() {
+    deferredRebind = blocksDeckSelection(state);
+    if (!deferredRebind) rebindSelection(state);
+  }
+
+  return { start, stop, onIndexPublished };
+}
+
 function createDeckSelection(ctx) {
   const {
     state,
@@ -90,7 +162,7 @@ function createDeckSelection(ctx) {
     { force = false, isManual = false, autoMatch = undefined, signal } = {}
   ) {
     signal?.throwIfAborted();
-    if (!state.dataClient || isArenaNow(state)) return null;
+    if (!state.dataClient || blocksDeckSelection(state)) return null;
     if (!isManual && (state.manualDeckOverrideInGame || (pending?.manual && pending.current()))) {
       return null;
     }
@@ -134,7 +206,7 @@ function createDeckSelection(ctx) {
 
   async function applyDecksLogMatch(payload, signal) {
     signal?.throwIfAborted();
-    if (isArenaNow(state)) return false;
+    if (blocksDeckSelection(state)) return false;
     if (!payload || !payload.code || !state.dataClient || !state.dataClient.decks.length) {
       return false;
     }
@@ -159,7 +231,7 @@ function createDeckSelection(ctx) {
   }
 
   async function maybeApplyPowerFallback(expectedGameSeq) {
-    if (isArenaNow(state)) return false;
+    if (blocksDeckSelection(state)) return false;
     if (state.manualDeckOverrideInGame) return false;
     if (!state.dataClient || !state.dataClient.decks.length) return false;
 
@@ -208,7 +280,7 @@ function createDeckSelection(ctx) {
   }
 
   async function applyMemoryDeckMatch(memDeck) {
-    if (isArenaNow(state)) return false;
+    if (blocksDeckSelection(state)) return false;
     if (!memDeck || !Array.isArray(memDeck.cardIds) || !memDeck.cardIds.length) return false;
     if (!state.dataClient || !state.dataClient.decks.length) return false;
     if (state.manualDeckOverrideInGame) return false;
@@ -236,4 +308,8 @@ function createDeckSelection(ctx) {
   return { selectDeckByCode, applyDecksLogMatch, applyMemoryDeckMatch, maybeApplyPowerFallback };
 }
 
-module.exports = { createDeckSelection, DECKS_MATCH_TTL_MS, selectionWindow, deckRequest, rebindSelection, isEffectiveArenaMatch };
+module.exports = {
+  bindDecksLogSelection, loadMissingMulliganShard, createSelectionSceneWatcher,
+  createDeckSelection, DECKS_MATCH_TTL_MS, selectionWindow, deckRequest,
+  rebindSelection, advanceSelection, resolveCurrentContext, blocksDeckSelection, initPendingDeck, isEffectiveArenaMatch,
+};

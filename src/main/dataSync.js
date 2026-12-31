@@ -4,12 +4,13 @@
  * 线上 / 本地留牌数据同步、卡表基础属性补齐与留牌建议重算（从 `main.js` 拆出，零行为变更）。
  */
 
-const { selectionWindow, deckRequest, rebindSelection, isEffectiveArenaMatch } = require("./deckSelection");
+const {
+  selectionWindow, deckRequest, initPendingDeck, resolveCurrentContext, createSelectionSceneWatcher,
+} = require("./deckSelection");
 const LOCAL_DATA_POLL_MS = 5000;
 
-// 留牌重算和贴牌条共用同一三态可空布尔判定（arena→true, standard→false, unknown→null）。
 function isArenaMatch(state) {
-  return isEffectiveArenaMatch(state);
+  return resolveCurrentContext(state).isArena;
 }
 
 function createDataSync({
@@ -26,9 +27,11 @@ function createDataSync({
 }) {
   let active = null;
   let stopped = false;
+  const selectionScenes = createSelectionSceneWatcher({ state, recomputeMulliganAdvice, pushPanelState });
 
   function stopDataSync() {
     stopped = true;
+    selectionScenes.stop();
     active?.abort();
     active = null;
   }
@@ -43,6 +46,8 @@ function createDataSync({
 
   // 按需隔离旧索引的可变记录。只有加载器重新赋值的字段才参与发布。
   function stageIndexes(client, task) {
+    // 原始牌库不受手动推荐锁限制，仍校验版本、对局、场景及客户端。
+    const canInitDeck = selectionWindow(state, true);
     const writes = [];
     const draft = Object.create(client, {
       _writeDiskCache: { value: (...args) => writes.push(args) },
@@ -77,7 +82,8 @@ function createDataSync({
         // 同步发布，缓存正文、元数据和内存索引之间没有 await。
         for (const args of writes) client._writeDiskCache(...args);
         Object.assign(client, draft);
-        rebindSelection(state);
+        if (canInitDeck()) initPendingDeck(state);
+        selectionScenes.onIndexPublished();
       },
     };
   }
@@ -189,10 +195,6 @@ function createDataSync({
   /** 有 Decks.log 待匹配就精确匹配，匹配失败则回退普通重算并打印「卡组未匹配」。 */
   async function applyPendingMatchOrRefresh(reason, signal, canMatch) {
     const payload = state.pendingDecksLogPayload;
-    const { dbfIdIndex } = state.dataClient;
-    if (canMatch && payload && (reason === "online" || dbfIdIndex.size)) {
-      state.trackerEngine.setInitialDeckFromCode(payload.code, { dbfIdIndex, deckName: payload.name });
-    }
     let matched = false;
     if (canMatch && payload && !state.manualDeckOverrideInGame) {
       try {
@@ -378,6 +380,7 @@ function createDataSync({
    * network request, so the "zero extra network" rule in AGENTS.md still holds.
    */
   function setupLocalDataWatcher() {
+    if (!stopped) selectionScenes.start();
     if (!state.dataClient || !state.dataClient.localSourceDirs) return;
     if (state.localDataTimer) return;
 

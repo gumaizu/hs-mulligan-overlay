@@ -3,6 +3,7 @@
 const { createMulliganCollector } = require("./mulliganCollector");
 const { clearArenaDraftState } = require("./arenaDraftOcr");
 const { isArenaMatch: readArenaMatch } = require("./dataSync");
+const { bindDecksLogSelection, loadMissingMulliganShard } = require("./deckSelection");
 const { mulliganKey } = require("./mulliganCoach");
 const {
   MATCH_MODE_ARENA, MATCH_MODE_STANDARD, createMatchIdentity, resolveEffectiveMatchMode, buildSettlementSnapshot,
@@ -10,7 +11,7 @@ const {
 
 function setupParserEvents(ctx) {
   const {
-    state, applyDecksLogMatch, flushTrackerPush, scheduleTrackerPush, recomputeMulliganAdvice,
+    state, flushTrackerPush, scheduleTrackerPush, recomputeMulliganAdvice,
     syncSlotStrip, pushPanelState, maybeApplyPowerFallback, buildTrackerState, buildTacticalState, resolveMetaMatch = null,
   } = ctx;
 
@@ -42,6 +43,7 @@ function setupParserEvents(ctx) {
       if (idState.lifecycle === "settled") {
         setMatchActive(false);
         hideLeaveUi();
+        recomputeMulliganAdvice();
         pushPanelState();
         flushTrackerPush();
       }
@@ -72,8 +74,6 @@ function setupParserEvents(ctx) {
       collector.resetCollect();
       safe(() => state.parser?.reset?.());
       state.lastOppArchetype = null;
-      state.manualDeckOverrideInGame = false;
-      state.recentDecksLogMatch = null;
       if (state.blunderLoop) {
         safe(() => {
           if (typeof state.blunderLoop.onSceneLeave === "function") state.blunderLoop.onSceneLeave({ deferCleanup: false });
@@ -81,23 +81,16 @@ function setupParserEvents(ctx) {
         });
       }
     }
+    // 离场冻结后释放旧局选组锁，迟到 COMPLETE 不再清理下一次排队。
+    state.manualDeckOverrideInGame = false;
+    state.recentDecksLogMatch = null;
     recomputeMulliganAdvice();
     hideLeaveUi();
     pushPanelState();
     flushTrackerPush();
   };
 
-  state.decksParser.on("deck:selected", (payload) => {
-    state.manualDeckOverrideInGame = false;
-    state.pendingDecksLogPayload = payload;
-    if (state.dataClient && state.dataClient.dbfIdIndex.size > 0) {
-      state.trackerEngine.setInitialDeckFromCode(payload.code, {
-        dbfIdIndex: state.dataClient.dbfIdIndex, deckName: payload.name,
-      });
-    }
-    applyDecksLogMatch(payload).catch(() => {});
-    flushTrackerPush();
-  });
+  bindDecksLogSelection(ctx);
 
   const planLines = () => (state.coachController?.gamePlan?.promptText ? state.coachController.gamePlan.promptText() : "");
   const isArenaMatch = () => readArenaMatch(state) === true;
@@ -142,17 +135,7 @@ function setupParserEvents(ctx) {
     flushTrackerPush();
     if (!arena) maybeApplyPowerFallback(state.gameSeq).catch(() => {});
 
-    const missingShardDeck = state.selectedDeckFull;
-    if (missingShardDeck && !missingShardDeck["先后手留牌"] && missingShardDeck["卡组原型英文"] && state.dataClient) {
-      const expectedSeq = state.gameSeq;
-      const expectedCode = missingShardDeck["卡组代码"];
-      state.dataClient.loadArchShard(missingShardDeck["卡组原型英文"]).then(() => {
-        if (expectedSeq === state.gameSeq && state.selectedDeckFull?.["卡组代码"] === expectedCode) {
-          recomputeMulliganAdvice();
-          pushPanelState();
-        }
-      }).catch(() => {});
-    }
+    loadMissingMulliganShard(ctx);
   });
 
   state.parser.on("mulligan:end", () => {
@@ -232,7 +215,7 @@ function setupParserEvents(ctx) {
       const isArenaHint = effectiveMode === MATCH_MODE_ARENA;
       let oppArchFallback = isArenaHint ? "" : pending?.oppArchetype || state.lastOppArchetype || "";
       if (
-        !isCatchup && !isArenaHint && !(effectiveMode === "unknown" && state.sceneSync) &&
+        !pending && !isCatchup && !isArenaHint && !(effectiveMode === "unknown" && state.sceneSync) &&
         !oppArchFallback && payload?.oppClassZh && state.dataClient && state.trackerEngine
       ) {
         safe(() => {
@@ -243,12 +226,14 @@ function setupParserEvents(ctx) {
           if (snap?.opponent?.prediction?.status === "matched") oppArchFallback = snap.opponent.prediction.best?.archetype || "";
         });
       }
-      const meta = !isArenaHint && typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
-      const mySlug = isArenaHint
+      const meta = !pending && !isArenaHint && typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
+      const mySlug = pending?.mySlug || (isArenaHint
         ? "arena"
-        : meta?.slug || String(state.selectedDeckFull?.["卡组原型英文"] || state.autoMatch?.archetypeEn || "unknown");
+        : meta?.slug || String(state.selectedDeckFull?.["卡组原型英文"] || state.autoMatch?.archetypeEn || "unknown"));
       settlement = buildSettlementSnapshot({
-        identityState: idBefore, pendingSettlement: pending, payload, state,
+        identityState: idBefore, pendingSettlement: pending, payload,
+        // 冻结时未选组也必须保留空值，禁止从新大厅回填上一局。
+        state: pending?.matchMode === MATCH_MODE_STANDARD ? null : state,
         mulliganFields: collector.buildMatchRecordFields(), oppArchetype: oppArchFallback,
         oppSlug: isArenaHint ? "unknown" : state.lastOppRadarSlug || "unknown", mySlug,
       });
@@ -274,7 +259,11 @@ function setupParserEvents(ctx) {
     } finally {
       if (!blunderHandled && state.blunderLoop?.onSceneLeave) safe(() => state.blunderLoop.onSceneLeave({ deferCleanup: false }));
       safe(collector.resetCollect);
-      state.lastOppArchetype = null; state.manualDeckOverrideInGame = false; state.recentDecksLogMatch = null; state.mulliganAi = null;
+      state.lastOppArchetype = null; state.mulliganAi = null;
+      if (!wasLeavingPending) {
+        state.manualDeckOverrideInGame = false;
+        state.recentDecksLogMatch = null;
+      }
       if (!isCatchup && wasLeavingPending && state.parser?.phase === "IDLE") safe(() => state.parser.reset());
       if (!isCatchup) safe(() => state.matchIdentity.markCleanupDone());
       safe(recomputeMulliganAdvice);

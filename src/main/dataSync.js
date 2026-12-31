@@ -4,6 +4,7 @@
  * 线上 / 本地留牌数据同步、卡表基础属性补齐与留牌建议重算（从 `main.js` 拆出，零行为变更）。
  */
 
+const { selectionWindow, deckRequest, rebindSelection } = require("./deckSelection");
 const LOCAL_DATA_POLL_MS = 5000;
 
 // 留牌重算和贴牌条共用同一判定，场景信号可能先于对局标记到达。
@@ -26,24 +27,72 @@ function createDataSync({
   applyDecksLogMatch,
   diag = null,
 }) {
-  // P1：数据加载诊断日志。运行时把 stdout/stderr 重定向到文件（防 EPIPE），
-  // 这里只打印状态/错误码/卡组名，绝不碰 `.env.local` 或密钥。
-  const log =
-    typeof diag === "function"
-      ? (reason, detail) => {
-          try {
-            diag(reason, detail);
-          } catch {
-            // 诊断日志绝不阻塞主流程
-          }
-        }
-      : (reason, detail) => {
-          try {
-            console.log(`[data-diag] ${reason}${detail ? ` ${detail}` : ""}`);
-          } catch {
-            // 忽略 stdout 异常
-          }
-        };
+  let active = null;
+  let stopped = false;
+
+  function stopDataSync() {
+    stopped = true;
+    active?.abort();
+    active = null;
+  }
+
+  function beginSync() {
+    const previous = active;
+    const task = new AbortController();
+    active = task;
+    previous?.abort();
+    return task;
+  }
+
+  // 按需隔离旧索引的可变记录。只有加载器重新赋值的字段才参与发布。
+  function stageIndexes(client, task) {
+    const writes = [];
+    const draft = Object.create(client, {
+      _writeDiskCache: { value: (...args) => writes.push(args) },
+    });
+    const copies = new Map();
+    function copy(row) {
+      if (!copies.has(row)) copies.set(row, { ...row });
+      return copies.get(row);
+    }
+    function isolate(key, clone) {
+      const source = client[key];
+      let local;
+      Object.defineProperty(draft, key, {
+        configurable: true,
+        get: () => local ??= source && clone(source),
+        set(value) {
+          Object.defineProperty(draft, key, { value, writable: true, enumerable: true });
+        },
+      });
+    }
+    isolate("decks", rows => rows.map(copy));
+    for (const key of ["decksByCode", "cardIdIndex", "dbfIdIndex"]) {
+      isolate(key, map => new Map(Array.from(map, ([k, v]) => [k, copy(v)])));
+    }
+    isolate("indexPayload", p => ({ ...p, 卡组列表: p.卡组列表?.map(copy) }));
+    draft.loadedShards = new Set(client.loadedShards);
+    return {
+      draft,
+      commit() {
+        if (active !== task) throw new Error("stale data sync");
+        task.signal.throwIfAborted();
+        // 同步发布，缓存正文、元数据和内存索引之间没有 await。
+        for (const args of writes) client._writeDiskCache(...args);
+        Object.assign(client, draft);
+        rebindSelection(state);
+      },
+    };
+  }
+
+  function log(reason, detail) {
+    try {
+      if (typeof diag === "function") diag(reason, detail);
+      else console.log(`[data-diag] ${reason}${detail ? ` ${detail}` : ""}`);
+    } catch {
+      // 诊断失败不阻塞同步。
+    }
+  }
 
   function recomputeMulliganAdvice() {
     const game = state.parser.getState();
@@ -80,13 +129,7 @@ function createDataSync({
     });
   }
 
-  /**
-   * 把印刷攻击力/生命值补进 dbf-map 索引（D38）。
-   *
-   * 站点 dbf-map 每行只有 `[cardId, name, cost, type, ...]`，没有身材；
-   * 而手牌差量提示「5/6(原3/4)」必须知道印刷值。只补缺字段，
-   * 绝不覆盖 dbf-map 已有的 name/cost/type，对其他模块行为零变化。
-   */
+  // 仅补缺失的印刷值，不覆盖 dbf-map。
   function applyCardBaseStats() {
     const dbfIndex = state.dataClient && state.dataClient.cardIdIndex;
     if (!dbfIndex) return;
@@ -128,14 +171,7 @@ function createDataSync({
     }
   }
 
-  /**
-   * P1：同步完成后统一「重算留牌 + 刷新贴牌条」。
-   *
-   * 后台线上同步（或缓存回填）落库后，只要当前处于换牌/对局，就必须把新的
-   * `decks`/`selectedDeckFull` 反映到 `mulliganAdvice` 与贴牌条上，否则起手条
-   * 会一直停在「无数据」。`recomputeMulliganAdvice` 内部已按 phase 判定，
-   * 这里只负责触发 + 诊断一行。
-   */
+  // 同步完成后按当前对局重算留牌并刷新面板。
   function refreshAdvice(reason) {
     recomputeMulliganAdvice();
     pushPanelState();
@@ -147,17 +183,29 @@ function createDataSync({
     log("refresh", `reason=${reason} phase=${phase} deck=${deckName} advice=${adviceCount}`);
   }
 
+  function savedOrFirst() {
+    const { decksByCode, decks } = state.dataClient;
+    const saved = state.configStore.get("selectedDeckCode");
+    return decksByCode.get(saved) || decks[0];
+  }
+
   /** 有 Decks.log 待匹配就精确匹配，匹配失败则回退普通重算并打印「卡组未匹配」。 */
-  async function applyPendingMatchOrRefresh(reason) {
+  async function applyPendingMatchOrRefresh(reason, signal, canMatch) {
+    const payload = state.pendingDecksLogPayload;
+    const { dbfIdIndex } = state.dataClient;
+    if (canMatch && payload && (reason === "online" || dbfIdIndex.size)) {
+      state.trackerEngine.setInitialDeckFromCode(payload.code, { dbfIdIndex, deckName: payload.name });
+    }
     let matched = false;
-    if (state.pendingDecksLogPayload && !state.manualDeckOverrideInGame) {
+    if (canMatch && payload && !state.manualDeckOverrideInGame) {
       try {
-        matched = Boolean(await applyDecksLogMatch(state.pendingDecksLogPayload));
+        matched = Boolean(await applyDecksLogMatch(payload, signal));
       } catch {
         matched = false;
       }
+      signal.throwIfAborted();
       if (!matched) {
-        log("deck-not-matched", `pending=${state.pendingDecksLogPayload.code || "-"} reason=${reason}`);
+        log("deck-not-matched", `pending=${payload.code || "-"} reason=${reason}`);
       }
     }
     if (!matched) refreshAdvice(reason);
@@ -165,12 +213,18 @@ function createDataSync({
   }
 
   async function hydrateInitialData() {
+    if (stopped) return false;
     if (!state.dataClient || typeof state.dataClient.hydrateFromLocalOrCache !== "function") {
       log("hydrate-skip", "dataClient unavailable");
       return false;
     }
+    const task = beginSync();
+    const current = selectionWindow(state);
     try {
-      const res = await state.dataClient.hydrateFromLocalOrCache();
+      const { draft, commit } = stageIndexes(state.dataClient, task);
+      const res = await draft.hydrateFromLocalOrCache();
+      const canMatch = current();
+      commit();
       if (!res || !res.hasIndex) {
         // 缓存未命中：本地 mulligan_data.js 与磁盘缓存都没拿到，交给后续线上同步。
         log(
@@ -180,17 +234,8 @@ function createDataSync({
         return false;
       }
       applyCardBaseStats();
-      const savedCode = state.configStore.get("selectedDeckCode");
-      const targetCode =
-        savedCode && state.dataClient.decksByCode.has(savedCode)
-          ? savedCode
-          : state.dataClient.decks[0]
-            ? state.dataClient.decks[0]["卡组代码"]
-            : "";
-      if (targetCode) {
-        state.selectedDeckFull = state.dataClient.decksByCode.get(targetCode) || null;
-        state.configStore.set({ selectedDeckCode: targetCode });
-      }
+      const deck = savedOrFirst();
+      if (canMatch && deck) deckRequest(state, deck["卡组代码"]).commit(deck);
       state.dataStatus = {
         loading: false,
         error: null,
@@ -202,35 +247,45 @@ function createDataSync({
         source: res.source || null,
         localFile: res.localFile || null,
       };
-      if (state.pendingDecksLogPayload && state.dataClient.dbfIdIndex.size > 0) {
-        state.trackerEngine.setInitialDeckFromCode(state.pendingDecksLogPayload.code, {
-          dbfIdIndex: state.dataClient.dbfIdIndex,
-          deckName: state.pendingDecksLogPayload.name,
-        });
-      }
-      await applyPendingMatchOrRefresh("hydrate");
+      await applyPendingMatchOrRefresh("hydrate", task.signal, canMatch);
+      task.signal.throwIfAborted();
       flushTrackerPush();
       return true;
     } catch (err) {
+      // 被接管时跳过启动链后续的静默同步。
+      task.signal.throwIfAborted();
       log("hydrate-error", (err && err.message) || String(err));
       return false;
+    } finally {
+      if (active === task) active = null;
     }
   }
 
   /** 超时快速回退：线上慢/挂起时不能把 UI 长期钉在 loading。 */
-  async function withDeadline(promise, ms) {
-    let timer = null;
+  async function withDeadline(promise, ms, task) {
+    const { signal } = task;
+    const timer = setTimeout(() => task.abort(new Error("data sync deadline")), ms);
+    let onAbort;
     try {
       return await Promise.race([
         promise,
-        new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error("data sync deadline")), ms); }),
+        new Promise((_resolve, reject) => {
+          onAbort = () => reject(signal.reason);
+          if (signal.aborted) onAbort();
+          else signal.addEventListener("abort", onAbort, { once: true });
+        }),
       ]);
     } finally {
-      if (timer) clearTimeout(timer);
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
     }
   }
 
   async function loadOnlineData({ force = false, silent = false } = {}) {
+    if (stopped) return;
+    const task = beginSync();
+    const current = selectionWindow(state);
+    const { signal } = task;
     if (!silent) {
       state.dataStatus = {
         ...state.dataStatus,
@@ -241,13 +296,16 @@ function createDataSync({
     }
 
     try {
+      const { draft, commit } = stageIndexes(state.dataClient, task);
       const [idxRes, dbfRes] = await withDeadline(Promise.all([
-        state.dataClient.loadIndex({ force }),
-        state.dataClient.loadDbfMap({ force }).catch((err) => ({
+        draft.loadIndex({ force, signal }),
+        draft.loadDbfMap({ force, signal }).catch((err) => ({
           size: state.dataClient.cardIdIndex.size,
           error: err.message,
         })),
-      ]), 6000);
+      ]), 6000, task);
+      let canMatch = current();
+      commit();
       applyCardBaseStats();
       // P1 诊断：把「网络错误码 / 缓存命中 / 卡组未匹配」明确打进日志，别让「无数据」沉默。
       if (idxRes && idxRes.remoteError) {
@@ -264,19 +322,19 @@ function createDataSync({
         `source=${(idxRes && idxRes.source) || "-"} decks=${idxRes && idxRes.decks ? idxRes.decks.length : 0} fromCache=${Boolean(idxRes && idxRes.fromCache)}`
       );
 
-      const savedCode = state.configStore.get("selectedDeckCode");
-      const targetCode =
-        savedCode && state.dataClient.decksByCode.has(savedCode)
-          ? savedCode
-          : idxRes.decks[0]
-            ? idxRes.decks[0]["卡组代码"]
-            : "";
-
-      if (targetCode) {
-        state.selectedDeckFull = await state.dataClient.getDeckFull(targetCode, { force });
-        state.configStore.set({ selectedDeckCode: targetCode });
-      } else {
+      const code = savedOrFirst()?.["卡组代码"];
+      if (!code) {
         log("deck-not-matched", "no deck code available in index");
+      } else if (canMatch) {
+        const request = deckRequest(state, code);
+        let full;
+        try {
+          full = await state.dataClient.getDeckFull(code, { force, signal, isCurrent: request.current });
+        } catch (err) {
+          if (request.current()) throw err;
+        }
+        signal.throwIfAborted();
+        canMatch = Boolean(request.commit(full));
       }
 
       state.dataStatus = {
@@ -290,15 +348,12 @@ function createDataSync({
         source: idxRes.source || null,
         localFile: idxRes.localFile || null,
       };
-      if (state.pendingDecksLogPayload) {
-        state.trackerEngine.setInitialDeckFromCode(state.pendingDecksLogPayload.code, {
-          dbfIdIndex: state.dataClient.dbfIdIndex,
-          deckName: state.pendingDecksLogPayload.name,
-        });
-      }
-      await applyPendingMatchOrRefresh("online");
+      await applyPendingMatchOrRefresh("online", signal, canMatch);
+      signal.throwIfAborted();
       flushTrackerPush();
     } catch (err) {
+      if (active !== task) return;
+      task.abort();
       if (silent && state.dataClient && state.dataClient.decks && state.dataClient.decks.length > 0) {
         log("online-sync-error", `silent-keep-cache err=${(err && err.message) || String(err)}`);
         // 有本地/缓存卡组就立刻解除 loading，绝不把 UI 留在「加载卡组...」。
@@ -314,6 +369,8 @@ function createDataSync({
         error: err ? err.message : String(err),
       };
       pushPanelState();
+    } finally {
+      if (active === task) active = null;
     }
   }
 
@@ -352,6 +409,7 @@ function createDataSync({
   }
 
   return {
+    stopDataSync,
     recomputeMulliganAdvice,
     applyCardBaseStats,
     loadCardTextAsync,

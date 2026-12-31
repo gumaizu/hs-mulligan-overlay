@@ -26,9 +26,7 @@ class DataClient {
         ? options.retryDelayMs
         : 400;
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
-    // Optional sibling-repo output dirs. When a payload is found there it competes
-    // with the remote source on `数据更新时间` (newer wins), and a local win skips
-    // every arch shard request because the detail is already inline.
+    // Local payloads include inline details.
     this.localSourceDirs = Array.isArray(options.localSourceDirs) && options.localSourceDirs.length
       ? options.localSourceDirs
       : null;
@@ -41,7 +39,6 @@ class DataClient {
     this.dbfIdIndex = new Map();
     this.syncedAt = null;
     this.dataUpdatedAt = null;
-    // "local" | "remote" | "cache" — which source the current dataset came from.
     this.source = null;
     this.localSignature = null;
     this.lastError = null;
@@ -88,7 +85,7 @@ class DataClient {
     }
   }
 
-  async fetchWithCache(relPath, cacheKey, { force = false, retries } = {}) {
+  async fetchWithCache(relPath, cacheKey, { force = false, retries, signal, isCurrent } = {}) {
     const url = `${this.origin}${relPath}`;
     const cached = this._readDiskCache(cacheKey);
 
@@ -104,6 +101,7 @@ class DataClient {
     let lastErr = null;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      signal?.throwIfAborted();
       const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
 
@@ -114,9 +112,10 @@ class DataClient {
         const res = await this.fetchImpl(url, {
           method: "GET",
           headers,
-          signal: controller ? controller.signal : undefined,
+          signal: signal ? AbortSignal.any([signal, controller.signal]) : controller?.signal,
         });
 
+        signal?.throwIfAborted();
         if (res.status === 304 && cached) {
           return { text: cached.body, fromCache: true, status: 304 };
         }
@@ -128,11 +127,13 @@ class DataClient {
         }
 
         const text = await res.text();
+        signal?.throwIfAborted();
         const etag =
           res.headers && typeof res.headers.get === "function" ? res.headers.get("etag") : null;
-        this._writeDiskCache(cacheKey, text, etag);
+        if (!isCurrent || isCurrent()) this._writeDiskCache(cacheKey, text, etag);
         return { text, fromCache: false, status: res.status };
       } catch (err) {
+        signal?.throwIfAborted();
         lastErr = err;
         const status = err && typeof err.status === "number" ? err.status : null;
         const retryable = !status || status === 408 || status === 429 || status >= 500;
@@ -149,13 +150,13 @@ class DataClient {
       }
     }
 
+    signal?.throwIfAborted();
     if (cached) {
       return { text: cached.body, fromCache: true, status: 0, error: lastErr };
     }
     throw lastErr;
   }
 
-  /** Cheap mtime/size probe of the local payload, for the change watcher. */
   peekLocalSignature() {
     if (!this.localSourceDirs) return null;
     const st = statLocalPayload(this.localSourceDirs);
@@ -259,7 +260,7 @@ class DataClient {
     return decks;
   }
 
-  async loadIndex({ force = false } = {}) {
+  async loadIndex({ force = false, signal, isCurrent } = {}) {
     const local = this._readLocalCandidate();
 
     let remote = null;
@@ -268,13 +269,15 @@ class DataClient {
       const { text, fromCache } = await this.fetchWithCache(
         "/output/mulligan_index.js",
         "mulligan_index",
-        { force }
+        { force, signal, isCurrent }
       );
       remote = { payload: parseMulliganIndexJs(text), fromCache };
     } catch (err) {
       remoteError = err;
     }
 
+    signal?.throwIfAborted();
+    if (isCurrent && !isCurrent()) return null;
     if (!local && !remote) throw remoteError || new Error("No deck data source available");
 
     const { chosen, source } = selectIndexCandidate(local, remote);
@@ -298,18 +301,22 @@ class DataClient {
     };
   }
 
-  async loadArchShard(archEn, { force = false } = {}) {
+  async loadArchShard(archEn, { force = false, signal, isCurrent } = {}) {
     const key = String(archEn || "").trim();
     if (!key) return [];
     if (!force && this.loadedShards.has(key)) {
       return this.decks.filter((d) => d["卡组原型英文"] === key);
     }
 
+    const index = this.decksByCode;
+    const valid = () => index === this.decksByCode && (!isCurrent || isCurrent());
     const { text } = await this.fetchWithCache(
       `/output/mulligan_arch_${encodeURIComponent(key)}.js`,
       `mulligan_arch_${key}`,
-      { force }
+      { force, signal, isCurrent: valid }
     );
+    signal?.throwIfAborted();
+    if (!valid()) return [];
     const fullList = parseArchShardJs(text, key);
     const fullByCode = new Map();
     for (const item of fullList) {
@@ -330,12 +337,13 @@ class DataClient {
     return fullList;
   }
 
-  async loadDbfMap({ force = false } = {}) {
+  async loadDbfMap({ force = false, signal } = {}) {
     const { text, fromCache } = await this.fetchWithCache(
       "/api/dbf-map.json",
       "dbf_map",
-      { force }
+      { force, signal }
     );
+    signal?.throwIfAborted();
     const rawMap = JSON.parse(text);
     this.cardIdIndex = buildCardIdIndex(rawMap);
     this.dbfIdIndex = buildDbfIdIndex(rawMap);
@@ -347,16 +355,22 @@ class DataClient {
     };
   }
 
-  async getDeckFull(deckCode, { force = false } = {}) {
+  async getDeckFull(deckCode, options = {}) {
+    const { force, signal } = options;
     if (!this.decks.length) {
-      await this.loadIndex({ force });
+      const index = this.decksByCode;
+      const isCurrent = () => index === this.decksByCode && (!options.isCurrent || options.isCurrent());
+      const loaded = await this.loadIndex({ force, signal, isCurrent });
+      if (!loaded || loaded.decks !== this.decks) return null;
+      signal?.throwIfAborted();
     }
     const deck = this.decksByCode.get(String(deckCode || "")) || this.decks[0] || null;
     if (!deck) return null;
 
     const archEn = deck["卡组原型英文"];
     if (archEn && (force || !deck["先后手留牌"])) {
-      await this.loadArchShard(archEn, { force });
+      await this.loadArchShard(archEn, options);
+      if (this.decksByCode.get(deck["卡组代码"]) !== deck) return null;
     }
     return deck;
   }

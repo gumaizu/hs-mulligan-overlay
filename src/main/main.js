@@ -153,6 +153,7 @@ const {
   loadCardTextAsync,
   hydrateInitialData,
   loadOnlineData,
+  stopDataSync,
   setupLocalDataWatcher,
 } = createDataSync({
   state,
@@ -163,7 +164,7 @@ const {
   loadCardTextIndexAsync,
   pushPanelState,
   flushTrackerPush,
-  applyDecksLogMatch: (payload) => applyDecksLogMatch(payload),
+  applyDecksLogMatch: (payload, signal) => applyDecksLogMatch(payload, signal),
   // P1：数据加载诊断走 stderr（运行时重定向到日志文件，避免 stdout 管道 EPIPE）。
   diag: writeDataDiag,
 });
@@ -356,8 +357,10 @@ app.whenReady().then(async () => {
 
 // before-quit 先于各窗口的 close，提前停止恢复和前台轮询。
 app.on("before-quit", () => state.windowManager?.dispose());
+app.on("before-quit", stopDataSync);
 
 app.on("will-quit", () => {
+  stopDataSync();
   schedulePanelState.cancel();
   if (state._trackerPushTimer) {
     clearTimeout(state._trackerPushTimer);

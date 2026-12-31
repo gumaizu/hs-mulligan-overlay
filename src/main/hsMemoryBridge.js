@@ -7,14 +7,18 @@ const path = require("path");
 const { execFile } = require("child_process");
 const { getCardByDbfId } = require("../core/openCardDb");
 
-const DEFAULT_READER_EXE = path.resolve(
-  __dirname,
-  "..",
-  "..",
-  "tools",
-  "hs-memory-reader",
-  "hs-mem-reader.exe"
-);
+// 便携版读取器由 extraResources 复制到 app.asar 外。
+function resolveReaderExe({
+  projectDir = path.resolve(__dirname, "../.."),
+  isPackaged = false,
+  resourcesPath = process.resourcesPath,
+} = {}) {
+  return path.join(isPackaged ? resourcesPath : projectDir, "tools", "hs-memory-reader", "hs-mem-reader.exe");
+}
+
+const DEFAULT_READER_EXE = resolveReaderExe({
+  isPackaged: process.type === "browser" && require("electron").app.isPackaged,
+});
 
 const HERO_PREFIX_TO_CLASS = {
   HERO_01: "WARRIOR",
@@ -189,6 +193,7 @@ async function readCollectionMemory(opts = {}) {
 }
 
 module.exports = {
+  resolveReaderExe,
   DEFAULT_READER_EXE,
   heroCardIdToClass,
   probeMemory,

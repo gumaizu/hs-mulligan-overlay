@@ -18,6 +18,7 @@ function sampleRecord(extra) {
   return {
     timestamp: "2026-12-17T10:00:00.000Z",
     stateSnapshot: {
+      isArena: false,
       displayTurn: 1,
       turn: 1,
       me: { hand: [{ name: "时光扭曲先知", cardId: "TIME_WARP" }], minions: [] },
@@ -51,6 +52,7 @@ module.exports = async function testBadCaseMemory() {
     // 2) 真实格式抓包：T1 对德鲁伊空场误荐「打出 时光扭曲先知」
     writeCase(tmp, "20261217-100000.json", sampleRecord());
     const stateHit = {
+      isArena: false,
       displayTurn: 1,
       me: { hand: [{ name: "时光扭曲先知", cardId: "TIME_WARP" }] },
       opp: { classZh: "德鲁伊" },
@@ -62,15 +64,24 @@ module.exports = async function testBadCaseMemory() {
     ok(hit.includes("(前期空场慎裸卖法强/组件)"), `reason ${hit}`);
     ok(hit.includes("已被否定") && hit.includes("无合适牌可空过"), "negated + pass hint");
     ok(hit.length <= 200, `default maxChars ${hit.length}`);
+    eq(formatBadCaseLessonsSnippet({ ...stateHit, isArena: true }, { dir: tmp }), "", "manual case isolated");
+    const legacy = sampleRecord();
+    delete legacy.stateSnapshot.isArena;
+    writeCase(tmp, "legacy.json", legacy);
+    eq(formatBadCaseLessonsSnippet(stateHit, { dir: tmp }), hit, "unmarked manual case excluded");
+    eq(bridge.formatCoachContextSnippet({ state: { ...stateHit, isArena: true } }, [], {
+      lessonOpts: { dir: tmp },
+    }).includes("历史错题避坑"), false, "overlay state cannot bypass mode filtering");
 
     // 3) 手牌无关时返回 ""
     const stateMiss = {
+      isArena: false,
       displayTurn: 1,
       me: { hand: [{ name: "火球术", cardId: "CS2_029" }] },
       opp: { classZh: "德鲁伊" },
     };
     eq(formatBadCaseLessonsSnippet(stateMiss, { dir: tmp }), "", "unrelated hand empty");
-    eq(formatBadCaseLessonsSnippet({ me: { hand: [] } }, { dir: tmp }), "", "empty hand");
+    eq(formatBadCaseLessonsSnippet({ isArena: false, me: { hand: [] } }, { dir: tmp }), "", "empty hand");
     eq(formatBadCaseLessonsSnippet(null, { dir: tmp }), "", "null state safe");
 
     // 4) maxChars 严格截断
@@ -116,13 +127,23 @@ module.exports = async function testBadCaseMemory() {
       dir2,
       "20261217-110000.json",
       sampleRecord({
-        stateSnapshot: { displayTurn: 1, me: { hand: [] }, opp: { classZh: "法师" } },
+        stateSnapshot: { isArena: false, displayTurn: 1, me: { hand: [] }, opp: { classZh: "法师" } },
         coachPlan: { steps: ["打出 火球术"] },
         guardAudit: { severity: "warn", warnings: ["前期空场慎裸卖法强/组件：火球术"], flags: [] },
       })
     );
     const ranked = formatBadCaseLessonsSnippet(stateHit, { dir: dir2 });
     ok(ranked.includes("时光扭曲先知") && !ranked.includes("火球术"), `ranked by hand ${ranked}`);
+    const arena = sampleRecord({ guardAudit: { warnings: ["ArenaOnly taunt：时光扭曲先知"] } });
+    arena.stateSnapshot.isArena = true;
+    writeCase(dir2, "arena.json", arena);
+    const taunt = { ...stateHit, opp: { ...stateHit.opp, minions: [{ taunt: true }] } };
+    eq(formatBadCaseLessonsSnippet(taunt, { dir: dir2, maxItems: 1 }), ranked,
+      "higher scoring arena case cannot take the single standard slot");
+    const tagOnly = { ...taunt, me: { hand: [{ name: "Other" }] } };
+    eq(formatBadCaseLessonsSnippet(tagOnly, { dir: dir2 }), "", "tag-only cross-mode match blocked");
+    ok(formatBadCaseLessonsSnippet({ ...tagOnly, isArena: true }, { dir: dir2 }).includes("ArenaOnly"),
+      "tag-only same-mode match kept");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

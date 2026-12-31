@@ -11,6 +11,17 @@ const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const hash16 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex").slice(0, 16);
 const stamp = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
 
+function normalizeMode(...values) {
+  // 只有未提供的字段才向下查找，显式 null 保留未知归属。
+  const mode = values.find(v => v !== undefined);
+  return typeof mode === "boolean" ? mode : null;
+}
+function dedupeKeys({ isArena, gameKey, turn, type, signature }) {
+  return [
+    gameKey && turn > 0 ? `${isArena}|${gameKey}|${turn}|${type}` : "",
+    signature ? `${isArena}|${signature}|${type}` : "",
+  ];
+}
 function cardNames(list) {
   return arr(list)
     .map((c) => clean(c && typeof c === "object" ? c.name || c.cardName : c))
@@ -35,6 +46,7 @@ function normalize(raw, ctx) {
   const mana = mn && (Number.isFinite(Number(mn.avail)) || Number.isFinite(Number(mn.max))) ? { avail: num(mn.avail), max: num(mn.max) } : null;
   return {
     type, severity: Number.isFinite(sv) ? sv : 0, turn, gameKey, actualPlay, bestPlay, tip, mana,
+    isArena: normalizeMode(ctx.isArena, raw.isArena, raw.stateSnapshot?.isArena),
     signature: sigIn || hash16(`${gameKey}|${turn}|${type}`),
     oppCls: clean(raw.oppCls || raw.classZh || raw.oppClassZh || ctx.oppCls),
     hand: cardNames(raw.stateSnapshot?.me?.hand ?? raw.hand),
@@ -47,6 +59,7 @@ function extract(r) {
     if (Array.isArray(r)) return r.map((item) => normalize(item, {})).filter(Boolean);
     if (typeof r !== "object") return [];
     const ctx = { gameKey: clean(r.gameKey || r.matchKey || r.key || r.gameId || (r.game && (r.game.key || r.game.gameKey))), oppCls: clean(r.oppClassZh || (r.game && r.game.oppClassZh)) };
+    ctx.isArena = r.isArena === undefined ? r.game?.isArena : r.isArena;
     const list = [...arr(r.blunders), ...arr(r.localIssues), ...arr(r.review && r.review.blunders), ...arr(r.game && (r.game.blunders || r.game.localIssues))];
     if (!list.length && (r.kind || r.type || r.blunderType)) list.push(r);
     const out = [];
@@ -66,9 +79,11 @@ function loadIdx(dir) {
       if (!type) continue;
       const gk = clean(rec.gameKey || rec.matchKey), sn = rec.stateSnapshot || {};
       const turn = Math.floor(num(rec.turn != null ? rec.turn : sn.displayTurn != null ? sn.displayTurn : sn.turn));
-      if (gk && turn > 0) keys.add(`${gk}|${turn}|${type}`);
-      const sig = clean(rec.signature);
-      if (sig) sigs.add(`${sig}|${type}`);
+      const [k1, k2] = dedupeKeys({
+        isArena: normalizeMode(sn.isArena), gameKey: gk, turn, type, signature: clean(rec.signature),
+      });
+      if (k1) keys.add(k1);
+      if (k2) sigs.add(k2);
     } catch (_) {}
   }
   return { keys, sigs };
@@ -77,7 +92,10 @@ function toRecord(b, now) {
   return {
     timestamp: now.toISOString(), source: "auto_blunder", blunderType: b.type, severity: b.severity,
     signature: b.signature, gameKey: b.gameKey, turn: b.turn,
-    stateSnapshot: { displayTurn: b.turn, turn: b.turn, me: { hand: b.hand.map((name) => ({ name })), ...(b.mana ? { mana: b.mana } : {}) }, opp: { classZh: b.oppCls } },
+    stateSnapshot: {
+      isArena: b.isArena,
+      displayTurn: b.turn, turn: b.turn, me: { hand: b.hand.map((name) => ({ name })), ...(b.mana ? { mana: b.mana } : {}) }, opp: { classZh: b.oppCls },
+    },
     coachPlan: { status: "auto_blunder", steps: b.steps.map((name) => ({ kind: "play", name, text: "打出 " + name })) },
     guardAudit: { severity: "warn", warnings: [b.steps.length ? `${b.tip}：${b.steps[0]}` : b.tip] },
     note: b.tip,
@@ -97,13 +115,13 @@ function autoCapturePostGameBlunders(input, options = {}) {
     let seq = 0;
     for (const b of hot.slice(0, maxPerGame)) {
       try {
-        const k1 = b.gameKey && b.turn > 0 ? `${b.gameKey}|${b.turn}|${b.type}` : "", k2 = `${b.signature}|${b.type}`;
+        const [k1, k2] = dedupeKeys(b);
         if ((k1 && idx.keys.has(k1)) || (k2 && idx.sigs.has(k2))) { res.skippedDuplicate++; continue; }
         fs.mkdirSync(dir, { recursive: true });
         const base = `${stamp(now)}-auto-${b.type}-${b.signature || "x"}`;
         let file = path.join(dir, `${base}.json`);
-        if (fs.existsSync(file)) file = path.join(dir, `${base}-${++seq}.json`);
-        fs.writeFileSync(file, JSON.stringify(toRecord(b, now), null, 2), "utf8");
+        while (fs.existsSync(file)) file = path.join(dir, `${base}-${++seq}.json`);
+        fs.writeFileSync(file, JSON.stringify(toRecord(b, now), null, 2), { encoding: "utf8", flag: "wx" });
         if (k1) idx.keys.add(k1);
         idx.sigs.add(k2);
         res.files.push(file);

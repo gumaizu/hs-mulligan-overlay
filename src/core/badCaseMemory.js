@@ -24,7 +24,11 @@ function handOf(state) {
 function metaOf(state) {
   const snap = snapOf(state);
   const opp = snap.opp && typeof snap.opp === "object" ? snap.opp : {};
-  return { turn: Math.max(0, Math.floor(Number(snap.displayTurn || snap.turn) || 0)), cls: clean(opp.classZh || opp.heroClass || snap.opponentClassZh || snap.oppClass) };
+  return {
+    isArena: state?.isArena ?? snap.isArena,
+    turn: Math.max(0, Math.floor(Number(snap.displayTurn || snap.turn) || 0)),
+    cls: clean(opp.classZh || opp.heroClass || snap.opponentClassZh || snap.oppClass),
+  };
 }
 function stepCard(st) {
   if (!st) return null;
@@ -104,11 +108,11 @@ function parseCase(rec) {
   const tip = clean(rec.note || bl.tip);
   if (isAuto && !warns.length && tip) warns.push(`${tip}：${cards[0].name}`);
   const hit = warns.length ? cards.filter((c) => warns.some((w) => w.includes(c.name))) : [];
-  const { turn, cls } = metaOf(rec.stateSnapshot);
+  const { turn, cls, isArena } = metaOf(rec.stateSnapshot);
   const type = clean(rec.blunderType || bl.kind || (isAuto ? "blunder" : ""));
   const sig = clean(rec.signature || bl.signature);
   const tags = Array.from(sceneTagsOf(rec.stateSnapshot, `${type} ${tip} ${warns.join(" ")}`));
-  return { isAuto, bestPlay: clean(bl.bestPlay || rec.bestPlay), actualPlay: clean(bl.actualPlay || rec.actualPlay), cards: hit.length ? hit : cards, warns, turn, cls, type, sig, tags };
+  return { isAuto, isArena, bestPlay: clean(bl.bestPlay || rec.bestPlay), actualPlay: clean(bl.actualPlay || rec.actualPlay), cards: hit.length ? hit : cards, warns, turn, cls, type, sig, tags };
 }
 const handHas = (hand, name) => hand.some((h) => h === name || h.includes(name) || name.includes(h));
 function scoreCase(c, hand, cur, curTags) {
@@ -158,6 +162,7 @@ function formatBadCaseLessonsSnippet(state, opts = {}) {
     const hand = handOf(state);
     if (!hand.length) return "";
     const cur = metaOf(state);
+    if (typeof cur.isArena !== "boolean") return "";
     const curTags = sceneTagsOf(state);
     const dir = o.dir ? path.resolve(String(o.dir)) : resolveDefaultDir();
     let files;
@@ -165,7 +170,7 @@ function formatBadCaseLessonsSnippet(state, opts = {}) {
     const sc = [];
     for (const f of files) {
       const c = readParsedCase(f);
-      if (!c) continue;
+      if (!c || c.isArena !== cur.isArena) continue;
       const res = scoreCase(c, hand, cur, curTags);
       if (res.score > 0) sc.push({ ...res, c });
     }

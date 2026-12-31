@@ -72,7 +72,8 @@ function createBlunderLoop({
   let lastOppSlug = "unknown";
   // 结算时场景可能已切走，保留本局快照确认的模式。
   let arenaAtPlay;
-  const inArena = (event) => resolveIsArena(state, event?.isArena ?? arenaAtPlay);
+  const gameArena = (event) => event?.isArena ?? arenaAtPlay;
+  const inArena = (event) => resolveIsArena(state, gameArena(event));
 
   function resolveMySlug(isArena = inArena()) {
     if (isArena) return ARENA_DECK.mySlug;
@@ -320,9 +321,10 @@ function createBlunderLoop({
     ) {
       try {
         const game = hindsight.buildGame(payload, {
-          isArena,
+          // 错题只认本局事件或对战快照，不能把结算场景的兜底值当作模式。
+          isArena: gameArena(payload),
           myDeckName: isArena ? ARENA_DECK.myName : state?.selectedDeckFull?.["卡组原型"] || state?.autoMatch?.userDeckName || "",
-          ...(!isArena && state?.lastOppArchetype ? { oppArchetype: state.lastOppArchetype } : {}),
+          oppArchetype: isArena ? "" : state?.lastOppArchetype || undefined,
           localIssues: blunder
             ? [
                 (() => {

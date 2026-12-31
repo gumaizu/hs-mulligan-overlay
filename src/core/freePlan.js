@@ -148,7 +148,7 @@ function buildFreePlanPrompt({
   metaMatch = null,
   reviewEntries = null,
   extraContext = null,
-  isArena = false,
+  isArena = boardSnapshot?.isArena,
 } = {}) {
   const snap = boardSnapshot || {};
   const me = snap.me || {};
@@ -171,7 +171,7 @@ function buildFreePlanPrompt({
   const enriched = packEnrichedPromptBlocks(snap, extraContext && extraContext.simResult, { ...extraContext, ledgerLines: ledger, cardTextIndex });
   const myDeck = extraContext && (extraContext.myDeck || (extraContext.turnIntelligence && extraContext.turnIntelligence.myDeck));
   const intelSnippet = require("./decisionIntelBridge").formatCoachContextSnippet(extraContext && extraContext.overlayIntel, me.hand, {
-    state: snap,
+    state: { ...snap, isArena },
     myDeck,
     oppDeckInference: extraContext && (extraContext.oppDeckInference || (extraContext.turnIntelligence && extraContext.turnIntelligence.oppDeck)) || null,
     cardTextIndex,

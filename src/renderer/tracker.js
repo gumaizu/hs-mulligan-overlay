@@ -189,7 +189,7 @@
   function render(st) {
     if (!st) return;
     if (st.active === false) latestBoardSnapshot = null;
-    else if (st.boardSnapshot) latestBoardSnapshot = st.boardSnapshot;
+    else if (st.boardSnapshot) latestBoardSnapshot = { ...st.boardSnapshot, isArena: st.isArena };
 
     const locked = Boolean(st.locked);
     els.root.classList.toggle("locked", locked);

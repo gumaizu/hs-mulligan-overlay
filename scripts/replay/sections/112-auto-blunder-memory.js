@@ -3,9 +3,139 @@ const fs = require("fs"), os = require("os"), path = require("path"), assert = r
 const { autoCapturePostGameBlunders } = require("../../../src/core/autoBlunderCapture");
 const { formatBadCaseLessonsSnippet } = require("../../../src/core/badCaseMemory");
 const { runPostGameHindsightReview } = require("../../../src/core/postGameHindsightReview");
+const { mkHindsightSnap } = require("../helpers/hindsightFixtures");
+const { createBlunderLoop } = require("../../../src/main/blunderWiring");
+const { maybeRunFreePlan } = require("../../../src/main/freePlanCoach");
 const eq = assert.strictEqual, ok = (v, m) => assert.ok(v, m);
 const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith(".json")) : []);
 const readAll = (d) => list(d).map((n) => JSON.parse(fs.readFileSync(path.join(d, n), "utf8")));
+
+function testModeDedup(tmp) {
+  const issue = { type: "missed_lethal", turn: 5, gameKey: "game", signature: "sig" };
+  const savedModes = files => files.map(f => JSON.parse(fs.readFileSync(f, "utf8")).stateSnapshot.isArena);
+  for (const key of ["game", "signature"]) {
+    // 每次只碰撞一套键，避免另一套键掩盖漏判。
+    const candidate = (isArena, i) => ({
+      ...issue, isArena, bestPlay: isArena == null ? "UnknownBolt" : isArena ? "ArenaBolt" : "StandardBolt",
+      ...(key === "game" ? { signature: "other-" + i } : { gameKey: "other-" + i }),
+    });
+    for (const history of [undefined, null, false, true]) {
+      for (const mode of [null, false, true]) {
+        const label = `${key}-${history}-to-${mode}`, dir = path.join(tmp, label);
+        fs.mkdirSync(dir);
+        const file = path.join(dir, "history.json");
+        const bytes = JSON.stringify({ ...issue, blunderType: issue.type, stateSnapshot: { isArena: history } });
+        fs.writeFileSync(file, bytes);
+        const result = autoCapturePostGameBlunders([candidate(mode, 1)], { dir });
+        const duplicate = (history ?? null) === mode;
+        eq(result.captured, duplicate ? 0 : 1, label);
+        eq(result.skippedDuplicate, duplicate ? 1 : 0, label);
+        eq(fs.readFileSync(file, "utf8"), bytes, label);
+        if (!duplicate && mode !== null) {
+          const state = { isArena: mode, me: { hand: ["Bolt"] } };
+          const snippet = formatBadCaseLessonsSnippet(state, { dir });
+          ok(snippet.includes(mode ? "ArenaBolt" : "StandardBolt"), label);
+          eq(formatBadCaseLessonsSnippet({ ...state, isArena: !mode }, { dir }), "", label);
+        }
+      }
+    }
+    const dir = path.join(tmp, "batch-" + key);
+    const batch = [undefined, false, true, null, false, true].map(candidate);
+    const result = autoCapturePostGameBlunders(batch, { dir, maxPerGame: batch.length });
+    eq(result.captured, 3, key);
+    eq(result.skippedDuplicate, 3, key);
+    assert.deepStrictEqual(savedModes(result.files), [null, false, true], key);
+    eq(autoCapturePostGameBlunders(batch, { dir, maxPerGame: batch.length }).skippedDuplicate, 6, key);
+  }
+  // 分次写入相同签名，即使同秒同名也要保留三份，不能覆盖前一次的文件。
+  const dir = path.join(tmp, "same-signature");
+  const files = [null, false, true].map(isArena => {
+    const input = { ...issue, isArena, stateSnapshot: { isArena: false } };
+    const result = autoCapturePostGameBlunders(input, { dir });
+    eq(result.captured, 1);
+    return result.files[0];
+  });
+  eq(list(dir).length, 3);
+  assert.deepStrictEqual(savedModes(files), [null, false, true]);
+}
+
+async function testModeIsolation(tmp) {
+  const dir = path.join(tmp, "bad-cases");
+  let finishArena;
+  const state = { gameSeq: 1, isArenaMatch: true, cloudClient: {
+    configured: true, generatePostGameReview: () => new Promise(resolve => { finishArena = resolve; }),
+  } };
+  const loop = createBlunderLoop({ state, userDataDir: tmp, badCasesDir: dir, log: () => {} });
+  const synced = [];
+  loop.syncClient.recordAndSync = async b => synced.push(b);
+  const snap = mkHindsightSnap(5, { myHp: 20, oppHp: 3, myAtk: 5 });
+  function endGame(isArena, key) {
+    loop.onGameCreate();
+    loop.onTrackerSnapshot({ ...snap, isArena }, { hasLethal: true, lethalSteps: ["Bolt", key] });
+    loop.onGameEnd({ fingerprint: key, result: "loss", turns: 6 });
+  }
+  endGame(true, "ArenaOnly");
+  eq(typeof finishArena, "function");
+  eq(synced.length, 0, "arena sync stays blocked");
+  const arenaGame = state.lastHindsightGame;
+  state.gameSeq++;
+  state.isArenaMatch = false;
+  state.cloudClient = null;
+  endGame(false, "StandardOnly");
+  eq(readAll(dir).length, 1, "standard saved before pending arena review");
+  arenaGame.isArena = false; // 连原对象被复用也不能改写已发起的复盘。
+  finishArena({ ok: false, status: "offline" });
+  await new Promise(resolve => setImmediate(resolve));
+  const records = readAll(dir);
+  eq(records.length, 2);
+  const standard = records.find(x => x.gameKey === "StandardOnly");
+  const arena = records.find(x => x.gameKey === "ArenaOnly");
+  eq(standard.stateSnapshot.isArena, false);
+  eq(arena.stateSnapshot.isArena, true);
+  eq(state.lastPostGameReview.gameKey, "StandardOnly");
+
+  const old = { ...standard, gameKey: "old", signature: "old", blunder: { ...standard.blunder, bestPlay: "LegacyOnly" } };
+  old.stateSnapshot = { ...standard.stateSnapshot };
+  delete old.stateSnapshot.isArena;
+  const file = path.join(dir, "old.json"), bytes = JSON.stringify(old, null, 2);
+  fs.writeFileSync(file, bytes);
+  // 无模式历史只对未知模式去重，不能挡住可召回的标准错题。
+  const fresh = { ...old.blunder, bestPlay: "Bolt→FreshOnly" };
+  eq(autoCapturePostGameBlunders({ gameKey: "old", isArena: false, blunders: [fresh] }, { dir }).captured, 1,
+    "legacy record cannot block standard capture");
+  const unknown = autoCapturePostGameBlunders({ gameKey: "unknown", localIssues: [
+    { type: "missed_lethal", turn: 5, bestPlay: "Bolt→UnknownOnly" },
+  ] }, { dir });
+  eq(JSON.parse(fs.readFileSync(unknown.files[0], "utf8")).stateSnapshot.isArena, null);
+
+  const board = mkHindsightSnap(5, { myHp: 5, oppHp: 20, myHand: ["Bolt"] }).boardSnapshot;
+  board.me.hand[0].cost = 1;
+  const prev = process.env.PORTABLE_EXECUTABLE_DIR;
+  try {
+    process.env.PORTABLE_EXECUTABLE_DIR = tmp;
+    for (const isArena of [false, true, undefined]) {
+      const ctx = { boardSnapshot: board, isArena };
+      const snippet = formatBadCaseLessonsSnippet(ctx, { dir, maxItems: 5, maxChars: 1000 });
+      let prompt;
+      const ctrl = { _runToken: 0, cloudClient: {
+        generateFreePlan: async text => { prompt = text; return { status: "cancelled" }; },
+      } };
+      await maybeRunFreePlan({ ctrl, ctx, plan: { mode: "full" }, silent: true });
+      ok(prompt, "captured final free plan request");
+      for (const text of [snippet, prompt]) {
+        eq(text.includes("ArenaOnly"), isArena === true, "arena lessons");
+        eq(text.includes("StandardOnly"), isArena === false, "standard lessons");
+        eq(text.includes("FreshOnly"), isArena === false, "new standard lesson after legacy collision");
+        ok(!/LegacyOnly|UnknownOnly/.test(text), "unknown lessons excluded");
+      }
+    }
+    eq(formatBadCaseLessonsSnippet({ ...board, isArena: "false" }, { dir }), "");
+    eq(fs.readFileSync(file, "utf8"), bytes, "legacy JSON unchanged");
+  } finally {
+    if (prev === undefined) delete process.env.PORTABLE_EXECUTABLE_DIR;
+    else process.env.PORTABLE_EXECUTABLE_DIR = prev;
+  }
+}
 
 module.exports = async function testAutoBlunderMemory() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hs-auto-blunder-"));
@@ -13,6 +143,7 @@ module.exports = async function testAutoBlunderMemory() {
     // ① 高危入库，major_throw(1) 被过滤
     const dir1 = path.join(tmp, "s1");
     const review1 = {
+      isArena: false,
       gameKey: "g-1001", oppClassZh: "德鲁伊",
       localIssues: [
         { type: "missed_lethal", turn: 6, detail: "空过未打 → 火球术→寒冰箭；错斩：6费已够斩杀别漏算" },
@@ -60,7 +191,7 @@ module.exports = async function testAutoBlunderMemory() {
     eq(rd.skippedDuplicate, 1, "sig duplicate counted");
 
     // ④ 召回并去重
-    const hitState = { displayTurn: 6, me: { hand: [{ name: "火球术" }] }, opp: { classZh: "德鲁伊" } };
+    const hitState = { isArena: false, displayTurn: 6, me: { hand: [{ name: "火球术" }] }, opp: { classZh: "德鲁伊" } };
     const snip = formatBadCaseLessonsSnippet(hitState, { dir: dir1, maxItems: 5 });
     ok(snip.startsWith("历史错题避坑: ") && snip.includes("火球术") && snip.includes("错斩"), `auto recall ${snip}`);
     const dir4 = path.join(tmp, "s4");
@@ -68,7 +199,7 @@ module.exports = async function testAutoBlunderMemory() {
     const dupRec = (name, ts) => fs.writeFileSync(path.join(dir4, name), JSON.stringify({
       timestamp: ts, source: "auto_blunder", blunderType: "missed_lethal", severity: 3, signature: "SAME-SIG",
       gameKey: "g-" + name, turn: 6,
-      stateSnapshot: { displayTurn: 6, me: { hand: [{ name: "火球术" }] }, opp: { classZh: "德鲁伊" } },
+      stateSnapshot: { isArena: false, displayTurn: 6, me: { hand: [{ name: "火球术" }] }, opp: { classZh: "德鲁伊" } },
       coachPlan: { steps: [{ kind: "play", name: "火球术", text: "打出 火球术" }] },
       guardAudit: { warnings: ["错斩：6费已够斩杀别漏算：火球术"] }, note: "错斩：6费已够斩杀别漏算",
     }), "utf8");
@@ -157,6 +288,8 @@ module.exports = async function testAutoBlunderMemory() {
     eq(onlyActual.blunder.actualPlay, issue.actualPlay);
     eq(onlyActual.blunder.bestPlay, "");
     assert.deepStrictEqual(onlyActual.coachPlan.steps, []);
+    testModeDedup(tmp);
+    await testModeIsolation(tmp);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -115,7 +115,8 @@ async function maybeRunFreePlan({
   const startedAt = Date.now();
   const deadline = startedAt + FREE_PLAN_TOTAL_BUDGET_MS;
   const client = ctrl.cloudClient;
-  const isArena = Boolean(ctx.isArena || ctx.trackerSnapshot?.isArena);
+  // 竞技场优先，未知不等于标准。
+  const isArena = ctx.isArena || (ctx.trackerSnapshot?.isArena ?? ctx.isArena);
   const oppPlayed = ctx.trackerSnapshot?.opponent?.playedCards ?? null;
   const oppSnap = boardSnapshot && boardSnapshot.opp ? boardSnapshot.opp : null;
   const oppClass =

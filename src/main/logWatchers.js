@@ -112,6 +112,14 @@ function setupLogWatchers(ctx) {
 
     // D98：预热与增量共享文件和游标，恢复时回放历史场景也不触发切局。
     state.sceneSync = createSceneSync({
+      onEnterGameplay: (info) => {
+        if (typeof state.onSceneEnterGameplay === "function") {
+          state.onSceneEnterGameplay({
+            ...info,
+            isCatchup: Boolean(state.loadingWatcher && state.loadingWatcher.isCatchup),
+          });
+        }
+      },
       onLeaveGameplay: (info) => {
         if (!state.loadingWatcher.isCatchup && typeof state.onSceneLeaveGameplay === "function") {
           state.onSceneLeaveGameplay(info);

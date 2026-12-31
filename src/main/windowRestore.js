@@ -115,7 +115,7 @@ function createWindowRestore(ctx) {
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
       // 已落地后场景仍可能变化，禁止把上一次选择的建议带进当前贴牌条。
-      const isArena = isArenaMatch(state);
+      const isArena = isArenaMatch(state) === true;
       const ai = state.mulliganAi;
       const current = ai?.requestKey && ai.requestKey === mulliganKey(state, game, isArena)
         && state.configStore?.get("aiCoachEnabled") !== false;

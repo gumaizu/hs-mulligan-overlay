@@ -108,6 +108,9 @@ function registerIpcHandlers(ctx) {
     if (state.sceneSync && typeof state.sceneSync.reset === "function") {
       state.sceneSync.reset();
     }
+    if (state.matchIdentity && typeof state.matchIdentity.resetAll === "function") {
+      state.matchIdentity.resetAll();
+    }
     // 三只 watcher 同步换目录：Power.log / Decks.log / LoadingScreen.log 全部切新路径。
     if (state.watcher) {
       state.watcher.setLogsDir(targetLogsDir);

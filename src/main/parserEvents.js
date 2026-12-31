@@ -4,74 +4,85 @@ const { createMulliganCollector } = require("./mulliganCollector");
 const { clearArenaDraftState } = require("./arenaDraftOcr");
 const { isArenaMatch: readArenaMatch } = require("./dataSync");
 const { mulliganKey } = require("./mulliganCoach");
+const {
+  MATCH_MODE_ARENA, MATCH_MODE_STANDARD, createMatchIdentity, resolveEffectiveMatchMode, buildSettlementSnapshot,
+} = require("../core/matchIdentity");
 
-/**
- * 解析事件装配（D50）：承接 PowerLogParser / DecksLogParser 事件订阅与对局流转。
- * 依赖全由外层注入（零 electron / core / renderer 依赖），可在纯 Node 下测试。
- */
 function setupParserEvents(ctx) {
   const {
-    state,
-    applyDecksLogMatch,
-    flushTrackerPush,
-    scheduleTrackerPush,
-    recomputeMulliganAdvice,
-    syncSlotStrip,
-    pushPanelState,
-    maybeApplyPowerFallback,
-    buildTrackerState,
-    buildTacticalState,
-    resolveMetaMatch = null,
+    state, applyDecksLogMatch, flushTrackerPush, scheduleTrackerPush, recomputeMulliganAdvice,
+    syncSlotStrip, pushPanelState, maybeApplyPowerFallback, buildTrackerState, buildTacticalState, resolveMetaMatch = null,
   } = ctx;
 
-  const safe = (fn) => {
-    try {
-      fn();
-    } catch {
-      // ignore
-    }
-  };
+  if (!state.matchIdentity) state.matchIdentity = createMatchIdentity();
+  const safe = (fn) => { try { fn(); } catch {} };
   const setMatchActive = (active) => {
-    if (state.windowManager && typeof state.windowManager.setMatchActive === "function") {
-      safe(() => state.windowManager.setMatchActive(active));
-    }
+    if (state.windowManager?.setMatchActive) safe(() => state.windowManager.setMatchActive(active));
   };
   const cancelCoachGate = () => {
-    if (state.coachUpdateGate && typeof state.coachUpdateGate.cancel === "function") {
-      safe(() => state.coachUpdateGate.cancel());
-    }
+    if (state.coachUpdateGate?.cancel) safe(() => state.coachUpdateGate.cancel());
+  };
+  const hideLeaveUi = () => {
+    const keepReview = Boolean(state.lastPostGameReview);
+    if (state.windowManager?.hideTrackers && !keepReview) safe(() => state.windowManager.hideTrackers());
+    else if (keepReview && state.windowManager?.setTrackerSideVisible) safe(() => state.windowManager.setTrackerSideVisible("opponent", false));
   };
   const collector = createMulliganCollector(() => state.parser);
 
-  // D98：LoadingScreen.log 切局清理（GAMEPLAY -> 大厅）。
-  state.onSceneLeaveGameplay = () => {
+  state.onSceneEnterGameplay = (info) => safe(() => state.matchIdentity.onLateSceneEnter(info));
+  state.onPowerLogRotate = () => {
+    safe(() => state.matchIdentity.abortToIdle());
+    safe(() => collector.resetCollect());
+    if (state.blunderLoop?.onSceneLeave) safe(() => state.blunderLoop.onSceneLeave({ deferCleanup: false }));
+  };
+
+  state.onSceneLeaveGameplay = (info) => {
+    const idState = state.matchIdentity.getState();
+    if (!state.matchIdentity.shouldHandleSceneLeave(info)) {
+      if (idState.lifecycle === "settled") {
+        setMatchActive(false);
+        hideLeaveUi();
+        pushPanelState();
+        flushTrackerPush();
+      }
+      return;
+    }
     setMatchActive(false);
     cancelCoachGate();
-    collector.resetCollect();
-    safe(() => {
-      if (state.parser && typeof state.parser.reset === "function") state.parser.reset();
-    });
-    state.lastOppArchetype = null;
-    state.manualDeckOverrideInGame = false;
-    state.recentDecksLogMatch = null;
     state.mulliganAi = null;
     clearArenaDraftState(state);
-    if (state.coachController && typeof state.coachController.reset === "function") {
-      safe(() => state.coachController.reset());
-    }
-    if (state.blunderLoop) {
-      safe(() => {
-        if (typeof state.blunderLoop.onSceneLeave === "function") state.blunderLoop.onSceneLeave();
-        else if (typeof state.blunderLoop.onGameCreate === "function") state.blunderLoop.onGameCreate();
-      });
+    if (state.coachController?.reset) safe(() => state.coachController.reset());
+
+    if (idState.lifecycle === "active") {
+      const isArena = idState.matchMode === MATCH_MODE_ARENA;
+      state.matchIdentity.markLeavingPending(
+        isArena
+          ? { myDeckName: "地下竞技场", mySlug: "arena", oppArchetype: "", oppSlug: "unknown" }
+          : {
+              myDeckName:
+                state.selectedDeckFull?.["卡组原型"] || state.selectedDeckFull?.["卡组名称"] ||
+                state.autoMatch?.userDeckName || state.autoMatch?.archetype || "",
+              mySlug: String(state.selectedDeckFull?.["卡组原型英文"] || state.autoMatch?.archetypeEn || "unknown"),
+              oppArchetype: state.lastOppArchetype || "",
+              oppSlug: state.lastOppRadarSlug || "unknown",
+            }
+      );
+      if (state.blunderLoop?.onSceneLeave) safe(() => state.blunderLoop.onSceneLeave({ deferCleanup: true }));
+    } else {
+      collector.resetCollect();
+      safe(() => state.parser?.reset?.());
+      state.lastOppArchetype = null;
+      state.manualDeckOverrideInGame = false;
+      state.recentDecksLogMatch = null;
+      if (state.blunderLoop) {
+        safe(() => {
+          if (typeof state.blunderLoop.onSceneLeave === "function") state.blunderLoop.onSceneLeave({ deferCleanup: false });
+          else if (typeof state.blunderLoop.onGameCreate === "function") state.blunderLoop.onGameCreate();
+        });
+      }
     }
     recomputeMulliganAdvice();
-    const keepReview = Boolean(state.lastPostGameReview);
-    if (state.windowManager && typeof state.windowManager.hideTrackers === "function" && !keepReview) {
-      safe(() => state.windowManager.hideTrackers());
-    } else if (keepReview && state.windowManager && typeof state.windowManager.setTrackerSideVisible === "function") {
-      safe(() => state.windowManager.setTrackerSideVisible("opponent", false));
-    }
+    hideLeaveUi();
     pushPanelState();
     flushTrackerPush();
   };
@@ -81,22 +92,15 @@ function setupParserEvents(ctx) {
     state.pendingDecksLogPayload = payload;
     if (state.dataClient && state.dataClient.dbfIdIndex.size > 0) {
       state.trackerEngine.setInitialDeckFromCode(payload.code, {
-        dbfIdIndex: state.dataClient.dbfIdIndex,
-        deckName: payload.name,
+        dbfIdIndex: state.dataClient.dbfIdIndex, deckName: payload.name,
       });
     }
     applyDecksLogMatch(payload).catch(() => {});
     flushTrackerPush();
   });
 
-  /** D86：本局锚点 / 前瞻的注入串；桩控制器可能没有 gamePlan，缺了就当空串。 */
-  function planLines() {
-    const ctrl = state.coachController;
-    return ctrl && ctrl.gamePlan && typeof ctrl.gamePlan.promptText === "function"
-      ? ctrl.gamePlan.promptText()
-      : "";
-  }
-  const isArenaMatch = () => readArenaMatch(state);
+  const planLines = () => (state.coachController?.gamePlan?.promptText ? state.coachController.gamePlan.promptText() : "");
+  const isArenaMatch = () => readArenaMatch(state) === true;
   const endMulligan = () => {
     state.mulliganAi = null;
     safe(() => state.coachController?.onMulliganEnd?.());
@@ -133,36 +137,21 @@ function setupParserEvents(ctx) {
         });
       });
     }
-    // D73：留牌只展示在贴牌条和记牌窗。
-    if (state.configStore.get("trackerEnabled") && state.windowManager) {
-      state.windowManager.showTrackers({ inactive: true });
-    }
+    if (state.configStore.get("trackerEnabled") && state.windowManager) state.windowManager.showTrackers({ inactive: true });
     pushPanelState();
     flushTrackerPush();
     if (!arena) maybeApplyPowerFallback(state.gameSeq).catch(() => {});
 
     const missingShardDeck = state.selectedDeckFull;
-    if (
-      missingShardDeck &&
-      !missingShardDeck["先后手留牌"] &&
-      missingShardDeck["卡组原型英文"] &&
-      state.dataClient
-    ) {
+    if (missingShardDeck && !missingShardDeck["先后手留牌"] && missingShardDeck["卡组原型英文"] && state.dataClient) {
       const expectedSeq = state.gameSeq;
       const expectedCode = missingShardDeck["卡组代码"];
-      state.dataClient
-        .loadArchShard(missingShardDeck["卡组原型英文"])
-        .then(() => {
-          if (
-            expectedSeq === state.gameSeq &&
-            state.selectedDeckFull &&
-            state.selectedDeckFull["卡组代码"] === expectedCode
-          ) {
-            recomputeMulliganAdvice();
-            pushPanelState();
-          }
-        })
-        .catch(() => {});
+      state.dataClient.loadArchShard(missingShardDeck["卡组原型英文"]).then(() => {
+        if (expectedSeq === state.gameSeq && state.selectedDeckFull?.["卡组代码"] === expectedCode) {
+          recomputeMulliganAdvice();
+          pushPanelState();
+        }
+      }).catch(() => {});
     }
   });
 
@@ -173,234 +162,157 @@ function setupParserEvents(ctx) {
     flushTrackerPush();
   });
 
-  // 发现选牌只影响贴牌条，不动记牌窗面板，所以不走 pushPanelState。
-  state.parser.on("discover:start", () => {
-    syncSlotStrip();
-  });
-
-  state.parser.on("discover:end", () => {
-    syncSlotStrip();
-  });
+  state.parser.on("discover:start", () => syncSlotStrip());
+  state.parser.on("discover:end", () => syncSlotStrip());
 
   state.parser.on("choice:start", (payload) => {
     if (!state.coachController || !payload || !Array.isArray(payload.cards)) return;
     try {
       const arena = isArenaMatch();
       const trackerSnapshot = buildTrackerState();
-      const deckName = arena
-        ? "地下竞技场"
-        : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-          (state.autoMatch && state.autoMatch.userDeckName) ||
-          "";
-      const oppPred =
-        !arena && trackerSnapshot && trackerSnapshot.opponent && trackerSnapshot.opponent.prediction;
+      const deckName = arena ? "地下竞技场" : state.selectedDeckFull?.["卡组原型"] || state.autoMatch?.userDeckName || "";
+      const oppPred = !arena && trackerSnapshot?.opponent?.prediction;
       state.coachController.onDiscoverStart({
         choiceId: payload.choiceId,
         cards: payload.cards,
-        // P2：触发本次发现的来源牌，供 Prompt 注入效果文本。
         source: payload.source || null,
         boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
         deckName,
-        oppArchetype: (oppPred && oppPred.best && oppPred.best.archetype) || "",
-        oppKeyCards: (oppPred && oppPred.keyCards) || [],
+        oppArchetype: oppPred?.best?.archetype || "",
+        oppKeyCards: oppPred?.keyCards || [],
         cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
         entities: state.parser.entities,
         deck: arena ? null : state.selectedDeckFull,
         tactical: buildTacticalState(),
         cardTextIndex: state.cardTextIndex || null,
-        // D59：发现侧只按卡组赢法给一句极简思路
         playbookHint:
           !arena && typeof state.resolvePlaybookHint === "function"
             ? state.resolvePlaybookHint({
                 boardSnapshot: trackerSnapshot ? trackerSnapshot.boardSnapshot : null,
                 deckName,
-                deckArchetype:
-                  (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
-                deckClass: (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
-                oppArchetype: (oppPred && oppPred.best && oppPred.best.archetype) || "",
+                deckArchetype: state.selectedDeckFull?.["卡组原型"] || "",
+                deckClass: state.selectedDeckFull?.["职业"] || "",
+                oppArchetype: oppPred?.best?.archetype || "",
                 mode: "discover",
               })
             : "",
-        // D85：剩余牌库 + 双方已交牌（台账没算出来就是空串，Prompt 自动省略）
-        ledgerLines:
-          (trackerSnapshot &&
-            trackerSnapshot.ledger &&
-            trackerSnapshot.ledger.lines &&
-            trackerSnapshot.ledger.lines.text) ||
-          "",
-        // D86：本局锚点 / 下回合前瞻（还没定调时是空串）
+        ledgerLines: trackerSnapshot?.ledger?.lines?.text || "",
         anchorLines: planLines(),
-        // 对手视角闭环：剩余牌推断 + 已出牌（含发现牌），供发现三选一情报层使用
-        oppInference: arena ? null : (trackerSnapshot && trackerSnapshot.oppDeckInference) || null,
-        oppPlayed:
-          (trackerSnapshot &&
-            trackerSnapshot.boardSnapshot &&
-            trackerSnapshot.boardSnapshot.opp &&
-            trackerSnapshot.boardSnapshot.opp.playedCards) ||
-          null,
+        oppInference: arena ? null : trackerSnapshot?.oppDeckInference || null,
+        oppPlayed: trackerSnapshot?.boardSnapshot?.opp?.playedCards || null,
         db: state.dataClient || null,
         isArena: arena,
       });
-    } catch {
-      // Discover coach failure must never break overlay
-    }
+    } catch {}
   });
 
   state.parser.on("choice:end", () => {
-    if (state.coachController) {
-      state.coachController.onDiscoverEnd();
-    }
+    if (state.coachController) state.coachController.onDiscoverEnd();
   });
 
-  // D80：把实际出牌喂给偏好采集（静默，失败不影响任何流程）。
   state.parser.on("card:played", (play) => {
-    if (state.coachController && play) {
-      safe(() => state.coachController.recordPlay(play.turn, play));
-    }
-    if (state.blunderLoop && play) {
-      safe(() => state.blunderLoop.onCardPlayed(play));
-    }
+    if (state.coachController && play) safe(() => state.coachController.recordPlay(play.turn, play));
+    if (state.blunderLoop && play) safe(() => state.blunderLoop.onCardPlayed(play));
   });
 
   state.parser.on("game:end", (payload) => {
-    setMatchActive(false);
-    safe(cancelCoachGate);
-    safe(() => clearArenaDraftState(state));
-    const isCatchup = Boolean(state.watcher && state.watcher.isCatchup);
-    if (
-      state.matchHistory &&
-      !isCatchup &&
-      payload &&
-      !payload.ignoredMode &&
-      (payload.result === "win" || payload.result === "loss" || payload.result === "tie")
-    ) {
-      const isArena = isArenaMatch();
-      let oppArchetype = isArena ? "" : state.lastOppArchetype || "";
-      if (!isArena && !oppArchetype && payload.oppClassZh && state.dataClient) {
+    const isCatchup = Boolean(state.watcher?.isCatchup);
+    const idBefore = state.matchIdentity.getState();
+    const wasLeavingPending = idBefore.lifecycle === "leaving_pending_complete";
+    if (!isCatchup && state.matchIdentity.isInMatch() && !state.matchIdentity.markCompleteReceived()) return;
+
+    setMatchActive(false); safe(cancelCoachGate); safe(() => clearArenaDraftState(state));
+    let settlement = null, blunderHandled = false;
+    try {
+      const pending = state.matchIdentity.getPendingSettlement();
+      const effectiveMode =
+        pending && (pending.matchMode === MATCH_MODE_ARENA || pending.matchMode === MATCH_MODE_STANDARD)
+          ? pending.matchMode
+          : resolveEffectiveMatchMode(state);
+      const isArenaHint = effectiveMode === MATCH_MODE_ARENA;
+      let oppArchFallback = isArenaHint ? "" : pending?.oppArchetype || state.lastOppArchetype || "";
+      if (
+        !isCatchup && !isArenaHint && !(effectiveMode === "unknown" && state.sceneSync) &&
+        !oppArchFallback && payload?.oppClassZh && state.dataClient && state.trackerEngine
+      ) {
         safe(() => {
           const snap = state.trackerEngine.buildSnapshot({
             parserState: { ...state.parser.getTrackerInput(), phase: "IN_GAME" },
-            cardIdIndex: state.dataClient.cardIdIndex,
-            dbfIdIndex: state.dataClient.dbfIdIndex,
-            decks: state.dataClient.decks,
+            cardIdIndex: state.dataClient.cardIdIndex, dbfIdIndex: state.dataClient.dbfIdIndex, decks: state.dataClient.decks,
           });
-          const pred = snap?.opponent?.prediction;
-          if (pred?.status === "matched") oppArchetype = pred.best?.archetype || "";
+          if (snap?.opponent?.prediction?.status === "matched") oppArchFallback = snap.opponent.prediction.best?.archetype || "";
         });
       }
+      const meta = !isArenaHint && typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null;
+      const mySlug = isArenaHint
+        ? "arena"
+        : meta?.slug || String(state.selectedDeckFull?.["卡组原型英文"] || state.autoMatch?.archetypeEn || "unknown");
+      settlement = buildSettlementSnapshot({
+        identityState: idBefore, pendingSettlement: pending, payload, state,
+        mulliganFields: collector.buildMatchRecordFields(), oppArchetype: oppArchFallback,
+        oppSlug: isArenaHint ? "unknown" : state.lastOppRadarSlug || "unknown", mySlug,
+      });
 
-      const deckName = isArena
-        ? "地下竞技场"
-        : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) ||
-          (state.autoMatch && state.autoMatch.userDeckName) ||
-          (payload.friendlyClassZh ? `未知${payload.friendlyClassZh}` : "未知卡组");
-
-      safe(() => state.matchHistory.recordMatch({
-        fingerprint: payload.fingerprint,
-        timestamp: payload.gameEndTs || Date.now(),
-        ...(isArena ? { mode: "arena" } : {}),
-        deckName,
-        playerClassZh: payload.friendlyClassZh || "",
-        oppClassZh: payload.oppClassZh || "",
-        oppArchetype,
-        isCoin: payload.isCoin,
-        result: payload.result,
-        turns: payload.turns || 0,
-        durationSec: payload.durationSec || 0,
-        ...collector.buildMatchRecordFields(),
-      }));
-    }
-    safe(collector.resetCollect);
-
-    if (state.coachController && payload) {
-      if (
-        !isCatchup &&
-        !payload.ignoredMode &&
-        (payload.result === "win" || payload.result === "loss" || payload.result === "conceded")
-      ) {
-        safe(() => state.coachController.finishGame(payload.result === "win"));
+      if (state.matchHistory && !isCatchup && payload && !payload.ignoredMode && (settlement.result === "win" || settlement.result === "loss" || settlement.result === "tie")) {
+        safe(() => state.matchHistory.recordMatch({
+          fingerprint: settlement.fingerprint, timestamp: settlement.gameEndTs,
+          ...(settlement.matchMode === MATCH_MODE_ARENA ? { mode: MATCH_MODE_ARENA } : {}),
+          deckName: settlement.myDeckName, playerClassZh: settlement.friendlyClassZh,
+          oppClassZh: settlement.oppClassZh, oppArchetype: settlement.oppArchetype,
+          isCoin: settlement.isCoin, result: settlement.result, turns: settlement.turns,
+          durationSec: settlement.durationSec, ...settlement.mulliganFields,
+        }));
       }
-      // 先 reset 再启动赛后复盘：避免 reset 的 cancelInFlight() 掐断刚发出的云端复盘请求。
-      safe(() => state.coachController.reset());
-    }
-    if (state.blunderLoop && payload) safe(() => state.blunderLoop.onGameEnd(payload));
-
-    state.lastOppArchetype = null;
-    state.manualDeckOverrideInGame = false;
-    state.recentDecksLogMatch = null;
-    state.mulliganAi = null;
-    safe(recomputeMulliganAdvice);
-    if (state.windowManager) safe(() => state.windowManager.hideTrackers());
-    safe(pushPanelState);
-    safe(flushTrackerPush);
-    if (state.diagnosticsBridge && typeof state.diagnosticsBridge.sampleMemory === "function") {
-      safe(() => state.diagnosticsBridge.sampleMemory());
+      if (!isCatchup && state.matchIdentity.isInMatch()) state.matchIdentity.markSettled(settlement.settlementId);
+      if (state.coachController && payload) {
+        if (!isCatchup && !payload.ignoredMode && (payload.result === "win" || payload.result === "loss" || payload.result === "conceded")) {
+          safe(() => state.coachController.finishGame(payload.result === "win"));
+        }
+        safe(() => state.coachController.reset());
+      }
+      if (state.blunderLoop && payload) { blunderHandled = true; safe(() => state.blunderLoop.onGameEnd(payload, settlement)); }
+    } finally {
+      if (!blunderHandled && state.blunderLoop?.onSceneLeave) safe(() => state.blunderLoop.onSceneLeave({ deferCleanup: false }));
+      safe(collector.resetCollect);
+      state.lastOppArchetype = null; state.manualDeckOverrideInGame = false; state.recentDecksLogMatch = null; state.mulliganAi = null;
+      if (!isCatchup && wasLeavingPending && state.parser?.phase === "IDLE") safe(() => state.parser.reset());
+      if (!isCatchup) safe(() => state.matchIdentity.markCleanupDone());
+      safe(recomputeMulliganAdvice);
+      if (state.windowManager) safe(() => state.windowManager.hideTrackers());
+      safe(pushPanelState); safe(flushTrackerPush);
+      if (state.diagnosticsBridge?.sampleMemory) safe(() => state.diagnosticsBridge.sampleMemory());
     }
   });
 
-  // 兼容别名：部分旧路径/测试夹具直接发 game:over，同样视为对局结束收起悬浮窗并清残留。
   state.parser.on("game:over", () => {
-    endMulligan();
-    setMatchActive(false);
-    cancelCoachGate();
-    clearArenaDraftState(state);
-    collector.resetCollect();
-    if (state.windowManager) {
-      if (typeof state.windowManager.hideTrackers === "function") {
-        safe(() => state.windowManager.hideTrackers());
-      }
-      if (typeof state.windowManager.hideSlotStrip === "function") {
-        safe(() => state.windowManager.hideSlotStrip());
-      }
-    }
-    pushPanelState();
-    flushTrackerPush();
+    endMulligan(); setMatchActive(false); cancelCoachGate(); clearArenaDraftState(state); collector.resetCollect();
+    if (state.windowManager?.hideTrackers) safe(() => state.windowManager.hideTrackers());
+    if (state.windowManager?.hideSlotStrip) safe(() => state.windowManager.hideSlotStrip());
+    pushPanelState(); flushTrackerPush();
   });
 
   state.parser.on("game:create", () => {
-    cancelCoachGate();
-    clearArenaDraftState(state);
-    setMatchActive(true);
+    cancelCoachGate(); clearArenaDraftState(state); setMatchActive(true);
     state.gameSeq += 1;
+    const isCatchup = Boolean(state.watcher?.isCatchup);
+    const sceneEntry = state.sceneSync?.getEntrySnapshot ? state.sceneSync.getEntrySnapshot() : null;
+    state.matchIdentity.beginGame({ gameSeq: state.gameSeq, sceneEntry, isCatchup });
     collector.resetCollect();
-
     state.lastOppArchetype = null;
     state.manualDeckOverrideInGame = false;
-    // D86：上一局的留牌 AI 结论不许带进新局（锚点由 controller.reset() 一起清）。
     state.mulliganAi = null;
     if (state.coachController) state.coachController.reset();
-    if (state.blunderLoop) {
-      safe(() => state.blunderLoop.onGameCreate());
-    }
-    if (
-      state.recentDecksLogMatch &&
-      Date.now() - state.recentDecksLogMatch.matchedAt > 90000
-    ) {
-      state.recentDecksLogMatch = null;
-    }
-    if (state.autoMatch && state.autoMatch.source === "power_fallback") {
-      state.autoMatch = null;
-    }
+    if (state.blunderLoop) safe(() => state.blunderLoop.onGameCreate());
+    if (state.recentDecksLogMatch && Date.now() - state.recentDecksLogMatch.matchedAt > 90000) state.recentDecksLogMatch = null;
+    if (state.autoMatch?.source === "power_fallback") state.autoMatch = null;
     safe(() => {
-      const hubWindow = state.hub && state.hub.window;
-      const hubWin = hubWindow && hubWindow.win;
-      if (!hubWin) return;
-      const visible =
-        typeof hubWin.isVisible === "function"
-          ? hubWin.isVisible()
-          : typeof hubWindow.isVisible === "function"
-            ? hubWindow.isVisible()
-            : true;
-      if (!visible) return;
-      if (typeof hubWindow.hide === "function") hubWindow.hide();
-      else if (typeof hubWin.hide === "function") hubWin.hide();
+      const hw = state.hub?.window, w = hw?.win;
+      if (!w) return;
+      const vis = typeof w.isVisible === "function" ? w.isVisible() : typeof hw.isVisible === "function" ? hw.isVisible() : true;
+      if (vis) (typeof hw.hide === "function" ? hw.hide() : w.hide?.());
     });
-    if (state.configStore.get("trackerEnabled") && state.windowManager) {
-      state.windowManager.showTrackers({ inactive: true });
-    }
-    recomputeMulliganAdvice();
-    pushPanelState();
-    flushTrackerPush();
+    if (state.configStore.get("trackerEnabled") && state.windowManager) state.windowManager.showTrackers({ inactive: true });
+    recomputeMulliganAdvice(); pushPanelState(); flushTrackerPush();
   });
 }
 

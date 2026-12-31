@@ -18,22 +18,42 @@ const DEFAULT_TAIL_WINDOW_MS = 280;
 const RE_SCENE_LOADED = /LoadingScreen\.OnSceneLoaded\(\)\s*-\s*prevMode=(\w+)\s+currMode=(\w+)/;
 const RE_SCENE_PRE_UNLOAD = /LoadingScreen\.OnScenePreUnload\(\)\s*-\s*prevMode=(\w+)\s+nextMode=(\w+)/;
 
+const { modeFromSceneTransition, MATCH_MODE_UNKNOWN } = require("../core/matchIdentity");
+
 /**
- * 切局感知：喂入 LoadingScreen.log 的行，维护当前场景。
- * 仅当 OnSceneLoaded 的 prevMode 是 GAMEPLAY 且 currMode 不是 GAMEPLAY 时回调 onLeaveGameplay。
+ * 切局感知：喂入 LoadingScreen.log 的行，维护当前场景与入场来源。
+ * - `OnScenePreUnload` 仅更新 `pendingNext`，绝不覆写 `entryFromScene`（修复 B01-P0①）；
+ * - `* → GAMEPLAY` 递增 `entrySeq` 并回调 `onEnterGameplay`；
+ * - `GAMEPLAY → 非 GAMEPLAY` 回调 `onLeaveGameplay` 并透传本次离场的 `entrySeq`。
  */
-function createSceneSync({ onLeaveGameplay = null } = {}) {
+function createSceneSync({ onLeaveGameplay = null, onEnterGameplay = null } = {}) {
   let scene = "";
   let prevScene = "";
+  let entryFromScene = "";
   let pendingNext = "";
+  let entrySeq = 0;
+
+  function getMatchMode() {
+    if (scene !== "GAMEPLAY") return MATCH_MODE_UNKNOWN;
+    return modeFromSceneTransition(entryFromScene, scene);
+  }
+
+  function getEntrySnapshot() {
+    return {
+      inGameplay: scene === "GAMEPLAY",
+      from: entryFromScene,
+      to: scene,
+      entrySeq,
+      mode: getMatchMode(),
+    };
+  }
 
   function feedLine(line) {
     const text = String(line == null ? "" : line);
     const pre = RE_SCENE_PRE_UNLOAD.exec(text);
     if (pre) {
-      prevScene = pre[1] || prevScene;
       pendingNext = pre[2] || "";
-      return { type: "preunload", from: pre[1] || "", to: pre[2] || "" };
+      return { type: "preunload", from: pre[1] || "", to: pre[2] || "", entrySeq };
     }
     const m = RE_SCENE_LOADED.exec(text);
     if (!m) return null;
@@ -43,13 +63,29 @@ function createSceneSync({ onLeaveGameplay = null } = {}) {
     prevScene = from;
     scene = to;
     pendingNext = "";
-    if (from === "GAMEPLAY" && to !== "GAMEPLAY") {
+    if (to === "GAMEPLAY" && from !== "GAMEPLAY") {
+      entryFromScene = from;
+      entrySeq += 1;
+      const mode = modeFromSceneTransition(from, to);
+      const info = { from, to, entrySeq, mode };
       try {
-        if (typeof onLeaveGameplay === "function") onLeaveGameplay({ from, to });
+        if (typeof onEnterGameplay === "function") onEnterGameplay(info);
+      } catch {
+        // 入场通知失败绝不能影响后续日志解析
+      }
+      return { type: "enter_gameplay", ...info };
+    }
+    if (from === "GAMEPLAY" && to !== "GAMEPLAY") {
+      const leavingEntrySeq = entrySeq;
+      entryFromScene = "";
+      try {
+        if (typeof onLeaveGameplay === "function") {
+          onLeaveGameplay({ from, to, entrySeq: leavingEntrySeq });
+        }
       } catch {
         // 切局清理失败绝不能影响后续日志解析
       }
-      return { type: "leave_gameplay", from, to };
+      return { type: "leave_gameplay", from, to, entrySeq: leavingEntrySeq };
     }
     return { type: "scene", from, to };
   }
@@ -58,12 +94,18 @@ function createSceneSync({ onLeaveGameplay = null } = {}) {
     feedLine,
     getScene: () => scene,
     getPrevScene: () => prevScene,
+    getEntryFromScene: () => entryFromScene,
     getPendingNext: () => pendingNext,
-    isArenaMatch: () => scene === "GAMEPLAY" && prevScene === "DRAFT",
+    getEntrySeq: () => entrySeq,
+    getMatchMode,
+    getEntrySnapshot,
+    isArenaMatch: () => scene === "GAMEPLAY" && entryFromScene === "DRAFT",
     reset: () => {
       scene = "";
       prevScene = "";
+      entryFromScene = "";
       pendingNext = "";
+      entrySeq = 0;
     },
   };
 }

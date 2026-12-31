@@ -114,13 +114,11 @@ function formatArenaHint(cardId, { includeCurve = true, includePick = true } = {
   return parts.join(" ");
 }
 
-/** 竞技场对局下给记牌器双方行挂上评级与分数（标准/狂野直接返回 false，零改动）。 */
+const { isEffectiveArenaMatch } = require("./matchIdentity");
+
+/** 竞技场对局下给记牌器双方行挂上评级与分数（标准/狂野/未知直接返回 false，零改动）。 */
 function annotateArenaTrackerRows(snapshot, state) {
-  const isArena = Boolean(
-    state &&
-      (state.isArenaMatch ||
-        (state.sceneSync && typeof state.sceneSync.isArenaMatch === "function" && state.sceneSync.isArenaMatch()))
-  );
+  const isArena = isEffectiveArenaMatch(state) === true;
   if (!isArena || !snapshot) return false;
   for (const side of [snapshot.player, snapshot.opponent]) {
     if (!side || !Array.isArray(side.cards)) continue;

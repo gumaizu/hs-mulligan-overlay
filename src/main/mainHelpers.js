@@ -20,6 +20,7 @@ const { evaluateThreatAlert } = require("../core/threatAlert");
 const { buildCardNameIndex } = require("../core/combatInsights");
 const { shouldWarmupOllama } = require("./coachClients");
 const { createBlunderLoop } = require("./blunderWiring");
+const { createMatchIdentity } = require("../core/matchIdentity");
 
 function parseCliArgs(argv, env = process.env) {
   const args = argv.slice(1);
@@ -82,6 +83,7 @@ function createInitialState() {
     lastOppRadarSlug: null,
     _radarCatalogCache: null,
     gameSeq: 0,
+    matchIdentity: createMatchIdentity(),
     _trackerPushTimer: null,
     _refreshTrayMenu: null,
     aiCoachHotkeyRegistered: false,

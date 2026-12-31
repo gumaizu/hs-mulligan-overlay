@@ -7,6 +7,7 @@ const { stripCorePrefix } = require("../core/cardNormalize");
 const { toPostGameReviewView } = require("../core/postGameHindsightReview");
 const { createSecretFrameTracker, syncSecretTracker } = require("../core/secretFrameDiff");
 const { annotateArenaTrackerRows } = require("../core/arenaTierDb");
+const { resolveEffectiveMatchMode, isEffectiveArenaMatch } = require("../core/matchIdentity");
 
 const PUSH_INTERVAL_MS = 100;
 
@@ -34,11 +35,9 @@ function createTrackerPush(ctx) {
   function buildTrackerState(precomputedTactical = null) {
     const cfg = state.configStore ? state.configStore.getAll() : {};
     const parserState = state.parser.getTrackerInput();
-    const isArenaMode = Boolean(
-      state &&
-        (state.isArenaMatch ||
-          (state.sceneSync && typeof state.sceneSync.isArenaMatch === "function" && state.sceneSync.isArenaMatch()))
-    );
+    const matchMode = resolveEffectiveMatchMode(state);
+    const isArenaNullable = isEffectiveArenaMatch(state);
+    const isArenaMode = isArenaNullable === true;
     const deck = isArenaMode ? null : state.selectedDeckFull;
     const deckMeta = isArenaMode
       ? { code: "", archetype: "地下竞技场", classZh: parserState.friendlyClassZh || "" }
@@ -150,7 +149,8 @@ function createTrackerPush(ctx) {
 
     return {
       ...snapshot,
-      isArena,
+      matchMode,
+      isArena: isArena ? true : isArenaNullable,
       overlayIntel: snapshot.active && typeof intel === "function" ? intel() : null,
       mulliganMeta,
       myDeck,

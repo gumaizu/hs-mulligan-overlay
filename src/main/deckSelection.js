@@ -11,16 +11,18 @@
  * 依赖全部由外层注入（本文件不 require electron，也不 require 任何 core 模块）。
  */
 
+const { isEffectiveArenaMatch } = require("../core/matchIdentity");
+
 /** Decks.log 的匹配结果在本局内有效的窗口（CREATE_GAME 可能比选卡组行晚一点）。 */
 const DECKS_MATCH_TTL_MS = 90000;
 
 function isArenaNow(state) {
   if (!state) return false;
-  if (state.isArenaMatch) return true;
+  const arena = isEffectiveArenaMatch(state);
+  if (arena === true) return true;
+  if (arena === false) return false;
   const ss = state.sceneSync;
-  if (!ss) return false;
-  if (typeof ss.isArenaMatch === "function" && ss.isArenaMatch()) return true;
-  if (typeof ss.getScene === "function" && ss.getScene() === "DRAFT") return true;
+  if (ss && typeof ss.getScene === "function" && ss.getScene() === "DRAFT") return true;
   return false;
 }
 
@@ -234,4 +236,4 @@ function createDeckSelection(ctx) {
   return { selectDeckByCode, applyDecksLogMatch, applyMemoryDeckMatch, maybeApplyPowerFallback };
 }
 
-module.exports = { createDeckSelection, DECKS_MATCH_TTL_MS, selectionWindow, deckRequest, rebindSelection };
+module.exports = { createDeckSelection, DECKS_MATCH_TTL_MS, selectionWindow, deckRequest, rebindSelection, isEffectiveArenaMatch };

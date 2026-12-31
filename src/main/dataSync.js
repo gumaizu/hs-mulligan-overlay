@@ -4,15 +4,12 @@
  * 线上 / 本地留牌数据同步、卡表基础属性补齐与留牌建议重算（从 `main.js` 拆出，零行为变更）。
  */
 
-const { selectionWindow, deckRequest, rebindSelection } = require("./deckSelection");
+const { selectionWindow, deckRequest, rebindSelection, isEffectiveArenaMatch } = require("./deckSelection");
 const LOCAL_DATA_POLL_MS = 5000;
 
-// 留牌重算和贴牌条共用同一判定，场景信号可能先于对局标记到达。
+// 留牌重算和贴牌条共用同一三态可空布尔判定（arena→true, standard→false, unknown→null）。
 function isArenaMatch(state) {
-  return Boolean(
-    state.isArenaMatch ||
-      (typeof state.sceneSync?.isArenaMatch === "function" && state.sceneSync.isArenaMatch())
-  );
+  return isEffectiveArenaMatch(state);
 }
 
 function createDataSync({

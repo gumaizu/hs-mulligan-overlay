@@ -219,7 +219,10 @@ function setupLogWatcher() {
     watchFile: CLI.watchFile,
     customLogsDir: (state.bootLogs && state.bootLogs.logsDir) || state.configStore.get("customLogsDir"),
     onStateChange: () => schedulePanelState(),
-    onRotate: () => recomputeMulliganAdvice(),
+    onRotate: () => {
+      if (typeof state.onPowerLogRotate === "function") state.onPowerLogRotate();
+      recomputeMulliganAdvice();
+    },
   });
 }
 

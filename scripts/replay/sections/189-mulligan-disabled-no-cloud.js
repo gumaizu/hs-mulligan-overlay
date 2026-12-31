@@ -26,6 +26,9 @@ const {
 } = require("../helpers");
 const { CoachController } = require("../../../src/main/coachController");
 const { setupParserEvents } = require("../../../src/main/parserEvents");
+const { createWindowRestore } = require("../../../src/main/windowRestore");
+const { buildStripData } = require("../../../src/core/slotAdvisor");
+const { mergeAiMulligan } = require("../../../src/core/planCoach");
 
 const FAKE_GEMINI_KEY = "AIzaSyTestKeyForR02RegressionCheck12345";
 const SAMPLE_FIRST_LINES = fs
@@ -141,7 +144,7 @@ function mkStubClients() {
   return { counts, stubOllama, stubCloud, stubMulligan };
 }
 
-function buildRealChainHarness({ enabled, autoTrigger = true }) {
+function buildRealChainHarness({ enabled, autoTrigger = true, userDataDir = "" }) {
   const parser = new PowerLogParser();
   const configStore = mkMutableConfig({ enabled, autoTrigger });
   const { counts, stubOllama, stubCloud, stubMulligan } = mkStubClients();
@@ -151,7 +154,11 @@ function buildRealChainHarness({ enabled, autoTrigger = true }) {
     ollamaClient: stubOllama,
     cloudClient: stubCloud,
     mulliganClient: stubMulligan,
-    onMulliganAdvice: (advice) => mulliganCallbacks.push(advice),
+    userDataDir,
+    onMulliganAdvice: (advice) => {
+      state.mulliganAi = advice;
+      mulliganCallbacks.push(advice);
+    },
     autoDelayMs: 5,
     handDelayMs: 5,
   });
@@ -337,12 +344,103 @@ async function testRuntimeToggleAndManualTriggerSemantics() {
   h.ctrl.dispose();
 }
 
+async function testB07(userDataDir) {
+  function start() {
+    const h = buildRealChainHarness({ enabled: true, userDataDir });
+    const pending = [];
+    h.ctrl.mulliganClient.generateMulliganAdvice = () =>
+      new Promise((resolve) => pending.push((anchor) => resolve({
+        ok: true,
+        advice: { anchor, cards: [{ slot: 1, keep: true, reason: anchor }] },
+      })));
+    for (const line of MULLIGAN_START_LINES) h.parser.feedLine(line);
+    assert.strictEqual(pending.length, 1);
+    const { resolveSlotStripData } = createWindowRestore({ state: h.state, buildStripData });
+    return { ...h, pending, task: h.ctrl._mulliganTask, strip: resolveSlotStripData };
+  }
+
+  for (const [name, change] of [
+    ["场景先切竞技场", h => { h.state.sceneSync = { isArenaMatch: () => true }; }],
+    ["局序变化", h => { h.state.gameSeq++; }],
+    ["选择变化", h => { h.parser.mulliganChoiceId++; }],
+    ["阶段变化", h => { h.parser.phase = "IN_GAME"; }],
+    ["确认换牌", h => h.parser.feedLine(SAMPLE_FIRST_LINES[MULLIGAN_START_LINES.length])],
+    ["兼容退局事件", h => h.parser.emit("game:over")],
+    ["槽位变化", h => { h.parser.mulliganCards[0].zonePos = 4; }],
+    ["实体重复", h => { h.parser.mulliganCards[1].entityId = h.parser.mulliganCards[0].entityId; }],
+    ["同名牌换位", h => {
+      const cards = h.parser.mulliganCards;
+      assert.strictEqual(cards[0].cardId, cards[1].cardId);
+      assert.notStrictEqual(cards[0].entityId, cards[1].entityId);
+      [cards[0], cards[1]] = [cards[1], cards[0]];
+    }],
+    ["同槽换实体", h => { h.parser.mulliganCards[0].entityId += 100; }],
+    ["同实体换牌", h => { h.parser.mulliganCards[0].cardId = "OTHER"; }],
+    ["关闭教练", h => { h.configStore.raw.aiCoachEnabled = false; h.ctrl.syncConfig(); }],
+  ]) {
+    const h = start();
+    change(h);
+    h.pending[0]("旧建议");
+    assert.strictEqual(await h.task, null, name);
+    assert.strictEqual(h.ctrl.gamePlan.snapshot().anchor, "", name);
+    assert.strictEqual(h.mulliganCallbacks.length, 0, name);
+    assert.strictEqual(h.state.mulliganAi, null, name);
+    h.ctrl.dispose();
+  }
+
+  const h = start();
+  h.parser.reset();
+  for (const line of MULLIGAN_START_LINES) h.parser.feedLine(line);
+  const next = h.ctrl._mulliganTask;
+  assert.strictEqual(h.pending.length, 2);
+  h.pending[0]("上局");
+  assert.strictEqual(await h.task, null);
+  assert.strictEqual(h.ctrl.gamePlan.snapshot().anchor, "");
+  h.parser.emit("mulligan:start", h.parser.getState());
+  assert.strictEqual(h.pending.length, 2, "上局 finally 不得解除新局去重");
+  h.pending[1]("本局");
+  await next;
+  assert.strictEqual(h.ctrl.gamePlan.snapshot().anchor, "本局");
+  assert.strictEqual(h.mulliganCallbacks.length, 1);
+  assert.strictEqual(h.strip().slots[0].ref, "本局");
+  const { mulliganAdvice: local, mulliganAi: ai } = h.state;
+  const swapped = { ...local.cards[0], entityId: local.cards[1].entityId };
+  assert.strictEqual(mergeAiMulligan({ cards: [swapped] }, ai).cards[0].ai, undefined);
+  const arena = (mulliganAdvice) => buildStripData({ kind: "mulligan", isArena: true, mulliganAdvice });
+  h.state.isArenaMatch = true;
+  assert.deepStrictEqual(h.strip(), arena(local), "已提交的标准建议也不得带入竞技场");
+  assert.deepStrictEqual(arena(mergeAiMulligan(local, ai)), arena(local), "竞技场评级、徽章、理由完整保留");
+  h.ctrl.dispose();
+
+  const race = start();
+  race.state.isArenaMatch = true;
+  race.parser.emit("mulligan:start", race.parser.getState());
+  assert.strictEqual(race.pending.length, 2, "不同模式不得复用在途请求");
+  race.pending[1]("竞技场");
+  await race.ctrl._mulliganTask;
+  race.pending[0]("标准");
+  assert.strictEqual(await race.task, null);
+  assert.strictEqual(race.mulliganCallbacks.length, 1);
+  assert.strictEqual(race.ctrl.gamePlan.snapshot().anchor, "竞技场");
+  assert.strictEqual(race.strip().slots[0].ref, "竞技场");
+  race.state.isArenaMatch = false;
+  assert.deepStrictEqual(race.strip(), buildStripData({ kind: "mulligan", mulliganAdvice: race.state.mulliganAdvice }));
+  race.ctrl.dispose();
+}
+
 module.exports = async function testMulliganDisabledNoCloud() {
   console.log("\n=== 189. R02 关闭 AI 教练后起手零云请求回归 ===");
   await withGeminiEnv(async () => {
     await testDisabledZeroCloudAndLocalPreserved();
     await testEnabledNormalCloudAndLocalPreserved();
     await testRuntimeToggleAndManualTriggerSemantics();
+    const tmp = fs.mkdtempSync(path.join(require("os").tmpdir(), "hs-b07-"));
+    try {
+      await testB07(tmp);
+      console.log("  [PASS] B07 起手迟到回包 / 对局、模式、选择、实体、开关隔离 / 竞技场评级");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
   console.log("  [PASS] 关闭态起手零云请求 / 本地留牌保留 / 开启态与运行期切换正常 / 手动触发语义不变");
 };

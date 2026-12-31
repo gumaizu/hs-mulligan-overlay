@@ -16,6 +16,7 @@
 const { mergeAiMulligan } = require("../core/planCoach");
 const { buildCounterStripData, computeCounterFrame } = require("../core/counterStrip");
 const { isArenaMatch } = require("./dataSync");
+const { mulliganKey } = require("./mulliganCoach");
 
 /**
  * @param {object} ctx
@@ -113,11 +114,15 @@ function createWindowRestore(ctx) {
       });
     }
     if (game.phase === "MULLIGAN" && state.mulliganAdvice) {
-      // D86：有 AI 结论就叠一层——只加 `ai` 字段，本地统计口径一字不动。
+      // 已落地后场景仍可能变化，禁止把上一次选择的建议带进当前贴牌条。
+      const isArena = isArenaMatch(state);
+      const ai = state.mulliganAi;
+      const current = ai?.requestKey && ai.requestKey === mulliganKey(state, game, isArena)
+        && state.configStore?.get("aiCoachEnabled") !== false;
       return buildStripData({
         kind: "mulligan",
-        mulliganAdvice: mergeAiMulligan(state.mulliganAdvice, state.mulliganAi),
-        isArena: isArenaMatch(state),
+        mulliganAdvice: current ? mergeAiMulligan(state.mulliganAdvice, ai) : state.mulliganAdvice,
+        isArena,
       });
     }
     const snap = precomputedSnap || safeSnapshot();

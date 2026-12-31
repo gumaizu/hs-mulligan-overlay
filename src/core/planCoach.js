@@ -222,7 +222,8 @@ function mergeAiMulligan(advice, ai) {
     ...advice,
     cards: advice.cards.map((card) => {
       const hit = bySlot.get(Number(card.slot));
-      return hit ? { ...card, ai: hit } : card;
+      if (!hit || hit.entityId !== card.entityId || hit.cardId !== card.cardId) return card;
+      return { ...card, ai: hit };
     }),
   };
 }

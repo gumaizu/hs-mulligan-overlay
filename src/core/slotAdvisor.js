@@ -125,7 +125,7 @@ function buildMulliganSlots(cards = [], { isArena = false } = {}) {
 
     // D86：AI 结论只覆盖「徽章 + 第二行」，本地增益仍留在 delta 上——
     // 两者口径不同（AI 看这局的曲线与对手形态，delta 看全服样本），不许互相顶掉。
-    const ai = card.ai;
+    const ai = Boolean(card.ai?.isArena) === isArena ? card.ai : null;
     const badge = ai
       ? ai.keep
         ? "AI留"

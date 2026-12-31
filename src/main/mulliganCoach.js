@@ -36,6 +36,17 @@ function cloudReady(ctrl, cfg = ctrl._readConfig()) {
   );
 }
 
+// B07：请求和贴牌条共用同一份身份。按提示词的顺序取值，不能用同名牌代替实体。
+function mulliganKey(state, game, isArena) {
+  const choiceId = state.parser.mulliganChoiceId;
+  const cards = game?.mulliganCards;
+  if (game?.phase !== "MULLIGAN" || game.ignoredMode || choiceId == null || state.gameSeq == null ||
+      !Array.isArray(cards) || !cards.length || cards.some(c => !c?.entityId || !c.cardId)) return null;
+  if (new Set(cards.map(c => c.entityId)).size !== cards.length) return null;
+  return JSON.stringify([state.gameSeq, choiceId, isArena,
+    cards.map(c => [c.zonePos, c.entityId, c.cardId])]);
+}
+
 /**
  * 发起一次留牌请求。
  *
@@ -45,14 +56,17 @@ function cloudReady(ctrl, cfg = ctrl._readConfig()) {
 function startMulligan(ctrl, args = {}) {
   const cfg = ctrl._readConfig();
   if (cfg && cfg.enabled === false) return null;
-  // D91：同一局里两个 CREATE_GAME 会各推一次 mulligan:start；
-  // 上一笔还在飞就复用它，绝不发第二笔全价请求（原来一条 ok 一条 timeout）。
-  if (ctrl._mulliganInFlight) return ctrl._mulliganTask || null;
-  ctrl._mulliganInFlight = true;
+  const { requestKey, currentKey } = args;
+  if (currentKey && !requestKey) return null;
+  // D91：仅同一次选择的重复事件复用在途请求。
+  const inFlight = requestKey ?? true;
+  if (ctrl._mulliganInFlight === inFlight) return ctrl._mulliganTask || null;
+  ctrl._mulliganInFlight = inFlight;
   ctrl._mulliganToken = (ctrl._mulliganToken || 0) + 1;
   const token = ctrl._mulliganToken;
+  const gameToken = ctrl._gameToken;
 
-  const cards = Array.isArray(args.cards) ? args.cards : [];
+  const cards = Array.isArray(args.cards) ? args.cards.map(c => ({ ...c })) : [];
   const client = ctrl.mulliganClient || ctrl.cloudClient;
   if (!cards.length || !client || !cloudReady(ctrl, cfg)) {
     ctrl._mulliganInFlight = false;
@@ -90,7 +104,8 @@ function startMulligan(ctrl, args = {}) {
     client.generateMulliganAdvice(prompt, { cardCount: cards.length })
   )
     .then((res) => {
-      if (token !== ctrl._mulliganToken) return null;
+      if (token !== ctrl._mulliganToken || gameToken !== ctrl._gameToken ||
+          !cloudReady(ctrl) || (currentKey && currentKey() !== requestKey)) return null;
       const latencyMs = (res && res.latencyMs) || Date.now() - startedAt;
       if (!res || !res.ok || !res.advice) {
         const failReason =
@@ -121,7 +136,15 @@ function startMulligan(ctrl, args = {}) {
         usage: res.usage,
       });
       if (typeof ctrl.onMulliganAdvice === "function") {
-        ctrl.onMulliganAdvice(res.advice, { latencyMs: res.latencyMs, model: res.model });
+        const advice = {
+          ...res.advice,
+          requestKey,
+          cards: (res.advice.cards || []).map(item => {
+            const card = cards[item.slot - 1];
+            return { ...item, entityId: card?.entityId, cardId: card?.cardId, isArena: !!args.isArena };
+          }),
+        };
+        ctrl.onMulliganAdvice(advice, { latencyMs: res.latencyMs, model: res.model });
       }
       return res;
     })
@@ -138,7 +161,7 @@ function startMulligan(ctrl, args = {}) {
       return null;
     })
     .finally(() => {
-      ctrl._mulliganInFlight = false;
+      if (token === ctrl._mulliganToken) ctrl._mulliganInFlight = false;
     });
   ctrl._mulliganTask = task;
   return task;
@@ -147,6 +170,7 @@ function startMulligan(ctrl, args = {}) {
 /** 换牌结束：推进令牌，晚到的留牌结果直接作废。 */
 function endMulligan(ctrl) {
   ctrl._mulliganToken = (ctrl._mulliganToken || 0) + 1;
+  ctrl._mulliganInFlight = false;
 }
 
 /**
@@ -244,4 +268,4 @@ function maybeLookahead(ctrl, ctx) {
   return task;
 }
 
-module.exports = { startMulligan, endMulligan, maybeLookahead };
+module.exports = { startMulligan, endMulligan, maybeLookahead, mulliganKey };

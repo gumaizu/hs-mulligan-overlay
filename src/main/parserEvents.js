@@ -2,6 +2,8 @@
 
 const { createMulliganCollector } = require("./mulliganCollector");
 const { clearArenaDraftState } = require("./arenaDraftOcr");
+const { isArenaMatch: readArenaMatch } = require("./dataSync");
+const { mulliganKey } = require("./mulliganCoach");
 
 /**
  * 解析事件装配（D50）：承接 PowerLogParser / DecksLogParser 事件订阅与对局流转。
@@ -94,8 +96,11 @@ function setupParserEvents(ctx) {
       ? ctrl.gamePlan.promptText()
       : "";
   }
-  const isArenaMatch = () =>
-    Boolean(state.isArenaMatch || (state.sceneSync && typeof state.sceneSync.isArenaMatch === "function" && state.sceneSync.isArenaMatch()));
+  const isArenaMatch = () => readArenaMatch(state);
+  const endMulligan = () => {
+    state.mulliganAi = null;
+    safe(() => state.coachController?.onMulliganEnd?.());
+  };
 
   state.parser.on("tracker:update", () => {
     collector.collectTracker();
@@ -106,24 +111,21 @@ function setupParserEvents(ctx) {
     clearArenaDraftState(state);
     setMatchActive(true);
     recomputeMulliganAdvice();
-    const game =
-      payload && Array.isArray(payload.mulliganCards)
-        ? payload
-        : typeof state.parser.getState === "function"
-          ? state.parser.getState()
-          : null;
-    collector.startMulligan(game && game.mulliganCards);
+    const game = Array.isArray(payload?.mulliganCards) ? payload : state.parser.getState?.();
+    collector.startMulligan(game?.mulliganCards);
     const arena = isArenaMatch();
     if (state.coachController && game) {
       safe(() => {
         state.coachController.onMulliganStart({
+          requestKey: mulliganKey(state, game, arena),
+          currentKey: () => mulliganKey(state, state.parser.getState(), isArenaMatch()),
           cards: game.mulliganCards,
-          deckName: arena ? "地下竞技场" : (state.selectedDeckFull && state.selectedDeckFull["卡组原型"]) || "",
-          deckClass: arena ? (game.friendlyClassZh || "") : (state.selectedDeckFull && state.selectedDeckFull["职业"]) || "",
+          deckName: arena ? "地下竞技场" : state.selectedDeckFull?.["卡组原型"] || "",
+          deckClass: (arena ? game.friendlyClassZh : state.selectedDeckFull?.["职业"]) || "",
           isCoin: Boolean(game.isCoin),
           opponentClassZh: game.opponentClassZh || "",
           oppArchetype: arena ? "" : state.lastOppArchetype || "",
-          cardIdIndex: state.dataClient ? state.dataClient.cardIdIndex : null,
+          cardIdIndex: state.dataClient?.cardIdIndex ?? null,
           cardTextIndex: state.cardTextIndex || null,
           stats: arena ? null : state.mulliganAdvice,
           metaMatch: arena ? null : typeof resolveMetaMatch === "function" ? resolveMetaMatch() : null,
@@ -131,7 +133,7 @@ function setupParserEvents(ctx) {
         });
       });
     }
-    // D73：主悬浮窗已下线，留牌建议只由贴牌条 + 我方记牌窗承载，不再有「自动展开」动作。
+    // D73：留牌只展示在贴牌条和记牌窗。
     if (state.configStore.get("trackerEnabled") && state.windowManager) {
       state.windowManager.showTrackers({ inactive: true });
     }
@@ -165,11 +167,8 @@ function setupParserEvents(ctx) {
   });
 
   state.parser.on("mulligan:end", () => {
+    endMulligan();
     recomputeMulliganAdvice();
-    // D86：换牌结束——晚到的留牌结果作废，不许再改锚点或贴牌条。
-    if (state.coachController && typeof state.coachController.onMulliganEnd === "function") {
-      state.coachController.onMulliganEnd();
-    }
     pushPanelState();
     flushTrackerPush();
   });
@@ -341,11 +340,11 @@ function setupParserEvents(ctx) {
 
   // 兼容别名：部分旧路径/测试夹具直接发 game:over，同样视为对局结束收起悬浮窗并清残留。
   state.parser.on("game:over", () => {
+    endMulligan();
     setMatchActive(false);
     cancelCoachGate();
     clearArenaDraftState(state);
     collector.resetCollect();
-    state.mulliganAi = null;
     if (state.windowManager) {
       if (typeof state.windowManager.hideTrackers === "function") {
         safe(() => state.windowManager.hideTrackers());
